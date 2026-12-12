@@ -1,517 +1,605 @@
--- R2 dry run (ADR 0037 D3 R2): what R2 would touch in finance, per company, without writing.
+-- R2 dry run: ADR 0037 Delta 7 R2 rev (append-only), section 4, checks DR-0 to DR-10
+-- (docs/adr/0037-sale-allocations-r2-append-only.md on agent/adr0037r2).
 --
--- Read-only: one BEGIN READ ONLY transaction, closed by ROLLBACK; no CREATE, no temp table, no write.
--- Prints only company ids, sale ids, counts and amounts in cents. No names, no documents.
+-- Read-only: one BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY, closed by ROLLBACK,
+-- so every block reads the same snapshot. No CREATE, no temp table, no write.
+-- Every result is per company id. It prints ids, counts, grams and centavos only: no names, no
+-- documents, no descriptions.
 --
--- Run (a role that can read the finance schema; psql 12 or later for \if):
+-- Run (a role that can read the finance schema; psql 12 or later):
 --   psql -v ON_ERROR_STOP=1 -X -f docs/ops/checks/r2-dry-run.sql "$DATABASE_URL"
+-- Save the output with its date: the user's "pode aplicar" refers to a named run, and the run
+-- after the release must print DR-0 and DR-9 identical.
 --
--- Schema: valid on production (ed520ad6, no finance.sale_allocations) and on origin/main (with
--- B1's finance.sale_allocations, sale_items.allocation_id, offsets.allocation_id). It reads no column
--- that exists only on B2, B3 or B4. The first line printed says which schema it found:
---   has_allocations = f: production. Each sale with contract_id gets the allocation R1's backfill
---     would create (one, whole, active), so the projection covers R1 + R2 together.
---   has_allocations = t: B1 or later. The active allocations are read as they are, and R2 step 1's
---     reconcile is simulated (an active allocation of another contract is ended; a sale with a
---     contract and no active allocation of it gets one, whole).
+-- Schemas. The script reads no column that exists only on B2, B3 or B4, and runs on:
+--   production (ed520ad6): no finance.sale_allocations. Every sale with contract_id is read as
+--     having the one whole active allocation R1's backfill (20261201100000) gives it, with every
+--     item on it and the offsets of the sale's contract on it (allocation id = sale id). So DR-1
+--     and DR-7 are 0 by construction there: R1's own DO block checks the same on deploy.
+--   origin/main (B1) and later: the allocations, items' and offsets' allocation_id as stored.
+-- The first block says which one it found (has_allocations).
 --
--- Terms used below:
---   contract sale: finance.sales.contract_id IS NOT NULL.
---   target allocation: the single active allocation of a contract sale after R2 step 1.
---   receivable to re-point: a not removed title, origin 'sale', origin_id = a contract sale, same
---     company (R2 step 3 joins on company).
---   commission to re-point: a commission, origin 'sale', origin_id = a contract sale, same company,
---     whose brokerage is of the sale's current contract, any status (R2 step 3).
---   paid share of a commission: as the commissions list computes it (CommissionRepository totals):
+-- Terms (ADR section 4):
+--   whole sale (legacy whole sale): a sale with exactly one active allocation whose quantity equals
+--     sales.quantity; its allocation is the whole allocation.
+--   live: a title with deleted_at NULL; a commission with status <> 'canceled'.
+--   resolver: the money of allocation X = the live 'sale_allocation' rows with origin_id X, plus,
+--     when X is a whole allocation, the live 'sale' rows of its sale (ADR 2.1, option A).
+--   paid share of a commission: as the commissions list computes it (CommissionRepository totals),
 --     the brokerage payable's settled sum spread over its 'earned' and 'reverted' commissions in
 --     (earned_on, created_at, id) order.
 --
--- Output sections:
---   (a) per company: sales R2 would touch, split by why (active allocation, step 1 reconcile of
---       allocations, items or offsets, receivables or commissions to re-point).
---   (b) per company: the receivables to re-point: count, total amount, total settled, count with a
---       live settlement, plus the removed 'sale' titles of contract sales (they stay 'sale').
---   (c) per company: the commissions to re-point: count, total value, live value (earned and
---       reverted, what the payable carries), count with a paid share, paid total; plus the
---       commissions that stay 'sale' (brokerage of another contract), by status.
---   (d) per company: the same receivables and commissions attributed per target allocation, and
---       `matches` = every projected figure equals (b) and (c), with the differences.
---   (e) one row per sale and reason that does not fit the per-allocation format, with numbers.
---       Reason codes:
---         sale_contract_other_company        the sale's contract belongs to another company
---         sale_contract_not_sale_kind        the sale's contract is a purchase contract
---         multiple_active_allocations        more than one active allocation (B1 or later)
---         allocation_not_whole               single active allocation, quantity <> sale quantity
---         allocation_contract_differs        active allocation of a contract other than the sale's
---                                            (or of a sale without a contract): step 1 ends it
---         contract_without_allocation        contract sale with no active allocation of its contract
---                                            (B1 or later): step 1 creates it
---         items_without_allocation           items with allocation_id NULL (B1 or later): step 1
---         items_mixed_allocations            items of one sale on more than one allocation, or
---                                            mixed NULL and not NULL
---         items_allocation_not_target        an item on an allocation that is not the target one
---         items_quantity_differs             sum of item quantities <> sale quantity
---         items_unpriced_in_priced_sale      a 'priced' sale with an unpriced item
---         items_price_differs_from_contract  a fixed contract sale's item price <> contract price
---         receivable_amount_differs          live 'sale' receivable total <> sum of item values
---         receivable_partially_settled       0 < settled < amount
---         receivable_fully_settled           settled = amount (R2 moves it as is)
---         receivable_not_receivable_kind     an origin 'sale' title of kind 'payable'
---         receivable_company_differs         origin 'sale' title of another company: R2 leaves it
---         receivable_on_to_be_fixed_contract a 'sale' title on a to_be_fixed contract sale
---         receivable_on_pending_sale         a live 'sale' title while the sale is 'pending'
---         priced_sale_without_receivable     a 'priced' sale of a fixed contract, value above 0,
---                                            with no live 'sale' title
---         canceled_sale_with_live_receivable a 'canceled' sale whose 'sale' title is not removed
---         canceled_sale_with_live_commission a 'canceled' sale with a 'pending' or 'earned'
---                                            commission
---         reverted_sale_with_live_rows       a 'reverted' sale with a live title or a commission
---                                            not canceled (kept by design; R2 moves them as is)
---         commission_paid                    a commission to re-point with a paid share above 0
---         commission_company_differs         origin 'sale' commission of another company: R2
---                                            leaves it
---         live_commission_other_contract     a commission not canceled whose brokerage is of
---                                            another contract: R2 leaves it 'sale'
---         offset_other_contract              a live barter offset of the sale on another contract
---                                            (stays without allocation in step 1)
---         offset_company_differs             a live offset of another company than its sale
+-- Blocks, in order (each header names its DR id; the letters are the first version's sections):
+--   RUN    date, database, has_allocations, last migration version per schema read.
+--   DR-0   per company: count, Σ amount, Σ settled of live titles by origin and kind; count, Σ value
+--          of commissions by origin and status; md5 checksums of those titles and commissions.
+--          Identical after the release (option A changes no row).
+--   DR-1a  sales whose active allocations are not exactly one, of the sale's contract, whole; and
+--          active allocations of a sale with contract_id NULL or another contract. Expected none.
+--   DR-1b  sales with contract_id and no active allocation. Expected none.
+--   DR-1c  per company: items with allocation_id NULL of whole sales (count, Σ grams); then listed.
+--   DR-1d  offsets with allocation_id NULL of whole sales whose contract and company are the whole
+--          allocation's. Expected none.
+--   DR-2   (a, b) per company: whole sales; their live 'sale' receivables: count, Σ amount,
+--          Σ settled, open / partial / settled, with an offset settlement, with a live note
+--          (finance.fiscal_notes active, operation 'sale' on the sale, or on the title), with
+--          fiscal_invoice_id.
+--   DR-3   (c) per company: 'sale' commissions of whole sales by status and by "brokerage of the
+--          whole allocation's contract": count, Σ value, count with a paid share, Σ paid share,
+--          count whose brokerage payable has a settlement. Then the "no" rows listed.
+--   DR-4   (d) per company: every live 'sale' receivable classified (a) whole allocation's,
+--          (b) remainder's (sale not canceled, no whole allocation, priced by hand, by the lousa or
+--          partly allocated), (c) neither; `matches` = a + b + c equals all, count and Σ amount.
+--          Then the (c) rows listed.
+--   DR-5   allocations with live money under both origins (receivable, or commission of one
+--          brokerage). Expected none.
+--   DR-6   allocations with more than one live receivable, or more than one live commission per
+--          brokerage, both origins counted through the resolver. Expected none.
+--   DR-7   per contract: delivered, priced grams, priced value, unpriced grams through active
+--          allocations and their items vs through sales.contract_id (sales not canceled); only the
+--          contracts that differ. Expected none.
+--   DR-8   per fixed contract: Σ receivable amount through the resolver vs Σ item value of its
+--          active allocations of sales not canceled; the count, then the contracts that differ (an
+--          edited installment schedule is legitimate).
+--   DR-9   per company: Σ open and Σ settled of live GrainSale receivables, Σ value of live
+--          commissions, rows of finance.titles_missing_invoice. Identical after the release.
+--   DR-10  (e) sales that don't fit, one row per sale and reason: the lists of DR-1, DR-4 (c),
+--          DR-5, DR-6 and DR-8, plus the first version's reasons. Reason codes:
+--            DR-1a allocations_not_one_whole_of_contract, allocation_of_other_contract
+--            DR-1b contract_without_allocation
+--            DR-1c items_without_allocation
+--            DR-1d offset_without_allocation
+--            DR-4c receivable_neither
+--            DR-5  money_under_both_origins
+--            DR-6  more_than_one_live_receivable, more_than_one_live_commission
+--            DR-8  receivable_differs_from_allocation_value (per sale)
+--            info  sale_contract_other_company, sale_contract_not_sale_kind,
+--                  receivable_partially_settled, receivable_fully_settled, commission_paid,
+--                  priced_sale_without_receivable, canceled_sale_with_live_receivable,
+--                  canceled_sale_with_live_commission, live_commission_other_contract,
+--                  offset_other_contract, items_quantity_differs
+--          `expected` and `found` carry the numbers behind the reason (grams, centavos or counts).
 
 \set QUIET on
 \pset footer off
 \pset null '-'
 
-BEGIN READ ONLY;
-SET LOCAL statement_timeout = '120s';
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL statement_timeout = '300s';
 SET LOCAL lock_timeout = '2s';
-SET LOCAL idle_in_transaction_session_timeout = '300s';
+SET LOCAL idle_in_transaction_session_timeout = '600s';
 
 SELECT to_regclass('finance.sale_allocations') IS NOT NULL AS has_allocations \gset
-\echo has_allocations = :has_allocations
 
 \if :has_allocations
-\set alloc_active '(SELECT a.id AS allocation_id, a.sale_id, a.company_id, a.contract_id, a.quantity FROM finance.sale_allocations a WHERE a.ended_at IS NULL)'
+\set active '(SELECT a.id AS allocation_id, a.sale_id, a.company_id, a.contract_id, a.quantity FROM finance.sale_allocations a WHERE a.ended_at IS NULL)'
 \set item_alloc 'i.allocation_id'
 \set offset_alloc 'o.allocation_id'
 \else
-\set alloc_active '(SELECT s.id AS allocation_id, s.id AS sale_id, s.company_id, s.contract_id, s.quantity FROM finance.sales s WHERE s.contract_id IS NOT NULL)'
-\set item_alloc 'NULL::uuid'
-\set offset_alloc 'NULL::uuid'
+\set active '(SELECT s.id AS allocation_id, s.id AS sale_id, s.company_id, s.contract_id, s.quantity FROM finance.sales s WHERE s.contract_id IS NOT NULL)'
+\set item_alloc '(SELECT x.id FROM finance.sales x WHERE x.id = i.sale_id AND x.contract_id IS NOT NULL)'
+\set offset_alloc '(SELECT x.id FROM finance.sales x WHERE x.id = o.sale_id AND x.contract_id = o.contract_id AND x.company_id = o.company_id)'
+\endif
+
+\set whole '(SELECT a.allocation_id, a.sale_id, a.company_id, a.contract_id, a.quantity FROM ' :active ' a JOIN finance.sales s ON s.id = a.sale_id AND s.company_id = a.company_id WHERE a.quantity = s.quantity AND NOT EXISTS (SELECT 1 FROM ' :active ' b WHERE b.sale_id = a.sale_id AND b.allocation_id <> a.allocation_id))'
+\set titled '(SELECT t.id, t.company_id, t.kind, t.category_id, t.origin, t.origin_id, t.version, t.deleted_at, t.fiscal_invoice_id, (SELECT COALESCE(sum(i.amount), 0) FROM finance.installments i WHERE i.title_id = t.id) AS amount, (SELECT COALESCE(sum(i.settled), 0) FROM finance.installments i WHERE i.title_id = t.id) AS settled FROM finance.titles t)'
+\set shares '(SELECT k.id, LEAST(k.value, GREATEST(COALESCE(p.settled, 0) - k.before, 0)) AS share FROM (SELECT c.id, c.brokerage_id, c.company_id, c.value, COALESCE(sum(c.value) OVER (PARTITION BY c.brokerage_id ORDER BY c.earned_on, c.created_at, c.id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS before FROM finance.commissions c WHERE c.status IN (''earned'', ''reverted'')) k LEFT JOIN (SELECT t.origin_id AS brokerage_id, t.company_id, sum(i.settled) AS settled FROM finance.titles t JOIN finance.installments i ON i.title_id = t.id WHERE t.origin = ''brokerage'' AND t.deleted_at IS NULL GROUP BY t.origin_id, t.company_id) p ON p.brokerage_id = k.brokerage_id AND p.company_id = k.company_id)'
+
+SELECT to_regclass('finance._sqlx_migrations') IS NOT NULL AS has_migrations_table \gset
+
+\echo == RUN
+\if :has_migrations_table
+SELECT now() AS run_at, current_database() AS database, :'has_allocations'::boolean AS has_allocations,
+       (SELECT max(version) FROM finance._sqlx_migrations) AS finance_migration;
+\else
+SELECT now() AS run_at, current_database() AS database, :'has_allocations'::boolean AS has_allocations,
+       NULL::bigint AS finance_migration;
 \endif
 
 \echo
-\echo == (a) sales R2 would touch, per company
-WITH active AS :alloc_active,
-target AS (
-  SELECT a.allocation_id, a.sale_id, a.company_id, a.contract_id
-    FROM active a
-    JOIN finance.sales s ON s.id = a.sale_id AND s.contract_id = a.contract_id
-  UNION ALL
-  SELECT gen_random_uuid(), s.id, s.company_id, s.contract_id
-    FROM finance.sales s
-   WHERE s.contract_id IS NOT NULL
-     AND NOT EXISTS (SELECT 1 FROM active a WHERE a.sale_id = s.id AND a.contract_id = s.contract_id)
-),
-reconcile AS (
-  SELECT a.sale_id FROM active a JOIN finance.sales s ON s.id = a.sale_id
-   WHERE s.contract_id IS DISTINCT FROM a.contract_id
-  UNION
-  SELECT s.id FROM finance.sales s
-   WHERE s.contract_id IS NOT NULL
-     AND NOT EXISTS (SELECT 1 FROM active a WHERE a.sale_id = s.id AND a.contract_id = s.contract_id)
-  UNION
-  SELECT i.sale_id FROM finance.sale_items i JOIN finance.sales s ON s.id = i.sale_id
-   WHERE s.contract_id IS NOT NULL AND :item_alloc IS NULL
-  UNION
-  SELECT o.sale_id FROM finance.offsets o JOIN finance.sales s ON s.id = o.sale_id
-   WHERE s.contract_id IS NOT NULL AND o.deleted_at IS NULL AND :offset_alloc IS NULL
-     AND o.contract_id = s.contract_id AND o.company_id = s.company_id
-),
-receivables AS (
-  SELECT DISTINCT t.origin_id AS sale_id FROM finance.titles t
-    JOIN finance.sales s ON s.id = t.origin_id AND s.company_id = t.company_id
-   WHERE t.origin = 'sale' AND t.deleted_at IS NULL AND s.contract_id IS NOT NULL
-),
-commissions AS (
-  SELECT DISTINCT c.origin_id AS sale_id FROM finance.commissions c
-    JOIN finance.sales s ON s.id = c.origin_id AND s.company_id = c.company_id
-    JOIN finance.brokerages b ON b.id = c.brokerage_id AND b.contract_id = s.contract_id
-   WHERE c.origin = 'sale'
-),
-touched AS (
-  SELECT sale_id FROM active UNION SELECT sale_id FROM target UNION SELECT sale_id FROM reconcile
-  UNION SELECT sale_id FROM receivables UNION SELECT sale_id FROM commissions
-)
-SELECT s.company_id,
-       count(*) AS sales_touched,
-       count(*) FILTER (WHERE EXISTS (SELECT 1 FROM active a WHERE a.sale_id = s.id)) AS with_active_allocation,
-       count(*) FILTER (WHERE s.id IN (SELECT sale_id FROM reconcile)) AS step1_reconcile,
-       count(*) FILTER (WHERE s.id IN (SELECT sale_id FROM receivables)) AS with_receivable_to_repoint,
-       count(*) FILTER (WHERE s.id IN (SELECT sale_id FROM commissions)) AS with_commission_to_repoint,
-       count(*) FILTER (WHERE s.status = 'pending') AS pending,
-       count(*) FILTER (WHERE s.status = 'priced') AS priced,
-       count(*) FILTER (WHERE s.status = 'canceled') AS canceled,
-       count(*) FILTER (WHERE s.status = 'reverted') AS reverted
-  FROM finance.sales s
-  JOIN touched x ON x.sale_id = s.id
- GROUP BY s.company_id
- ORDER BY s.company_id;
+\echo == DR-0 live titles of origin sale and sale_allocation, per company, origin and kind
+SELECT t.company_id, t.origin, t.kind, count(*) AS titles, sum(t.amount) AS amount, sum(t.settled) AS settled
+  FROM :titled t
+ WHERE t.origin IN ('sale', 'sale_allocation') AND t.deleted_at IS NULL
+ GROUP BY 1, 2, 3
+ ORDER BY 1, 2, 3;
 
 \echo
-\echo == (b) receivables under origin sale to re-point, per company
-WITH titled AS (
-  SELECT t.id, t.company_id, t.deleted_at,
-         (SELECT COALESCE(sum(i.amount), 0) FROM finance.installments i WHERE i.title_id = t.id) AS amount,
-         (SELECT COALESCE(sum(i.settled), 0) FROM finance.installments i WHERE i.title_id = t.id) AS settled,
-         EXISTS (SELECT 1 FROM finance.settlements st WHERE st.title_id = t.id AND st.deleted_at IS NULL) AS has_settlement
-    FROM finance.titles t
-    JOIN finance.sales s ON s.id = t.origin_id AND s.company_id = t.company_id
-   WHERE t.origin = 'sale' AND s.contract_id IS NOT NULL
-)
-SELECT company_id,
-       count(*) FILTER (WHERE deleted_at IS NULL) AS receivables,
-       COALESCE(sum(amount) FILTER (WHERE deleted_at IS NULL), 0) AS total_amount,
-       COALESCE(sum(settled) FILTER (WHERE deleted_at IS NULL), 0) AS total_settled,
-       count(*) FILTER (WHERE deleted_at IS NULL AND has_settlement) AS with_settlements,
-       count(*) FILTER (WHERE deleted_at IS NOT NULL) AS removed_kept_as_sale
-  FROM titled
- GROUP BY company_id
- ORDER BY company_id;
+\echo == DR-0 commissions of origin sale and sale_allocation, per company, origin and status
+SELECT c.company_id, c.origin, c.status, count(*) AS commissions, COALESCE(sum(c.value), 0) AS value
+  FROM finance.commissions c
+ WHERE c.origin IN ('sale', 'sale_allocation')
+ GROUP BY 1, 2, 3
+ ORDER BY 1, 2, 3;
 
 \echo
-\echo == (c) commissions linked to those sales, per company
-WITH counted AS (
-  SELECT k.id, k.brokerage_id, k.value,
-         COALESCE(sum(k.value) OVER (PARTITION BY k.brokerage_id ORDER BY k.earned_on, k.created_at, k.id
-                                     ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS before
-    FROM finance.commissions k
-   WHERE k.status IN ('earned', 'reverted')
-), paid AS (
-  SELECT t.origin_id AS brokerage_id, t.company_id, sum(i.settled) AS settled
-    FROM finance.titles t JOIN finance.installments i ON i.title_id = t.id
-   WHERE t.origin = 'brokerage' AND t.deleted_at IS NULL
-   GROUP BY t.origin_id, t.company_id
-), shares AS (
-  SELECT k.id, LEAST(k.value, GREATEST(COALESCE(p.settled, 0) - k.before, 0)) AS share
-    FROM counted k
-    JOIN finance.brokerages b ON b.id = k.brokerage_id
-    LEFT JOIN paid p ON p.brokerage_id = k.brokerage_id AND p.company_id = b.company_id
-), linked AS (
-  SELECT c.company_id, c.status, c.value, COALESCE(sh.share, 0) AS share,
-         b.contract_id = s.contract_id AS repoint
-    FROM finance.commissions c
-    JOIN finance.sales s ON s.id = c.origin_id AND s.company_id = c.company_id
-    JOIN finance.brokerages b ON b.id = c.brokerage_id
-    LEFT JOIN shares sh ON sh.id = c.id
-   WHERE c.origin = 'sale' AND s.contract_id IS NOT NULL
-)
-SELECT company_id,
-       count(*) FILTER (WHERE repoint) AS commissions,
-       COALESCE(sum(value) FILTER (WHERE repoint), 0) AS total_value,
-       COALESCE(sum(value) FILTER (WHERE repoint AND status IN ('earned', 'reverted')), 0) AS live_value,
-       count(*) FILTER (WHERE repoint AND share > 0) AS paid,
-       COALESCE(sum(share) FILTER (WHERE repoint), 0) AS paid_total,
-       count(*) FILTER (WHERE repoint AND status = 'pending') AS pending,
-       count(*) FILTER (WHERE repoint AND status = 'earned') AS earned,
-       count(*) FILTER (WHERE repoint AND status = 'canceled') AS canceled,
-       count(*) FILTER (WHERE repoint AND status = 'reverted') AS reverted,
-       count(*) FILTER (WHERE NOT repoint AND status = 'canceled') AS stay_sale_canceled,
-       count(*) FILTER (WHERE NOT repoint AND status <> 'canceled') AS stay_sale_not_canceled
-  FROM linked
- GROUP BY company_id
- ORDER BY company_id;
-
-\echo
-\echo == (d) projection after R2: the same rows per target allocation, per company
-WITH active AS :alloc_active,
-target AS (
-  SELECT a.allocation_id, a.sale_id, a.company_id, a.contract_id
-    FROM active a
-    JOIN finance.sales s ON s.id = a.sale_id AND s.contract_id = a.contract_id
-  UNION ALL
-  SELECT gen_random_uuid(), s.id, s.company_id, s.contract_id
-    FROM finance.sales s
-   WHERE s.contract_id IS NOT NULL
-     AND NOT EXISTS (SELECT 1 FROM active a WHERE a.sale_id = s.id AND a.contract_id = s.contract_id)
-),
-counted AS (
-  SELECT k.id, k.brokerage_id, k.value,
-         COALESCE(sum(k.value) OVER (PARTITION BY k.brokerage_id ORDER BY k.earned_on, k.created_at, k.id
-                                     ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS before
-    FROM finance.commissions k
-   WHERE k.status IN ('earned', 'reverted')
-), paid AS (
-  SELECT t.origin_id AS brokerage_id, t.company_id, sum(i.settled) AS settled
-    FROM finance.titles t JOIN finance.installments i ON i.title_id = t.id
-   WHERE t.origin = 'brokerage' AND t.deleted_at IS NULL
-   GROUP BY t.origin_id, t.company_id
-), shares AS (
-  SELECT k.id, LEAST(k.value, GREATEST(COALESCE(p.settled, 0) - k.before, 0)) AS share
-    FROM counted k
-    JOIN finance.brokerages b ON b.id = k.brokerage_id
-    LEFT JOIN paid p ON p.brokerage_id = k.brokerage_id AND p.company_id = b.company_id
-),
-before_titles AS (
-  SELECT t.company_id, count(*) AS n,
-         COALESCE(sum((SELECT sum(i.amount) FROM finance.installments i WHERE i.title_id = t.id)), 0) AS amount,
-         COALESCE(sum((SELECT sum(i.settled) FROM finance.installments i WHERE i.title_id = t.id)), 0) AS settled
-    FROM finance.titles t
-    JOIN finance.sales s ON s.id = t.origin_id AND s.company_id = t.company_id
-   WHERE t.origin = 'sale' AND t.deleted_at IS NULL AND s.contract_id IS NOT NULL
+\echo == DR-0 checksums per company (titles: every row of those origins, removed ones too)
+WITH t AS (
+  SELECT t.company_id,
+         md5(string_agg(t.id::text || '|' || t.origin || '|' || t.origin_id::text || '|' || t.version::text
+                        || '|' || t.amount::text || '|' || t.settled::text || '|' || COALESCE(t.deleted_at::text, ''),
+                        ',' ORDER BY t.id)) AS titles_md5,
+         count(*) AS titles
+    FROM :titled t
+   WHERE t.origin IN ('sale', 'sale_allocation')
    GROUP BY t.company_id
-),
-after_titles AS (
-  SELECT g.company_id, count(*) AS n,
-         COALESCE(sum((SELECT sum(i.amount) FROM finance.installments i WHERE i.title_id = t.id)), 0) AS amount,
-         COALESCE(sum((SELECT sum(i.settled) FROM finance.installments i WHERE i.title_id = t.id)), 0) AS settled,
-         count(DISTINCT g.allocation_id) AS allocations_with_title,
-         count(*) - count(DISTINCT g.allocation_id) AS allocations_extra_titles
-    FROM target g
-    JOIN finance.titles t ON t.origin = 'sale' AND t.origin_id = g.sale_id
-                         AND t.company_id = g.company_id AND t.deleted_at IS NULL
-   GROUP BY g.company_id
-),
-before_commissions AS (
-  SELECT c.company_id, count(*) AS n, COALESCE(sum(c.value), 0) AS value,
-         COALESCE(sum(sh.share), 0) AS paid
+), c AS (
+  SELECT c.company_id,
+         md5(string_agg(c.id::text || '|' || c.origin || '|' || c.origin_id::text || '|' || c.status
+                        || '|' || COALESCE(c.value::text, '') || '|' || c.brokerage_id::text,
+                        ',' ORDER BY c.id)) AS commissions_md5,
+         count(*) AS commissions
     FROM finance.commissions c
-    JOIN finance.sales s ON s.id = c.origin_id AND s.company_id = c.company_id
-    JOIN finance.brokerages b ON b.id = c.brokerage_id AND b.contract_id = s.contract_id
-    LEFT JOIN shares sh ON sh.id = c.id
-   WHERE c.origin = 'sale'
+   WHERE c.origin IN ('sale', 'sale_allocation')
    GROUP BY c.company_id
-),
-after_commissions AS (
-  SELECT g.company_id, count(*) AS n, COALESCE(sum(c.value), 0) AS value,
-         COALESCE(sum(sh.share), 0) AS paid,
-         count(*) FILTER (WHERE c.status <> 'canceled')
-           - count(DISTINCT g.allocation_id) FILTER (WHERE c.status <> 'canceled') AS allocations_extra_live_commissions
-    FROM target g
-    JOIN finance.commissions c ON c.origin = 'sale' AND c.origin_id = g.sale_id AND c.company_id = g.company_id
-    JOIN finance.brokerages b ON b.id = c.brokerage_id AND b.contract_id = g.contract_id
-    LEFT JOIN shares sh ON sh.id = c.id
-   GROUP BY g.company_id
-),
-allocations AS (
-  SELECT company_id, count(*) AS n FROM target GROUP BY company_id
-),
-companies AS (
-  SELECT company_id FROM allocations UNION SELECT company_id FROM before_titles
-  UNION SELECT company_id FROM before_commissions
+)
+SELECT COALESCE(t.company_id, c.company_id) AS company_id, t.titles, t.titles_md5, c.commissions, c.commissions_md5
+  FROM t FULL JOIN c ON c.company_id = t.company_id
+ ORDER BY 1;
+
+\echo
+\echo == DR-1a sales whose active allocations are not one whole allocation of the contract of the sale (expected none)
+SELECT s.company_id, s.id AS sale_id, s.ticket_id, s.contract_id AS sale_contract_id,
+       count(a.allocation_id) AS active_allocations,
+       count(a.allocation_id) FILTER (WHERE a.contract_id = s.contract_id) AS of_sale_contract,
+       COALESCE(sum(a.quantity), 0) AS allocated_grams, s.quantity AS sale_grams,
+       string_agg(a.contract_id::text, ' ' ORDER BY a.contract_id) AS allocation_contract_ids
+  FROM finance.sales s
+  JOIN :active a ON a.sale_id = s.id
+ GROUP BY s.company_id, s.id, s.ticket_id, s.contract_id, s.quantity
+HAVING s.contract_id IS NULL
+    OR count(a.allocation_id) <> 1
+    OR bool_or(a.contract_id <> s.contract_id)
+    OR max(a.quantity) <> s.quantity
+ ORDER BY 1, 2;
+
+\echo
+\echo == DR-1b sales with a contract and no active allocation (expected none)
+SELECT s.company_id, s.id AS sale_id, s.ticket_id, s.contract_id, s.status
+  FROM finance.sales s
+ WHERE s.contract_id IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM :active a WHERE a.sale_id = s.id)
+ ORDER BY 1, 2;
+
+\echo
+\echo == DR-1c items with allocation_id NULL of whole sales, per company (expected none)
+SELECT w.company_id, count(*) AS items, COALESCE(sum(i.quantity), 0) AS grams, count(DISTINCT w.sale_id) AS sales
+  FROM :whole w
+  JOIN finance.sale_items i ON i.sale_id = w.sale_id
+ WHERE :item_alloc IS NULL
+ GROUP BY w.company_id
+ ORDER BY 1;
+
+\echo
+\echo == DR-1d offsets with allocation_id NULL on the contract and company of the whole allocation (expected none)
+SELECT w.company_id, w.sale_id, o.id AS offset_id, o.amount, o.deleted_at IS NOT NULL AS removed
+  FROM :whole w
+  JOIN finance.offsets o ON o.sale_id = w.sale_id AND o.contract_id = w.contract_id AND o.company_id = w.company_id
+ WHERE :offset_alloc IS NULL
+ ORDER BY 1, 2, 3;
+
+\echo
+\echo == DR-2 legacy receivables: live sale titles of whole sales, per company
+WITH r AS (
+  SELECT w.company_id, w.sale_id, t.id, t.amount, t.settled, t.fiscal_invoice_id,
+         EXISTS (SELECT 1 FROM finance.settlements st
+                  WHERE st.title_id = t.id AND st.deleted_at IS NULL AND st.kind = 'offset') AS with_offset,
+         EXISTS (SELECT 1 FROM finance.fiscal_notes n
+                  WHERE n.company_id = w.company_id AND n.status = 'active'
+                    AND ((n.operation = 'sale' AND n.operation_id = w.sale_id) OR n.title_id = t.id)) AS with_note
+    FROM :whole w
+    JOIN :titled t ON t.origin = 'sale' AND t.origin_id = w.sale_id AND t.company_id = w.company_id
+                  AND t.deleted_at IS NULL
+), s AS (
+  SELECT company_id, count(*) AS whole_sales FROM :whole GROUP BY company_id
+)
+SELECT s.company_id, s.whole_sales,
+       count(r.id) AS receivables,
+       COALESCE(sum(r.amount), 0) AS amount,
+       COALESCE(sum(r.settled), 0) AS settled,
+       count(r.id) FILTER (WHERE r.settled = 0) AS open,
+       count(r.id) FILTER (WHERE r.settled > 0 AND r.settled < r.amount) AS partial,
+       count(r.id) FILTER (WHERE r.settled > 0 AND r.settled = r.amount) AS fully_settled,
+       count(r.id) FILTER (WHERE r.with_offset) AS with_offset,
+       count(r.id) FILTER (WHERE r.with_note) AS with_live_note,
+       count(r.id) FILTER (WHERE r.fiscal_invoice_id IS NOT NULL) AS with_fiscal_invoice_id
+  FROM s LEFT JOIN r ON r.company_id = s.company_id
+ GROUP BY s.company_id, s.whole_sales
+ ORDER BY 1;
+
+\echo
+\echo == DR-3 legacy commissions: sale commissions of whole sales, per company, status and contract
+WITH k AS (
+  SELECT w.company_id, c.id, w.sale_id, c.status, c.value, c.brokerage_id,
+         b.contract_id = w.contract_id AS of_whole_contract,
+         COALESCE(sh.share, 0) AS share,
+         EXISTS (SELECT 1 FROM finance.titles t JOIN finance.installments i ON i.title_id = t.id
+                  WHERE t.origin = 'brokerage' AND t.origin_id = c.brokerage_id AND t.deleted_at IS NULL
+                    AND i.settled > 0) AS payable_settled
+    FROM :whole w
+    JOIN finance.commissions c ON c.origin = 'sale' AND c.origin_id = w.sale_id AND c.company_id = w.company_id
+    JOIN finance.brokerages b ON b.id = c.brokerage_id
+    LEFT JOIN :shares sh ON sh.id = c.id
+)
+SELECT company_id, status, of_whole_contract, count(*) AS commissions, COALESCE(sum(value), 0) AS value,
+       count(*) FILTER (WHERE share > 0) AS with_paid_share, COALESCE(sum(share), 0) AS paid_share,
+       count(*) FILTER (WHERE payable_settled) AS payable_settled
+  FROM k
+ GROUP BY 1, 2, 3
+ ORDER BY 1, 2, 3;
+
+\echo
+\echo == DR-3 commissions of whole sales on the brokerage of another contract (stay sale as history)
+SELECT w.company_id, w.sale_id, c.id AS commission_id, c.status, c.value, b.contract_id AS brokerage_contract_id
+  FROM :whole w
+  JOIN finance.commissions c ON c.origin = 'sale' AND c.origin_id = w.sale_id AND c.company_id = w.company_id
+  JOIN finance.brokerages b ON b.id = c.brokerage_id
+ WHERE b.contract_id <> w.contract_id
+ ORDER BY 1, 2, 3;
+
+\echo
+\echo == DR-4 classification of every live sale receivable, per company
+WITH r AS (
+  SELECT t.company_id, t.id, t.amount,
+         CASE
+           WHEN s.id IS NULL OR s.status = 'canceled' THEN 'c'
+           WHEN EXISTS (SELECT 1 FROM :whole w WHERE w.sale_id = s.id AND w.company_id = t.company_id) THEN 'a'
+           WHEN s.price_per_sack IS NOT NULL
+             OR EXISTS (SELECT 1 FROM finance.sale_items i WHERE i.sale_id = s.id AND i.board_price_id IS NOT NULL)
+             OR EXISTS (SELECT 1 FROM :active a WHERE a.sale_id = s.id) THEN 'b'
+           ELSE 'c'
+         END AS class
+    FROM :titled t
+    LEFT JOIN finance.sales s ON s.id = t.origin_id
+   WHERE t.origin = 'sale' AND t.deleted_at IS NULL
+)
+SELECT company_id,
+       count(*) FILTER (WHERE class = 'a') AS a_whole, COALESCE(sum(amount) FILTER (WHERE class = 'a'), 0) AS a_amount,
+       count(*) FILTER (WHERE class = 'b') AS b_remainder, COALESCE(sum(amount) FILTER (WHERE class = 'b'), 0) AS b_amount,
+       count(*) FILTER (WHERE class = 'c') AS c_neither, COALESCE(sum(amount) FILTER (WHERE class = 'c'), 0) AS c_amount,
+       count(*) AS all_live, sum(amount) AS all_amount,
+       count(*) FILTER (WHERE class IN ('a', 'b', 'c')) = count(*)
+         AND COALESCE(sum(amount) FILTER (WHERE class IN ('a', 'b', 'c')), 0) = sum(amount) AS matches
+  FROM r
+ GROUP BY company_id
+ ORDER BY 1;
+
+\echo
+\echo == DR-4 (c) live sale receivables of no allocation and no hand price, or of a canceled or missing sale
+SELECT t.company_id, t.origin_id AS sale_id, t.id AS title_id, t.amount, t.settled, s.status AS sale_status
+  FROM :titled t
+  LEFT JOIN finance.sales s ON s.id = t.origin_id
+ WHERE t.origin = 'sale' AND t.deleted_at IS NULL
+   AND (s.id IS NULL OR s.status = 'canceled'
+        OR (NOT EXISTS (SELECT 1 FROM :whole w WHERE w.sale_id = s.id AND w.company_id = t.company_id)
+            AND s.price_per_sack IS NULL
+            AND NOT EXISTS (SELECT 1 FROM finance.sale_items i WHERE i.sale_id = s.id AND i.board_price_id IS NOT NULL)
+            AND NOT EXISTS (SELECT 1 FROM :active a WHERE a.sale_id = s.id)))
+ ORDER BY 1, 2, 3;
+
+\echo
+\echo == DR-5 allocations with live money under both origins (expected none)
+SELECT w.company_id, w.sale_id, w.allocation_id, 'receivable' AS money, NULL::uuid AS brokerage_id
+  FROM :whole w
+ WHERE EXISTS (SELECT 1 FROM finance.titles t WHERE t.origin = 'sale' AND t.origin_id = w.sale_id
+                  AND t.company_id = w.company_id AND t.deleted_at IS NULL)
+   AND EXISTS (SELECT 1 FROM finance.titles t WHERE t.origin = 'sale_allocation' AND t.origin_id = w.allocation_id
+                  AND t.deleted_at IS NULL)
+UNION ALL
+SELECT w.company_id, w.sale_id, w.allocation_id, 'commission', c.brokerage_id
+  FROM :whole w
+  JOIN finance.commissions c ON c.origin = 'sale' AND c.origin_id = w.sale_id AND c.company_id = w.company_id
+                            AND c.status <> 'canceled'
+ WHERE EXISTS (SELECT 1 FROM finance.commissions n WHERE n.origin = 'sale_allocation' AND n.origin_id = w.allocation_id
+                  AND n.brokerage_id = c.brokerage_id AND n.status <> 'canceled')
+ ORDER BY 1, 2, 4;
+
+\echo
+\echo == DR-6 allocations with more than one live receivable or live commission per brokerage, through the resolver (expected none)
+WITH money_titles AS (
+  SELECT a.company_id, a.sale_id, a.allocation_id, t.id
+    FROM :active a
+    JOIN finance.titles t ON t.origin = 'sale_allocation' AND t.origin_id = a.allocation_id AND t.deleted_at IS NULL
+  UNION ALL
+  SELECT w.company_id, w.sale_id, w.allocation_id, t.id
+    FROM :whole w
+    JOIN finance.titles t ON t.origin = 'sale' AND t.origin_id = w.sale_id AND t.company_id = w.company_id
+                         AND t.deleted_at IS NULL
+), money_commissions AS (
+  SELECT a.company_id, a.sale_id, a.allocation_id, c.brokerage_id, c.id
+    FROM :active a
+    JOIN finance.commissions c ON c.origin = 'sale_allocation' AND c.origin_id = a.allocation_id AND c.status <> 'canceled'
+  UNION ALL
+  SELECT w.company_id, w.sale_id, w.allocation_id, c.brokerage_id, c.id
+    FROM :whole w
+    JOIN finance.commissions c ON c.origin = 'sale' AND c.origin_id = w.sale_id AND c.company_id = w.company_id
+                              AND c.status <> 'canceled'
+)
+SELECT company_id, sale_id, allocation_id, 'receivables' AS money, NULL::uuid AS brokerage_id, count(*) AS live
+  FROM money_titles GROUP BY 1, 2, 3 HAVING count(*) > 1
+UNION ALL
+SELECT company_id, sale_id, allocation_id, 'commissions', brokerage_id, count(*)
+  FROM money_commissions GROUP BY 1, 2, 3, 5 HAVING count(*) > 1
+ ORDER BY 1, 2, 4;
+
+\echo
+\echo == DR-7 contracts whose figures through allocations differ from those through sales.contract_id (expected none)
+WITH by_alloc AS (
+  SELECT a.contract_id, a.company_id,
+         sum(i.quantity) AS delivered,
+         COALESCE(sum(i.quantity) FILTER (WHERE i.price_per_sack IS NOT NULL), 0) AS priced,
+         COALESCE(sum(i.value), 0) AS priced_value,
+         COALESCE(sum(i.quantity) FILTER (WHERE i.price_per_sack IS NULL), 0) AS unpriced
+    FROM :active a
+    JOIN finance.sales s ON s.id = a.sale_id AND s.status <> 'canceled'
+    JOIN finance.sale_items i ON i.sale_id = s.id AND :item_alloc = a.allocation_id
+   GROUP BY a.contract_id, a.company_id
+), by_sale AS (
+  SELECT s.contract_id, s.company_id,
+         sum(i.quantity) AS delivered,
+         COALESCE(sum(i.quantity) FILTER (WHERE i.price_per_sack IS NOT NULL), 0) AS priced,
+         COALESCE(sum(i.value), 0) AS priced_value,
+         COALESCE(sum(i.quantity) FILTER (WHERE i.price_per_sack IS NULL), 0) AS unpriced
+    FROM finance.sales s
+    JOIN finance.sale_items i ON i.sale_id = s.id
+   WHERE s.contract_id IS NOT NULL AND s.status <> 'canceled'
+   GROUP BY s.contract_id, s.company_id
+)
+SELECT COALESCE(x.company_id, y.company_id) AS company_id, COALESCE(x.contract_id, y.contract_id) AS contract_id,
+       x.delivered AS delivered_alloc, y.delivered AS delivered_sale,
+       x.priced AS priced_alloc, y.priced AS priced_sale,
+       x.priced_value AS value_alloc, y.priced_value AS value_sale,
+       x.unpriced AS unpriced_alloc, y.unpriced AS unpriced_sale
+  FROM by_alloc x
+  FULL JOIN by_sale y ON y.contract_id = x.contract_id AND y.company_id = x.company_id
+ WHERE (x.delivered, x.priced, x.priced_value, x.unpriced) IS DISTINCT FROM (y.delivered, y.priced, y.priced_value, y.unpriced)
+ ORDER BY 1, 2;
+
+\echo
+\echo == DR-8 fixed contracts: receivables through the resolver vs value of their allocations (count, then the differing ones)
+WITH alloc_value AS (
+  SELECT a.company_id, a.contract_id, a.allocation_id, a.sale_id,
+         (SELECT COALESCE(sum(i.value), 0) FROM finance.sale_items i
+           WHERE i.sale_id = a.sale_id AND :item_alloc = a.allocation_id) AS value
+    FROM :active a
+    JOIN finance.sales s ON s.id = a.sale_id AND s.status <> 'canceled'
+    JOIN finance.contracts c ON c.id = a.contract_id AND c.pricing = 'fixed'
+), alloc_money AS (
+  SELECT v.company_id, v.contract_id, v.allocation_id, v.sale_id, v.value,
+         COALESCE((SELECT sum(t.amount) FROM :titled t
+                    WHERE t.deleted_at IS NULL
+                      AND ((t.origin = 'sale_allocation' AND t.origin_id = v.allocation_id)
+                        OR (t.origin = 'sale' AND t.origin_id = v.sale_id AND t.company_id = v.company_id
+                            AND EXISTS (SELECT 1 FROM :whole w WHERE w.allocation_id = v.allocation_id)))), 0) AS receivable
+    FROM alloc_value v
+), per_contract AS (
+  SELECT company_id, contract_id, sum(value) AS allocations_value, sum(receivable) AS receivables
+    FROM alloc_money GROUP BY company_id, contract_id
+)
+SELECT company_id, count(*) AS fixed_contracts, count(*) FILTER (WHERE allocations_value <> receivables) AS differing
+  FROM per_contract GROUP BY company_id ORDER BY 1;
+
+WITH alloc_value AS (
+  SELECT a.company_id, a.contract_id, a.allocation_id, a.sale_id,
+         (SELECT COALESCE(sum(i.value), 0) FROM finance.sale_items i
+           WHERE i.sale_id = a.sale_id AND :item_alloc = a.allocation_id) AS value
+    FROM :active a
+    JOIN finance.sales s ON s.id = a.sale_id AND s.status <> 'canceled'
+    JOIN finance.contracts c ON c.id = a.contract_id AND c.pricing = 'fixed'
+), alloc_money AS (
+  SELECT v.company_id, v.contract_id, v.value,
+         COALESCE((SELECT sum(t.amount) FROM :titled t
+                    WHERE t.deleted_at IS NULL
+                      AND ((t.origin = 'sale_allocation' AND t.origin_id = v.allocation_id)
+                        OR (t.origin = 'sale' AND t.origin_id = v.sale_id AND t.company_id = v.company_id
+                            AND EXISTS (SELECT 1 FROM :whole w WHERE w.allocation_id = v.allocation_id)))), 0) AS receivable
+    FROM alloc_value v
+)
+SELECT company_id, contract_id, sum(value) AS allocations_value, sum(receivable) AS receivables,
+       sum(receivable) - sum(value) AS difference
+  FROM alloc_money
+ GROUP BY company_id, contract_id
+HAVING sum(value) <> sum(receivable)
+ ORDER BY 1, 2;
+
+\echo
+\echo == DR-9 company totals that must not change with the release
+WITH companies AS (
+  SELECT company_id FROM finance.titles UNION SELECT company_id FROM finance.commissions
+), grain AS (
+  SELECT t.company_id, sum(t.amount - t.settled) AS open, sum(t.settled) AS settled, count(*) AS receivables
+    FROM :titled t
+    JOIN finance.categories g ON g.id = t.category_id AND g.system_key = 'grain_sale'
+   WHERE t.kind = 'receivable' AND t.deleted_at IS NULL
+   GROUP BY t.company_id
+), comm AS (
+  SELECT company_id, COALESCE(sum(value), 0) AS live_value, count(*) AS live
+    FROM finance.commissions WHERE status <> 'canceled' GROUP BY company_id
+), missing AS (
+  SELECT company_id, count(*) AS titles FROM finance.titles_missing_invoice GROUP BY company_id
 )
 SELECT k.company_id,
-       COALESCE(al.n, 0) AS target_allocations,
-       COALESCE(at.n, 0) AS receivables_after,
-       COALESCE(at.amount, 0) AS amount_after,
-       COALESCE(at.settled, 0) AS settled_after,
-       COALESCE(ac.n, 0) AS commissions_after,
-       COALESCE(ac.value, 0) AS commission_value_after,
-       COALESCE(ac.paid, 0) AS commission_paid_after,
-       COALESCE(at.n, 0) = COALESCE(bt.n, 0)
-         AND COALESCE(at.amount, 0) = COALESCE(bt.amount, 0)
-         AND COALESCE(at.settled, 0) = COALESCE(bt.settled, 0)
-         AND COALESCE(ac.n, 0) = COALESCE(bc.n, 0)
-         AND COALESCE(ac.value, 0) = COALESCE(bc.value, 0)
-         AND COALESCE(ac.paid, 0) = COALESCE(bc.paid, 0)
-         AND COALESCE(at.allocations_extra_titles, 0) = 0
-         AND COALESCE(ac.allocations_extra_live_commissions, 0) = 0 AS matches,
-       COALESCE(at.n, 0) - COALESCE(bt.n, 0) AS diff_receivables,
-       COALESCE(at.amount, 0) - COALESCE(bt.amount, 0) AS diff_amount,
-       COALESCE(at.settled, 0) - COALESCE(bt.settled, 0) AS diff_settled,
-       COALESCE(ac.n, 0) - COALESCE(bc.n, 0) AS diff_commissions,
-       COALESCE(ac.value, 0) - COALESCE(bc.value, 0) AS diff_commission_value,
-       COALESCE(ac.paid, 0) - COALESCE(bc.paid, 0) AS diff_commission_paid,
-       COALESCE(at.allocations_extra_titles, 0) AS allocations_extra_titles,
-       COALESCE(ac.allocations_extra_live_commissions, 0) AS allocations_extra_live_commissions
+       COALESCE(g.receivables, 0) AS grain_sale_receivables, COALESCE(g.open, 0) AS grain_sale_open,
+       COALESCE(g.settled, 0) AS grain_sale_settled,
+       COALESCE(c.live, 0) AS live_commissions, COALESCE(c.live_value, 0) AS live_commission_value,
+       COALESCE(m.titles, 0) AS titles_missing_invoice
   FROM companies k
-  LEFT JOIN allocations al ON al.company_id = k.company_id
-  LEFT JOIN before_titles bt ON bt.company_id = k.company_id
-  LEFT JOIN after_titles at ON at.company_id = k.company_id
-  LEFT JOIN before_commissions bc ON bc.company_id = k.company_id
-  LEFT JOIN after_commissions ac ON ac.company_id = k.company_id
- ORDER BY k.company_id;
+  LEFT JOIN grain g ON g.company_id = k.company_id
+  LEFT JOIN comm c ON c.company_id = k.company_id
+  LEFT JOIN missing m ON m.company_id = k.company_id
+ ORDER BY 1;
 
 \echo
-\echo == (e) sales that do not fit the per-allocation format
-WITH active AS :alloc_active,
-sale AS (
-  SELECT s.id, s.company_id, s.quantity, s.status, s.contract_id,
-         c.company_id AS contract_company_id, c.kind AS contract_kind, c.pricing,
-         c.price_per_sack AS contract_price
+\echo == DR-10 sales that do not fit, by reason
+WITH sale AS (
+  SELECT s.id, s.company_id, s.quantity, s.status, s.contract_id, s.price_per_sack,
+         c.company_id AS contract_company_id, c.kind AS contract_kind, c.pricing
     FROM finance.sales s
     LEFT JOIN finance.contracts c ON c.id = s.contract_id
-   WHERE s.contract_id IS NOT NULL
-      OR EXISTS (SELECT 1 FROM active a WHERE a.sale_id = s.id)
-),
-target AS (
-  SELECT a.allocation_id, a.sale_id
-    FROM active a
-    JOIN finance.sales s ON s.id = a.sale_id AND s.contract_id = a.contract_id
-),
-items AS (
-  SELECT i.sale_id,
-         sum(i.quantity) AS quantity,
-         COALESCE(sum(i.value), 0) AS value,
-         count(*) FILTER (WHERE i.price_per_sack IS NULL) AS unpriced,
-         count(DISTINCT :item_alloc) AS allocations,
-         count(*) FILTER (WHERE :item_alloc IS NULL) AS without_allocation,
-         count(*) AS lines
-    FROM finance.sale_items i
-   GROUP BY i.sale_id
-),
-receivable AS (
-  SELECT t.origin_id AS sale_id, t.id, t.kind, t.company_id, t.deleted_at,
-         (SELECT COALESCE(sum(i.amount), 0) FROM finance.installments i WHERE i.title_id = t.id) AS amount,
-         (SELECT COALESCE(sum(i.settled), 0) FROM finance.installments i WHERE i.title_id = t.id) AS settled
-    FROM finance.titles t
-   WHERE t.origin = 'sale'
-),
-counted AS (
-  SELECT k.id, k.brokerage_id, k.value,
-         COALESCE(sum(k.value) OVER (PARTITION BY k.brokerage_id ORDER BY k.earned_on, k.created_at, k.id
-                                     ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS before
-    FROM finance.commissions k
-   WHERE k.status IN ('earned', 'reverted')
-), paid AS (
-  SELECT t.origin_id AS brokerage_id, t.company_id, sum(i.settled) AS settled
-    FROM finance.titles t JOIN finance.installments i ON i.title_id = t.id
-   WHERE t.origin = 'brokerage' AND t.deleted_at IS NULL
-   GROUP BY t.origin_id, t.company_id
-), shares AS (
-  SELECT k.id, LEAST(k.value, GREATEST(COALESCE(p.settled, 0) - k.before, 0)) AS share
-    FROM counted k
-    JOIN finance.brokerages b ON b.id = k.brokerage_id
-    LEFT JOIN paid p ON p.brokerage_id = k.brokerage_id AND p.company_id = b.company_id
-),
-commission AS (
-  SELECT c.origin_id AS sale_id, c.id, c.company_id, c.status, c.value, b.contract_id,
-         COALESCE(sh.share, 0) AS share
+   WHERE s.contract_id IS NOT NULL OR EXISTS (SELECT 1 FROM :active a WHERE a.sale_id = s.id)
+), receivable AS (
+  SELECT t.origin_id AS sale_id, t.company_id, t.amount, t.settled
+    FROM :titled t WHERE t.origin = 'sale' AND t.deleted_at IS NULL
+), commission AS (
+  SELECT c.origin_id AS sale_id, c.company_id, c.status, c.value, b.contract_id, COALESCE(sh.share, 0) AS share
     FROM finance.commissions c
     JOIN finance.brokerages b ON b.id = c.brokerage_id
-    LEFT JOIN shares sh ON sh.id = c.id
+    LEFT JOIN :shares sh ON sh.id = c.id
    WHERE c.origin = 'sale'
-),
-findings AS (
-  SELECT s.company_id, s.id AS sale_id, 'sale_contract_other_company' AS reason, NULL::bigint AS expected, NULL::bigint AS found
-    FROM sale s WHERE s.contract_company_id <> s.company_id
+), alloc_value AS (
+  SELECT a.company_id, a.allocation_id, a.sale_id,
+         (SELECT COALESCE(sum(i.value), 0) FROM finance.sale_items i
+           WHERE i.sale_id = a.sale_id AND :item_alloc = a.allocation_id) AS value,
+         COALESCE((SELECT sum(t.amount) FROM :titled t
+                    WHERE t.deleted_at IS NULL
+                      AND ((t.origin = 'sale_allocation' AND t.origin_id = a.allocation_id)
+                        OR (t.origin = 'sale' AND t.origin_id = a.sale_id AND t.company_id = a.company_id
+                            AND EXISTS (SELECT 1 FROM :whole w WHERE w.allocation_id = a.allocation_id)))), 0) AS receivable
+    FROM :active a
+    JOIN finance.sales s ON s.id = a.sale_id AND s.status <> 'canceled'
+    JOIN finance.contracts c ON c.id = a.contract_id AND c.pricing = 'fixed'
+), findings AS (
+  SELECT s.company_id, s.id AS sale_id, 'DR-1a' AS dr, 'allocations_not_one_whole_of_contract' AS reason,
+         1::bigint AS expected, count(a.allocation_id) AS found
+    FROM sale s LEFT JOIN :active a ON a.sale_id = s.id
+   WHERE s.contract_id IS NOT NULL
+   GROUP BY s.company_id, s.id, s.contract_id, s.quantity
+  HAVING count(a.allocation_id) > 0
+     AND (count(a.allocation_id) <> 1 OR bool_or(a.contract_id <> s.contract_id) OR max(a.quantity) <> s.quantity)
   UNION ALL
-  SELECT s.company_id, s.id, 'sale_contract_not_sale_kind', NULL, NULL
-    FROM sale s WHERE s.contract_kind <> 'sale'
-  UNION ALL
-  SELECT s.company_id, s.id, 'multiple_active_allocations', 1, count(*)
-    FROM sale s JOIN active a ON a.sale_id = s.id
-   GROUP BY s.company_id, s.id HAVING count(*) > 1
-  UNION ALL
-  SELECT s.company_id, s.id, 'allocation_not_whole', s.quantity, max(a.quantity)
-    FROM sale s JOIN active a ON a.sale_id = s.id
-   GROUP BY s.company_id, s.id, s.quantity HAVING count(*) = 1 AND max(a.quantity) <> s.quantity
-  UNION ALL
-  SELECT s.company_id, s.id, 'allocation_contract_differs', NULL, NULL
-    FROM sale s WHERE EXISTS (SELECT 1 FROM active a WHERE a.sale_id = s.id AND a.contract_id IS DISTINCT FROM s.contract_id)
-  UNION ALL
-  SELECT s.company_id, s.id, 'contract_without_allocation', NULL, NULL
-    FROM sale s
-   WHERE :'has_allocations'::boolean AND s.contract_id IS NOT NULL
-     AND NOT EXISTS (SELECT 1 FROM active a WHERE a.sale_id = s.id AND a.contract_id = s.contract_id)
-  UNION ALL
-  SELECT s.company_id, s.id, 'items_without_allocation', 0, i.without_allocation
-    FROM sale s JOIN items i ON i.sale_id = s.id
-   WHERE :'has_allocations'::boolean AND s.contract_id IS NOT NULL AND i.without_allocation > 0
-  UNION ALL
-  SELECT s.company_id, s.id, 'items_mixed_allocations', 1, i.allocations + CASE WHEN i.without_allocation > 0 THEN 1 ELSE 0 END
-    FROM sale s JOIN items i ON i.sale_id = s.id
-   WHERE i.allocations > 1 OR (i.allocations = 1 AND i.without_allocation > 0)
-  UNION ALL
-  SELECT s.company_id, s.id, 'items_allocation_not_target', NULL, count(*)
-    FROM sale s JOIN finance.sale_items i ON i.sale_id = s.id
-   WHERE :item_alloc IS NOT NULL
-     AND NOT EXISTS (SELECT 1 FROM target g WHERE g.sale_id = s.id AND g.allocation_id = :item_alloc)
+  SELECT s.company_id, s.id, 'DR-1a', 'allocation_of_other_contract', NULL, count(*)
+    FROM sale s JOIN :active a ON a.sale_id = s.id
+   WHERE a.contract_id IS DISTINCT FROM s.contract_id
    GROUP BY s.company_id, s.id
   UNION ALL
-  SELECT s.company_id, s.id, 'items_quantity_differs', s.quantity, i.quantity
-    FROM sale s JOIN items i ON i.sale_id = s.id WHERE i.quantity <> s.quantity
+  SELECT s.company_id, s.id, 'DR-1b', 'contract_without_allocation', 1, 0
+    FROM sale s
+   WHERE s.contract_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM :active a WHERE a.sale_id = s.id)
   UNION ALL
-  SELECT s.company_id, s.id, 'items_unpriced_in_priced_sale', 0, i.unpriced
-    FROM sale s JOIN items i ON i.sale_id = s.id WHERE s.status = 'priced' AND i.unpriced > 0
+  SELECT w.company_id, w.sale_id, 'DR-1c', 'items_without_allocation', 0, sum(i.quantity)
+    FROM :whole w JOIN finance.sale_items i ON i.sale_id = w.sale_id
+   WHERE :item_alloc IS NULL
+   GROUP BY w.company_id, w.sale_id
   UNION ALL
-  SELECT s.company_id, s.id, 'items_price_differs_from_contract', s.contract_price, max(i.price_per_sack)
+  SELECT w.company_id, w.sale_id, 'DR-1d', 'offset_without_allocation', 0, sum(o.amount)
+    FROM :whole w
+    JOIN finance.offsets o ON o.sale_id = w.sale_id AND o.contract_id = w.contract_id AND o.company_id = w.company_id
+   WHERE :offset_alloc IS NULL
+   GROUP BY w.company_id, w.sale_id
+  UNION ALL
+  SELECT t.company_id, t.origin_id, 'DR-4c', 'receivable_neither', NULL, t.amount
+    FROM :titled t
+    LEFT JOIN finance.sales s ON s.id = t.origin_id
+   WHERE t.origin = 'sale' AND t.deleted_at IS NULL
+     AND (s.id IS NULL OR s.status = 'canceled'
+          OR (NOT EXISTS (SELECT 1 FROM :whole w WHERE w.sale_id = s.id AND w.company_id = t.company_id)
+              AND s.price_per_sack IS NULL
+              AND NOT EXISTS (SELECT 1 FROM finance.sale_items i WHERE i.sale_id = s.id AND i.board_price_id IS NOT NULL)
+              AND NOT EXISTS (SELECT 1 FROM :active a WHERE a.sale_id = s.id)))
+  UNION ALL
+  SELECT w.company_id, w.sale_id, 'DR-5', 'money_under_both_origins', 0, 1
+    FROM :whole w
+   WHERE (EXISTS (SELECT 1 FROM finance.titles t WHERE t.origin = 'sale' AND t.origin_id = w.sale_id
+                    AND t.company_id = w.company_id AND t.deleted_at IS NULL)
+          AND EXISTS (SELECT 1 FROM finance.titles t WHERE t.origin = 'sale_allocation'
+                        AND t.origin_id = w.allocation_id AND t.deleted_at IS NULL))
+      OR EXISTS (SELECT 1 FROM finance.commissions c JOIN finance.commissions n
+                   ON n.origin = 'sale_allocation' AND n.origin_id = w.allocation_id
+                  AND n.brokerage_id = c.brokerage_id AND n.status <> 'canceled'
+                  WHERE c.origin = 'sale' AND c.origin_id = w.sale_id AND c.company_id = w.company_id
+                    AND c.status <> 'canceled')
+  UNION ALL
+  SELECT a.company_id, a.sale_id, 'DR-6', 'more_than_one_live_receivable', 1,
+         (SELECT count(*) FROM finance.titles t WHERE t.deleted_at IS NULL
+            AND ((t.origin = 'sale_allocation' AND t.origin_id = a.allocation_id)
+              OR (t.origin = 'sale' AND t.origin_id = a.sale_id AND t.company_id = a.company_id
+                  AND EXISTS (SELECT 1 FROM :whole w WHERE w.allocation_id = a.allocation_id))))
+    FROM :active a
+   WHERE (SELECT count(*) FROM finance.titles t WHERE t.deleted_at IS NULL
+            AND ((t.origin = 'sale_allocation' AND t.origin_id = a.allocation_id)
+              OR (t.origin = 'sale' AND t.origin_id = a.sale_id AND t.company_id = a.company_id
+                  AND EXISTS (SELECT 1 FROM :whole w WHERE w.allocation_id = a.allocation_id)))) > 1
+  UNION ALL
+  SELECT a.company_id, a.sale_id, 'DR-6', 'more_than_one_live_commission', 1, count(*)
+    FROM :active a
+    JOIN finance.commissions c ON c.status <> 'canceled'
+     AND ((c.origin = 'sale_allocation' AND c.origin_id = a.allocation_id)
+       OR (c.origin = 'sale' AND c.origin_id = a.sale_id AND c.company_id = a.company_id
+           AND EXISTS (SELECT 1 FROM :whole w WHERE w.allocation_id = a.allocation_id)))
+   GROUP BY a.company_id, a.sale_id, a.allocation_id, c.brokerage_id
+  HAVING count(*) > 1
+  UNION ALL
+  SELECT v.company_id, v.sale_id, 'DR-8', 'receivable_differs_from_allocation_value', v.value, v.receivable
+    FROM alloc_value v
+   WHERE v.value <> v.receivable
+  UNION ALL
+  SELECT s.company_id, s.id, 'info', 'sale_contract_other_company', NULL, NULL
+    FROM sale s WHERE s.contract_company_id <> s.company_id
+  UNION ALL
+  SELECT s.company_id, s.id, 'info', 'sale_contract_not_sale_kind', NULL, NULL
+    FROM sale s WHERE s.contract_kind <> 'sale'
+  UNION ALL
+  SELECT s.company_id, s.id, 'info', 'items_quantity_differs', s.quantity, sum(i.quantity)
     FROM sale s JOIN finance.sale_items i ON i.sale_id = s.id
-   WHERE s.pricing = 'fixed' AND i.price_per_sack IS NOT NULL AND i.price_per_sack <> s.contract_price
-   GROUP BY s.company_id, s.id, s.contract_price
+   GROUP BY s.company_id, s.id, s.quantity HAVING sum(i.quantity) <> s.quantity
   UNION ALL
-  SELECT s.company_id, s.id, 'receivable_amount_differs', COALESCE(i.value, 0), r.amount
-    FROM sale s JOIN receivable r ON r.sale_id = s.id AND r.deleted_at IS NULL
-    LEFT JOIN items i ON i.sale_id = s.id
-   WHERE r.amount <> COALESCE(i.value, 0)
+  SELECT s.company_id, s.id, 'info', 'receivable_partially_settled', r.amount, r.settled
+    FROM sale s JOIN receivable r ON r.sale_id = s.id WHERE r.settled > 0 AND r.settled < r.amount
   UNION ALL
-  SELECT s.company_id, s.id, 'receivable_partially_settled', r.amount, r.settled
-    FROM sale s JOIN receivable r ON r.sale_id = s.id AND r.deleted_at IS NULL
-   WHERE r.settled > 0 AND r.settled < r.amount
+  SELECT s.company_id, s.id, 'info', 'receivable_fully_settled', r.amount, r.settled
+    FROM sale s JOIN receivable r ON r.sale_id = s.id WHERE r.settled > 0 AND r.settled = r.amount
   UNION ALL
-  SELECT s.company_id, s.id, 'receivable_fully_settled', r.amount, r.settled
-    FROM sale s JOIN receivable r ON r.sale_id = s.id AND r.deleted_at IS NULL
-   WHERE r.settled > 0 AND r.settled = r.amount
+  SELECT s.company_id, s.id, 'info', 'priced_sale_without_receivable',
+         (SELECT COALESCE(sum(i.value), 0) FROM finance.sale_items i WHERE i.sale_id = s.id), 0
+    FROM sale s
+   WHERE s.status = 'priced' AND s.pricing = 'fixed'
+     AND (SELECT COALESCE(sum(i.value), 0) FROM finance.sale_items i WHERE i.sale_id = s.id) > 0
+     AND NOT EXISTS (SELECT 1 FROM receivable r WHERE r.sale_id = s.id)
+     AND NOT EXISTS (SELECT 1 FROM finance.titles t WHERE t.origin = 'sale_allocation' AND t.deleted_at IS NULL
+                       AND t.origin_id IN (SELECT a.allocation_id FROM :active a WHERE a.sale_id = s.id))
   UNION ALL
-  SELECT s.company_id, s.id, 'receivable_not_receivable_kind', NULL, NULL
-    FROM sale s JOIN receivable r ON r.sale_id = s.id AND r.deleted_at IS NULL
-   WHERE r.kind <> 'receivable'
+  SELECT s.company_id, s.id, 'info', 'canceled_sale_with_live_receivable', 0, r.amount
+    FROM sale s JOIN receivable r ON r.sale_id = s.id WHERE s.status = 'canceled'
   UNION ALL
-  SELECT s.company_id, s.id, 'receivable_company_differs', NULL, NULL
-    FROM sale s JOIN receivable r ON r.sale_id = s.id AND r.deleted_at IS NULL
-   WHERE r.company_id <> s.company_id
-  UNION ALL
-  SELECT s.company_id, s.id, 'receivable_on_to_be_fixed_contract', NULL, r.amount
-    FROM sale s JOIN receivable r ON r.sale_id = s.id AND r.deleted_at IS NULL
-   WHERE s.pricing = 'to_be_fixed'
-  UNION ALL
-  SELECT s.company_id, s.id, 'receivable_on_pending_sale', NULL, r.amount
-    FROM sale s JOIN receivable r ON r.sale_id = s.id AND r.deleted_at IS NULL
-   WHERE s.status = 'pending'
-  UNION ALL
-  SELECT s.company_id, s.id, 'priced_sale_without_receivable', COALESCE(i.value, 0), 0
-    FROM sale s LEFT JOIN items i ON i.sale_id = s.id
-   WHERE s.status = 'priced' AND s.pricing = 'fixed' AND COALESCE(i.value, 0) > 0
-     AND NOT EXISTS (SELECT 1 FROM receivable r WHERE r.sale_id = s.id AND r.deleted_at IS NULL)
-  UNION ALL
-  SELECT s.company_id, s.id, 'canceled_sale_with_live_receivable', 0, r.amount
-    FROM sale s JOIN receivable r ON r.sale_id = s.id AND r.deleted_at IS NULL
-   WHERE s.status = 'canceled'
-  UNION ALL
-  SELECT s.company_id, s.id, 'canceled_sale_with_live_commission', 0, count(*)
+  SELECT s.company_id, s.id, 'info', 'canceled_sale_with_live_commission', 0, count(*)
     FROM sale s JOIN commission c ON c.sale_id = s.id
    WHERE s.status = 'canceled' AND c.status IN ('pending', 'earned')
    GROUP BY s.company_id, s.id
   UNION ALL
-  SELECT s.company_id, s.id, 'reverted_sale_with_live_rows', NULL,
-         (SELECT count(*) FROM receivable r WHERE r.sale_id = s.id AND r.deleted_at IS NULL)
-         + (SELECT count(*) FROM commission c WHERE c.sale_id = s.id AND c.status <> 'canceled')
-    FROM sale s
-   WHERE s.status = 'reverted'
-     AND (EXISTS (SELECT 1 FROM receivable r WHERE r.sale_id = s.id AND r.deleted_at IS NULL)
-          OR EXISTS (SELECT 1 FROM commission c WHERE c.sale_id = s.id AND c.status <> 'canceled'))
-  UNION ALL
-  SELECT s.company_id, s.id, 'commission_paid', c.value, c.share
+  SELECT s.company_id, s.id, 'info', 'commission_paid', c.value, c.share
     FROM sale s JOIN commission c ON c.sale_id = s.id AND c.company_id = s.company_id
-                                 AND c.contract_id = s.contract_id
    WHERE c.share > 0
   UNION ALL
-  SELECT s.company_id, s.id, 'commission_company_differs', NULL, NULL
-    FROM sale s JOIN commission c ON c.sale_id = s.id
-   WHERE c.company_id <> s.company_id
-  UNION ALL
-  SELECT s.company_id, s.id, 'live_commission_other_contract', NULL, c.value
+  SELECT s.company_id, s.id, 'info', 'live_commission_other_contract', NULL, c.value
     FROM sale s JOIN commission c ON c.sale_id = s.id AND c.company_id = s.company_id
    WHERE c.contract_id IS DISTINCT FROM s.contract_id AND c.status <> 'canceled'
   UNION ALL
-  SELECT s.company_id, s.id, 'offset_other_contract', NULL, o.amount
+  SELECT s.company_id, s.id, 'info', 'offset_other_contract', NULL, o.amount
     FROM sale s JOIN finance.offsets o ON o.sale_id = s.id
    WHERE o.deleted_at IS NULL AND o.contract_id IS DISTINCT FROM s.contract_id
-  UNION ALL
-  SELECT s.company_id, s.id, 'offset_company_differs', NULL, o.amount
-    FROM sale s JOIN finance.offsets o ON o.sale_id = s.id
-   WHERE o.deleted_at IS NULL AND o.company_id <> s.company_id
 )
-SELECT company_id, sale_id, reason, expected, found
+SELECT company_id, sale_id, dr, reason, expected, found
   FROM findings
- ORDER BY company_id, sale_id, reason;
+ ORDER BY company_id, sale_id, dr, reason;
 
 ROLLBACK;
