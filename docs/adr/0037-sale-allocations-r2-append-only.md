@@ -2,6 +2,7 @@
 
 **Status:** **Accepted (2026-12-12 evening, America/Sao_Paulo)** for option (S) (section 8) and item 9 (section 9) with the user's answers folded in section 10 (`docs/delivery/decisions.md` on `agent/delivery-1210`, "2026-12-12 (evening) — ADR 0037 R2 rev 2 and item 9 answers"); section 11 (settlement reversals) is **proposed**, approved in principle only. R2 still ships only after the user's "pode aplicar" on a named dry run. Software Architect with the Database Architect view. Amends ADR 0037 D3 "R2" steps 1 and 3 (`docs/adr/0037-sale-allocations.md`; text quoted from its latest form on `agent/adr0041` @ `6e7dc169`, lines 225-244; the same text is on `main` at lines 224-243). Steps 2 and 4 are unchanged.
 
+- **Revision 4 (2026-12-12, the PO's F-7 on `agent/po-1212` @ `0a8f2653`):** section 12. It folds F-7 (a) to (e) and reviews AC-33e's texts and permission. Where 9.2, 10.2 and 10.3 differ from 12, section 12 wins: the brokerage payable shrinks in place (AC-33c), and the broker debit exists only once confirmed (AC-33b).
 - **Revision 2 (2026-12-12, the user's answers):** a third option, **(S) satellite link**, is compared with (A) and (B) in section 8 and is now the recommendation (it replaces section 3's). The user decided item 9 (Q-19) rule (a), "a commission follows its part's receivable", and that a retired receivable or commission is **reversed, append-only, never removed**: designed in section 9; Q-R2-3 is answered "no" and revised there. Dry-run script: `origin/agent/prodchecks` @ `f35efe15`, `docs/ops/checks/r2-dry-run.sql`; its added checks are DR-11 to DR-16 (section 8.5).
 
 **Why.** The user did not approve R2 (`docs/delivery/decisions.md` on `agent/delivery-1210`, "2026-12-12 — User answers", R2): money rows are append-only, a correction is a reversal plus new entries and never an `UPDATE` of an existing receivable or commission; R2 ships only with B3, and only after the user's "pode aplicar" on a read-only dry-run report per company whose totals before and after match exactly.
@@ -482,7 +483,7 @@ CREATE UNIQUE INDEX titles_origin_seq_key ON finance.titles (origin, origin_id, 
 |---|---|---|---|
 | 1. M1-schema | ADR 0042 D9's `generalize_offsets` and `validate_offsets` with 10.2's `reversal` branch and the `offsets_reversal_insert_only` trigger; `Offset.purpose` in the domain (barter default); this ADR's offset readers filter `purpose = 'barter'` (ADR 0037 §7.8: R2 relink, barter per allocation, `offset_value`, the lock read) | migration over a database with barter rows (unchanged, CHECKs valid); a non-barter offset on the same sale ignored by the barter readers; a `reversal` row refuses `UPDATE` and `DELETE` | 1 day |
 | 2. Title reversal | 10.5's columns, triggers and indexes (migration 1), then `drop_titles_origin_key` (migration 2); `Title::reverse(reason, date)` producing a `reversal` offset over the open installments and setting the pointer; `by_origin(s)` answers the active title; the "Estornado" status in the title answer | Postgres: two concurrent re-issues of one origin, one 409; a pointer to a non-reversal offset refused at commit; the pointer never changes once set; reversing leaves amount, debtor and origin untouched | 1 day |
-| 3. Commission reversal and broker debit | `finance.commission_reversals` (insert-only), the commission's net and "Estornada"; `Book`: a shrink of the net reverses the payable's open part (`reversal`), and the rest becomes a `broker_debit` receivable (origin widened by content); `Book::json` payable `amount_before`/`amount_after`/`due_on_*` (10.4); the debit's warning field on payables to that broker (no action until M1a) | fully paid commission reversed → debit = paid share; partly paid → payable reversed for the open part plus a debit for the rest; audit JSON before/after on growth and shrink | 1 day |
+| 3. Commission reversal and broker debit (as 12.2, 12.3) | `finance.commission_reversals` (insert-only); the status `reversed` (one-way, trigger-guarded) and `commissions_origin_key` excluding it; the payable shrinks in place, audited (AC-33c); the paid excess becomes a `broker_debit_proposals` row, and `POST /broker-debit-proposals/{id}/confirm` and `/decline` create the `broker_debit` receivable or record the loss; `Book::json` payable `amount_before`/`amount_after`/`due_on_*` (10.4); the debit's warning field on payables to that broker | fully paid commission reversed → proposal = paid share, no title until confirmed; partly paid → payable lowered to what was paid plus a proposal for the rest; confirm and decline once only; audit before/after on growth and shrink | 1 day |
 | 4. B4's removals become reversals | 9.3's table: split/PATCH ending a part, cancel, buyer change (end and recreate the allocation), remainder repriced (`origin_seq + 1`), fixation release (partial `reversal`, Q-9 (b) floor); ticket reversal per part (9.4 automatic parts: an open receivable reversed with its commission; a settled one kept with its commission; sale `Reverted`); the paid-commission refusal kept (Q-19d) | the user's example (A settled stays with its commission; B reversed with its commission; B's paid commission becomes a debit); every row of 9.3 with an open and a settled receivable; nothing removed (`deleted_at` never set by these paths) | 1 day |
 | 5. (S) links and the read path | 8.1's table, trigger, insert migration with its `DO` checks, the view `finance.sale_allocation_money`; `allocation_money(X)` in Rust; 2.1's rows 5 to 9 through it (fixation pricing, retune, uncovered deliveries, sale and contract screens); the export file; the purge order | each of rows 5-9 with a legacy `sale` receivable and commission seeded and linked; the link migration over a seeded legacy database (counts and sums equal DR-11) | 1.5 days |
 | 6. Guard and docs | the guard migration of section 5 (DR-1 and DR-5 raise); module docs: "Removed" → "Estornado" in `purchases-sales-withdrawals.md`, `brokerage.md` (Undoing a delivery, the payable, broker debit), `stock-and-pricing.md` step 5, `titles-and-settlements.md` (the `reversal` purpose, `broker_debit` origin, the active-title rule); OpenAPI | `cargo test -p finance` filters of steps 1-5 again on the final branch | ½ day |
@@ -504,3 +505,81 @@ A's commission is reversed when the buyer credit or refund payable is created. W
 ### ADR 0042 M1a / M1b
 
 Built later on top of step 1 (encontro, waivers, reports). M1a also enables the broker-debit proposal of 10.3 and slice W's encontros.
+
+## 12. Revision 4: the PO's F-7 (spec `sale-allocations.md` on `agent/po-1212` @ `0a8f2653`)
+
+### 12.1 F-7 (a): "remove" becomes "Estornado"
+
+Each text below is owned by someone else; the replacements are given here so each owner can apply them in the same release as B4-item9.
+
+| Where | Today | Becomes | Owner |
+|---|---|---|---|
+| Spec AC-29 (unchanged part's change, an ended part) | its unsettled titles are removed | its unsettled receivable is **"Estornado"** (a no-bank `reversal` of its open amount, §10.2) and its commission gets a reversal entry (§12.2); the title stays, visible, with the reason | PO |
+| Spec AC-33 (ticket reversal) | unsettled titles removed, settled ones stay | per part (AC-33a): an open receivable is "Estornado" with its commission; a settled one stays with its commission and the sale is `Reverted` | PO |
+| ADR 0037 D7.f ("titles of ended allocations removed", "their unsettled titles removed") and the last bullet ("unsettled titles removed") | removed | "reversed (`reversal`, this amendment §10.2), never removed" | Architect, in `0037-sale-allocations.md` after `agent/adr0041` merges (§7 follow-ups) |
+| `backend/crates/finance/docs/stock-and-pricing.md` step 5 | "cancels it and removes its title" | "cancels it and reverses its open title (`reversal`, 'Estornado'); a settled title stays and the operation becomes `Reverted`". Purchases and withdrawals keep today's rule until the user extends the append-only rule to them: **question for the user** (a purchase payable or a withdrawal fee is also money) | B4-item9 step 6 (docs) |
+| `brokerage.md` "Undoing a delivery" | `Canceled`, or `Reverted` when paid | 12.2 and 12.3 | B4-item9 step 6 |
+
+### 12.2 F-7 (d): the commission's status after its reversal entry
+
+- **A new stored value, `reversed`** ("Estornada"), widening `commissions_status_check` by content. It is set **once**, in the same transaction as the `finance.commission_reversals` row that brings the commission's net to 0. In every case of 9.3 and 9.4 the whole commission is reversed: a part either loses its receivable or keeps it.
+- **One-way, trigger-guarded.** `commissions_reversed_one_way` (`BEFORE UPDATE`) refuses any change of a `reversed` row, and any move to `reversed` without a reversal row of the same commission. The value, quantity, gross and origin are never touched. This is the same "write-once marker pointing at an append-only fact" as the title's pointer (§10.5).
+- **Uniqueness:** `commissions_origin_key` (unique `(origin, origin_id)` among not `canceled`) is replaced by one that also excludes `reversed`, in the same pattern and order as §10.5 (new index first, old dropped in a later migration). This is F-7 (c)'s rule applied to commissions, under the Q-19e approval.
+- **The other statuses:**
+  - `canceled` stays only for a `Pending` commission with no value (ended before pricing, nothing owed). Its status change is not a money change.
+  - `reverted` is no longer written. Existing `reverted` rows keep their meaning (rules change forward; DR-16 counts them for the user).
+  - `pending` and `earned` are unchanged.
+- **Who reads it:**
+  - the payable sums `earned` (as today);
+  - the commission list shows "Estornada" with the reversal's reason and date;
+  - the export `comissoes.csv` adds, appended, `estornada_em` and `motivo_estorno`.
+
+### 12.3 F-7 (b): the brokerage payable and the broker debit (supersedes 9.2's payable rule and 10.3's creation)
+
+- **The payable** may be updated in place, audited (AC-33c, §10.4): when a commission is reversed, its payable's installment drops by the commission's value, never below what is settled on it.
+- **The broker debit is proposed, and exists only once confirmed (AC-33b).**
+  - **Proposal.** The part of the reversed commission that was already paid (the payable would go below its settled amount) is not lost and not silent. It becomes a row of `finance.broker_debit_proposals`, insert-only: `id`, `company_id`, `broker_id`, `brokerage_id`, `commission_id`, `commission_reversal_id`, `amount`, `created_at`. It shows on the commission, the contract and the broker's payables: "Comissão já paga ao corretor: R$ X. Lançar débito do corretor?"
+  - **Answer, recorded in a second insert-only table, `finance.broker_debit_decisions`** (`proposal_id` unique, `decision` `confirmed`/`declined`, `reason`, `decided_by`, `decided_at`, `title_id`), so the proposal row is never updated:
+    - **confirm** creates the `Receivable` from the broker, origin `broker_debit(proposal id)`, described "Débito do corretor: comissão estornada, contrato {número}, ticket {código}";
+    - **decline** records a written reason and creates nothing: the company accepts the loss, and the decision is in the reports' commission figures as "não cobrado do corretor".
+  - **Consumption at the next payment:** the encontro of §10.3, proposed and confirmed.
+  - Permission: owner, or a member with `commission:update` and `title:create` (it creates a receivable). Audited `finance.broker_debit.confirm` / `.decline`.
+- **What this replaces:** D8's "on a ticket reversal with a settled payable it stays `Reverted`" and `brokerage.md`'s "stays, as `Reverted`, for the user to settle by hand".
+
+### 12.4 F-7 (c): title uniqueness ignores reversed titles
+
+This is §10.5: `titles_origin_active_key` excludes removed **and** reversed titles (`reversed_by_offset_id IS NOT NULL`). AC-33d's wording matches. `titles-and-settlements.md` "Tables" changes in B4-item9 step 6.
+
+### 12.5 F-7 (e): how a buyer credit and a refund are posted (#135, slice W)
+
+Each choice inserts; nothing existing is edited. A's receivable stays settled (its money really came in).
+
+- **"Devolver ao comprador"** (refund):
+  1. A `Payable` to the buyer, origin `sale_refund(allocation id, or sale id for the remainder)` (widening `titles_origin_check` by content), system category "Devolução de venda" (a deduction from sales revenue in the reports, new `SystemCategory::SaleRefund`), amount = the part's settled amount, due today, described "Devolução ao comprador: venda do ticket {código}, contrato {número}".
+  2. A's commission reversed (12.2), with a broker-debit proposal when it was paid (12.3).
+  3. The screen then opens the normal payment dialog on that payable. The cash leaves only when a member with `settlement:create` registers the payment from an account.
+- **"Deixar como crédito do comprador"** (buyer credit): the same payable and the same commission reversal. The payable stays open, with no due date pressure: due = the choice's date, and it is shown as "Crédito do comprador", not overdue.
+  - It is used by an **encontro** (ADR 0042 M1a) against the buyer's next receivable. The settlement screen of any receivable of that buyer proposes it ("O comprador tem crédito de R$ X. Abater?") and the member confirms.
+  - It can also be paid in cash later, which turns it into a refund.
+- **"Relançar a venda"** (the grain really went; the PO's text: "the sale is registered again and the receivable stays with it"):
+  - The reposted ticket gives a new sale. Its part on the **same contract and buyer** takes over A's receivable and commission **without new money rows**: a row in an insert-only `finance.sale_relaunch_links` (`old_allocation_id`, `new_allocation_id`, `company_id`, `created_by`, `created_at`, unique on each id), read by §8's view (`sale_allocation_money` unions it). So the new part shows A's receivable and commission, both kept, and the commission is not reversed (AC-33e reverses it only on the last two choices).
+  - Conditions, refused otherwise with a message:
+    - same contract, buyer and product;
+    - the new part's quantity at least A's (any extra is priced as a normal part of its own);
+    - the new part has no receivable yet;
+    - the old sale is `Reverted` and is not already relaunched.
+  - If the quantity is smaller, the user picks credit or refund instead.
+- **Audit:** `finance.sale.reversed_receipt.resolve` with the choice, the part, the amounts and the titles and commissions created or kept.
+- **Fiscal:** if A had an authorized NF-e, the list shows "Nota autorizada: fale com o contador antes de escolher" and the choice is still allowed. The note's cancellation or devolução is `fiscal`'s, outside #135.
+
+### 12.6 Review of the PO's proposals (AC-33e)
+
+- **List title "Vendas estornadas com recebimento":** good. It says exactly what it lists (reversed, with money received), and it matches the "Estornado" vocabulary.
+- **"Relançar a venda":** keep it, but its confirmation must say that the receivable carries over: "Relançar a venda: o ticket foi pesado de novo e o recebimento de R$ X passa para a nova venda."
+- **"Deixar como crédito do comprador":** good.
+- **"Devolver ao comprador":** good; its confirmation should say "O valor de R$ X fica a pagar ao comprador; registre o pagamento em seguida."
+  - Also proposed: the column "Valor recebido" in the list, and a "Resolvido em" filter.
+- **Permission "owner or `sale:update`":** right for seeing the list and for **relaunching** (no money moves). Not enough for the other two, which create a payable to the buyer and reverse a commission, money going out.
+  - Proposed: **owner, or a member with `sale:update` and `title:create`** for credit and refund. The cash payment still needs `settlement:create`, as any payment.
+  - The broker-debit answer needs `commission:update` and `title:create` (12.3).
+  - **Question for the user through the PO** (permissions are product): accept this split?
