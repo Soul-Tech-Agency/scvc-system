@@ -2,14 +2,16 @@ import type { Page } from "@playwright/test";
 
 import { waitForHydration } from "./hydration";
 
-// Waits, within the test's own budget, until the page's main content has no "Carregando…" status left.
-// The first data of a page comes after the session and company requests, which can take longer than an
-// assertion's 5 s when the machine is busy.
+// Waits, within the test's own budget, until the page's main content has settled: no "Carregando…"
+// status left, or an error state with "Tentar de novo". The first data of a page comes after the session
+// and company requests, which can take longer than an assertion's 5 s when the machine is busy.
 export async function waitForContent(page: Page): Promise<void> {
   await waitForHydration(page);
   await page.waitForFunction(() => {
     const main = document.querySelector("main");
     if (!main) return false;
+    const failed = [...main.querySelectorAll("button")].some((element) => element.textContent?.includes("Tentar de novo"));
+    if (failed) return true;
     return ![...main.querySelectorAll("[role='status']")].some((element) => element.textContent?.includes("Carregando…"));
   });
 }

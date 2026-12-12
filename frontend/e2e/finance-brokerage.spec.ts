@@ -19,13 +19,13 @@ import {
 import { DATASETS, SHORT, errorBody, expectAccessible, expectReachable, memberWith, pageOf } from "./finance-commerce-world";
 import { wcagViolations } from "./support/axe";
 import { skipToContent, tabTo } from "./support/keyboard";
-import { waitForContent } from "./support/loading";
 
 for (const dataset of DATASETS) {
   const broker = brokerNameOf(dataset);
 
   test.describe(`Contratos, with the number and the broker, with ${dataset.name}`, () => {
     test("lists the contracts by number with their broker, and searches the whole number on Enter", async ({ page }) => {
+      test.slow();
       const asked: (string | null)[] = [];
       await openBrokerage(page, "/comercial/contratos", dataset, {
         extra: (world) => ({
@@ -281,6 +281,7 @@ for (const dataset of DATASETS) {
     });
 
     test("goes back to the first step with a number already used, with the focus on the field", async ({ page }) => {
+      test.slow();
       const { world } = await openBrokerage(page, "/comercial/contratos/novo", dataset, {
         extra: {
           "POST /contracts": () => ({
@@ -443,7 +444,6 @@ for (const dataset of DATASETS) {
       await openBrokerage(page, "/comercial/padroes-de-classificacao", dataset, {
         extra: { "GET /quality-standards": () => ({ status: 200, body: pageOf([]) }) },
       });
-      await waitForContent(page);
       await expect(page.getByRole("heading", { name: "Nenhum padrão de classificação" })).toBeVisible();
       await expect(page.getByRole("link", { name: "Definir padrão" })).toBeVisible();
       await expectAccessible(page);

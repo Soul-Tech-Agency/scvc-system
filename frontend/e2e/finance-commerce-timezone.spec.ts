@@ -5,7 +5,6 @@ import { pageOf } from "@/test/factories";
 
 import { nextNumberReads, walkToDelivery } from "./finance-brokerage-world";
 import { SHORT, id, open } from "./finance-commerce-world";
-import { waitForContent } from "./support/loading";
 
 const BRASILIA = "America/Sao_Paulo";
 
@@ -55,10 +54,8 @@ for (const zone of ["Pacific/Kiritimati", "Pacific/Pago_Pago"]) {
     test("starts the forms on the day of Brasília", async ({ page }) => {
       test.slow();
       await open(page, "/comercial/compras/nova", SHORT);
-      await waitForContent(page);
       await expect(page.getByRole("textbox", { name: "Data da compra" })).toHaveValue(brasiliaTodayText());
       const { world } = await open(page, "/comercial/contratos/novo", SHORT, nextNumberReads);
-      await waitForContent(page);
       await walkToDelivery(page, world.harvest.name);
       await expect(page.getByRole("textbox", { name: "De", exact: true })).toHaveValue(brasiliaTodayText());
     });
