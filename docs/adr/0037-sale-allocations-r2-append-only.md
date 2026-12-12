@@ -2,6 +2,8 @@
 
 **Status:** **Proposed (2026-12-12, America/Sao_Paulo)**, waiting for the user. Software Architect with the Database Architect view. Amends ADR 0037 D3 "R2" steps 1 and 3 (`docs/adr/0037-sale-allocations.md`; text quoted from its latest form on `agent/adr0041` @ `6e7dc169`, lines 225-244; the same text is on `main` at lines 224-243). Steps 2 and 4 are unchanged.
 
+- **Revision 2 (2026-12-12, the user's answers):** a third option, **(S) satellite link**, is compared with (A) and (B) in section 8 and is now the recommendation (it replaces section 3's). The user decided item 9 (Q-19) rule (a), "a commission follows its part's receivable", and that a retired receivable or commission is **reversed, append-only, never removed**: designed in section 9; Q-R2-3 is answered "no" and revised there. Dry-run script: `origin/agent/prodchecks` @ `f35efe15`, `docs/ops/checks/r2-dry-run.sql`; its added checks are DR-11 to DR-16 (section 8.5).
+
 **Why.** The user did not approve R2 (`docs/delivery/decisions.md` on `agent/delivery-1210`, "2026-12-12 — User answers", R2): money rows are append-only, a correction is a reversal plus new entries and never an `UPDATE` of an existing receivable or commission; R2 ships only with B3, and only after the user's "pode aplicar" on a read-only dry-run report per company whose totals before and after match exactly.
 
 **Code read:** B3 `agent/b3-finance` @ `0b661315` (migrations `20261211120000`/`120100` offsets FK, `20261211130000`/`130100` origin checks); B4 `agent/b4-finance` @ `c0182b94` (newer than `498eaeb8`); ADR 0041 rev 6 `agent/adr0041` @ `6e7dc169`; the Maestro entry "2026-12-11 night, #121 part 2 B3, reversible"; `backend/docs/production-data.md`; `backend/crates/finance/docs/titles-and-settlements.md` and `purchases-sales-withdrawals.md` (B4 form).
@@ -89,7 +91,7 @@ It can be avoided **in Rust**, but not in SQL as written: `contract_repository.r
 
 Decision proposed: R2 does **not** fill the column. The dry run counts such items (DR-1c). Zero (expected): nothing to do. Not zero: those sales are listed for the user, and either the three SQL readers add `OR (i.allocation_id IS NULL AND a.quantity = s.quantity)` (code only), or the user approves the fill as a derived-data change. Same for 1a, 1b and 1d (allocations and offsets): the migration only **checks** (D3's exact-equality `DO`, which raises), never repairs.
 
-## 3. Recommendation
+## 3. Recommendation (revision 1; superseded by section 8.4)
 
 **Option A with one resolver (2.1) and no data migration.** R2 becomes: the guard migration (section 5) + B3's two migrations (already written) + the resolver code. No receivable, commission, offset or item is changed by the release.
 
@@ -131,7 +133,7 @@ The script never writes; it prints its date, the database name and the migration
 
 - **Q-R2-1:** Option A (nothing existing changes; old sales keep "Venda", new split parts are "Alocação de venda"; the system reads both as the same thing, forever)? **Recommended: yes.** Rejected: B (estorno and relançamento: impossible for settled, offset, invoiced or paid rows, so it ends as A plus noise).
 - **Q-R2-2:** If the dry run finds items, allocations or offsets written during the R1 deploy that do not match (expected none), may they be fixed by code reading (no row change), and only listed for you? **Recommended: yes**; any row change would come back to you with the list.
-- **Q-R2-3 (scope of the rule):** B4's split and cancel retire an **unsettled** receivable of an ended part by marking it removed (`deleted_at`, the row stays, audited) and create the new part's receivable; a commission is canceled and a new one earned. This is the codebase's only "estorno" of an unsettled receivable (decided Q-6, 2026-12-01). Does it satisfy "estorno mais lançamento novo"? **Recommended: yes** (the row is never edited in amount or identity, it is closed and kept, and anything settled is refused).
+- **Q-R2-3 (scope of the rule):** answered by the user on 2026-12-12: **no**, marking a receivable removed (`deleted_at`) is not "estorno + lançamento novo"; a retired receivable or commission is reversed, append-only. Revised as Q-R2-3r in section 9.6.
 
 ## 7. Follow-ups
 
@@ -141,3 +143,191 @@ The script never writes; it prints its date, the database name and the migration
 - The finance docs (`purchases-sales-withdrawals.md`, `titles-and-settlements.md`, `brokerage.md`): "a whole allocation priced before B3 keeps its receivable and commission under origin `sale`, permanently" replaces "R2's re-point is held" once the user answers Q-R2-1 (PO / owner of the module docs).
 - ADR 0037 D3's R2 text and risks R-2, R-3 point here (the architect edits `0037-sale-allocations.md` on the branch that owns it after `agent/adr0041` is merged, to avoid a conflict).
 - Weighing's ops query (row 17) gains `sale_allocation`, independent of this decision.
+
+## 8. Revision 2: option (S), satellite link
+
+### 8.1 What (S) is
+
+Each legacy whole sale gets one active `sale_allocation` equal to the whole sale. A new insert-only table then links each legacy receivable and commission to that allocation. The legacy rows keep `origin = 'sale'`; no money row is touched.
+
+```sql
+CREATE TABLE finance.sale_allocation_legacy_links (
+  id            UUID PRIMARY KEY,
+  company_id    UUID NOT NULL,
+  allocation_id UUID NOT NULL,
+  sale_id       UUID NOT NULL,
+  title_id      UUID,
+  commission_id UUID,
+  created_at    TIMESTAMPTZ NOT NULL,
+  CONSTRAINT sale_allocation_legacy_links_allocation_fkey FOREIGN KEY (allocation_id, sale_id)
+    REFERENCES finance.sale_allocations (id, sale_id),
+  CONSTRAINT sale_allocation_legacy_links_sale_fkey FOREIGN KEY (sale_id, company_id)
+    REFERENCES finance.sales (id, company_id),
+  CONSTRAINT sale_allocation_legacy_links_one_check CHECK ((title_id IS NULL) <> (commission_id IS NULL))
+);
+CREATE UNIQUE INDEX sale_allocation_legacy_links_title_key ON finance.sale_allocation_legacy_links (title_id) WHERE title_id IS NOT NULL;
+CREATE UNIQUE INDEX sale_allocation_legacy_links_commission_key ON finance.sale_allocation_legacy_links (commission_id) WHERE commission_id IS NOT NULL;
+CREATE INDEX sale_allocation_legacy_links_allocation_idx ON finance.sale_allocation_legacy_links (allocation_id);
+```
+
+- **Insert-only by trigger,** like `payroll`'s guard (`production-data.md`): `UPDATE` and `TRUNCATE` are refused always, and `DELETE` is refused except during the company purge (the same `purging_company` pattern, with `finance`'s own setting).
+- `title_id` and `commission_id` are checked by the migration's `DO` block. They are not FKs: `finance.titles` and `finance.commissions` are not keyed by `(id, company_id)` today, so an FK would need a new unique key on them, which is outside this change. The `DO` block checks the same company, the same sale (`t.origin_id = l.sale_id`) and, for a commission, that its brokerage's contract is the allocation's contract.
+- Rows linked:
+  - every **not removed** `sale` receivable of a legacy whole sale (DR-4 class (a));
+  - every `sale` commission of such a sale whose brokerage is of the allocation's contract, **any status**. Canceled and reverted ones are included so the history of the part is complete.
+  - Not linked: removed titles; remainder receivables (DR-4 (b)), which stay `sale` with their B4 meaning; and commissions of a contract the sale left (DR-3 "no"), which stay history.
+- **The one read path:** "the money of allocation X" = the `sale_allocation` rows with `origin_id = X` **union** the rows linked to X. It lives in one view, `finance.sale_allocation_money (company_id, allocation_id, title_id, commission_id)`, and in one Rust function that the use cases call (`allocation_money(X)`, which loads both). `origin = 'sale'` then means only "the remainder's" (or a sale before allocations existed that has no contract), with no state rule.
+
+**What (S) inserts in production.** Production (`ed520ad6`) has no `sale_allocations` yet. B1's migration `20261201100000`, which is in the same release, inserts one whole allocation per sale with `contract_id` (`gen_random_uuid()`, `position 1`, active for every status), and its `DO` block checks counts and sums. That is exactly (S)'s "single-part allocation equal to the whole sale". So in production (S) inserts **no allocation of its own**, only the link rows (one per legacy receivable and per legacy commission). (S)'s migration runs after B1's, B2's and B3's in the same release, and inserts an allocation only for a sale with `contract_id` and no active allocation (DR-1b). That count is 0 by construction in production, because B1 creates them all in the same deploy; it can be non-zero only on a database where an R0 instance wrote after B1. Such a sale is not repaired: the guard of section 5 raises and the deploy stops.
+
+### 8.2 Comparison
+
+| Criterion | (B) reversal + relaunch | (A) dual read forever | (S) satellite link |
+|---|---|---|---|
+| Rows created | Per unsettled legacy receivable: a reversal entry (section 9.1) + a new title + its installments. Per legacy commission: a reversal + a new commission + a reversal or growth on the brokerage payable. Settled, offset, invoiced or paid rows are impossible to do (2.2), so they stay `sale` | 0 | 1 link per legacy receivable + 1 per legacy commission; 0 allocations in production (B1 makes them) |
+| Rows changed | the reversal entries change `installments.settled`, as any settlement does | none | none |
+| Report and export noise | High: every legacy receivable shows "Estornado" plus a copy, with no business event; the revenue reports show a reversal and a relaunch in the release month; `titulos.csv` doubles those rows | None in totals; two labels ("Venda" and "Alocação de venda") for the same thing | None in totals; the export can label a linked row "Alocação de venda" through the view; one more export file (`financeiro/vinculos_legados_alocacoes_das_vendas.csv`, the D0 naming), so the data portability export is complete |
+| Query complexity | the (A) code still needed for the rows B cannot touch, plus the relaunch | a resolver that needs sale state ("whole" = one active allocation with `quantity = sales.quantity`); in SQL a join to `sales` and a count of active allocations | one join (`view` = `sale_allocation` titles UNION link rows); no state rule; the Rust `Book` matches a commission by id from the link instead of by an origin alias |
+| Items' `allocation_id` (the three SQL readers: `contract_repository.rs` 92-97, 405-418; `sale_repository.rs` 280-288) | not affected (items are not money) | not affected | not affected: (S) links money only; DR-1c still decides (2.4) |
+| Robust to later state | n/a | the meaning of a `sale` row depends on the sale's current allocations; a quantity change that makes a partial allocation whole changes the reading | frozen at the release: a link never changes, even after a split, a cancel or a reversal, so the history of an ended part keeps its legacy money |
+| Rollback | not possible without data loss (the down would delete the appended reversals and copies) | nothing to roll back | down: refused (`DO` raises) in production; in development it drops the view and the table, which lose no money data, since the links are derivable again from the same rule. Production rolls forward |
+| Data safety | money rows written in bulk by a migration | nothing written | only new rows in a new table; a wrong link is fixed by a purge-free correction migration that inserts nothing into money tables |
+| Settled receivables | impossible (settlements cannot move; an estorno of each settlement changes the bank and closed months) | untouched, read by the resolver | untouched, linked |
+| Paid commissions | impossible (D8, Q-5 (a)) | untouched | untouched, linked |
+| Barter offsets | impossible (reversing one reverses both sides) | untouched (offsets are by `sale_id`) | untouched, linked through the receivable |
+| Authorized NF-e | the new title loses the note's link (`fiscal_notes.title_id`, `titles.fiscal_invoice_id`) and the recipient re-point | untouched | untouched; `missing_invoice` per part (B5a) and FX1's `sale_part` read the view |
+| B4 defects of 2.1 rows 5-9 | still there for the rows B cannot touch | fixed by the resolver | fixed by `allocation_money` (the same sites, matching by link) |
+| Effort | the most: (A) + relaunch + a big dry run | ~1 day (resolver + view) | ~1.5 days: (A)'s sites through `allocation_money`, + the table, trigger, insert migration with `DO` checks, export file, purge order (links before titles, commissions and allocations) |
+
+### 8.3 What (S) changes in sections 1 to 5
+
+- Section 1: unchanged; R2's steps 1 and 3 are still dropped.
+- 2.1's rows 5 to 14 read through `allocation_money` / `finance.sale_allocation_money` instead of the state rule. Rows 1-4 (by origin) keep working: they still ask for `Sale(id)`, which also finds the legacy rows. They may move to the view later, but don't need to.
+- Section 5: the view migration of 5 is replaced by `20261212100100_add_sale_allocation_legacy_links`, with `SET LOCAL lock_timeout = '5s'`:
+  - create the table, its indexes and the trigger;
+  - insert the links (`gen_random_uuid()`, `created_at = now()`);
+  - a `DO` block that checks the counts and the Σ amount and Σ value against the same selection made independently. It also checks: no title or commission linked twice (the unique indexes); every link on an active whole allocation of the same sale and company; every commission's brokerage on the allocation's contract; and no allocation with money under both a link and a `sale_allocation` row (DR-5). Any difference raises, and nothing is inserted.
+  - then `CREATE VIEW finance.sale_allocation_money`.
+  - Down: refuses while any link exists unless `finance.allow_dev_down = 'on'` is set (development); otherwise it drops the view, the trigger and the table. It never touches a money row.
+- Order: B1 `20261201100000` → B2 → B3 `20261211120000` → `120100` → `130000` → `130100` → guard `20261212100000` → links `20261212100100`, all in one release. This is never before B3, and only after "pode aplicar" on a named dry run.
+
+### 8.4 Recommendation (replaces section 3)
+
+**(S).** It costs about half a day more than (A), and it gives what (A) can't: one explicit, frozen link instead of a rule that depends on the sale's current state, a `sale` origin that keeps a single meaning (the remainder's), and an export that can name the legacy rows as their part. Both leave every money row untouched; (B) can't do the settled, paid, offset or invoiced rows at all.
+
+In plain terms for the user: *"Nenhuma conta a receber ou comissão existente é alterada. Cada venda antiga ganha uma 'parte' única (a venda inteira no contrato dela), e uma tabela nova, só de inclusão, diz 'esta conta e esta comissão antigas são dessa parte'. Daí em diante tudo lê as partes do mesmo jeito. Os totais não mudam, porque nada foi mexido; a tabela de vínculos pode ser conferida linha a linha no relatório de teste."*
+
+### 8.5 Dry-run checks added for (S) (align `docs/ops/checks/r2-dry-run.sql`)
+
+| Id | Check | Expected |
+|---|---|---|
+| DR-11 | Preview of the links (S) would insert, per company: receivables (count, Σ amount, Σ settled) and commissions (count, Σ value, by status), selected as 8.1 says | the receivables equal DR-2's totals; the commissions equal DR-3's "brokerage of the whole allocation's contract = yes" totals |
+| DR-12 | A title or commission that 8.1's selection would link twice, or to two allocations | 0; otherwise listed (reason `link_twice`) |
+| DR-13 | The allocations the link needs: on production (no `sale_allocations`), the count and Σ grams of sales with `contract_id`, i.e. what B1 will insert; on a schema with allocations, the sales with `contract_id` and no active whole allocation (as DR-1b) | printed; the second part 0 |
+| DR-14 | Per contract: Σ receivable amount through the (S) view's definition (inlined: `sale_allocation` rows + previewed links) equals Σ through (A)'s resolver (DR-8's left side) | 0 differences (the two read paths agree before the choice) |
+| DR-15 | Linked commissions whose brokerage payable has a settlement, and linked receivables with an offset or a live note | printed (information: (S) links them, untouched) |
+| DR-16 | For section 9 (rules change forward, nothing converted): commissions today in status `reverted` (count, Σ value, Σ paid share) and sales `reverted` with a settled receivable | printed for the user; not converted to broker debits or refunds |
+
+After the release: DR-0 and DR-9 identical, and DR-11's totals equal `SELECT count(*), Σ` over the real link table.
+
+## 9. Item 9 (Q-19): a commission follows its part's receivable; reversal, not removal
+
+**User, 2026-12-12:** rule (a). A commission follows its part's receivable. On a ticket reversal where the sale stays valid (is `Reverted` because one part has a settled receivable), part B, whose receivable is retired, has its commission undone, and part A, which keeps its receivable, keeps its commission. B's receivable and commission are **reversed (append-only), not removed**. If B's commission was already paid, it becomes a **broker debit** that offsets the next payment, never a silent undo.
+
+### 9.1 A receivable's reversal: a no-bank settlement of purpose `reversal`
+
+The codebase has no negative title (installment `amount > 0`). These are the candidates:
+
+| Candidate | Append-only? | Verdict |
+|---|---|---|
+| A status on the title plus an audit record (`reversed_at`, `reversed_by`, reason) | no: it is an `UPDATE` of the receivable, the same in spirit as `deleted_at` | rejected (the user's answer to Q-R2-3) |
+| A negative "reversal title" (origin `reversal`, amount < 0) | yes | rejected: it breaks `amount > 0` and every sum, aging, status and settlement rule that assumes a positive title |
+| **A no-bank settlement of purpose `reversal`** (ADR 0042 D1: kind `offset`, one row of `finance.offsets` with a `purpose`) | yes: it inserts an `offsets` row and its settlements; the title keeps its amount, debtor, due dates and id | **chosen** |
+
+- **What it is.** It closes the title's open installments with no account and no transaction, the way ADR 0042's `waiver` ("Não cobrar") does. The difference is meaning, not mechanics: a `waiver` is a loss the company accepts, while a `reversal` says the sale's part no longer exists.
+- **What it inserts.** One `finance.offsets` row (`purpose = 'reversal'`, `sale_id`, `allocation_id`, `amount` = the open amount, `settled_on` = the date of the event, `reason`: `ticket_reversed` / `allocation_ended` / `sale_canceled` / `buyer_changed` / `remainder_repriced`), plus one settlement of kind `offset` per open installment. `installments.settled` grows, exactly as with any settlement.
+- **What the screens show.** The title's status reads **"Estornado"** (open amount 0, settled by a `reversal`), not "Pago". The title list and the sale screen show it with the reason and the action that caused it.
+- **What the reports do.** The reports already tell `purpose` apart (ADR 0042 D1). A `reversal` is not cash received, and it is a deduction from sales revenue in the month of the event; the original month is untouched, so a closed period is never edited (period close, 2026-12-10).
+- **Partially settled receivable:** only the open part is reversed. Whether the ended part may be retired at all stays as decided: Q-2 (a) refuses a split or correction that touches a settled receivable. The ticket reversal follows 9.4.
+- **Never undone by removal.** Re-establishing a reversed receivable is a new title (9.3), not the removal of the `reversal`. `settlement remove` refuses a `reversal` settlement (`settlement_is_offset`, as for every no-bank kind).
+- **Dependencies.** This needs ADR 0042 M1 (`finance.offsets.purpose`, `sale_id` nullable) in the same or an earlier release. `offsets_purpose_check` gains `'reversal'`, widened by content like the origin checks (a widening, no approval).
+
+### 9.2 A commission's reversal and the broker debit
+
+- **Commission reversal: a new insert-only table, `finance.commission_reversals`.** Columns: `id`, `company_id`, `commission_id`, `amount` (> 0, at most the commission's value minus earlier reversals), `reason` (as 9.1), `reversed_on`, `action_id`, `created_by`, `created_at`. Insert-only by trigger.
+  - The commission row keeps its value and status. Its **net** = value − Σ reversals.
+  - The screens answer `reversed_amount` and a status "Estornada" when the net is 0.
+  - `Canceled` stays only for a commission that never counted: a `Pending` one with no value, ended before pricing. Nothing was owed, so there is nothing to reverse. That is a status change of a row with value 0, not a money change.
+- **The brokerage payable follows the net Σ:**
+  - **The net goes down by `d`.** Reverse `min(d, payable open)` on the payable with a `reversal` no-bank settlement (9.1; the payable side). The rest, `d − that`, has already been paid to the broker: that is the **broker debit**.
+  - **The net goes up** (a new commission earned): the payable's installment grows as today. Growth adds money owed and retires nothing, so it is not a correction.
+    - Alternative: a new payable per growth. Not proposed; it would change every brokerage screen.
+    - **Q-19b** asks whether the user also wants growth append-only.
+- **Broker debit: a receivable from the broker.**
+  - It is a title of kind `Receivable`, partner = the broker, origin **`broker_debit(commission_reversal_id)`** (a new `TitleOrigin`, widening `titles_origin_check` by content), category `BrokerCommission`, due on the event's date, described `Estorno de comissão já paga: contrato {número}, venda do ticket {código}`.
+  - It is a real receivable: it shows in the aging, and the broker may pay it back in cash.
+- **Consumed at the next payment.** At the next payment of any payable to that broker (normally a brokerage payable), the settlement screen and the API propose an **encontro** (ADR 0042 purpose `encontro`, #126) between the open broker debit and that payable, for `min(debit open, payable open)`, before the cash part: "Débito do corretor de R$ X será abatido deste pagamento."
+  - The member confirms it, so it is never silent.
+  - The assistant shows it in the preview.
+  - **Q-19c** asks whether the encontro should instead be automatic, with no confirmation.
+- **What this replaces.** Today a commission stays `Reverted` and keeps counting in a payable that is already paid (`brokerage.md`, "Undoing a delivery"). Under rule (a) it is reversed and the excess becomes a broker debit. Existing `reverted` commissions are not converted (rules change forward; DR-16 lists them).
+
+### 9.3 What B4's removals become
+
+| B4 path (`sale/reallocation.rs`, `cancel.rs`, `movement/apply.rs`) | Today | Under rule (a), append-only |
+|---|---|---|
+| Split or PATCH ends a part (unsettled receivable) | title removed (`deleted_at`); commission `Canceled` | `reversal` of the receivable (reason `allocation_ended`); commission reversal; payable reversal, or a broker debit for what was paid. The new part gets a new title under its new allocation id, so there is no origin conflict |
+| Split or PATCH ends a part (settled receivable, or paid commission) | refused `title_has_settlements` (Q-2 (a), Q-5 (a)) | unchanged: refused. **Q-19d:** with the broker debit available, may a paid commission no longer block a split? Recommended: keep the refusal until the user says otherwise |
+| Buyer change, kept allocation | its receivable removed and re-generated under the same origin | `reversal` (reason `buyer_changed`) + a new title. The same `(origin, origin_id)` is used twice, which `titles_origin_key` (unique among titles not removed) refuses. Proposed: **end the allocation and create a new one** (new id, same contract and quantity, `end_reason 'replaced'`), so the new title has a new origin; the allocation row's end is classification, as D1 allows |
+| Remainder repriced, or remainder of a buyer change | its `Sale(id)` receivable removed and re-generated | `reversal` + a new title, again the same origin. Proposed: titles gain `origin_seq SMALLINT NOT NULL DEFAULT 1`. A new unique index `(origin, origin_id, origin_seq) WHERE origin_id IS NOT NULL AND deleted_at IS NULL` is built first; then the old `titles_origin_key` is dropped (it is loosened, never narrowed, but it is the money uniqueness guard, so it needs **the user's approval, Q-19e**). The live title of an origin is the highest `origin_seq`; the aggregate locks the origin's titles `FOR UPDATE` before re-issuing. Alternative without the index change: price changes of the remainder only through a new remainder line. Rejected: it changes the screen |
+| Sale cancel | titles removed when unsettled; commission `Canceled` or `Reverted` | `reversal` (reason `sale_canceled`) per part; commission reversal + payable reversal or broker debit |
+| Ticket reversal | per sale: unsettled titles removed, settled stay and the sale is `Reverted`; commission `Canceled`, `Reverted`, or "stays" | per part, 9.4 |
+| Fixation receivable shrink (items of a `ToBeFixed` part released) | installment amount lowered (an `UPDATE`) | a partial `reversal` on the fixation receivable for the released value (Q-9 (b)'s floor still applies); the fixation's other sales' shares are untouched |
+
+The audit actions are kept (`finance.sale.allocations.set`, `finance.sale.cancel`, ...) and their `after` lists the reversals and broker debits created. The "Removed" wording in `purchases-sales-withdrawals.md`, `brokerage.md` and `stock-and-pricing.md` step 5 becomes "Estornado" (PO / docs owner).
+
+### 9.4 Ticket reversal per part, and A's settled receivable
+
+Per part of the reversed sale:
+
+- **Receivable open (no settlement):** `reversal` of the whole receivable (reason `ticket_reversed`), and reversal of its commission (payable reversal, or a broker debit if paid). This is part B in the user's example.
+- **Receivable settled or partly settled:** nothing automatic. The receivable stays as it is and its commission stays (rule (a): A keeps both). The sale is `Reverted`, as today.
+- **`ToBeFixed` part:** its items' values come off the fixation receivables by a partial `reversal` (Q-9 (b)'s floor). Its commission follows each share's fate.
+
+**Proposal for A's settled receivable (open question).** The load was undone, but the buyer paid for part A. Nothing is done silently. The `Reverted` sale is listed in a worklist "Vendas estornadas com recebimento", where the user picks one of three outcomes per part:
+
+1. **Relançar.** The ticket is posted again (a re-weighing), and the new sale's part on the same contract is settled from A's money. This is an encontro between a **buyer credit** (below) and the new receivable. Commission: A's commission is reversed and the new part earns its own, so the broker is paid once.
+2. **Crédito do comprador.** A's received money becomes a **buyer credit**:
+   - a `Payable` to the buyer, origin `sale_refund(allocation_id or sale_id)` (a new origin), category "Devolução de venda", for A's settled amount;
+   - it is used by an encontro (ADR 0042) against the buyer's next receivables, or paid in cash.
+3. **Devolver.** The same payable, paid to the buyer (a normal payment from an account).
+
+In 2 and 3, A's receivable itself stays settled (its money really came in), and the new payable is the reversal of that money. **A's commission is reversed when the payable is created**, as the user said ("if A is ever refunded, A's commission is reversed too"), and becomes a broker debit if it was paid.
+
+If A has an authorized NF-e, the note must be canceled (within the SEFAZ window) or answered by a nota de devolução. That is the accountant's call (`fiscal` Pending), so the worklist shows "Nota autorizada: fale com o contador" and the user decides it outside this design.
+
+- **Q-19a:** Is the worklist with the three outcomes right? Recommended: yes; the default is to do nothing until the user chooses.
+
+### 9.5 Slices and cost
+
+- **B4 changes before it ships** (Full track, `finance`; ADR 0042 M1 first):
+  - the `reversal` purpose, `commission_reversals`, `broker_debit` origin, `origin_seq` (if Q-19e) and the buyer-change re-allocation of 9.3;
+  - about 2 to 3 dev days, plus QA, the Code Reviewer, the DBA and QA [Security] (money).
+- **A later slice:** the worklist and the `sale_refund` origin of 9.4, about 2 days, once Q-19a is answered and the accountant has spoken on the note.
+- **Migrations, all additive:**
+  - two new tables (links, commission reversals) with insert-only triggers;
+  - widenings by content of `offsets_purpose_check`, `titles_origin_check` (`broker_debit`, later `sale_refund`) and `commissions` (none);
+  - `origin_seq` with a `DEFAULT`, and a new unique index;
+  - the drop of `titles_origin_key` only with Q-19e;
+  - each under `lock_timeout = '5s'`, checks `NOT VALID` then `VALIDATE` in a separate migration, and downs that refuse while a new value or row exists.
+
+### 9.6 Questions for the user (with the dry-run results)
+
+- **Q-R2-4:** Option (S), the satellite link (8.4)? **Recommended: yes.** Alternatives: (A) dual read, (B) estorno and relançamento.
+- **Q-R2-3r (replaces Q-R2-3):** a retired receivable is shown as **"Estornado"**: the title stays with its amount, and a no-bank "estorno" closes what was open (it counts as a revenue deduction in the month of the event, not as money received). A commission gets an "estorno" entry, and if it was already paid, a **débito do corretor**: a receivable from the broker, offset against his next payment with the member's confirmation. **Recommended: yes.**
+- **Q-19a:** After a ticket reversal, a paid part goes to a "Vendas estornadas com recebimento" list, with three choices: relançar, crédito do comprador, or devolver. Its commission is reversed in the last two. **Recommended: yes.**
+- **Q-19b:** Must a brokerage payable that **grows** (a new commission) also be append-only (a new payable instead of a larger one)? **Recommended: no** (growth corrects nothing).
+- **Q-19c:** Should the broker debit be offset automatically at the next payment, or proposed and confirmed? **Recommended: proposed and confirmed.**
+- **Q-19d:** Should a paid commission still block a split? **Recommended: yes for now** (Q-5 (a)).
+- **Q-19e:** To re-issue a receivable for the same sale (remainder repriced), replace the "one title per origin" index with "one per origin and sequence"? **Recommended: yes.**
+- **Outside this design:** a settlement's "estorno da baixa" today also marks the settlement removed (`deleted_at`). Does the append-only rule reach settlements too? To ask; nothing changes until the user answers.
