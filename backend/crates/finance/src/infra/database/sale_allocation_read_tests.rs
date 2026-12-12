@@ -1502,3 +1502,237 @@ async fn find_sales_gives_a_share_priced_by_fixations_only_its_fixation_installm
         .collect();
     assert_eq!(amounts, vec![130_000]);
 }
+
+async fn check_validated(pool: &PgPool, table: &str, name: &str) -> bool {
+    sqlx::query_scalar(
+        "SELECT convalidated FROM pg_constraint WHERE conrelid = $1::regclass AND conname = $2",
+    )
+    .bind(table)
+    .bind(name)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+async fn digest(pool: &PgPool, table: &'static str, filter: &'static str) -> String {
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT coalesce(md5(string_agg(t::text, '|' ORDER BY t.id)), '') FROM finance.{table} t {filter}"
+    )))
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+const KNOWN_TITLE_ORIGINS: &str = "'brokerage', 'employee_payment', 'fixation', 'freight', 'input_purchase', 'intercompany_payable', 'intercompany_receivable', 'manual', 'monthly_withholding', 'purchase', 'sale', 'service_statement', 'withdrawal'";
+
+async fn recreate_title_check(pool: &PgPool, values: String) {
+    sqlx::query("ALTER TABLE finance.titles DROP CONSTRAINT titles_origin_check")
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "ALTER TABLE finance.titles ADD CONSTRAINT titles_origin_check CHECK (origin IN ({values}))"
+    )))
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_origin_migration_changes_no_row_and_takes_allocation_rows_before_it_is_validated(
+    pool: PgPool,
+) {
+    let pg = Pg::new(&pool).await;
+    let contract = pg.sale_contract(100).await;
+    let sale = pg
+        .whole(contract.id(), &[(sacks(10), Some(13_000))], "priced")
+        .await;
+    let allocation: Uuid =
+        sqlx::query_scalar("SELECT id FROM finance.sale_allocations WHERE sale_id = $1")
+            .bind(sale)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    sale_title(&pg, "sale", sale).await;
+    run(&pool, ORIGINS_DOWN).await.unwrap();
+    let titles_before = digest(&pool, "titles", "").await;
+    let sales_before = digest(&pool, "sales", "").await;
+    let allocations_before = digest(&pool, "sale_allocations", "").await;
+
+    run(&pool, ORIGINS_UP).await.unwrap();
+
+    assert_eq!(digest(&pool, "titles", "").await, titles_before);
+    assert_eq!(digest(&pool, "sales", "").await, sales_before);
+    assert_eq!(
+        digest(&pool, "sale_allocations", "").await,
+        allocations_before
+    );
+    assert!(!check_validated(&pool, "finance.titles", "titles_origin_check").await);
+    assert!(!check_validated(&pool, "finance.commissions", "commissions_origin_check").await);
+    sale_title(&pg, "sale_allocation", allocation).await;
+    run(&pool, ORIGINS_VALIDATE).await.unwrap();
+    assert!(check_validated(&pool, "finance.titles", "titles_origin_check").await);
+    assert!(check_validated(&pool, "finance.commissions", "commissions_origin_check").await);
+    let legacy: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM finance.titles WHERE origin = 'sale' AND origin_id = $1",
+    )
+    .bind(sale)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(legacy, 1);
+    let rogue = sqlx::query(
+        "INSERT INTO finance.titles
+           (id, company_id, kind, description, category_id, origin, origin_id, created_at)
+         SELECT $1, company_id, 'receivable', 'x', category_id, 'rogue', $2, now()
+         FROM finance.titles LIMIT 1",
+    )
+    .bind(Uuid::now_v7())
+    .bind(Uuid::now_v7())
+    .execute(&pool)
+    .await;
+    assert!(rogue.is_err());
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_origin_migration_widens_a_check_without_the_waiver_origin_and_refuses_an_unknown_shape(
+    pool: PgPool,
+) {
+    let pg = Pg::new(&pool).await;
+    pg.sale_contract(100).await;
+    run(&pool, ORIGINS_DOWN).await.unwrap();
+    recreate_title_check(&pool, KNOWN_TITLE_ORIGINS.to_string()).await;
+
+    run(&pool, ORIGINS_UP).await.unwrap();
+
+    let widened = check_of(&pool, "finance.titles", "titles_origin_check").await;
+    assert!(widened.contains("sale_allocation"), "{widened}");
+    assert!(!widened.contains("waiver_shortfall_charge"), "{widened}");
+
+    run(&pool, ORIGINS_DOWN).await.unwrap();
+    recreate_title_check(&pool, format!("{KNOWN_TITLE_ORIGINS}, 'zzz'")).await;
+    let refused = run(&pool, ORIGINS_UP).await.unwrap_err().to_string();
+    assert!(refused.contains("not in a known shape"), "{refused}");
+    let kept = check_of(&pool, "finance.titles", "titles_origin_check").await;
+    assert!(!kept.contains("sale_allocation"), "{kept}");
+
+    recreate_title_check(&pool, KNOWN_TITLE_ORIGINS.to_string()).await;
+    sqlx::query("ALTER TABLE finance.commissions DROP CONSTRAINT commissions_origin_check")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "ALTER TABLE finance.commissions ADD CONSTRAINT commissions_origin_check
+           CHECK (origin IN ('purchase', 'sale'))",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let refused = run(&pool, ORIGINS_UP).await.unwrap_err().to_string();
+    assert!(refused.contains("commissions_origin_check"), "{refused}");
+    let rolled_back = check_of(&pool, "finance.titles", "titles_origin_check").await;
+    assert!(!rolled_back.contains("sale_allocation"), "{rolled_back}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_brokered_allocation_earns_its_commission_and_cancel_keeps_the_canceled_part_visible(
+    pool: PgPool,
+) {
+    use crate::application::repositories::traits::unit_of_work::Changes as UowChanges;
+    use crate::application::usecases::sale::cancel::{CancelSaleRequest, CancelSaleUseCase};
+    use crate::enterprise::entities::brokerage::{Brokerage, BrokerageTerms};
+    use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
+    use crate::enterprise::value_objects::commission_rate::CommissionRate;
+
+    let pg = Pg::new(&pool).await;
+    let contract = pg
+        .contract(ContractKind::Sale, Pricing::ToBeFixed, 1_000)
+        .await;
+    let brokerage = Brokerage::new(
+        pg.company(),
+        contract.id(),
+        BrokerageTerms {
+            broker_id: pg.kit.broker,
+            rate: CommissionRate::PerSack(10),
+            due_on: None,
+        },
+    );
+    let mut changes = UowChanges::audited(ActionPerformed::new(
+        &Caller::system(None),
+        "finance.test",
+        "brokerage",
+        brokerage.id(),
+    ));
+    changes.brokerages.push(Stored::New(brokerage));
+    assert!(pg.repositories.unit_of_work.commit(changes).await.unwrap());
+    let free = pg.sale(sacks(10), None, "pending").await;
+    pg.item(free, 1, sacks(10), None, None).await;
+    let sale = UpdateSaleUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
+        .handle(
+            &pg.kit.owner(),
+            UpdateSaleRequest {
+                id: free,
+                buyer_id: None,
+                price_per_sack: None,
+                contract_id: Some(contract.id()),
+            },
+        )
+        .await
+        .unwrap()
+        .data;
+    let allocation_id = sale.whole_allocation_id().unwrap();
+    let origins = [
+        CommissionOrigin::SaleAllocation(allocation_id),
+        CommissionOrigin::Sale(free),
+    ];
+
+    let earned = pg
+        .repositories
+        .commissions
+        .of_deliveries(pg.company(), &origins)
+        .await
+        .unwrap();
+    let foreign = pg
+        .repositories
+        .commissions
+        .of_deliveries(Uuid::now_v7(), &origins)
+        .await
+        .unwrap();
+
+    assert_eq!(earned.len(), 1);
+    assert_eq!(
+        earned[0].origin(),
+        CommissionOrigin::SaleAllocation(allocation_id)
+    );
+    assert_eq!(earned[0].value(), Some(100));
+    assert!(foreign.is_empty());
+    let legacy_rows: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM finance.commissions WHERE origin = 'sale' AND origin_id = $1",
+    )
+    .bind(free)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(legacy_rows, 0);
+
+    CancelSaleUseCase::new(pg.repositories.clone())
+        .handle(
+            &pg.kit.member(&["sale:update"]),
+            CancelSaleRequest { id: free },
+        )
+        .await
+        .unwrap();
+
+    let after = pg
+        .repositories
+        .commissions
+        .of_deliveries(pg.company(), &origins)
+        .await
+        .unwrap();
+    assert_eq!(after.len(), 1);
+    assert_eq!(after[0].status().as_str(), "canceled");
+    assert_eq!(
+        after[0].origin(),
+        CommissionOrigin::SaleAllocation(allocation_id)
+    );
+}
