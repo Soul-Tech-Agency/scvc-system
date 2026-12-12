@@ -8147,3 +8147,189 @@ async fn a_sale_is_split_by_put_with_line_paths_and_suggested_in_contract_order(
         .await;
     assert_eq!((status, code.as_str()), (StatusCode::CONFLICT, "conflict"));
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_settled_share_refuses_the_move_with_its_title_contract_and_line_and_titles_filter_by_origin(
+    pool: PgPool,
+) {
+    let api = api(&pool).await;
+    let cash = api
+        .created(
+            "/accounts",
+            json!({ "name": "Caixa", "kind": "cash", "opening_balance": 0, "opening_on": "2026-01-01" }),
+        )
+        .await;
+    let first = api
+        .contract(
+            "sale",
+            1_000,
+            json!({ "pricing": "fixed", "price_per_sack": 12_000, "payment_modality": "on_delivery" }),
+        )
+        .await;
+    let second = api
+        .contract(
+            "sale",
+            1_000,
+            json!({ "pricing": "fixed", "price_per_sack": 12_200, "payment_modality": "on_delivery" }),
+        )
+        .await;
+    let exit = api.exit_to(Some(api.buyer), 300);
+    let sale_id = api.sale_of(&exit).await;
+    let sale = api
+        .ok(Method::GET, &format!("/sales/{sale_id}"), None)
+        .await["data"]
+        .clone();
+    let path = format!("/sales/{sale_id}/allocations");
+    let saved = api
+        .ok(
+            Method::PUT,
+            &path,
+            Some(json!({
+                "version": sale["version"],
+                "allocations": [
+                    { "contract_id": first["id"], "quantity": 100 * SACK },
+                    { "contract_id": second["id"], "quantity": 190 * SACK },
+                ],
+            })),
+        )
+        .await["data"]
+        .clone();
+    let receivable_id = saved["allocations"][1]["title_id"].clone();
+    assert!(receivable_id.is_string());
+    api.created(
+        "/settlements",
+        json!({
+            "title_id": receivable_id, "installment_number": 1,
+            "account_id": cash["id"], "amount": 1_000, "settled_on": "2026-03-12"
+        }),
+    )
+    .await;
+
+    let (status, refused) = api
+        .owner(
+            Method::PUT,
+            &path,
+            Some(json!({
+                "version": saved["version"],
+                "allocations": [
+                    { "contract_id": first["id"], "quantity": 150 * SACK },
+                    { "contract_id": second["id"], "quantity": 140 * SACK },
+                ],
+            })),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["error"]["code"], "title_has_settlements");
+    assert_eq!(refused["error"]["field"], "allocations[1].quantity");
+    assert_eq!(refused["error"]["title_id"], receivable_id);
+    assert_eq!(refused["error"]["contract_id"], second["id"]);
+    let unchanged = api
+        .ok(Method::GET, &format!("/sales/{sale_id}"), None)
+        .await;
+    assert_eq!(unchanged["data"]["version"], saved["version"]);
+    let by_sale = api
+        .ok(
+            Method::GET,
+            &format!("/titles?origin=sale&origin_id={sale_id}"),
+            None,
+        )
+        .await;
+    assert_eq!(by_sale["data"].as_array().unwrap().len(), 0);
+    let by_origin = api.ok(Method::GET, "/titles?origin=sale", None).await;
+    let titles = by_origin["data"].as_array().unwrap();
+    assert_eq!(titles.len(), 2);
+    assert!(
+        titles
+            .iter()
+            .all(|title| title["origin_sale_id"] == sale_id)
+    );
+
+    let (status, forbidden) = api
+        .call(
+            Some(&["sale:read"]),
+            Method::PUT,
+            &path,
+            Some(json!({ "version": saved["version"], "allocations": [] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{forbidden}");
+    let (status, _) = api
+        .call(
+            Some(&["sale:update"]),
+            Method::GET,
+            &format!("/sales/{sale_id}/allocation-suggestion"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, bad) = api
+        .owner(Method::GET, "/sales?unallocated=maybe", None)
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
+    assert_eq!(bad["error"]["field"], "unallocated");
+}
+
+#[sqlx::test(migrations = false)]
+async fn reversing_a_split_ticket_removes_every_receivable_and_leaves_the_unallocated_list(
+    pool: PgPool,
+) {
+    let api = api(&pool).await;
+    let first = api
+        .contract(
+            "sale",
+            1_000,
+            json!({ "pricing": "fixed", "price_per_sack": 12_000, "payment_modality": "on_delivery" }),
+        )
+        .await;
+    let second = api
+        .contract(
+            "sale",
+            1_000,
+            json!({ "pricing": "fixed", "price_per_sack": 12_200, "payment_modality": "on_delivery" }),
+        )
+        .await;
+    let exit = api.exit_to(Some(api.buyer), 300);
+    let sale_id = api.sale_of(&exit).await;
+    let sale = api
+        .ok(Method::GET, &format!("/sales/{sale_id}"), None)
+        .await["data"]
+        .clone();
+    api.ok(
+        Method::PUT,
+        &format!("/sales/{sale_id}/allocations"),
+        Some(json!({
+            "version": sale["version"],
+            "allocations": [
+                { "contract_id": first["id"], "quantity": 100 * SACK },
+                { "contract_id": second["id"], "quantity": 150 * SACK },
+            ],
+        })),
+    )
+    .await;
+    assert_eq!(
+        api.ok(Method::GET, "/sales?unallocated=true", None).await["meta"]["total"],
+        1
+    );
+
+    api.deliver(&api.reversal(&exit)).await;
+
+    let after = api
+        .ok(Method::GET, &format!("/sales/{sale_id}"), None)
+        .await;
+    assert_eq!(after["data"]["status"], "canceled");
+    let titles = api.ok(Method::GET, "/titles?origin=sale", None).await;
+    assert_eq!(titles["data"].as_array().unwrap().len(), 0);
+    assert_eq!(
+        api.ok(Method::GET, "/sales?unallocated=true", None).await["meta"]["total"],
+        0
+    );
+    let totals = api
+        .ok(
+            Method::GET,
+            &format!("/sales?contract_id={}", first["id"].as_str().unwrap()),
+            None,
+        )
+        .await;
+    assert_eq!(totals["meta"]["total"], 1);
+}

@@ -472,6 +472,183 @@ mod tests {
         assert_eq!(action.subject_ids, [kit.buyer]);
     }
 
+    async fn split(
+        kit: &Kit,
+        sale: &Sale,
+        lines: &[(&crate::enterprise::entities::contract::Contract, i64)],
+    ) -> Sale {
+        use crate::application::usecases::sale::set_allocations::{
+            SetSaleAllocationsRequest, SetSaleAllocationsUseCase,
+        };
+
+        SetSaleAllocationsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                SetSaleAllocationsRequest {
+                    id: sale.id(),
+                    version: sale.version(),
+                    allocations: lines
+                        .iter()
+                        .map(|(contract, quantity)| LineRequest {
+                            contract_id: contract.id(),
+                            quantity: *quantity,
+                        })
+                        .collect(),
+                    remainder_price_per_sack: None,
+                    confirm_over_contract: false,
+                },
+            )
+            .await
+            .unwrap()
+            .data
+    }
+
+    #[tokio::test]
+    async fn a_new_buyer_re_checks_every_allocated_contract_and_redoes_the_receivables_for_him() {
+        let kit = Kit::new();
+        let shared = kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::Fixed(12_000),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        let only_buyer = kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::Fixed(12_500),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        let mut open_to_both = shared.clone();
+        open_to_both
+            .set_additional_buyers(vec![kit.producer])
+            .unwrap();
+        kit.store.seed(|state| {
+            state.contracts.retain(|stored| stored.id() != shared.id());
+            state.contracts.push(open_to_both.clone());
+        });
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let both = split(
+            &kit,
+            &sale,
+            &[(&open_to_both, sacks(40)), (&only_buyer, sacks(20))],
+        )
+        .await;
+        let before = kit.store.live_titles().len();
+
+        let refused = UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateSaleRequest {
+                    buyer_id: Some(kit.producer),
+                    ..request(sale.id())
+                },
+            )
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "contract_mismatch",
+                ..
+            }))
+        ));
+        assert_eq!(kit.store.live_titles().len(), before);
+        assert!(
+            kit.store
+                .live_titles()
+                .iter()
+                .all(|title| title.partner_id() == Some(kit.buyer))
+        );
+
+        let one = split(&kit, &both, &[(&open_to_both, sacks(40))]).await;
+        let old = kit
+            .store
+            .live_titles()
+            .into_iter()
+            .find(|title| {
+                title.origin()
+                    == TitleOrigin::SaleAllocation(
+                        one.allocation_of(open_to_both.id()).unwrap().id(),
+                    )
+            })
+            .unwrap();
+        let moved = UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateSaleRequest {
+                    buyer_id: Some(kit.producer),
+                    ..request(sale.id())
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        let live = kit.store.live_titles();
+        assert_eq!(live.len(), 1);
+        assert_eq!(live[0].partner_id(), Some(kit.producer));
+        assert_ne!(live[0].id(), old.id());
+        assert_eq!(live[0].amount(), old.amount());
+        assert_eq!(
+            live[0].origin(),
+            TitleOrigin::SaleAllocation(moved.allocation_of(open_to_both.id()).unwrap().id())
+        );
+        assert_eq!(
+            moved.allocation_of(open_to_both.id()).unwrap().id(),
+            one.allocation_of(open_to_both.id()).unwrap().id()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_new_buyer_is_refused_while_an_allocated_receivable_has_a_settlement() {
+        let kit = Kit::new();
+        let mut contract = kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::Fixed(12_000),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        contract.set_additional_buyers(vec![kit.producer]).unwrap();
+        kit.store.seed(|state| {
+            state
+                .contracts
+                .retain(|stored| stored.id() != contract.id());
+            state.contracts.push(contract.clone());
+        });
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let split = split(&kit, &sale, &[(&contract, sacks(40))]).await;
+        let receivable = kit.store.live_titles().remove(0);
+        let paid = kit.pay(&receivable, 1_000);
+
+        let result = UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateSaleRequest {
+                    buyer_id: Some(kit.producer),
+                    ..request(split.id())
+                },
+            )
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "title_has_settlements",
+                ..
+            }))
+        ));
+        let live = kit.store.live_titles();
+        assert_eq!(live.len(), 1);
+        assert_eq!(live[0].id(), paid.id());
+        assert_eq!(live[0].partner_id(), Some(kit.buyer));
+    }
+
     mod brokerage {
         use super::*;
         use crate::application::usecases::fixtures::moment;

@@ -724,6 +724,9 @@ fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
                 stored.id() != title.id()
                     && !stored.is_removed()
                     && stored.origin() == title.origin()
+                    && !changes.titles.iter().any(|other| {
+                        other.entity().id() == stored.id() && other.entity().is_removed()
+                    })
             })
         {
             return Err(conflict("titles_origin_key"));

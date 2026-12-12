@@ -2809,6 +2809,153 @@ mod tests {
         ));
     }
 
+    mod split_sale {
+        use super::*;
+        use crate::application::usecases::sale::reallocation::LineRequest;
+        use crate::application::usecases::sale::set_allocations::{
+            SetSaleAllocationsRequest, SetSaleAllocationsUseCase,
+        };
+        use crate::enterprise::entities::commission::Commission;
+        use crate::enterprise::value_objects::commission_rate::CommissionRate;
+        use crate::enterprise::value_objects::commission_status::CommissionStatus;
+
+        struct Split {
+            exit: MovementRegistered,
+            sale_id: Uuid,
+            plain: Uuid,
+            brokered: Uuid,
+        }
+
+        async fn split_sale(kit: &Kit) -> Split {
+            let plain = kit.contract(
+                ContractKind::Sale,
+                1_000,
+                Pricing::Fixed(12_000),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            );
+            let brokered = kit.contract(
+                ContractKind::Sale,
+                1_000,
+                Pricing::Fixed(12_500),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            );
+            kit.brokerage(&brokered, CommissionRate::PerSack(10), Some("2026-06-30"));
+            let exit = MovementRegistered {
+                counterparty_id: Some(kit.buyer),
+                ..movement(
+                    kit,
+                    MovementKind::Exit,
+                    None,
+                    vec![change(kit, None, -sacks(100))],
+                )
+            };
+            apply(kit, exit.clone()).await.unwrap();
+            let sale = kit.store.state().sales[0].clone();
+            let saved = SetSaleAllocationsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    SetSaleAllocationsRequest {
+                        id: sale.id(),
+                        version: sale.version(),
+                        allocations: vec![
+                            LineRequest {
+                                contract_id: plain.id(),
+                                quantity: sacks(60),
+                            },
+                            LineRequest {
+                                contract_id: brokered.id(),
+                                quantity: sacks(40),
+                            },
+                        ],
+                        remainder_price_per_sack: None,
+                        confirm_over_contract: false,
+                    },
+                )
+                .await
+                .unwrap()
+                .data;
+            Split {
+                exit,
+                sale_id: saved.id(),
+                plain: saved.allocation_of(plain.id()).unwrap().id(),
+                brokered: saved.allocation_of(brokered.id()).unwrap().id(),
+            }
+        }
+
+        #[tokio::test]
+        async fn reversing_a_split_ticket_removes_every_allocations_receivable_and_commission() {
+            let kit = Kit::new();
+            let split = split_sale(&kit).await;
+            assert_eq!(kit.store.live_titles().len(), 3);
+
+            let outcome = apply(&kit, reversal_of(&split.exit)).await.unwrap();
+
+            assert_eq!(outcome, MovementOutcome::SaleUndone(split.sale_id));
+            assert_eq!(
+                kit.store.state().sales[0].status(),
+                CommercialStatus::Canceled
+            );
+            assert!(kit.store.live_titles().is_empty());
+            assert_eq!(
+                kit.commissions()
+                    .iter()
+                    .map(Commission::status)
+                    .collect::<Vec<_>>(),
+                [CommissionStatus::Canceled]
+            );
+        }
+
+        #[tokio::test]
+        async fn a_settled_allocation_keeps_its_receivable_and_the_sale_ends_reverted() {
+            let kit = Kit::new();
+            let split = split_sale(&kit).await;
+            let plain = kit
+                .store
+                .live_titles()
+                .into_iter()
+                .find(|title| title.origin() == TitleOrigin::SaleAllocation(split.plain))
+                .unwrap();
+            kit.pay(&plain, 1_000);
+
+            apply(&kit, reversal_of(&split.exit)).await.unwrap();
+
+            assert_eq!(
+                kit.store.state().sales[0].status(),
+                CommercialStatus::Reverted
+            );
+            let live = kit.store.live_titles();
+            assert!(
+                live.iter()
+                    .any(|title| title.origin() == TitleOrigin::SaleAllocation(split.plain))
+            );
+            assert!(
+                live.iter()
+                    .all(|title| title.origin() != TitleOrigin::SaleAllocation(split.brokered))
+            );
+        }
+
+        #[tokio::test]
+        async fn the_reversal_of_a_split_ticket_delivered_twice_changes_nothing_the_second_time() {
+            let kit = Kit::new();
+            let split = split_sale(&kit).await;
+            let reversal = reversal_of(&split.exit);
+            apply(&kit, reversal.clone()).await.unwrap();
+            let sales = kit.store.state().sales.clone();
+            let titles = kit.store.titles();
+            let commissions = kit.commissions();
+
+            apply(&kit, reversal).await.unwrap();
+
+            assert_eq!(kit.store.state().sales, sales);
+            assert_eq!(kit.store.titles(), titles);
+            assert_eq!(kit.commissions(), commissions);
+        }
+    }
+
     mod brokerage {
         use super::*;
         use crate::enterprise::entities::brokerage::Brokerage;

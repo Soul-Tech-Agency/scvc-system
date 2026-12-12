@@ -971,4 +971,241 @@ mod tests {
             4_200_000
         );
     }
+
+    #[tokio::test]
+    async fn a_remainder_price_needs_a_remainder_and_more_than_zero() {
+        let t = ticket_832();
+
+        let none_left = set(
+            &t.kit,
+            SetSaleAllocationsRequest {
+                remainder_price_per_sack: Some(6_000),
+                ..request(&t.sale, vec![line(&t.c007, 78_720_000)])
+            },
+        )
+        .await;
+        let zero = set(
+            &t.kit,
+            SetSaleAllocationsRequest {
+                remainder_price_per_sack: Some(0),
+                ..request(&t.sale, vec![line(&t.c007, 1_000)])
+            },
+        )
+        .await;
+
+        for result in [none_left, zero] {
+            assert!(matches!(
+                result,
+                Err(UseCaseError::Domain(DomainError::Invalid {
+                    field: "remainder_price_per_sack",
+                    ..
+                }))
+            ));
+        }
+        assert!(t.kit.store.live_titles().is_empty());
+        assert!(t.kit.store.actions().is_empty());
+        assert_eq!(delivered(&t.kit, &t.c007).await, 0);
+    }
+
+    #[tokio::test]
+    async fn a_paid_commission_refusal_names_the_brokers_payable_the_contract_and_the_line() {
+        let t = ticket_832();
+        let first = set(&t.kit, request(&t.sale, vec![line(&t.c008, 58_900_200)]))
+            .await
+            .unwrap();
+        let brokerage = t.kit.brokerages()[0].id();
+        let payable = t.kit.broker_payable(brokerage).unwrap();
+        t.kit.pay(&payable, 9_817);
+        let before = t.kit.commissions();
+
+        let result = set(&t.kit, request(&first, vec![line(&t.c008, 50_000_000)])).await;
+
+        let Err(UseCaseError::Detailed {
+            code, field, keys, ..
+        }) = result
+        else {
+            panic!("expected a detailed refusal, got {result:?}");
+        };
+        assert_eq!(code, "title_has_settlements");
+        assert_eq!(field, Some(Cow::Borrowed("allocations[0].quantity")));
+        assert_eq!(keys.title_id, Some(payable.id()));
+        assert_eq!(keys.contract_id, Some(t.c008.id()));
+        assert_eq!(t.kit.commissions(), before);
+        assert_eq!(delivered(&t.kit, &t.c008).await, 58_900_200);
+        assert!(
+            receivable_of(&t.kit, TitleOrigin::SaleAllocation(share(&first, &t.c008))).is_some()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_removed_line_with_a_settled_receivable_is_refused_on_allocations() {
+        let t = ticket_832();
+        let first = set(
+            &t.kit,
+            request(
+                &t.sale,
+                vec![line(&t.c007, 19_819_800), line(&t.c008, 57_900_200)],
+            ),
+        )
+        .await
+        .unwrap();
+        let receivable =
+            receivable_of(&t.kit, TitleOrigin::SaleAllocation(share(&first, &t.c007))).unwrap();
+        t.kit.pay(&receivable, 1_000);
+
+        let result = set(&t.kit, request(&first, vec![line(&t.c008, 57_900_200)])).await;
+
+        let Err(UseCaseError::Detailed {
+            code, field, keys, ..
+        }) = result
+        else {
+            panic!("expected a detailed refusal, got {result:?}");
+        };
+        assert_eq!(code, "title_has_settlements");
+        assert_eq!(field, Some(Cow::Borrowed("allocations")));
+        assert_eq!(keys.title_id, Some(receivable.id()));
+        assert_eq!(keys.contract_id, Some(t.c007.id()));
+    }
+
+    #[tokio::test]
+    async fn the_audit_records_the_list_before_and_after_and_the_touched_titles() {
+        let t = ticket_832();
+
+        let saved = set(
+            &t.kit,
+            request(
+                &t.sale,
+                vec![line(&t.c007, 19_819_800), line(&t.c008, 58_900_200)],
+            ),
+        )
+        .await
+        .unwrap();
+
+        let actions = t.kit.store.actions();
+        let action = actions
+            .iter()
+            .find(|action| action.action == "finance.sale.allocations.set")
+            .unwrap();
+        assert_eq!(action.entity, "sale");
+        assert_eq!(action.entity_id, saved.id());
+        assert_eq!(
+            action.before.as_ref().unwrap()["allocations"]
+                .as_array()
+                .unwrap()
+                .len(),
+            0
+        );
+        let after = action.after.as_ref().unwrap();
+        assert_eq!(after["sale"]["allocations"].as_array().unwrap().len(), 2);
+        assert_eq!(after["confirm_over_contract"], false);
+        assert_eq!(after["created_title_ids"].as_array().unwrap().len(), 2);
+        assert!(after["removed_title_ids"].as_array().unwrap().is_empty());
+        for subject in [t.kit.buyer, t.kit.broker] {
+            assert!(action.subject_ids.contains(&subject));
+        }
+        assert!(action.personal_fields.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_barter_share_is_offset_on_its_own_receivable_and_cannot_be_moved_while_offset() {
+        use crate::enterprise::entities::input_purchase::{
+            InputPurchase, InputPurchaseDraft, InputPurchaseItem,
+        };
+        use crate::enterprise::entities::title::{InstallmentDraft, TitleDraft};
+        use crate::enterprise::value_objects::title_kind::TitleKind;
+
+        let kit = Kit::new();
+        let category = kit.expense();
+        let purchase = InputPurchase::new(InputPurchaseDraft {
+            company_id: kit.company_id,
+            supplier_id: kit.buyer,
+            invoice_number: None,
+            purchased_on: date("2025-09-10"),
+            category_id: category.id(),
+            items: vec![InputPurchaseItem::new(kit.diesel.id, 1, 12_000_000).unwrap()],
+        })
+        .unwrap();
+        let payable = Title::new(TitleDraft {
+            company_id: kit.company_id,
+            kind: TitleKind::Payable,
+            partner_id: Some(kit.buyer),
+            description: "Compra de insumos",
+            category_id: category.id(),
+            origin: TitleOrigin::InputPurchase(purchase.id()),
+            installments: vec![InstallmentDraft {
+                due_on: date("2026-04-30"),
+                amount: 12_000_000,
+            }],
+        })
+        .unwrap();
+        let mut barter = kit.contract(
+            ContractKind::Sale,
+            1_500,
+            Pricing::Fixed(12_000),
+            PaymentModality::Term,
+            Some(30),
+            None,
+        );
+        barter.set_barter(vec![purchase.id()]).unwrap();
+        let plain = kit.contract(
+            ContractKind::Sale,
+            1_500,
+            Pricing::Fixed(12_000),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        kit.store.seed(|state| {
+            state.input_purchases.push(purchase.clone());
+            state.titles.push(payable.clone());
+            state.contracts.retain(|stored| stored.id() != barter.id());
+            state.contracts.push(barter.clone());
+        });
+        let sale = kit.sale(kit.buyer, 1_000, "2026-03-05T15:00:00Z");
+
+        let first = set(
+            &kit,
+            request(
+                &sale,
+                vec![line(&plain, sacks(300)), line(&barter, sacks(400))],
+            ),
+        )
+        .await
+        .unwrap();
+
+        let offsets = kit.store.state().offsets.clone();
+        assert_eq!(offsets.len(), 1);
+        assert_eq!(offsets[0].contract_id(), barter.id());
+        assert_eq!(offsets[0].sale_id(), sale.id());
+        let receivable =
+            receivable_of(&kit, TitleOrigin::SaleAllocation(share(&first, &barter))).unwrap();
+        assert_eq!(receivable.amount(), 4_800_000);
+        assert_eq!(offsets[0].amount(), 4_800_000);
+        let plain_receivable =
+            receivable_of(&kit, TitleOrigin::SaleAllocation(share(&first, &plain))).unwrap();
+        assert!(!plain_receivable.has_settlements());
+
+        let moved = set(
+            &kit,
+            request(
+                &first,
+                vec![line(&plain, sacks(300)), line(&barter, sacks(350))],
+            ),
+        )
+        .await;
+
+        let Err(UseCaseError::Detailed { code, keys, .. }) = moved else {
+            panic!("expected title_has_settlements, got {moved:?}");
+        };
+        assert_eq!(code, "title_has_settlements");
+        assert_eq!(keys.contract_id, Some(barter.id()));
+        assert!(
+            kit.store
+                .state()
+                .offsets
+                .iter()
+                .all(|offset| !offset.is_removed())
+        );
+        assert_eq!(delivered(&kit, &barter).await, sacks(400));
+    }
 }

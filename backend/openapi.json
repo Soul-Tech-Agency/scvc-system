@@ -45030,7 +45030,7 @@
           }
         ],
         "requestBody": {
-          "description": "Prices a pending sale: the buyer, and either the buyer's typed price or a sale contract of the buyer for the product and the sale's harvest. `contract_id` is one allocation of the whole quantity (it replaces any split, as `finance_sale_allocations_set` with one line of the sale's quantity, without the over-contract confirmation); `price_per_sack` prices the whole sale with no allocation. A new buyer is re-checked against every allocated contract, and the allocations' own receivables are redone for him. With a buyer and every item priced, the sale is priced and its receivables are generated (for a contract a fixar, its items' values join their fixations' receivables)",
+          "description": "Prices a pending sale: the buyer, and either the buyer's typed price or a sale contract of the buyer for the product and the sale's harvest. `contract_id` is one allocation of the whole quantity (it replaces any split, as `finance_sale_allocations_set` with one line of the sale's quantity; a contract taken past its quantity is refused with `allocation_over_contract`, and saving it so needs the confirmation of `finance_sale_allocations_set`); `price_per_sack` prices the whole sale with no allocation. A new buyer is re-checked against every allocated contract, and the allocations' own receivables are redone for him. With a buyer and every item priced, the sale is priced and its receivables are generated (for a contract a fixar, its items' values join their fixations' receivables)",
           "content": {
             "application/json": {
               "schema": {
@@ -45102,7 +45102,7 @@
             }
           },
           "422": {
-            "description": "Not pending (`sale_not_pending`), a contract the sale's buyer is not a buyer of (the principal or an additional buyer), or of another product or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), a fixation receivable already settled (`title_has_settlements`), or invalid data (`invalid`, with `field`)",
+            "description": "Not pending (`sale_not_pending`), a contract taken past its quantity (`allocation_over_contract`, with `over_contract`), a contract the sale's buyer is not a buyer of (the principal or an additional buyer), or of another product or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), a fixation receivable already settled (`title_has_settlements`), or invalid data (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -45315,7 +45315,7 @@
             }
           },
           "409": {
-            "description": "The sale's `version` is not the current one, or it or a contract changed at the same time (`conflict`)",
+            "description": "The sale's `version` is not the current one, or it, a contract, or a receivable it would undo changed at the same time (`conflict`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -45325,7 +45325,7 @@
             }
           },
           "422": {
-            "description": "More than 20 lines (`invalid` on `allocations`); a quantity of 0 or less (`invalid` on `allocations[i].quantity`); a contract the sale's buyer is not a buyer of, of another product or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`; a line kept unchanged is not re-checked for it), on `allocations[i].contract_id`; lines above the sale's quantity (`allocation_exceeds_sale`); a sale to a producer, which is never allocated (`invalid` on `allocations`); a remainder price with nothing left without contract, or of 0 or less (`invalid` on `remainder_price_per_sack`); lines that take contracts past their quantity without `confirm_over_contract: true` (`allocation_over_contract`, with `over_contract`: `[{ contract_id, number, excess }]`, `excess` in grams, and `field` on the first such line's `allocations[i].quantity`); a receivable that would be undone and has a settlement or an offset, a fixation receivable that would fall below what was settled on it, or a broker's payable already settled (`title_has_settlements`, with `title_id`, the allocation's `contract_id`, and `field` on its line's `allocations[i].quantity`, or `allocations` when the line was removed, or `remainder_price_per_sack` for the remainder's receivable); a canceled or reversed sale (`sale_not_pending`)",
+            "description": "More than 20 lines (`invalid` on `allocations`); a quantity of 0 or less (`invalid` on `allocations[i].quantity`); a contract the sale's buyer is not a buyer of, of another product or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`; a line kept unchanged is not re-checked for it), on `allocations[i].contract_id`; lines above the sale's quantity (`allocation_exceeds_sale`); a sale to a producer, which is never allocated (`invalid` on `allocations`); a remainder price with nothing left without contract, or of 0 or less (`invalid` on `remainder_price_per_sack`); lines that take contracts past their quantity without `confirm_over_contract: true` (`allocation_over_contract`, with `over_contract`: `[{ contract_id, number, excess }]`, `excess` in grams, and `field` on the first such line's `allocations[i].quantity`); a receivable that would be undone and has a settlement or an offset, a fixation receivable that would fall below what was settled on it, or a broker's payable already settled (`title_has_settlements`, with `title_id`, the allocation's `contract_id`, and `field` on its line's `allocations[i].quantity`, or `allocations` when the line was removed, or `remainder_price_per_sack` for the remainder's receivable); a sale that is not pending (`sale_not_pending`: until the locks after a note exist, only a pending sale is split)",
             "content": {
               "application/json": {
                 "schema": {
