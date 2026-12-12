@@ -280,6 +280,39 @@ describe("QA: dividir a venda, accessibility", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
   });
 
+  it("has no serious axe violation on the dialog and the alerts opened by server errors with a line path", async () => {
+    serveSale(() => aSplitSale());
+    serveSuggestion(() => ({ candidates: [C007, C008], lines: [{ contract_id: CONTRACT_A, quantity: sc(100) }, { contract_id: CONTRACT_B, quantity: sc(300) }] }));
+    serveSetAllocations((_body, call) =>
+      call === 1
+        ? {
+            status: 422,
+            code: "allocation_over_contract",
+            message: "Esta alocação passa a quantidade do contrato 002/2026 em 600 kg (10,00 sc). Confirme para lançar assim.",
+            field: "allocations[1].quantity",
+            details: { over_contract: [{ contract_id: CONTRACT_B, number: "002/2026", excess: sc(10) }] },
+          }
+        : {
+            status: 422,
+            code: "title_has_settlements",
+            message: "Esta venda já tem recebimento: estorne as baixas antes.",
+            field: "allocations[0].quantity",
+            details: { title_id: "title-9", contract_id: CONTRACT_A },
+          },
+    );
+    renderPage(<SaleSplitPage id={SALE_ID} />);
+    await screen.findByText(/Sugestão pronta/);
+    await userEvent.click(screen.getByRole("button", { name: "Salvar divisão" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Lançar acima do contrato?" });
+    expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Voltar" }));
+    await waitFor(() => expect(quantityInput(2)).toHaveFocus());
+    await userEvent.click(screen.getByRole("button", { name: "Salvar divisão" }));
+    expect(await screen.findByRole("link", { name: "Ver a conta" })).toBeVisible();
+    await waitFor(() => expect(quantityInput(1)).toHaveAttribute("aria-invalid", "true"));
+    expect(await seriousAxeViolations(document.body)).toEqual([]);
+  });
+
   it("has no serious axe violation on a part locked by a note and the reason field", async () => {
     serveSale(() =>
       aSplitSale({
