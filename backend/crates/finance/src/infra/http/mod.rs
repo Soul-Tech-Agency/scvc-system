@@ -752,6 +752,7 @@ pub struct DocumentsApiDoc;
         transaction::TransactionIntercompanyData,
         transaction::TransactionBody,
         transaction::TransactionListBody,
+        transaction::TransactionPeriodBalanceData,
         category::RegisterCategoryBody,
         category::UpdateCategoryBody,
         category::CategoryData,

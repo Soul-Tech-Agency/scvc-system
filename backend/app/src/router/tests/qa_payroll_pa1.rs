@@ -1710,7 +1710,7 @@ async fn qa_pa1_folha_export_and_company_purge_leave_nothing_and_are_idempotent(
 
 // ---------------------------------------------------------------- the assistant
 
-const EMPLOYEE_DATA_MESSAGE: &str = "Dados de funcionários, o ponto e a folha ficam de fora do assistente: ele não lê nem altera. Use as telas do sistema.";
+const EMPLOYEE_DATA_MESSAGE: &str = "Dados de funcionários, ponto e folha de pagamento ficam fora do assistente: ele não lê nem altera. Use as telas do sistema.";
 
 fn assistant_classes() -> std::collections::BTreeMap<String, String> {
     include_str!("../../../../assistant-operations.txt")

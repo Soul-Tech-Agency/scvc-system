@@ -91,7 +91,7 @@ The member sees and revokes their connections in "Assistentes conectados"; the o
 
 ## Funcionários, ponto e folha (#111, AC-8c; decisão do usuário P-016)
 
-- Em nenhum escopo, `full` incluído, o assistente lê ou grava funcionários, ponto, folha ou pagamentos a funcionários: toda operação `staff_*`, `payroll_*` e `finance_employee_payment_*` é recusada com 403 e "Dados de funcionários, o ponto e a folha ficam de fora do assistente: ele não lê nem altera. Use as telas do sistema."
+- Em nenhum escopo, `full` incluído, o assistente lê ou grava funcionários, ponto, folha ou pagamentos a funcionários: toda operação `staff_*`, `payroll_*` e `finance_employee_payment_*` é recusada com 403 e "Dados de funcionários, ponto e folha de pagamento ficam fora do assistente: ele não lê nem altera. Use as telas do sistema." Qualquer outra recusa de permissão ao assistente vem com 403 e "Você não tem permissão para esta operação. Peça acesso ao administrador da empresa." (usuário, 2026-12-12). O assistente não recebe o saldo corrido (`balance_after`) dos lançamentos, só o saldo inicial e final de cada conta no período listado (`period_balances`).
 - Ficam de fora dessa regra só os perfis de encargos (`payroll_charge_profile_list`) e os centros de custo (`payroll_cost_center_list`), que não identificam nenhum funcionário.
 - Dados de funcionários que aparecem dentro de outros registros (parceiros do tipo funcionário, títulos, auditoria) também são retirados das respostas do assistente, em todo escopo.
 - As contas da folha (títulos de pagamento a funcionário ou de categoria da folha) também ficam de fora, em todo escopo: o assistente não as lê, não as altera e não dá, corrige nem estorna baixa nelas.

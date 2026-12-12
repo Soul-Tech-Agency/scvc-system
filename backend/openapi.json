@@ -85986,6 +85986,48 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          },
+          "period_balances": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/TransactionPeriodBalanceData"
+            },
+            "description": "Only for the assistant (#111 AC-8c, F-5), which never gets `balance_after`: one per account\nnot removed (only `account_id`'s when given), by name; `direction`, `category_id` and\n`planting_id` don't change them"
+          }
+        }
+      },
+      "TransactionPeriodBalanceData": {
+        "type": "object",
+        "description": "An account's balance at the start and at the end of the listed period, in cents",
+        "required": [
+          "account_id",
+          "account_name",
+          "opening",
+          "closing"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "account_name": {
+            "type": "string",
+            "example": "Caixa"
+          },
+          "closing": {
+            "type": "integer",
+            "format": "int64",
+            "description": "After every lançamento dated up to `to` (without `to`, all of them)",
+            "example": 137000
+          },
+          "opening": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Before every lançamento dated `from` (without `from`, the account's opening balance)",
+            "example": 150000
           }
         }
       },

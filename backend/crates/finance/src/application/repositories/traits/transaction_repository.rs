@@ -15,6 +15,15 @@ pub struct TransactionEntry {
     pub counterpart_account_id: Option<Uuid>,
 }
 
+/// An account's balance at the start and at the end of a listed period (#111 AC-8c, F-5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeriodBalance {
+    pub account_id: Uuid,
+    pub account_name: String,
+    pub opening: i64,
+    pub closing: i64,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TransactionFilter {
     pub account_id: Option<Uuid>,
@@ -44,6 +53,13 @@ pub trait TransactionRepository: Send + Sync {
         filter: &TransactionFilter,
         page: &PageRequest,
     ) -> Result<Page<TransactionEntry>, RepositoryError>;
+
+    async fn period_balances(
+        &self,
+        company_id: Uuid,
+        account_id: Option<Uuid>,
+        period: &DatePeriod,
+    ) -> Result<Vec<PeriodBalance>, RepositoryError>;
 
     async fn of_transfer(
         &self,

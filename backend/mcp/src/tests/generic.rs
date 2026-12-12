@@ -274,11 +274,9 @@ async fn sensitive_operations_go_alone_except_settlements() {
     assert!(error, "{answer}");
     let (error, answer) = preview(&server, FULL, json!([transfer])).await;
     assert!(!error, "{answer}");
-    assert_eq!(
-        answer["items"][0]["detail"]["from"]["balance_after"],
-        499_000
-    );
-    assert_eq!(answer["items"][0]["detail"]["to"]["balance_after"], 501_000);
+    assert_eq!(answer["items"][0]["detail"]["from"]["new_balance"], 499_000);
+    assert_eq!(answer["items"][0]["detail"]["to"]["new_balance"], 501_000);
+    assert!(!answer.to_string().contains("balance_after"), "{answer}");
     assert_eq!(ledger.lock().unwrap().previews.len(), 1);
 }
 

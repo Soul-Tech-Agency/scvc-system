@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use super::label_ids;
 use crate::application::repositories::traits::transaction_repository::{
-    TransactionEntry, TransactionFilter,
+    PeriodBalance, TransactionEntry, TransactionFilter,
 };
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, page, parse};
 use crate::enterprise::value_objects::period::DatePeriod;
@@ -24,6 +24,7 @@ pub struct ListTransactionsResponse {
     pub data: Vec<TransactionEntry>,
     pub meta: PageMeta,
     pub labels: Labels,
+    pub period_balances: Option<Vec<PeriodBalance>>,
 }
 
 pub struct ListTransactionsUseCase {
@@ -66,11 +67,22 @@ impl ListTransactionsUseCase {
             label_ids(entries.items.iter()),
         )
         .await?;
+        let period_balances = if actor.caller().assistant_connection_id().is_some() {
+            Some(
+                self.repositories
+                    .transactions
+                    .period_balances(actor.company_id(), filter.account_id, &filter.period)
+                    .await?,
+            )
+        } else {
+            None
+        };
 
         Ok(ListTransactionsResponse {
             meta: PageMeta::new(&page, entries.total),
             data: entries.items,
             labels,
+            period_balances,
         })
     }
 }
@@ -115,6 +127,86 @@ mod tests {
             .collect();
         assert_eq!(balances, [1_300, 1_500]);
         assert_eq!(response.meta.total, 2);
+    }
+
+    #[tokio::test]
+    async fn gives_the_assistant_each_account_s_opening_and_closing_balance_of_the_period() {
+        let kit = Kit::new();
+        let cash = kit.account("Caixa", 1_000);
+        let bank = kit.account("Banco", 0);
+        kit.manual_transaction(&cash, CashDirection::In, 500, "2026-02-28");
+        kit.manual_transaction(&cash, CashDirection::Out, 200, "2026-03-05");
+        kit.manual_transaction(&cash, CashDirection::In, 70, "2026-03-31");
+        kit.manual_transaction(&cash, CashDirection::Out, 40, "2026-04-01");
+        kit.manual_transaction(&bank, CashDirection::Out, 300, "2026-03-10");
+
+        let response = ListTransactionsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner().with_assistant_connection(Uuid::now_v7()),
+                ListTransactionsRequest {
+                    from: Some(date("2026-03-01")),
+                    to: Some(date("2026-03-31")),
+                    direction: Some("out".to_string()),
+                    ..request()
+                },
+            )
+            .await
+            .unwrap();
+
+        let balances: Vec<(&str, i64, i64)> = response
+            .period_balances
+            .as_deref()
+            .unwrap()
+            .iter()
+            .map(|balance| {
+                (
+                    balance.account_name.as_str(),
+                    balance.opening,
+                    balance.closing,
+                )
+            })
+            .collect();
+        assert_eq!(balances, [("Banco", 0, -300), ("Caixa", 1_500, 1_370)]);
+    }
+
+    #[tokio::test]
+    async fn the_assistant_s_period_balances_follow_the_account_filter_and_an_open_period() {
+        let kit = Kit::new();
+        let cash = kit.account("Caixa", 1_000);
+        kit.account("Banco", 0);
+        kit.manual_transaction(&cash, CashDirection::In, 500, "2026-02-28");
+        kit.manual_transaction(&cash, CashDirection::Out, 200, "2026-03-05");
+
+        let response = ListTransactionsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.member(&["transaction:read"])
+                    .with_assistant_connection(Uuid::now_v7()),
+                ListTransactionsRequest {
+                    account_id: Some(cash.id()),
+                    ..request()
+                },
+            )
+            .await
+            .unwrap();
+
+        let balances = response.period_balances.unwrap();
+        assert_eq!(balances.len(), 1);
+        assert_eq!(balances[0].account_id, cash.id());
+        assert_eq!((balances[0].opening, balances[0].closing), (1_000, 1_300));
+    }
+
+    #[tokio::test]
+    async fn a_screen_gets_no_period_balances() {
+        let kit = Kit::new();
+        let cash = kit.account("Caixa", 1_000);
+        kit.manual_transaction(&cash, CashDirection::In, 500, "2026-03-01");
+
+        let response = ListTransactionsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), request())
+            .await
+            .unwrap();
+
+        assert!(response.period_balances.is_none());
     }
 
     #[tokio::test]

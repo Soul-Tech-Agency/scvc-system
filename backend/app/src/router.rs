@@ -7846,6 +7846,9 @@ mod tests {
             .unwrap()
     }
 
+    const ASSISTANT_FORBIDDEN: &str =
+        "Você não tem permissão para esta operação. Peça acesso ao administrador da empresa.";
+
     async fn register_items(api: &Running, access: &str, items: Value) -> (StatusCode, Value) {
         mcp_send(
             &api.router,
@@ -7882,19 +7885,19 @@ mod tests {
                 "POST",
                 "/members".to_string(),
                 json!({ "contact": "ana@example.com", "role": "owner" }),
-                "Você não tem permissão para esta ação.",
+                ASSISTANT_FORBIDDEN,
             ),
             (
                 "PATCH",
                 format!("/members/{other}"),
                 json!({ "permissions": ["member:create"] }),
-                "Você não tem permissão para esta ação.",
+                ASSISTANT_FORBIDDEN,
             ),
             (
                 "POST",
                 "/integration-keys".to_string(),
                 json!({ "name": "k", "permissions": ["member:read"] }),
-                "Você não tem permissão para esta ação.",
+                ASSISTANT_FORBIDDEN,
             ),
         ];
 
@@ -9097,7 +9100,7 @@ mod tests {
         employee["data"]["id"].as_str().unwrap().to_string()
     }
 
-    const EMPLOYEE_DATA: &str = "Dados de funcionários, o ponto e a folha ficam de fora do assistente: ele não lê nem altera. Use as telas do sistema.";
+    const EMPLOYEE_DATA: &str = "Dados de funcionários, ponto e folha de pagamento ficam fora do assistente: ele não lê nem altera. Use as telas do sistema.";
 
     /// AC-8c: a full connection gets no preview for any employee or time-clock write, salary or
     /// not, and stores nothing.
@@ -9181,6 +9184,32 @@ mod tests {
             .call("GET", &update, Some(&session), Some(&company), None)
             .await;
         assert_eq!(stored["data"]["job_title"], "Operador", "{stored}");
+    }
+
+    /// AC-3 (user, 2026-12-12): one 403 `forbidden`, two texts: the employees' data one, and
+    /// for any other denial the one that tells the member whom to ask.
+    #[sqlx::test]
+    async fn the_assistant_s_denials_say_why_employees_apart_from_the_others(pool: PgPool) {
+        let Connected { api, access, .. } = connect_assistant_with(pool, "read").await;
+        for (path, message) in [
+            ("/employees", EMPLOYEE_DATA),
+            ("/payroll/runs", EMPLOYEE_DATA),
+            ("/members", ASSISTANT_FORBIDDEN),
+            ("/integration-keys", ASSISTANT_FORBIDDEN),
+        ] {
+            let (status, answer) = mcp_get(&api.router, path, &access, Some(MCP_SECRET)).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{path} {answer}");
+            assert_eq!(answer["error"]["code"], "forbidden", "{path}");
+            assert_eq!(answer["error"]["message"], message, "{path}");
+        }
+        let (status, answer) = register_items(
+            &api,
+            &access,
+            json!([{ "method": "POST", "path": "/partners", "body": new_partner("Ana", "529.982.247-25") }]),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+        assert_eq!(answer["error"]["message"], ASSISTANT_FORBIDDEN);
     }
 
     async fn an_employee_write_is_refused_in_scope(pool: PgPool, scope: &str) {
@@ -10279,6 +10308,37 @@ mod tests {
             )
             .await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+
+    /// Security F-5 (user, 2026-12-12): the assistant gets each account's opening and closing
+    /// balance of the listed period, payroll included; a screen doesn't.
+    #[sqlx::test]
+    async fn the_assistant_s_transaction_list_carries_the_period_balances_and_a_screen_s_does_not(
+        pool: PgPool,
+    ) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant_with(pool, "read").await;
+        payroll_expense_in_march(&api, &session, &company).await;
+        let path = "/transactions?from=2026-03-06&to=2026-03-31";
+
+        let (status, answer) = mcp_get(&api.router, path, &access, Some(MCP_SECRET)).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert_eq!(answer["data"], json!([]), "{answer}");
+        let balances = answer["period_balances"].as_array().unwrap();
+        assert_eq!(balances.len(), 1, "{answer}");
+        assert_eq!(balances[0]["account_name"], "Caixa");
+        assert_eq!(balances[0]["opening"], -5_000);
+        assert_eq!(balances[0]["closing"], -5_000);
+
+        let (status, _, screen) = api
+            .call("GET", path, Some(&session), Some(&company), None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{screen}");
+        assert!(screen.get("period_balances").is_none(), "{screen}");
     }
 
     const MARCH_EXPENSES: &str = "/finance/reports/expenses?from=2026-03-01&to=2026-03-31";

@@ -23,6 +23,7 @@ use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
 use crate::enterprise::value_objects::account_kind::AccountKind;
 use crate::enterprise::value_objects::cash_direction::CashDirection;
+use crate::enterprise::value_objects::period::DatePeriod;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 
 const ROUNDS: usize = 12;
@@ -258,6 +259,69 @@ async fn ac_1_a_correction_moves_the_row_and_every_balance_after_follows(pool: P
             .await
             .unwrap();
     assert_eq!(category, Some(pg.repair.id()));
+}
+
+#[sqlx::test(migrations = false)]
+async fn period_balances_count_every_live_transaction_of_the_company_s_accounts_by_date(
+    pool: PgPool,
+) {
+    let pg = Pg::new(&pool).await;
+    let sicredi = pg.account("Sicredi PJ", 100_000).await;
+    pg.account("Caixa", 0).await;
+    pg.spend(&sicredi, 1_000, "2026-09-30").await;
+    pg.spend(&sicredi, 2_000, "2026-10-01").await;
+    let removed = pg.spend(&sicredi, 4_000, "2026-10-15").await;
+    pg.spend(&sicredi, 8_000, "2026-10-31").await;
+    pg.spend(&sicredi, 16_000, "2026-11-01").await;
+    sqlx::query("UPDATE finance.transactions SET deleted_at = now() WHERE id = $1")
+        .bind(removed.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let other = Account::new(
+        Uuid::now_v7(),
+        "Outra empresa",
+        AccountKind::Cash,
+        None,
+        5,
+        date("2026-01-01"),
+    )
+    .unwrap();
+    let mut changes = pg.audited(other.id());
+    changes.accounts.push(Stored::New(other));
+    pg.repositories.unit_of_work.commit(changes).await.unwrap();
+
+    let october = DatePeriod::new(Some(date("2026-10-01")), Some(date("2026-10-31"))).unwrap();
+    let balances = pg
+        .repositories
+        .transactions
+        .period_balances(pg.kit.company_id, None, &october)
+        .await
+        .unwrap();
+    let seen: Vec<(&str, i64, i64)> = balances
+        .iter()
+        .map(|balance| {
+            (
+                balance.account_name.as_str(),
+                balance.opening,
+                balance.closing,
+            )
+        })
+        .collect();
+    assert_eq!(seen, [("Caixa", 0, 0), ("Sicredi PJ", 99_000, 89_000)]);
+
+    let open = pg
+        .repositories
+        .transactions
+        .period_balances(
+            pg.kit.company_id,
+            Some(sicredi.id()),
+            &DatePeriod::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(open.len(), 1);
+    assert_eq!((open[0].opening, open[0].closing), (100_000, 73_000));
 }
 
 #[sqlx::test(migrations = false)]

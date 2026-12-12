@@ -26,6 +26,7 @@ mod qa_ac8c;
 mod qa_inline_depth;
 mod qa_partner_incomplete;
 mod qa_shortfall_charges;
+mod running_balance;
 mod salary_settlements;
 mod salary_settlements_qa;
 mod service_contracts;

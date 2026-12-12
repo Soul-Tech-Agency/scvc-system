@@ -212,10 +212,29 @@ pub struct TransactionBody {
     data: TransactionData,
 }
 
+/// An account's balance at the start and at the end of the listed period, in cents
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TransactionPeriodBalanceData {
+    account_id: Uuid,
+    #[schema(example = "Caixa")]
+    account_name: String,
+    /// Before every lançamento dated `from` (without `from`, the account's opening balance)
+    #[schema(example = 150_000)]
+    opening: i64,
+    /// After every lançamento dated up to `to` (without `to`, all of them)
+    #[schema(example = 137_000)]
+    closing: i64,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct TransactionListBody {
     data: Vec<TransactionData>,
     meta: PageMeta,
+    /// Only for the assistant (#111 AC-8c, F-5), which never gets `balance_after`: one per account
+    /// not removed (only `account_id`'s when given), by name; `direction`, `category_id` and
+    /// `planting_id` don't change them
+    #[serde(skip_serializing_if = "Option::is_none")]
+    period_balances: Option<Vec<TransactionPeriodBalanceData>>,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -326,6 +345,17 @@ pub async fn list(
             .map(|entry| TransactionData::new(entry, &response.labels))
             .collect(),
         meta: response.meta,
+        period_balances: response.period_balances.map(|balances| {
+            balances
+                .into_iter()
+                .map(|balance| TransactionPeriodBalanceData {
+                    account_id: balance.account_id,
+                    account_name: balance.account_name,
+                    opening: balance.opening,
+                    closing: balance.closing,
+                })
+                .collect()
+        }),
     }))
 }
 

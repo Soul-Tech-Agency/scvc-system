@@ -1262,8 +1262,8 @@ impl Assistant {
                 text(&body["occurred_on"])
             )],
             detail: json!({
-                "from": { "name": from["name"], "balance": from["balance"], "balance_after": cents(&from["balance"]).saturating_sub(amount) },
-                "to": { "name": to["name"], "balance": to["balance"], "balance_after": cents(&to["balance"]).saturating_add(amount) },
+                "from": { "name": from["name"], "balance": from["balance"], "new_balance": cents(&from["balance"]).saturating_sub(amount) },
+                "to": { "name": to["name"], "balance": to["balance"], "new_balance": cents(&to["balance"]).saturating_add(amount) },
                 "amount": amount,
             }),
             ..Enriched::default()

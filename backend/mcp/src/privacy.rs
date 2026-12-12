@@ -4,7 +4,8 @@ use serde_json::{Map, Value};
 use uuid::Uuid;
 
 pub const UNAVAILABLE: &str = "Este registro não está disponível para o assistente.";
-pub const EMPLOYEE_DATA: &str = "Dados de funcionários, o ponto e a folha ficam de fora do assistente: ele não lê nem altera. Use as telas do sistema.";
+pub const EMPLOYEE_DATA: &str = "Dados de funcionários, ponto e folha de pagamento ficam fora do assistente: ele não lê nem altera. Use as telas do sistema.";
+const RUNNING_BALANCE: &str = "balance_after";
 const EMPLOYEE_OPERATIONS: [&str; 3] = ["staff_", "payroll_", "finance_employee_payment_"];
 const WITHOUT_EMPLOYEE_DATA: [&str; 2] =
     ["payroll_charge_profile_list", "payroll_cost_center_list"];
@@ -278,6 +279,7 @@ pub fn filter_employees(
     if employees.is_one(&body["data"]) {
         return Err(UNAVAILABLE);
     }
+    drop_fields(body, is_running_balance);
     if operation_id.starts_with("finance_") {
         if is_payroll_record(&body["data"]) {
             return Err(UNAVAILABLE);
@@ -495,6 +497,7 @@ fn hidden_lines_last(body: &mut Value) {
 }
 
 pub fn apply_full(operation_id: &str, body: &mut Value) -> Result<(), &'static str> {
+    drop_fields(body, is_running_balance);
     if let Some(data) = body.get_mut("data") {
         drop_phone_labels(data);
     }
@@ -547,6 +550,12 @@ fn drop_phone_labels(value: &mut Value) {
 
 fn is_payment_account(key: &str) -> bool {
     key.contains("payment_account")
+}
+
+/// A lançamento's running balance (Security F-5, user 2026-12-12): two consecutive ones would
+/// show each payroll lançamento the filter hides. The list's `period_balances` stay.
+fn is_running_balance(key: &str) -> bool {
+    key == RUNNING_BALANCE
 }
 
 fn drop_fields(value: &mut Value, drops: fn(&str) -> bool) {
@@ -1229,6 +1238,53 @@ mod tests {
         } });
         apply("finance_title_get", &mut body, &employees()).unwrap();
         assert_eq!(body["data"], json!({ "id": "t1", "amount": "100.00" }));
+    }
+
+    #[test]
+    fn drops_every_running_balance_at_any_depth_in_every_scope_and_keeps_the_period_balances() {
+        let answer = json!({
+            "data": [
+                { "id": "t2", "amount": 200, "balance_after": 1_300 },
+                { "id": "t1", "amount": 500, "balance_after": 1_500, "nested": [{ "balance_after": 1 }] },
+            ],
+            "meta": { "total": 2 },
+            "period_balances": [{ "account_id": "a1", "opening": 1_000, "closing": 1_300 }],
+        });
+        let expected = json!({
+            "data": [
+                { "id": "t2", "amount": 200 },
+                { "id": "t1", "amount": 500, "nested": [{}] },
+            ],
+            "meta": { "total": 2 },
+            "period_balances": [{ "account_id": "a1", "opening": 1_000, "closing": 1_300 }],
+        });
+
+        let mut body = answer.clone();
+        apply("finance_transaction_list", &mut body, &employees()).unwrap();
+        assert_eq!(body, expected);
+
+        let mut body = answer.clone();
+        filter_employees("finance_transaction_list", &mut body, &employees()).unwrap();
+        apply_full("finance_transaction_list", &mut body).unwrap();
+        assert_eq!(body, expected);
+
+        let mut body = answer;
+        apply_full("", &mut body).unwrap();
+        assert_eq!(body, expected);
+    }
+
+    #[test]
+    fn a_preview_holding_a_running_balance_is_refused() {
+        let shown = json!({ "items": [{ "detail": { "balance_after": 1 } }] });
+        assert_eq!(check_preview(&shown, &employees()), Err(UNAVAILABLE));
+    }
+
+    #[test]
+    fn the_employees_data_refusal_has_the_user_s_text() {
+        assert_eq!(
+            EMPLOYEE_DATA,
+            "Dados de funcionários, ponto e folha de pagamento ficam fora do assistente: ele não lê nem altera. Use as telas do sistema."
+        );
     }
 
     #[test]

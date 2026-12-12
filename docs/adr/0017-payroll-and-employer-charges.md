@@ -429,7 +429,7 @@ For employee i, competência M (user decision U-4 on the formula):
   - Aggregate read operations (`payroll_summary_get`, `payroll_cost_centers_get`, `payroll_comparison_get`) are in the `read` and `full` scopes and require `payroll_summary:read`.
   - Individual reads (`payroll_run_get`, `payroll_employee_costs_list`, `payroll_provisions_list`) are `full_read` only and require `payroll:read` on the member.
   - Every `payroll_*` write and the finance `replace-with-net` are `closed`, so the assistant never writes payroll data. The gate refuses them before any preview with "Folha de pagamento não pode ser lançada nem alterada pelo assistente. Use a tela Folha."
-  - *Amendment (2026-12-10, #111 AC-8c, user decision P-016):* every `payroll_*` operation, reads included, is now `closed` for the assistant in every scope, except `payroll_charge_profile_list` and `payroll_cost_center_list`; the gate refuses them with "Dados de funcionários, o ponto e a folha ficam de fora do assistente: ele não lê nem altera. Use as telas do sistema." The two bullets above stand as history.
+  - *Amendment (2026-12-10, #111 AC-8c, user decision P-016):* every `payroll_*` operation, reads included, is now `closed` for the assistant in every scope, except `payroll_charge_profile_list` and `payroll_cost_center_list`; the gate refuses them with "Dados de funcionários, ponto e folha de pagamento ficam fora do assistente: ele não lê nem altera. Use as telas do sistema." (text by the user, 2026-12-12). The two bullets above stand as history.
   - The catalog test is extended so that a new `/payroll*` write route fails the build unless it is classified.
 - **Audit** (AC-24): every write records `payroll.<entity>.<action>`:
   - `charge_profile.create`, `.supersede`, `.confirm`

@@ -14607,6 +14607,31 @@ export interface components {
         TransactionListBody: {
             data: components["schemas"]["TransactionData"][];
             meta: components["schemas"]["PageMeta"];
+            /**
+             * @description Only for the assistant (#111 AC-8c, F-5), which never gets `balance_after`: one per account
+             *     not removed (only `account_id`'s when given), by name; `direction`, `category_id` and
+             *     `planting_id` don't change them
+             */
+            period_balances?: components["schemas"]["TransactionPeriodBalanceData"][] | null;
+        };
+        /** @description An account's balance at the start and at the end of the listed period, in cents */
+        TransactionPeriodBalanceData: {
+            /** Format: uuid */
+            account_id: string;
+            /** @example Caixa */
+            account_name: string;
+            /**
+             * Format: int64
+             * @description After every lançamento dated up to `to` (without `to`, all of them)
+             * @example 137000
+             */
+            closing: number;
+            /**
+             * Format: int64
+             * @description Before every lançamento dated `from` (without `from`, the account's opening balance)
+             * @example 150000
+             */
+            opening: number;
         };
         TransferBody: {
             /**
