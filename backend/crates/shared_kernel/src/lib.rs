@@ -9,6 +9,7 @@ pub mod export;
 mod file_key;
 #[cfg(feature = "http")]
 pub mod http;
+pub mod locks;
 #[cfg(feature = "nfe")]
 pub mod nfe;
 mod pagination;
@@ -22,7 +23,9 @@ pub mod value_objects;
 
 pub use actor::{Actor, AssistantConfirmation, Caller, CallerKind, Origin};
 pub use clock::now;
-pub use error::{DomainError, RepositoryError, StockShortfall, UseCaseError};
+pub use error::{
+    DomainError, ErrorKeys, OverContract, RepositoryError, StockShortfall, UseCaseError,
+};
 pub use pagination::{Page, PageMeta, PageRequest};
 #[cfg(feature = "postgres")]
 pub use postgres::{CONTENTION, contention, inbox, outbox};

@@ -87,6 +87,8 @@ pub async fn note_changed(
             version: row.version,
             issued_on: Some(row.issued_on),
             replay,
+            sale_basis: None,
+            sale_part_contract_id: None,
         },
     ))
 }

@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -12,7 +13,9 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::actor::{Actor, Caller, CallerKind};
-use crate::error::{DomainError, RepositoryError, StockShortfall, UseCaseError};
+use crate::error::{
+    DomainError, ErrorKeys, OverContract, RepositoryError, StockShortfall, UseCaseError,
+};
 
 const BAD_REQUEST_MESSAGE: &str = "Requisição inválida.";
 const COMPANY_REQUIRED_MESSAGE: &str = "Selecione uma companhia.";
@@ -45,6 +48,35 @@ pub struct ErrorDetail {
     /// otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub harvest_id: Option<uuid::Uuid>,
+    /// ADR 0041 §6c: the receivable that blocks `title_has_settlements`; omitted otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_id: Option<uuid::Uuid>,
+    /// ADR 0041 §6c: the part's contract of `sale_invoiced_value_change` and `title_has_settlements`; omitted otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contract_id: Option<uuid::Uuid>,
+    /// ADR 0041 §6c: the contracts taken past their quantity by `allocation_over_contract` and `purchase_over_contract`; omitted otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub over_contract: Option<Vec<ErrorOverContract>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ErrorOverContract {
+    pub contract_id: uuid::Uuid,
+    #[schema(example = "015")]
+    pub number: String,
+    /// The quantity past the contract's, in grams (> 0).
+    #[schema(example = 1500000, minimum = 1)]
+    pub excess: i64,
+}
+
+impl From<OverContract> for ErrorOverContract {
+    fn from(over: OverContract) -> Self {
+        Self {
+            contract_id: over.contract_id,
+            number: over.number,
+            excess: over.excess,
+        }
+    }
 }
 
 /// The product's unit of an `ErrorBalance`, as `ProductData.unit` (schema only).
@@ -109,6 +141,9 @@ impl ErrorBody {
                 index: None,
                 balance: None,
                 harvest_id: None,
+                title_id: None,
+                contract_id: None,
+                over_contract: None,
             },
         }
     }
@@ -177,6 +212,29 @@ impl UseCaseError {
                 let mut body = body(code, &message);
                 body.error.reason = reason.map(str::to_string);
                 body.error.harvest_id = harvest_id;
+                (StatusCode::UNPROCESSABLE_ENTITY, body)
+            }
+            UseCaseError::Detailed {
+                code,
+                message,
+                field,
+                keys,
+            } => {
+                let ErrorKeys {
+                    title_id,
+                    contract_id,
+                    over_contract,
+                } = *keys;
+                let mut body = body(code, &message);
+                body.error.field = field.map(Cow::into_owned);
+                body.error.title_id = title_id;
+                body.error.contract_id = contract_id;
+                body.error.over_contract = (!over_contract.is_empty()).then(|| {
+                    over_contract
+                        .into_iter()
+                        .map(ErrorOverContract::from)
+                        .collect()
+                });
                 (StatusCode::UNPROCESSABLE_ENTITY, body)
             }
             UseCaseError::AtIndex { index, error } => {
@@ -473,6 +531,95 @@ mod tests {
             .reason,
             None
         );
+    }
+
+    #[tokio::test]
+    async fn a_detailed_refusal_answers_422_with_its_dynamic_field_and_keys() {
+        let title_id = Uuid::now_v7();
+        let contract_id = Uuid::now_v7();
+        let other_contract_id = Uuid::now_v7();
+        assert_error(
+            UseCaseError::Detailed {
+                code: "title_has_settlements",
+                message: "A conta desta alocação já tem baixa.".to_string(),
+                field: Some(Cow::Owned(format!("allocations[{}].quantity", 0))),
+                keys: Box::new(ErrorKeys {
+                    title_id: Some(title_id),
+                    contract_id: Some(contract_id),
+                    over_contract: Vec::new(),
+                }),
+            },
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "error": {
+                "code": "title_has_settlements", "message": "A conta desta alocação já tem baixa.",
+                "field": "allocations[0].quantity",
+                "title_id": title_id, "contract_id": contract_id,
+            } }),
+        )
+        .await;
+        assert_error(
+            UseCaseError::Detailed {
+                code: "purchase_over_contract",
+                message: "Estas compras passam a quantidade dos contratos.".to_string(),
+                field: Some(Cow::Borrowed("lines[1].quantity")),
+                keys: Box::new(ErrorKeys {
+                    over_contract: vec![
+                        OverContract {
+                            contract_id,
+                            number: "015".to_string(),
+                            excess: 1_500_000,
+                        },
+                        OverContract {
+                            contract_id: other_contract_id,
+                            number: "006".to_string(),
+                            excess: 60_000,
+                        },
+                    ],
+                    ..ErrorKeys::default()
+                }),
+            },
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "error": {
+                "code": "purchase_over_contract", "message": "Estas compras passam a quantidade dos contratos.",
+                "field": "lines[1].quantity",
+                "over_contract": [
+                    { "contract_id": contract_id, "number": "015", "excess": 1_500_000 },
+                    { "contract_id": other_contract_id, "number": "006", "excess": 60_000 },
+                ],
+            } }),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_detailed_refusal_without_keys_nor_field_answers_only_its_code_and_message() {
+        assert_error(
+            UseCaseError::Detailed {
+                code: "sale_invoiced_value_change",
+                message: "Esta parte já tem nota.".to_string(),
+                field: None,
+                keys: Box::default(),
+            },
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "error": { "code": "sale_invoiced_value_change", "message": "Esta parte já tem nota." } }),
+        )
+        .await;
+    }
+
+    #[test]
+    fn the_new_keys_are_omitted_when_empty_and_an_old_body_still_decodes() {
+        assert_eq!(
+            serde_json::to_string(&ErrorBody::new("rule", "Mensagem.")).unwrap(),
+            r#"{"error":{"code":"rule","message":"Mensagem."}}"#
+        );
+        let decoded = serde_json::from_value::<ErrorBody>(
+            json!({ "error": { "code": "x", "message": "y" } }),
+        )
+        .unwrap()
+        .error;
+        assert_eq!(decoded.title_id, None);
+        assert_eq!(decoded.contract_id, None);
+        assert_eq!(decoded.over_contract, None);
     }
 
     #[tokio::test]

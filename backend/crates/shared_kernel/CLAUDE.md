@@ -48,6 +48,7 @@ src/
 ├── postgres/           # feature postgres: outbox.rs, inbox.rs
 ├── storage/            # feature storage: FileStorage, MediaType, OriginalName, the in-memory fake
 ├── nfe/                # feature nfe: access_key, depth, locate, read, verdict, anchors
+├── locks.rs            # advisory lock keys shared by two modules (ADR 0041 A3); key formats and lock order in its `//!` doc
 ├── text.rs             # normalize_for_search
 ├── retention.rs        # FISCAL_DOCUMENT_YEARS, COUNTING, retained_until, purgeable_through
 └── value_objects/      # one file per value object

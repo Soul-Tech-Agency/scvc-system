@@ -35,6 +35,8 @@ pub enum UseCaseError {
     ForbiddenBecause { permission: &'static str, message: String },
     #[error("{message}")]
     StockShortfall { code: &'static str, message: String, field: &'static str, shortfall: Box<StockShortfall>, shows_balances: bool },
+    #[error("{message}")]
+    Detailed { code: &'static str, message: String, field: Option<Cow<'static, str>>, keys: Box<ErrorKeys> },
     #[error("{0} not found")]
     NotFound(&'static str),
     #[error("{message}")]
@@ -54,11 +56,13 @@ pub enum UseCaseError {
 
 `StockShortfall` (ADR 0031 D3) is additive too: a stock route's refusal for a balance (`insufficient_stock`, `negative_balance_unconfirmed`) carries `StockShortfall { index, line, product_id, owner_id, harvest_id, unit, current, resulting }`, rendered as `error.balance` (`ErrorBalance`, an optional field of `ErrorDetail`, written only when set); `current` and `resulting` are `null` when `shows_balances` is false.
 
+`Detailed` (ADR 0041 §6c) is additive too: a 422 refusal with its own `code` and `message`, an optional **dynamic** `field` path (`Cow<'static, str>`, so a usecase can name a line, `Cow::Owned(format!("allocations[{i}].quantity"))`, or a fixed field, `Cow::Borrowed("version")`), and `ErrorKeys { title_id: Option<Uuid>, contract_id: Option<Uuid>, over_contract: Vec<OverContract> }` (`ErrorKeys::default()` is empty), where `OverContract { contract_id: Uuid, number: String, excess: i64 }` is one contract taken past its quantity (`excess` in grams, > 0), in the request's line order. They are rendered as `error.title_id`, `error.contract_id` and `error.over_contract` (`[{ contract_id, number, excess }]`, `ErrorOverContract`), each written only when set (an empty `over_contract` is omitted), so every other body is unchanged. `title_id` is the receivable that blocks `title_has_settlements`; `contract_id` the covered or blocking part's contract (`sale_invoiced_value_change`, `title_has_settlements`); `over_contract` answers `allocation_over_contract` and `purchase_over_contract`. `AtIndex` around a `Detailed` adds `index` as for any other error.
+
 `FieldRule` and `ForbiddenBecause` (ADR 0022, S3) are additive: `DomainError`, `Rule`, and `Forbidden` keep their shape and their bodies. `UseCaseError::on_field(field)` turns a `Domain(Rule)` into a `FieldRule` on that field and leaves any other error as it is, so an entity keeps returning `Rule` and the usecase, which knows the input, names the field.
 
 With the `postgres` feature, the kernel implements `From<sqlx::Error> for RepositoryError` (modules can't, because of the orphan rule), so `?` converts sqlx errors in `infra/database`: a unique or foreign key violation becomes `Conflict` with the constraint's name, and any other error becomes `Unexpected`, keeping it as the source.
 
-With the `http` feature, `UseCaseError` implements axum's `IntoResponse` (modules can't, because of the orphan rule). The body is `{ "error": { "code": "...", "message": "...", "field": "..." } }`, with `field` only for `Invalid` and `FieldRule`. For 500 and 502, the details go only to the log. The body's type is `ErrorBody { error: ErrorDetail { code, message, field: Option<String>, reason: Option<String> } }`, which derives `ToSchema`, so every module's OpenAPI can reference it. `reason` is a machine sub-code a route sets on its own (ADR 0018 Amendment 3, addition 4: the verdict of `signature_not_verified`); it is written only when set, so every other body is unchanged. `ErrorBody::new(code, message)` builds one without `field` or `reason`, `with_field` and `with_reason` add them, and `http::error_response(status, code, message)` turns one into a response, for errors that aren't a `UseCaseError` (`app`'s 404 `route_not_found` for a route it doesn't serve, 405, 429, and 503).
+With the `http` feature, `UseCaseError` implements axum's `IntoResponse` (modules can't, because of the orphan rule). The body is `{ "error": { "code": "...", "message": "...", "field": "..." } }`, with `field` only for `Invalid`, `FieldRule`, `StockShortfall` and `Detailed` (when set). For 500 and 502, the details go only to the log. The body's type is `ErrorBody { error: ErrorDetail { code, message, field: Option<String>, reason: Option<String>, index: Option<usize>, balance: Option<ErrorBalance>, harvest_id: Option<Uuid>, title_id: Option<Uuid>, contract_id: Option<Uuid>, over_contract: Option<Vec<ErrorOverContract>> } }`, every optional key written only when set, which derives `ToSchema`, so every module's OpenAPI can reference it. `reason` is a machine sub-code a route sets on its own (ADR 0018 Amendment 3, addition 4: the verdict of `signature_not_verified`); it is written only when set, so every other body is unchanged. `ErrorBody::new(code, message)` builds one without `field` or `reason`, `with_field` and `with_reason` add them, and `http::error_response(status, code, message)` turns one into a response, for errors that aren't a `UseCaseError` (`app`'s 404 `route_not_found` for a route it doesn't serve, 405, 429, and 503).
 
 | Error | Status | `code` | `message` |
 |---|---|---|---|
@@ -69,6 +73,7 @@ With the `http` feature, `UseCaseError` implements axum's `IntoResponse` (module
 | `UseCaseError::ForbiddenBecause` | 403 | `forbidden` | its own |
 | `UseCaseError::FieldRule` | 422 | its own, with `field` | its own |
 | `UseCaseError::StockShortfall` | 422 | its own, with `field` and `balance` | its own |
+| `UseCaseError::Detailed` | 422 | its own, with `field`, `title_id`, `contract_id`, `over_contract` when set | its own |
 | `UseCaseError::NotFound` | 404 | `not_found` | Registro não encontrado. |
 | `UseCaseError::Conflict` | 409 | its own | its own |
 | `UseCaseError::RateLimited` | 429 | its own | its own |
