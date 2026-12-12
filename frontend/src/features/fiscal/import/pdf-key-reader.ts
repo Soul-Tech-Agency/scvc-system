@@ -4,7 +4,7 @@ export const PDF_READ_TIMEOUT_MS = 10_000;
 export const PDF_PAGES_READ = 2;
 
 export const PDF_OPTIONS = {
-  isEvalSupported: false,
+  useWasm: false,
   enableXfa: false,
   useSystemFonts: false,
   disableFontFace: true,

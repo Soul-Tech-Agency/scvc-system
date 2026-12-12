@@ -1,17 +1,19 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { FileSignature, PackageOpen } from "lucide-react";
+import { CheckCircle2, FileSignature, Info, PackageOpen } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
 import { AttentionButton, AttentionStrip, type AttentionLine } from "@/components/shared/attention-strip";
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
+import { CLEAR_FILTERS_LABEL } from "@/components/shared/filter-bar";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { DateTime, Money, Quantity } from "@/components/shared/formatted-values";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { formatCount } from "@/lib/formatters";
@@ -22,11 +24,12 @@ import { useWithdrawals, type Withdrawal } from "../api/withdrawals";
 import { producerName, productAndHarvest, sacksText } from "../lib/commercial";
 import { WITHDRAWAL_WAIVER_TEXTS, isFullyWaived, isWaived } from "../lib/withdrawal-waiver";
 import { withdrawalCountText } from "../lib/labels";
+import { SHAREHOLDER_TEXTS } from "../lib/shareholder-exemption";
 import { isForbidden } from "../lib/page-errors";
 import { FINANCE_PATHS, historyPath, movementPath, ticketPath, titleHref, withdrawalPath } from "../lib/paths";
 import { NotChargeDialog } from "./commercial-dialogs";
 import { useChipLabels, useCommercialFilters, useTicketLinks } from "./commercial-filters";
-import { CommercialStatusBadge } from "./finance-badges";
+import { CommercialStatusBadge, ShareholderBadge, TitleBadges } from "./finance-badges";
 import { FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 import {
   PartnerContractLine,
@@ -52,6 +55,31 @@ function WithdrawalWaiverBadge({ withdrawal }: { withdrawal: Withdrawal }) {
 function WaivedLine({ withdrawal }: { withdrawal: Withdrawal }) {
   if (!isWaived(withdrawal) || isFullyWaived(withdrawal)) return null;
   return <span className="block text-sm text-muted-foreground">{`${sacksText(withdrawal.waived_quantity)} isentas`}</span>;
+}
+
+function TitleCell({ withdrawal }: { withdrawal: Withdrawal }) {
+  if (withdrawal.title_id === null || withdrawal.title_status === null) return <span>—</span>;
+  return (
+    <span className="flex flex-col items-start gap-1">
+      <TitleBadges kind="receivable" status={withdrawal.title_status} overdue={withdrawal.title_overdue ?? false} />
+      {withdrawal.title_next_due_on ? (
+        <span className="text-sm text-muted-foreground">
+          {"vence em "}
+          <DateTime value={withdrawal.title_next_due_on} format="date" />
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+function WorklistAlert() {
+  return (
+    <Alert variant="info" role="note" className="mb-4">
+      <Info aria-hidden="true" />
+      <AlertTitle>{SHAREHOLDER_TEXTS.worklistTitle}</AlertTitle>
+      <AlertDescription>{SHAREHOLDER_TEXTS.worklistText}</AlertDescription>
+    </Alert>
+  );
 }
 
 export const WITHDRAWALS_TEXTS = {
@@ -167,6 +195,7 @@ function WithdrawalsList() {
   ];
   const stripReady = (!pending.isPending || pending.isError) && (!settings.isPending || settings.isError);
   const firstId = rows?.[0]?.id;
+  const worklist = list.shareholder === "com-taxa";
 
   const openDialog = (next: WithdrawalDialog) => {
     setDialog(next);
@@ -195,13 +224,16 @@ function WithdrawalsList() {
             <DateTime value={info.row.original.withdrawn_on} format="date" />
           </span>
           <PartnerContractLine withdrawal={info.row.original} />
+          {worklist ? (
+            <span className="text-sm wrap-anywhere lg:hidden">{productAndHarvest(info.row.original)}</span>
+          ) : null}
         </span>
       ),
     }),
     helper.display({
       id: "product",
       header: "Produto · Safra",
-      meta: { className: "whitespace-normal wrap-anywhere" },
+      meta: { className: worklist ? "whitespace-normal wrap-anywhere max-lg:hidden" : "whitespace-normal wrap-anywhere" },
       cell: (info) => productAndHarvest(info.row.original),
     }),
     helper.display({
@@ -236,10 +268,20 @@ function WithdrawalsList() {
       cell: (info) => (
         <span className="flex flex-wrap gap-1">
           <CommercialStatusBadge status={info.row.original.status} record="withdrawal" />
+          <ShareholderBadge withdrawal={info.row.original} />
           <WithdrawalWaiverBadge withdrawal={info.row.original} />
         </span>
       ),
     }),
+    ...(worklist
+      ? [
+          helper.display({
+            id: "title",
+            header: SHAREHOLDER_TEXTS.titleColumn,
+            cell: (info) => <TitleCell withdrawal={info.row.original} />,
+          }),
+        ]
+      : []),
     helper.display({
       id: "actions",
       header: "Ações",
@@ -249,7 +291,18 @@ function WithdrawalsList() {
   ]);
 
   const total = withdrawals.data?.meta.total;
-  const empty = list.isFiltered ? (
+  const empty = worklist ? (
+    <EmptyState
+      icon={CheckCircle2}
+      title={SHAREHOLDER_TEXTS.worklistEmptyTitle}
+      description={SHAREHOLDER_TEXTS.worklistEmptyText}
+      action={
+        <Button type="button" variant="outline" onClick={list.clearAll}>
+          {CLEAR_FILTERS_LABEL}
+        </Button>
+      }
+    />
+  ) : list.isFiltered ? (
     <FilteredEmpty
       description={list.status === "pending" ? WITHDRAWALS_TEXTS.noPending : WITHDRAWALS_TEXTS.filteredText}
       onClear={list.clearAll}
@@ -276,7 +329,11 @@ function WithdrawalsList() {
         count={<ListCount text={total === undefined ? null : withdrawalCountText(total)} />}
         description={WITHDRAWALS_TEXTS.description}
       />
-      <AttentionStrip title={WITHDRAWALS_TEXTS.stripTitle} lines={stripLines} className="mb-4" />
+      {worklist ? (
+        <WorklistAlert />
+      ) : (
+        <AttentionStrip title={WITHDRAWALS_TEXTS.stripTitle} lines={stripLines} className="mb-4" />
+      )}
       <div className="mb-4 flex min-w-0 flex-col gap-3">
         {list.filterArea(labels)}
       </div>
@@ -306,6 +363,7 @@ function WithdrawalsList() {
               <div className="flex shrink-0 items-start gap-1">
                 <span className="flex flex-wrap justify-end gap-1 pt-2">
                   <CommercialStatusBadge status={withdrawal.status} record="withdrawal" />
+                  <ShareholderBadge withdrawal={withdrawal} />
                   <WithdrawalWaiverBadge withdrawal={withdrawal} />
                 </span>
                 <RowActions label={menuLabel(withdrawal)} actions={actions(withdrawal)} />
@@ -325,6 +383,12 @@ function WithdrawalsList() {
               <span aria-hidden="true">·</span>
               <Money value={withdrawal.charge?.value ?? null} />
             </span>
+            {worklist ? (
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+                <span>{`${SHAREHOLDER_TEXTS.titleColumn}:`}</span>
+                <TitleCell withdrawal={withdrawal} />
+              </span>
+            ) : null}
           </div>
         )}
       />

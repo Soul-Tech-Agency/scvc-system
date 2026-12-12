@@ -17,10 +17,12 @@ import {
   HandCoins,
   Landmark,
   Lock,
+  PencilLine,
   ShoppingCart,
   TriangleAlert,
   Truck,
   Undo2,
+  UserRound,
   Wallet,
   type LucideIcon,
 } from "lucide-react";
@@ -34,6 +36,8 @@ import {
   TO_BE_FIXED_LABEL,
   kindOfContract,
 } from "../lib/contracts";
+import { SHAREHOLDER_TEXTS, shareholderCase } from "../lib/shareholder-exemption";
+import type { Withdrawal } from "../api/withdrawals";
 import {
   FREIGHT_TERMS_TEXTS,
   SYSTEM_CATEGORY_LABEL,
@@ -269,4 +273,14 @@ export function CommercialStatusBadge({
   }
   if (status === "reverted") return <RevertedBadge />;
   return <StatusBadge variant="outline" icon={CircleDashed} label={status} />;
+}
+
+export function ShareholderBadge({ withdrawal }: { withdrawal: Pick<Withdrawal, "fee_exemption" | "charge"> }) {
+  const kind = shareholderCase(withdrawal);
+  if (kind === null) return null;
+  return kind === "manual" ? (
+    <StatusBadge variant="outline" icon={PencilLine} label={SHAREHOLDER_TEXTS.manualBadge} />
+  ) : (
+    <StatusBadge variant="outline" icon={UserRound} label={SHAREHOLDER_TEXTS.feeFreeBadge} />
+  );
 }

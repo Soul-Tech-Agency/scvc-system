@@ -31,6 +31,7 @@ use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::due_day_adjustment::DueDayAdjustment;
 use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
 use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
+use crate::enterprise::value_objects::fee_exemption::FeeExemption;
 use crate::enterprise::value_objects::freight_method::FreightMethod;
 use crate::enterprise::value_objects::freight_terms::FreightTerms;
 use crate::enterprise::value_objects::input_purchase_status::InputPurchaseStatus;
@@ -1122,6 +1123,7 @@ struct WithdrawalRow {
     partner_contract_linked_by: Option<Uuid>,
     waived_by_service_contract_id: Option<Uuid>,
     waived_quantity: i64,
+    fee_exemption: Option<String>,
 }
 
 async fn withdrawals(
@@ -1147,13 +1149,14 @@ async fn withdrawals(
         "Isenta pelo contrato de serviço",
         "Quantidade isenta (kg)",
         "Quantidade cobrada (kg)",
+        "Isenção da taxa",
     ]);
     each_row(
         conn,
         "SELECT w.id, w.movement_id, w.ticket_id, w.producer_id, w.product_id, w.quantity,
                 w.withdrawn_on, w.harvest_id, c.fee_per_sack, c.value, w.status, w.created_at,
                 w.partner_contract_id, w.partner_contract_linked_at, w.partner_contract_linked_by,
-                w.waived_by_service_contract_id, w.waived_quantity
+                w.waived_by_service_contract_id, w.waived_quantity, w.fee_exemption
          FROM finance.withdrawals w
          LEFT JOIN finance.withdrawal_charges c ON c.withdrawal_id = w.id
          WHERE w.company_id = $1 AND w.id > $2
@@ -1164,6 +1167,12 @@ async fn withdrawals(
         |row: &WithdrawalRow| row.id,
         |row: WithdrawalRow| {
             let status: CommercialStatus = row.status.parse().map_err(corrupt)?;
+            let exemption = row
+                .fee_exemption
+                .as_deref()
+                .map(str::parse::<FeeExemption>)
+                .transpose()
+                .map_err(corrupt)?;
             csv.row([
                 CsvField::uuid(row.id),
                 CsvField::uuid(row.movement_id),
@@ -1191,6 +1200,9 @@ async fn withdrawals(
                     .unwrap_or_default(),
                 kilograms(row.waived_quantity),
                 kilograms(row.quantity.saturating_sub(row.waived_quantity)),
+                exemption
+                    .map(|exemption| CsvField::text(labels::fee_exemption(exemption)))
+                    .unwrap_or_default(),
             ]);
             Ok(())
         },
@@ -1504,6 +1516,7 @@ struct SettingsRow {
     buyer_payment_business_days: Option<i32>,
     producer_payment_business_days: Option<i32>,
     shortfall_charge_term_business_days: Option<i32>,
+    shareholder_withdrawals_fee_free: bool,
 }
 
 async fn settings(
@@ -1513,7 +1526,7 @@ async fn settings(
     let row: Option<SettingsRow> = sqlx::query_as(
         "SELECT company_id, withdrawal_markup_per_sack, drying_cleaning_fee_per_sack,
                 buyer_payment_business_days, producer_payment_business_days,
-                shortfall_charge_term_business_days
+                shortfall_charge_term_business_days, shareholder_withdrawals_fee_free
          FROM finance.settings
          WHERE company_id = $1",
     )
@@ -1538,6 +1551,7 @@ async fn settings(
             settings
                 .set_shortfall_charge_term(row.shortfall_charge_term_business_days)
                 .map_err(corrupt)?;
+            settings.set_shareholder_withdrawals_fee_free(row.shareholder_withdrawals_fee_free);
             settings
         }
         None => Settings::defaults(company_id),
@@ -1550,6 +1564,7 @@ async fn settings(
         "Prazo do comprador (dias úteis)",
         "Prazo do produtor (dias úteis)",
         "Prazo da cobrança de isenção (dias úteis)",
+        "Retiradas de sócios sem taxa",
     ]);
     let days = |days: Option<i32>| {
         days.map(|days| CsvField::integer(i64::from(days)))
@@ -1565,6 +1580,7 @@ async fn settings(
         days(settings.buyer_payment_business_days()),
         days(settings.producer_payment_business_days()),
         days(settings.shortfall_charge_term_business_days()),
+        CsvField::boolean(settings.shareholder_withdrawals_fee_free()),
     ]);
     csv.finish(SETTINGS).map_err(corrupt)
 }

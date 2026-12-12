@@ -8151,6 +8151,12 @@ export interface components {
             others: components["schemas"]["OtherSuppliersData"] | null;
             top: components["schemas"]["TopSupplierData"][];
         };
+        /**
+         * @description Why a withdrawal was created without the fee: `shareholder`, a sócio's while Settings
+         *     `shareholder_withdrawals_fee_free` was on (ADR 0039)
+         * @enum {string}
+         */
+        FeeExemptionData: "shareholder";
         FieldBody: {
             data: components["schemas"]["FieldData"];
         };
@@ -13266,6 +13272,8 @@ export interface components {
              * @example 3
              */
             producer_payment_business_days: number | null;
+            /** @example false */
+            shareholder_withdrawals_fee_free: boolean;
             shareholders: components["schemas"]["ShareholderData"][];
             /**
              * Format: int32
@@ -15126,6 +15134,8 @@ export interface components {
              */
             producer_payment_business_days?: number | null;
             shareholder_ids?: string[] | null;
+            /** @example true */
+            shareholder_withdrawals_fee_free?: boolean | null;
             /**
              * Format: int32
              * @example 5
@@ -15466,6 +15476,7 @@ export interface components {
             charged_quantity: number;
             /** Format: date-time */
             created_at: string;
+            fee_exemption: components["schemas"]["FeeExemptionData"] | null;
             /** Format: uuid */
             harvest_id: string | null;
             /** @example Soja 2025/26 */
@@ -28813,7 +28824,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's finance settings, or the defaults while nothing was set (a markup of R$ 10,00, no drying and cleaning fee, no sócios, no payment terms, and no shortfall charge term); the sócios ordered by name, `partner_name` `null` when `party` no longer finds him; `partner_name` comes only for the owner or a caller with `partner:read` or `receiving_capacity:read`, otherwise every sócio has `partner_name` `null` and they are ordered by id */
+            /** @description The company's finance settings, or the defaults while nothing was set (a markup of R$ 10,00, no drying and cleaning fee, no sócios, no payment terms, no shortfall charge term, and `shareholder_withdrawals_fee_free` off); the sócios ordered by name, `partner_name` `null` when `party` no longer finds him; `partner_name` comes only for the owner or a caller with `partner:read` or `receiving_capacity:read`, otherwise every sócio has `partner_name` `null` and they are ordered by id */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -28871,7 +28882,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description Only the values that change; setting the drying and cleaning fee values the withdrawals waiting for one and creates their receivables; `shareholder_ids` is sent whole (`[]` empties it); `null` clears a payment term or the shortfall charge term (`shortfall_charge_term_business_days`, "Prazo da cobrança de isenção", business days added to the approval date to propose a waiver shortfall charge's due date; it moves no approved charge) */
+        /** @description Only the values that change; setting the drying and cleaning fee values the withdrawals waiting for one and creates their receivables; `shareholder_ids` is sent whole (`[]` empties it); `null` clears a payment term or the shortfall charge term (`shortfall_charge_term_business_days`, "Prazo da cobrança de isenção", business days added to the approval date to propose a waiver shortfall charge's due date; it moves no approved charge); `shareholder_withdrawals_fee_free` ("Retiradas de sócios sem taxa") turns on or off the sócio exemption for the withdrawals created afterwards, `null` or absent leaves it unchanged, and it changes no existing withdrawal */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateSettingsBody"];
@@ -28887,7 +28898,7 @@ export interface operations {
                     "application/json": components["schemas"]["SettingsBody"];
                 };
             };
-            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            /** @description Malformed request, an unknown field, or a `shareholder_withdrawals_fee_free` that isn't a boolean (`bad_request`), or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -57266,6 +57277,14 @@ export interface operations {
                  *     (403 otherwise)
                  */
                 partner_contract_id?: string;
+                /** @description Only the withdrawals created fee-free as a sócio's; any other value answers 400 */
+                fee_exemption?: components["schemas"]["FeeExemptionData"];
+                /**
+                 * @description "Sócios com taxa": with `true`, only the withdrawals neither canceled nor reverted whose
+                 *     producer is a sócio in Settings now and whose fee value is above 0; `false` or absent = no
+                 *     filter; a value other than `true` or `false` answers 400
+                 */
+                shareholder_with_fee?: boolean;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -57285,7 +57304,7 @@ export interface operations {
                     "application/json": components["schemas"]["WithdrawalListBody"];
                 };
             };
-            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed query, including a `fee_exemption` other than `shareholder` or a `shareholder_with_fee` other than `true`/`false` (`bad_request`), or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
