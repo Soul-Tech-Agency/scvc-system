@@ -96,7 +96,7 @@ export function usePendingPurchaseCount({ enabled = true }: { enabled?: boolean 
   });
 }
 
-function refreshAfterPurchase(queryClient: ReturnType<typeof useQueryClient>) {
+export function refreshAfterPurchase(queryClient: ReturnType<typeof useQueryClient>) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: purchaseKeys.all }),
     queryClient.invalidateQueries({ queryKey: titleKeys.all }),

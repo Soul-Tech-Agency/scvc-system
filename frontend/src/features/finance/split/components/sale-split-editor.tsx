@@ -48,7 +48,14 @@ import {
   summaryState,
   type LineQuantity,
 } from "../lib/split-lines";
-import { SPLIT_TEXTS, movedStatus, nothingToSuggest, overContractSentence, removedStatus } from "../lib/texts";
+import {
+  SPLIT_TEXTS,
+  movedStatus,
+  nothingToSuggest,
+  overContractSentence,
+  overContractSentencesOf,
+  removedStatus,
+} from "../lib/texts";
 import { CORRECTION_NOTE_MAX, saleSplitSchema, type SaleSplitInput } from "../schemas/split-schemas";
 import { LineFlags, QuantityField } from "./line-parts";
 import { NoteCover } from "./note-cover";
@@ -134,6 +141,7 @@ export function SaleSplitEditor({
   const reasonRef = useRef<HTMLTextAreaElement | null>(null);
   const addRef = useRef<HTMLButtonElement | null>(null);
   const pendingFocus = useRef<string | null>(null);
+  const overField = useRef<string | null>(null);
   const focusedOnce = useRef(false);
   const candidates = suggestion?.candidates ?? [];
   const lockedContracts = new Set(
@@ -265,14 +273,11 @@ export function SaleSplitEditor({
       return;
     }
     const match = error.field ? LINE_FIELD.exec(error.field) : null;
-    if (match) {
-      const path = `lines.${Number(match[1])}.${match[2]}` as `lines.${number}.quantity`;
-      form.setError(path, { type: error.code, message: error.message }, { shouldFocus: true });
-      return;
-    }
+    const path = match ? (`lines.${Number(match[1])}.${match[2]}` as `lines.${number}.quantity`) : null;
     switch (error.code) {
       case "allocation_over_contract":
-        setOverSentences([error.message]);
+        overField.current = path;
+        setOverSentences(overContractSentencesOf(error.details, error.message));
         return;
       case "sale_allocation_locked":
         setTopError({ message: error.message });
@@ -303,9 +308,14 @@ export function SaleSplitEditor({
       case "title_has_settlements": {
         const titleId = typeof error.details.title_id === "string" ? error.details.title_id : null;
         setTopError({ message: error.message, link: titleId });
+        if (path) form.setError(path, { type: error.code, message: error.message }, { shouldFocus: true });
         return;
       }
       default:
+        if (path) {
+          form.setError(path, { type: error.code, message: error.message }, { shouldFocus: true });
+          return;
+        }
         if (error.status === 422 || error.status === 404 || error.status === 403) setTopError({ message: error.message });
         else notify.error(error.message);
     }
@@ -335,6 +345,7 @@ export function SaleSplitEditor({
       .filter(({ room }) => room.excess > 0)
       .map(({ line, room }) => overContractSentence(lineInfo(line.contractId, candidates, sale.allocations)?.number ?? "", room.excess));
     if (over.length > 0) {
+      overField.current = null;
       setOverSentences(over);
       return;
     }
@@ -615,7 +626,8 @@ export function SaleSplitEditor({
         onBack={() => {
           setOverSentences(null);
           const first = rooms.findIndex((room) => room.excess > 0);
-          pendingFocus.current = first >= 0 ? `lines.${first}.quantity` : null;
+          pendingFocus.current = first >= 0 ? `lines.${first}.quantity` : overField.current;
+          overField.current = null;
         }}
         onConfirm={async () => {
           setOverSentences(null);

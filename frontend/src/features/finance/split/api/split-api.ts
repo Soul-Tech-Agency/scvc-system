@@ -3,15 +3,9 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import { dataOf } from "@/lib/api/client";
 
-import {
-  commissionKeys,
-  contractKeys,
-  contractsTotalsKeys,
-  fixationKeys,
-  purchaseKeys,
-  saleKeys,
-  titleKeys,
-} from "../../api/keys";
+import { contractsTotalsKeys } from "../../api/keys";
+import { refreshAfterPurchase } from "../../api/purchases";
+import { refreshAfterSale } from "../../api/sales";
 import { splitApi } from "./client";
 import { splitKeys } from "./keys";
 import type {
@@ -60,19 +54,18 @@ export async function linkPurchaseTicket(id: string, body: LinkPurchaseBody): Pr
   return dataOf(await splitApi.PATCH("/purchases/{id}", { params: { path: { id } }, body })).data;
 }
 
-function refreshAfterSplit(queryClient: QueryClient) {
+function refreshSplitViews(queryClient: QueryClient) {
   return Promise.all(
-    [
-      saleKeys.all,
-      purchaseKeys.all,
-      contractKeys.all,
-      contractsTotalsKeys.all,
-      titleKeys.all,
-      commissionKeys.all,
-      fixationKeys.all,
-      splitKeys.all,
-    ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+    [contractsTotalsKeys.all, splitKeys.all].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
   );
+}
+
+export function refreshAfterSaleSplit(queryClient: QueryClient) {
+  return Promise.all([refreshAfterSale(queryClient), refreshSplitViews(queryClient)]);
+}
+
+export function refreshAfterPurchaseSplit(queryClient: QueryClient) {
+  return Promise.all([refreshAfterPurchase(queryClient), refreshSplitViews(queryClient)]);
 }
 
 export function useAllocationSuggestion(saleId: string, { enabled = true }: { enabled?: boolean } = {}) {
@@ -88,7 +81,7 @@ export function useSetAllocations(saleId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: SetAllocationsBody) => setAllocations(saleId, body),
-    onSuccess: () => refreshAfterSplit(queryClient),
+    onSuccess: () => refreshAfterSaleSplit(queryClient),
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
   });
 }
@@ -105,7 +98,7 @@ export function useRegisterPurchaseSplit() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: registerPurchaseSplit,
-    onSuccess: () => refreshAfterSplit(queryClient),
+    onSuccess: () => refreshAfterPurchaseSplit(queryClient),
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
   });
 }
@@ -122,7 +115,7 @@ export function useFixPurchase(purchaseId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: FixPurchaseBody) => fixPurchase(purchaseId, body),
-    onSuccess: () => refreshAfterSplit(queryClient),
+    onSuccess: () => refreshAfterPurchaseSplit(queryClient),
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
   });
 }
@@ -131,7 +124,7 @@ export function useLinkPurchaseTicket(purchaseId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: LinkPurchaseBody) => linkPurchaseTicket(purchaseId, body),
-    onSuccess: () => refreshAfterSplit(queryClient),
+    onSuccess: () => refreshAfterPurchaseSplit(queryClient),
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
   });
 }

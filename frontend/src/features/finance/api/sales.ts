@@ -69,7 +69,7 @@ export function usePendingSaleCount({ enabled = true }: { enabled?: boolean } = 
   });
 }
 
-function refreshAfterSale(queryClient: ReturnType<typeof useQueryClient>) {
+export function refreshAfterSale(queryClient: ReturnType<typeof useQueryClient>) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: saleKeys.all }),
     queryClient.invalidateQueries({ queryKey: titleKeys.all }),

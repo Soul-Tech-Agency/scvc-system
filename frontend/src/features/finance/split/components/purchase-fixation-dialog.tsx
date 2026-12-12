@@ -338,6 +338,18 @@ function FixationForm({
         form.setError("price", { type: error.code, message: error.message }, { shouldFocus: true });
         return;
       }
+      if (error.field === "price_note") {
+        form.setError("price_note", { type: error.code, message: error.message }, { shouldFocus: true });
+        return;
+      }
+      if (error.field === "withholding_tax_ids") {
+        form.setError("withholdings", { type: error.code, message: error.message });
+        return;
+      }
+      if (error.field === "installments" || error.field?.startsWith("installments[")) {
+        form.setError("root.installments", { type: error.code, message: error.message });
+        return;
+      }
       if (error.code === "purchase_not_awaiting_fixation") {
         setBlocking({ message: FIXATION_TEXTS.notAwaiting, refresh: true, closes: true });
         return;

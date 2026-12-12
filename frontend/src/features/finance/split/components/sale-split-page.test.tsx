@@ -253,6 +253,83 @@ describe("Dividir a venda entre contratos", () => {
     ).toBeVisible();
   });
 
+  it("opens the over-contract confirmation from the API's over_contract, even with a line path, and sends it confirmed", async () => {
+    serveSale(() => aSplitSale());
+    serveSuggestion(example);
+    const put = serveSetAllocations((_body, call) =>
+      call <= 2
+        ? {
+            status: 422,
+            code: "allocation_over_contract",
+            message: "Esta alocação passa a quantidade do contrato 002/2026 em 600 kg (10,00 sc). Confirme para lançar assim.",
+            field: "allocations[1].quantity",
+            details: { over_contract: [{ contract_id: CONTRACT_B, number: "002/2026", excess: sc(10) }] },
+          }
+        : aSplitSale({ status: "priced" }),
+    );
+    renderPage(<SaleSplitPage id={SALE_ID} />);
+    await screen.findByText(/Sugestão pronta/);
+
+    await userEvent.click(screen.getByRole("button", { name: "Salvar divisão" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Lançar acima do contrato?" });
+    expect(plain(dialog)).toContain("O contrato 002/2026 fica 600 kg (10,00 sc) acima da quantidade contratada.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Voltar" }));
+    await waitFor(() => expect(quantityInput(2)).toHaveFocus());
+
+    await userEvent.click(screen.getByRole("button", { name: "Salvar divisão" }));
+    await waitFor(() => expect(put.bodies).toHaveLength(2));
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Lançar acima do contrato" }));
+    await waitFor(() => expect(put.bodies).toHaveLength(3));
+    expect(put.bodies[2]).toMatchObject({ confirm_over_contract: true });
+  });
+
+  it("shows «Ver a conta» for title_has_settlements on a line and marks that line", async () => {
+    serveSale(() => aSplitSale());
+    serveSuggestion(example);
+    serveSetAllocations(() => ({
+      status: 422,
+      code: "title_has_settlements",
+      message: "Esta venda já tem recebimento: estorne as baixas antes.",
+      field: "allocations[0].quantity",
+      details: { title_id: "title-9", contract_id: CONTRACT_A },
+    }));
+    renderPage(<SaleSplitPage id={SALE_ID} />);
+    await screen.findByText(/Sugestão pronta/);
+
+    await userEvent.click(screen.getByRole("button", { name: "Salvar divisão" }));
+    const link = await screen.findByRole("link", { name: "Ver a conta" });
+    expect(link.getAttribute("href")).toContain("title-9");
+    expect(screen.getAllByText("Esta venda já tem recebimento: estorne as baixas antes.").length).toBeGreaterThan(0);
+    await waitFor(() => expect(quantityInput(1)).toHaveAttribute("aria-invalid", "true"));
+  });
+
+  it("asks the reason for sale_allocation_locked on a line", async () => {
+    serveSale(() => aSplitSale());
+    serveSuggestion(example);
+    const put = serveSetAllocations((_body, call) =>
+      call === 1
+        ? {
+            status: 422,
+            code: "sale_allocation_locked",
+            message: "Esta venda já tem nota ou recebimento: corrija a alocação informando o motivo.",
+            field: "allocations[0].quantity",
+          }
+        : aSplitSale(),
+    );
+    renderPage(<SaleSplitPage id={SALE_ID} />);
+    await screen.findByText(/Sugestão pronta/);
+    expect(screen.queryByRole("textbox", { name: "Motivo da correção" })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Salvar divisão" }));
+    expect(await screen.findByText("Esta venda já tem nota ou recebimento: corrija a alocação informando o motivo.")).toBeVisible();
+    const reason = await screen.findByRole("textbox", { name: "Motivo da correção" });
+    await waitFor(() => expect(reason).toHaveFocus());
+    await userEvent.type(reason, "Peso errado");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar divisão" }));
+    await waitFor(() => expect(put.bodies).toHaveLength(2));
+    expect(put.bodies[1]).toMatchObject({ correction: { note: "Peso errado" } });
+  });
+
   it("opens empty with a warning when the suggestion fails", async () => {
     serveSale(() => aSplitSale());
     serveSuggestion(() => ({ status: 500, code: "internal", message: "Erro interno." }));

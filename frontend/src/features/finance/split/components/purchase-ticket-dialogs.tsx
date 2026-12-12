@@ -20,7 +20,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
-import { formatCalendarDate } from "@/lib/formatters";
+import { formatCalendarDate, formatDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 
 import { useLinkPurchaseTicket, usePurchaseTickets } from "../api/split-api";
@@ -54,7 +54,7 @@ export type LinkablePurchase = {
 };
 
 export function ticketOptionText(option: PurchaseTicketOption): string {
-  return `Ticket ${option.scale_code} · ${formatCalendarDate(option.second_weighing_at.slice(0, 10))} · livre ${scText(option.free_quantity)}`;
+  return `Ticket ${option.scale_code} · ${formatDate(option.second_weighing_at)} · livre ${scText(option.free_quantity)}`;
 }
 
 export function linkHelpText(purchase: LinkablePurchase): string {

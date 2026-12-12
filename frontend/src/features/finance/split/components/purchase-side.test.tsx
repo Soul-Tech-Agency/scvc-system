@@ -15,7 +15,7 @@ import { aNote, aSplitPurchase, sc } from "../test/factories";
 import { FUNRURAL_ID, aProducerTax, producerWithholdings, serveProducerWithholdings } from "../../test/withholdings";
 import { serveFixPurchase, serveLinkPurchase, servePurchaseTickets } from "../test/serve";
 import { PurchaseFixationDialog } from "./purchase-fixation-dialog";
-import { LinkTicketDialog } from "./purchase-ticket-dialogs";
+import { LinkTicketDialog, ticketOptionText } from "./purchase-ticket-dialogs";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
@@ -187,6 +187,45 @@ describe("Registrar fixação of a part a fixar (#130 AC-3a)", () => {
     });
   });
 
+  it("puts a refused price note on its field, not in the blocking alert", async () => {
+    serveTodayBoardPrice();
+    serveContract(() => null);
+    serveFixPurchase(() => ({ status: 422, code: "invalid", message: "A observação passa de 500 caracteres.", field: "price_note" }));
+    renderPage(<PurchaseFixationDialog open onOpenChange={() => undefined} purchase={toFix} />, {
+      membership: restrictedTo("purchase:update", "price:negotiate", "board_price:read"),
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Registrar fixação" });
+    const agreed = within(dialog).getByRole("textbox", { name: /Preço combinado/ });
+    await waitFor(() => expect(agreed).toHaveValue("126,00"));
+    await userEvent.clear(agreed);
+    await userEvent.type(agreed, "13000");
+    const note = within(dialog).getByRole("textbox", { name: /Observação do preço/ });
+    await userEvent.type(note, "Combinado");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Registrar fixação" }));
+    await waitFor(() => expect(note).toHaveAccessibleDescription(/A observação passa de 500 caracteres\./));
+    expect(note).toHaveAttribute("aria-invalid", "true");
+    expect(dialog.querySelector('[data-slot="alert"]')).toBeNull();
+  });
+
+  it.each([
+    { field: "withholding_tax_ids", message: "Imposto não encontrado." },
+    { field: "installments", message: "A soma das parcelas precisa ser igual ao valor líquido." },
+  ])("puts a refused $field on its field, not in the blocking alert", async ({ field, message }) => {
+    serveTodayBoardPrice();
+    serveContract(() => null);
+    serveProducerWithholdings(() => producerWithholdings([aProducerTax()]));
+    serveFixPurchase(() => ({ status: 422, code: "invalid", message, field }));
+    renderPage(<PurchaseFixationDialog open onOpenChange={() => undefined} purchase={toFix} />, {
+      membership: restrictedTo("purchase:update", "board_price:read", "withholding_tax:read"),
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Registrar fixação" });
+    expect(await within(dialog).findByText(/Impostos retidos R\$\s616,14/)).toBeVisible();
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Parcelar" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Registrar fixação" }));
+    expect(await within(dialog).findByText(message)).toBeVisible();
+    expect(dialog.querySelector('[data-slot="alert"]')).toBeNull();
+  });
+
   it("refuses a date before the purchase", async () => {
     serveTodayBoardPrice();
     serveContract(() => null);
@@ -201,6 +240,11 @@ describe("Registrar fixação of a part a fixar (#130 AC-3a)", () => {
 });
 
 describe("Ligar a um ticket (#130 AC-8)", () => {
+  it("dates each ticket by its second weighing in Brasília", () => {
+    const option = { ticket_id: TICKET_ID, scale_code: "48213", second_weighing_at: "2026-03-11T01:30:00Z", final_weight: sc(400), purchased_quantity: 0, free_quantity: sc(400), harvest_id: null };
+    expect(ticketOptionText(option).replace(/\u00a0/g, " ")).toBe("Ticket 48213 · 10/03/2026 · livre 400,00 sc");
+  });
+
   it("lists the producer's tickets with free weight and links the purchase", async () => {
     vi.spyOn(notify, "success").mockImplementation(() => "");
     const tickets = servePurchaseTickets([

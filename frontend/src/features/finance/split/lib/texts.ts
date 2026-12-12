@@ -77,3 +77,13 @@ export function deliveryFromText(date: string): string {
 export function remainingText(grams: number): string {
   return `Falta entregar ${scText(grams)}`;
 }
+
+export function overContractSentencesOf(details: Record<string, unknown>, fallback: string): string[] {
+  const entries: unknown[] = Array.isArray(details.over_contract) ? details.over_contract : [];
+  const sentences = entries.flatMap((entry) => {
+    if (typeof entry !== "object" || entry === null) return [];
+    const { number, excess } = entry as Record<string, unknown>;
+    return typeof number === "string" && typeof excess === "number" && excess > 0 ? [overContractSentence(number, excess)] : [];
+  });
+  return sentences.length > 0 ? sentences : [fallback];
+}

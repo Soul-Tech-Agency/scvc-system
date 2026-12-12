@@ -132,6 +132,36 @@ describe("Dividir a entrega entre contratos (#130)", () => {
     expect(await screen.findByText("Este ticket mudou desde que a página abriu: outra compra foi registrada.")).toBeVisible();
   });
 
+  it("opens the over-contract confirmation from the API's over_contract, even with a line path, and registers it confirmed", async () => {
+    servePurchaseSplit(example);
+    const post = serveRegisterSplit((_body, call) =>
+      call <= 2
+        ? {
+            status: 422,
+            code: "purchase_over_contract",
+            message: "Esta compra passa a quantidade do contrato 003/2026 em 600 kg (10,00 sc). Confirme para registrar assim.",
+            field: "lines[0].quantity",
+            details: { over_contract: [{ contract_id: CONTRACT_A, number: "003/2026", excess: sc(10) }] },
+          }
+        : example(),
+    );
+    renderPage(<PurchaseSplitPage ticketId={TICKET_ID} />);
+    await screen.findByText(/Sugestão pronta/);
+
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar compras" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Registrar acima do contrato?" });
+    expect(plain(dialog)).toContain("O contrato 003/2026 fica 600 kg (10,00 sc) acima da quantidade contratada.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Voltar" }));
+    await waitFor(() => expect(quantityInput(1)).toHaveFocus());
+    expect(screen.queryByText("Nenhuma compra foi registrada.")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar compras" }));
+    await waitFor(() => expect(post.bodies).toHaveLength(2));
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Registrar acima do contrato" }));
+    await waitFor(() => expect(post.bodies).toHaveLength(3));
+    expect(post.bodies[2]).toMatchObject({ confirm_over_contract: true });
+  });
+
   it("puts a contract error under its line and says nothing was registered (AC-5)", async () => {
     servePurchaseSplit(example);
     serveRegisterSplit(() => ({ status: 422, code: "contract_closed", message: "Este contrato foi encerrado.", field: "lines[1].contract_id" }));

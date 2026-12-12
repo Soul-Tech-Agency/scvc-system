@@ -37,7 +37,14 @@ import {
   summaryState,
   type LineQuantity,
 } from "../lib/split-lines";
-import { SPLIT_TEXTS, movedStatus, nothingToSuggest, overContractSentence, removedStatus } from "../lib/texts";
+import {
+  SPLIT_TEXTS,
+  movedStatus,
+  nothingToSuggest,
+  overContractSentence,
+  overContractSentencesOf,
+  removedStatus,
+} from "../lib/texts";
 import { purchaseSplitSchema, type PurchaseSplitInput } from "../schemas/split-schemas";
 import { LineFlags, QuantityField } from "./line-parts";
 import { OverContractDialog } from "./over-contract-dialog";
@@ -117,6 +124,7 @@ export function PurchaseSplitEditor({
   const summaryId = useId();
   const addRef = useRef<HTMLButtonElement | null>(null);
   const pendingFocus = useRef<string | null>(null);
+  const overField = useRef<string | null>(null);
   const [today] = useState(() => todayInBrasilia());
   const candidates = view.candidates;
   const free = view.in_deposit_quantity;
@@ -201,13 +209,14 @@ export function PurchaseSplitEditor({
       return;
     }
     const match = error.field ? LINE_FIELD.exec(error.field) : null;
+    if (error.code === "purchase_over_contract") {
+      overField.current = match ? fieldPath(match) : null;
+      setOverSentences(overContractSentencesOf(error.details, error.message));
+      return;
+    }
     if (match) {
       form.setError(fieldPath(match), { type: error.code, message: error.message }, { shouldFocus: true });
       if (error.code !== "invalid") setTopError({ message: PURCHASE_SPLIT_TEXTS.nothingSaved });
-      return;
-    }
-    if (error.code === "purchase_over_contract") {
-      setOverSentences([error.message]);
       return;
     }
     if (error.code === "conflict") {
@@ -253,6 +262,7 @@ export function PurchaseSplitEditor({
         return overContractSentence(candidate ? contractNumberOf(candidate) : "", room.excess);
       });
     if (over.length > 0) {
+      overField.current = null;
       setOverSentences(over);
       return;
     }
@@ -546,7 +556,8 @@ export function PurchaseSplitEditor({
         onBack={() => {
           setOverSentences(null);
           const first = rooms.findIndex((room) => room.excess > 0);
-          pendingFocus.current = first >= 0 ? `lines.${first}.quantity` : null;
+          pendingFocus.current = first >= 0 ? `lines.${first}.quantity` : overField.current;
+          overField.current = null;
         }}
         onConfirm={async () => {
           setOverSentences(null);
