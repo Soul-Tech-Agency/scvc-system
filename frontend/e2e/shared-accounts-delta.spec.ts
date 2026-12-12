@@ -309,7 +309,9 @@ test.describe("permission checkbox on /membros/novo (AC-32, AC-35)", () => {
   });
 
   test("owner with a link: no-link line absent", async ({ page }) => {
+    const links = page.waitForResponse((response) => new URL(response.url()).pathname === "/sharing-links");
     await open(page, world([link()]), "/membros/novo");
+    await links;
     await expect(page.getByRole("checkbox", { name: NAME })).toBeVisible();
     await expect(page.getByText(NO_LINK)).toHaveCount(0);
   });

@@ -4,6 +4,7 @@ import { aMovement, aProduct, aStockBalance, errorBody, pageOf } from "@/test/fa
 
 import { DATASETS, expectAccessible, expectReachable, id, open } from "./finance-commerce-world";
 import { waitForAnimations, wcagViolations } from "./support/axe";
+import { chooseFirstOption } from "./support/combobox";
 import { mockApi, owner, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
 
 const MESSAGE = "O saldo do produtor ficaria negativo em 150,00 sc.";
@@ -12,10 +13,8 @@ const DIALOG = "O saldo do produtor vai ficar negativo";
 type Sent = Record<string, unknown>;
 
 async function fillPurchase(page: Page) {
-  await page.getByRole("combobox", { name: "Produtor" }).click();
-  await page.getByRole("option").first().click();
-  await page.getByRole("combobox", { name: "Produto", exact: true }).click();
-  await page.getByRole("option").first().click();
+  await chooseFirstOption(page, page.getByRole("combobox", { name: "Produtor" }));
+  await chooseFirstOption(page, page.getByRole("combobox", { name: "Produto", exact: true }));
   await expect(page.getByRole("combobox", { name: "Safra" })).not.toContainText("Selecione");
   await page.getByRole("textbox", { name: "Quantidade" }).fill("900");
   await expect(page.getByText(/^Lousa usada: R\$/)).toBeVisible();

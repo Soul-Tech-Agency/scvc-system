@@ -1,0 +1,15 @@
+import type { Page } from "@playwright/test";
+
+import { waitForHydration } from "./hydration";
+
+// Waits, within the test's own budget, until the page's main content has no "Carregando…" status left.
+// The first data of a page comes after the session and company requests, which can take longer than an
+// assertion's 5 s when the machine is busy.
+export async function waitForContent(page: Page): Promise<void> {
+  await waitForHydration(page);
+  await page.waitForFunction(() => {
+    const main = document.querySelector("main");
+    if (!main) return false;
+    return ![...main.querySelectorAll("[role='status']")].some((element) => element.textContent?.includes("Carregando…"));
+  });
+}

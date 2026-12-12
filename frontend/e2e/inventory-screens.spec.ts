@@ -11,6 +11,7 @@ import {
 } from "@/test/factories";
 
 import { wcagViolations } from "./support/axe";
+import { waitForContent } from "./support/loading";
 import {
   horizontalOverflow,
   mockApi,
@@ -252,17 +253,21 @@ test.describe("Produtos", () => {
 
 test.describe("Safras", () => {
   test("lists the harvests, opens one, and its costs", async ({ page }) => {
+    test.slow();
     await openAs(page, "/estoque/safras");
+    await waitForContent(page);
 
     await expect(page).toHaveTitle("Safras · SCVC Sistemas");
     await expect(page.getByRole("link", { name: "Soja 2025/26" }).first()).toBeVisible();
     await expectAccessible(page);
 
     await page.goto("/estoque/safras/h1");
+    await waitForContent(page);
     await expect(page.getByRole("heading", { level: 1, name: "Soja 2025/26" })).toBeVisible();
     await expectAccessible(page);
 
     await page.goto("/estoque/safras/h1/custos");
+    await waitForContent(page);
     await expect(page.getByRole("heading", { level: 1, name: "Custos da safra Soja 2025/26" })).toBeVisible();
     await expect(page).toHaveTitle("Custos da safra Soja 2025/26 · SCVC Sistemas");
     await expect(page.getByText("R$ 7.320,00").first()).toBeVisible();

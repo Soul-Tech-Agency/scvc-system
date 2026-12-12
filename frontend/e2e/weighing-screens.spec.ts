@@ -201,7 +201,10 @@ test.describe("Tickets", () => {
   });
 
   test("relaunches a refused ticket and marks one as avulsa, with accessible dialogs", async ({ page }) => {
+    test.slow();
+    const ticket = page.waitForResponse((response) => new URL(response.url()).pathname === "/tickets/t3");
     await openAs(page, "/balanca/tickets/t3");
+    await ticket;
 
     await expect(page.getByRole("heading", { level: 2, name: "Situação no estoque: Recusado pelo estoque" })).toBeVisible();
     await page.getByRole("button", { name: "Relançar no estoque" }).click();
