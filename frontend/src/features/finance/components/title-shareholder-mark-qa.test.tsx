@@ -1,4 +1,4 @@
-import { configure, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -86,7 +86,7 @@ describe("Pago em nome do sócio: API errors in the mark dialog", () => {
     const dialog = await openMarkDialog();
     await userEvent.click(within(dialog).getByRole("button", { name: "Marcar" }));
     await waitFor(() => expect(lists).toBeGreaterThan(1));
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await act(async () => {});
     expect(within(screen.getByRole("dialog")).getByRole("alert")).toHaveTextContent(message);
   });
 
@@ -111,7 +111,7 @@ describe("Pago em nome do sócio: API errors in the mark dialog", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Marcar" }));
     await within(dialog).findByRole("alert");
     await waitFor(() => expect(lists).toBeGreaterThan(1));
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await act(async () => {});
     expect(within(screen.getByRole("dialog")).getByRole("combobox", { name: "Sócio" })).toHaveTextContent("Carlos");
     expect(within(screen.getByRole("dialog")).getByRole("alert")).toBeInTheDocument();
   });
