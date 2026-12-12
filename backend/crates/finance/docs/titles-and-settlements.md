@@ -121,7 +121,7 @@ An **offset** (compensação) of a barter settles a receivable and a payable of 
 
 | Table | Description |
 |---|---|
-| `finance.titles` | titles; with `version`; `origin` and `origin_id`, unique `(origin, origin_id)` where `origin_id` is set and the title isn't removed (an operation's removed title doesn't block a new one) |
+| `finance.titles` | titles; with `version`; `origin` and `origin_id`, unique `(origin, origin_id)` where `origin_id` is set and the title isn't removed (an operation's removed title doesn't block a new one); with the "Estornado" titles of #121 (user, 2026-12-12, spec `sale-allocations.md` AC-33d), at most one **active** title (neither removed nor reversed) per origin at any time, enforced by the database (a partial unique index or equivalent), so an origin is never billed twice |
 | `finance.installments` | installments; primary key `(title_id, number)`; `company_id`, the title's, filled on every insert (see `docs/expense-report.md`) |
 | `finance.settlements` | settlements; for the barter (ADR 0003, additive): `kind` (`payment` default / `offset`), `offset_id` (references `finance.offsets`), `account_id` nullable, and a `CHECK` tying `account_id` to `payment` and `offset_id`, zero interest and discount to `offset` |
 | `finance.offsets` | a barter's offsets (ADR 0003); index `(contract_id) WHERE deleted_at IS NULL` and on `sale_id` |
