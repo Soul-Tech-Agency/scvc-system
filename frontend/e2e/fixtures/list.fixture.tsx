@@ -47,10 +47,24 @@ declare global {
   interface Window {
     requests?: string[];
     failuresLeft?: number;
+    releaseRequests?: () => number;
   }
 }
 
 window.failuresLeft = SCENARIO === "falha" ? 1 : 0;
+
+let held: (() => void)[] = [];
+window.releaseRequests = () => {
+  const count = held.length;
+  for (const resolve of held) resolve();
+  held = [];
+  return count;
+};
+
+function wait(): Promise<void> {
+  if (SCENARIO === "lento") return new Promise((resolve) => held.push(resolve));
+  return new Promise((resolve) => setTimeout(resolve, 150));
+}
 
 type Query = {
   page: number;
@@ -64,7 +78,7 @@ type Query = {
 
 async function fetchPartners(query: Query): Promise<{ data: Partner[]; total: number }> {
   window.requests = [...(window.requests ?? []), JSON.stringify(query)];
-  await new Promise((resolve) => setTimeout(resolve, SCENARIO === "lento" ? 1200 : 150));
+  await wait();
   if ((window.failuresLeft ?? 0) > 0) {
     window.failuresLeft = (window.failuresLeft ?? 1) - 1;
     throw new ApiError({ status: 500, code: "internal", message: "Erro interno. Tente novamente." });

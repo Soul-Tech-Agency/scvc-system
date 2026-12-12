@@ -62,7 +62,7 @@ test.describe("ConfirmDialog", () => {
   });
 
   test("shows the pending label, ignores Esc, and returns the focus to the opener on success", async ({ page }) => {
-    await open(page);
+    await open(page, "pendente");
     const opener = page.getByRole("button", { name: "Remover João" });
     await opener.click();
     const dialog = page.getByRole("alertdialog");
@@ -73,6 +73,8 @@ test.describe("ConfirmDialog", () => {
     await expect(dialog.getByRole("button", { name: "Cancelar" })).toBeDisabled();
     await page.keyboard.press("Escape");
     await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Removendo…" })).toBeDisabled();
+    await page.evaluate(() => window.releaseConfirm?.());
     await expect(dialog).toBeHidden();
     await expect(opener).toBeFocused();
     expect(await confirmed(page)).toEqual(["simple"]);

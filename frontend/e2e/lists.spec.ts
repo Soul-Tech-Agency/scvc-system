@@ -19,6 +19,10 @@ async function open(page: Page, query = "") {
   await openInteractivePage(page, "list", { search: query });
 }
 
+async function releaseRequests(page: Page) {
+  await expect.poll(() => page.evaluate(() => window.releaseRequests?.() ?? 0)).toBeGreaterThan(0);
+}
+
 async function loaded(page: Page) {
   await expect(page.getByRole("link", { name: /^Parceiro \d+$/ }).first()).toBeVisible();
 }
@@ -241,12 +245,14 @@ test.describe("list: loading, fetching, empty, and error states", () => {
     await expect(skeleton).toBeVisible();
     await expect(skeleton).toHaveAttribute("aria-busy", "true");
     await expect(page.getByRole("table")).toHaveCount(0);
+    await releaseRequests(page);
     await loaded(page);
   });
 
   test("keeps the old rows dimmed and busy while the next page loads, with no skeleton", async ({ page }) => {
     test.skip(isPhone(page), "the table is for desktop");
     await open(page, "?cenario=lento");
+    await releaseRequests(page);
     await loaded(page);
 
     await page.getByRole("button", { name: "Próxima" }).click();
@@ -256,6 +262,7 @@ test.describe("list: loading, fetching, empty, and error states", () => {
     await expect(table.locator("xpath=..")).toHaveClass(/opacity-60/);
     await expect(page.getByRole("link", { name: "Parceiro 1", exact: true })).toBeVisible();
     await expect(page.getByRole("status").filter({ hasText: "Carregando…" })).toHaveCount(0);
+    await releaseRequests(page);
     await expect(page.getByRole("link", { name: "Parceiro 21", exact: true })).toBeVisible();
     await expect(table).not.toHaveAttribute("aria-busy", "true");
   });
