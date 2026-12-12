@@ -14,9 +14,12 @@ use crate::application::usecases::sale::reallocation::LineRequest;
 use crate::application::usecases::sale::set_allocations::{
     SetSaleAllocationsRequest, SetSaleAllocationsUseCase,
 };
+use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
+use crate::enterprise::entities::brokerage::{Brokerage, BrokerageTerms};
 use crate::enterprise::entities::contract::{Contract, ContractTerms};
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::sale::{Sale, SaleDraft};
+use crate::enterprise::value_objects::commission_rate::CommissionRate;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
@@ -324,4 +327,242 @@ async fn a_whole_share_whose_items_were_saved_without_it_reads_them_as_its_own(p
 
     assert_eq!(loaded.allocation_items(share).count(), 1);
     assert_eq!(loaded.remainder_items().count(), 0);
+}
+
+async fn legacy_whole_sale(pg: &Pg) -> (Contract, Sale) {
+    let contract = pg.contract(Pricing::Fixed(12_000)).await;
+    let brokerage = Brokerage::new(
+        pg.kit.company_id,
+        contract.id(),
+        BrokerageTerms {
+            broker_id: pg.kit.broker,
+            rate: CommissionRate::PerSack(10),
+            due_on: Some(date("2026-06-30")),
+        },
+    );
+    pg.save(brokerage.id(), |changes| {
+        changes.brokerages.push(Stored::New(brokerage.clone()))
+    })
+    .await;
+    let sale = pg.sale(sacks(100)).await;
+    let saved = pg.split(&sale, &[(&contract, sacks(100))]).await;
+    let share = saved.allocation_of(contract.id()).unwrap().id();
+    sqlx::query(
+        "UPDATE finance.titles SET origin = 'sale', origin_id = $1
+         WHERE origin = 'sale_allocation' AND origin_id = $2",
+    )
+    .bind(sale.id())
+    .bind(share)
+    .execute(&pg.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE finance.commissions SET origin = 'sale', origin_id = $1
+         WHERE origin = 'sale_allocation' AND origin_id = $2",
+    )
+    .bind(sale.id())
+    .bind(share)
+    .execute(&pg.pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE finance.sale_items SET allocation_id = NULL WHERE sale_id = $1")
+        .bind(sale.id())
+        .execute(&pg.pool)
+        .await
+        .unwrap();
+    (contract, saved)
+}
+
+async fn live_receivables(pg: &Pg, sale_id: Uuid) -> Vec<(String, i64)> {
+    sqlx::query_as(
+        "SELECT t.origin, SUM(i.amount)::bigint FROM finance.titles t
+         JOIN finance.installments i ON i.title_id = t.id
+         WHERE t.deleted_at IS NULL AND t.kind = 'receivable'
+           AND (t.origin_id = $1 OR t.origin_id IN (
+             SELECT id FROM finance.sale_allocations WHERE sale_id = $1))
+         GROUP BY t.id, t.origin ORDER BY 1, 2",
+    )
+    .bind(sale_id)
+    .fetch_all(&pg.pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_legacy_whole_sale_keeps_its_rows_on_the_same_list_and_is_undone_through_origin_sale(
+    pool: PgPool,
+) {
+    let pg = Pg::new(&pool).await;
+    let (contract, saved) = legacy_whole_sale(&pg).await;
+    let loaded = pg
+        .repositories
+        .sales
+        .find(pg.kit.company_id, saved.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(loaded.remainder_items().count(), 0);
+    assert_eq!(
+        live_receivables(&pg, saved.id()).await,
+        [("sale".to_string(), 1_200_000)]
+    );
+
+    let same = pg.split(&loaded, &[(&contract, sacks(100))]).await;
+
+    assert_eq!(same.version(), loaded.version());
+    assert_eq!(
+        live_receivables(&pg, saved.id()).await,
+        [("sale".to_string(), 1_200_000)]
+    );
+    let untouched: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM finance.commissions WHERE origin = 'sale' AND status = 'earned'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(untouched, 1);
+
+    let shrunk = pg.split(&loaded, &[(&contract, sacks(60))]).await;
+
+    let share = shrunk.allocation_of(contract.id()).unwrap().id();
+    assert_eq!(
+        live_receivables(&pg, saved.id()).await,
+        [("sale_allocation".to_string(), 720_000)]
+    );
+    let mut commissions: Vec<(String, String)> = sqlx::query_as(
+        "SELECT origin, status FROM finance.commissions WHERE origin <> 'fixed' ORDER BY created_at",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    commissions.sort();
+    assert_eq!(
+        commissions,
+        [
+            ("sale".to_string(), "canceled".to_string()),
+            ("sale_allocation".to_string(), "earned".to_string()),
+        ]
+    );
+    let items = pg.items(saved.id()).await;
+    assert!(items.contains(&(Some(share), sacks(60), true)));
+    assert!(items.contains(&(None, sacks(40), false)));
+    assert_eq!(items.iter().map(|item| item.1).sum::<i64>(), sacks(100));
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_unallocated_filter_and_the_split_never_cross_companies(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let contract = pg.contract(Pricing::Fixed(12_000)).await;
+    let sale = pg.sale(sacks(100)).await;
+    let other_company = Uuid::now_v7();
+
+    let found = pg
+        .repositories
+        .sales
+        .find(other_company, sale.id())
+        .await
+        .unwrap();
+    let listed = pg
+        .repositories
+        .sales
+        .list(
+            other_company,
+            &SaleFilter {
+                unallocated: Some(true),
+                ..SaleFilter::default()
+            },
+            &PageRequest::new(None, Some(100)).unwrap(),
+        )
+        .await
+        .unwrap();
+    let foreign = Actor::user(
+        None,
+        Uuid::now_v7(),
+        other_company,
+        true,
+        Default::default(),
+    );
+    let refused = SetSaleAllocationsUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
+        .handle(
+            &foreign,
+            SetSaleAllocationsRequest {
+                id: sale.id(),
+                version: sale.version(),
+                allocations: vec![LineRequest {
+                    contract_id: contract.id(),
+                    quantity: sacks(10),
+                }],
+                remainder_price_per_sack: None,
+                confirm_over_contract: false,
+            },
+        )
+        .await;
+
+    assert!(found.is_none());
+    assert!(listed.items.is_empty());
+    assert!(matches!(
+        refused,
+        Err(shared_kernel::UseCaseError::NotFound("sale"))
+    ));
+    assert_eq!(pg.listed(true).await, [sale.id()]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_new_buyer_redoes_a_kept_shares_receivable_under_the_same_origin_in_one_commit(
+    pool: PgPool,
+) {
+    let pg = Pg::new(&pool).await;
+    let mut contract = Contract::new(
+        pg.kit.company_id,
+        ContractTerms {
+            kind: ContractKind::Sale,
+            partner_id: pg.kit.buyer,
+            product_id: pg.kit.soybean.id,
+            harvest_id: pg.kit.harvest.id,
+            quantity: sacks(1_000),
+            pricing: Pricing::Fixed(12_000),
+            premium: None,
+            payment_modality: PaymentModality::OnDelivery,
+            payment_term_days: None,
+            payment_due_on: None,
+            delivery_from: date("2026-01-01"),
+            delivery_until: date("2026-06-30"),
+            notes: None,
+        },
+    )
+    .unwrap();
+    contract
+        .set_additional_buyers(vec![pg.kit.producer])
+        .unwrap();
+    pg.save(contract.id(), |changes| {
+        changes.contracts.push(Stored::New(contract.clone()))
+    })
+    .await;
+    let sale = pg.sale(sacks(100)).await;
+    let saved = pg.split(&sale, &[(&contract, sacks(40))]).await;
+    let share = saved.allocation_of(contract.id()).unwrap().id();
+
+    UpdateSaleUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
+        .handle(
+            &pg.owner,
+            UpdateSaleRequest {
+                id: sale.id(),
+                buyer_id: Some(pg.kit.producer),
+                price_per_sack: None,
+                contract_id: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    let live: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
+        "SELECT id, partner_id FROM finance.titles
+         WHERE origin = 'sale_allocation' AND origin_id = $1 AND deleted_at IS NULL",
+    )
+    .bind(share)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(live.len(), 1);
+    assert_eq!(live[0].1, Some(pg.kit.producer));
 }
