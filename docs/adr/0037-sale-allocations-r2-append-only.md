@@ -2,6 +2,7 @@
 
 **Status:** **Accepted (2026-12-12 evening, America/Sao_Paulo)** for option (S) (section 8) and item 9 (section 9) with the user's answers folded in section 10 (`docs/delivery/decisions.md` on `agent/delivery-1210`, "2026-12-12 (evening) — ADR 0037 R2 rev 2 and item 9 answers"); section 11 (settlement reversals) is **proposed**, approved in principle only. R2 still ships only after the user's "pode aplicar" on a named dry run. Software Architect with the Database Architect view. Amends ADR 0037 D3 "R2" steps 1 and 3 (`docs/adr/0037-sale-allocations.md`; text quoted from its latest form on `agent/adr0041` @ `6e7dc169`, lines 225-244; the same text is on `main` at lines 224-243). Steps 2 and 4 are unchanged.
 
+- **Revision 5 (2026-12-12 night, the Database Architect's round on `1bd92764`):** section 14 folds A-H1, A-M1 to A-M5 and A-L1 to A-L4, and wins over every earlier section where they differ. The reversal contract (full or partial, date, reason) is one rule, ADR 0042 D2.R (`agent/adr0042r`). Section 13 holds two items for the user, each with both options written out so either can be built.
 - **Revision 4 (2026-12-12, the PO's F-7 on `agent/po-1212` @ `0a8f2653`):** section 12. It folds F-7 (a) to (e) and reviews AC-33e's texts and permission. Where 9.2, 10.2 and 10.3 differ from 12, section 12 wins: the brokerage payable shrinks in place (AC-33c), and the broker debit exists only once confirmed (AC-33b).
 - **Revision 2 (2026-12-12, the user's answers):** a third option, **(S) satellite link**, is compared with (A) and (B) in section 8 and is now the recommendation (it replaces section 3's). The user decided item 9 (Q-19) rule (a), "a commission follows its part's receivable", and that a retired receivable or commission is **reversed, append-only, never removed**: designed in section 9; Q-R2-3 is answered "no" and revised there. Dry-run script: `origin/agent/prodchecks` @ `f35efe15`, `docs/ops/checks/r2-dry-run.sql`; its added checks are DR-11 to DR-16 (section 8.5).
 
@@ -123,11 +124,11 @@ The script never writes; it prints its date, the database name and the migration
 
 ## 5. Migration safety
 
-- **No data migration in R2.** Steps 1 and 3 are dropped. Step 1's exact-equality check stays, as a guard migration that only reads: `20261212100000_check_sale_allocations_reconciled.up.sql`: `SET LOCAL lock_timeout = '5s'`; a `DO` block that raises with the counts of DR-1a, 1b, 1c, 1d and DR-5 when any is not zero (so a database that drifted after the dry run stops the deploy and changes nothing). Down: `SELECT 1;`.
-- **The view** (`20261212100100_add_sale_allocation_money_view`): `SET LOCAL lock_timeout = '5s'`; `CREATE VIEW` (additive, no lock on data beyond the catalog). Down: `DROP VIEW IF EXISTS` (stores nothing, loses nothing).
+- **No data migration in R2.** Steps 1 and 3 are dropped. Step 1's exact-equality check stays, as a guard migration that only reads: `<v>_check_sale_allocations_reconciled` (version assigned at build time, §14.6; folded into step 5's links migration as its first `DO`): `SET LOCAL lock_timeout = '5s'`; a `DO` block that raises with the counts of DR-1a, 1b, 1c, 1d and DR-5 when any is not zero (so a database that drifted after the dry run stops the deploy and changes nothing). Down: `SELECT 1;`.
+- **The view** (superseded by (S), §8.3): `SET LOCAL lock_timeout = '5s'`; `CREATE VIEW` (additive, no lock on data beyond the catalog). Down: `DROP VIEW IF EXISTS` (stores nothing, loses nothing).
 - **B3's origin checks** stay as written: `20261211130000` widens `titles_origin_check` and `commissions_origin_check` by content, `NOT VALID`, under `lock_timeout = '5s'` with an explicit `ACCESS EXCLUSIVE` lock held only for the catalog change; `20261211130100` validates them in their own migration (`SHARE UPDATE EXCLUSIVE`, reads and writes go on). Their down refuses while any `sale_allocation` row exists, so it never loses data. Widening a `CHECK` with a new value is not a narrowing change; no approval needed.
 - **No `UPDATE` on `titles`, `commissions`, `offsets`, `sale_items`; no `DROP`, no new `NOT NULL`, no `CHECK` over existing rows.** R3 (dropping `sales.contract_id`) is unchanged and still needs the user's approval.
-- **Order:** B2's migrations, then B3's `20261211120000` → `120100` (offsets FK, approved 2026-12-12 under conditions) → `20261211130000` → `130100`, then this amendment's `20261212100000` (guard) → `20261212100100` (view). All in the same release as B3 and B4 (the resolver), never before B3. The guard is after B3's migrations so it reads the final shape; it must sort after every migration on `main` at the time of the release (rename the timestamps if a later one lands first: a migration is never edited after it is committed, but it is renamed freely before).
+- **Order:** B2's migrations, then B3's `20261211120000` → `120100` (offsets FK, approved 2026-12-12 under conditions) → `20261211130000` → `130100`, then this amendment's guard and (S) links (superseded: the order and versioning rule are §14.6). All in the same release as B3 and B4 (the resolver), never before B3. The guard is after B3's migrations so it reads the final shape; it must sort after every migration on `main` at the time of the release (rename the timestamps if a later one lands first: a migration is never edited after it is committed, but it is renamed freely before).
 - **Deploy:** stop-then-start (R-2 no longer applies: no row moves, so an old instance would find every row where it left it; stop-then-start stays the procedure). Pre-deploy backup as usual. The dry run before, the user's "pode aplicar" on that run, the dry run after with DR-0 and DR-9 identical.
 
 ## 6. Questions for the user
@@ -179,7 +180,7 @@ CREATE INDEX sale_allocation_legacy_links_allocation_idx ON finance.sale_allocat
   - Not linked: removed titles; remainder receivables (DR-4 (b)), which stay `sale` with their B4 meaning; and commissions of a contract the sale left (DR-3 "no"), which stay history.
 - **The one read path:** "the money of allocation X" = the `sale_allocation` rows with `origin_id = X` **union** the rows linked to X. It lives in one view, `finance.sale_allocation_money (company_id, allocation_id, title_id, commission_id)`, and in one Rust function that the use cases call (`allocation_money(X)`, which loads both). `origin = 'sale'` then means only "the remainder's" (or a sale before allocations existed that has no contract), with no state rule.
 
-**What (S) inserts in production.** Production (`ed520ad6`) has no `sale_allocations` yet. B1's migration `20261201100000`, which is in the same release, inserts one whole allocation per sale with `contract_id` (`gen_random_uuid()`, `position 1`, active for every status), and its `DO` block checks counts and sums. That is exactly (S)'s "single-part allocation equal to the whole sale". So in production (S) inserts **no allocation of its own**, only the link rows (one per legacy receivable and per legacy commission). (S)'s migration runs after B1's, B2's and B3's in the same release, and inserts an allocation only for a sale with `contract_id` and no active allocation (DR-1b). That count is 0 by construction in production, because B1 creates them all in the same deploy; it can be non-zero only on a database where an R0 instance wrote after B1. Such a sale is not repaired: the guard of section 5 raises and the deploy stops.
+**What (S) inserts in production.** Production (`ed520ad6`) has no `sale_allocations` yet. B1's migration `20261201100000`, which is in the same release, inserts one whole allocation per sale with `contract_id` (`gen_random_uuid()`, `position 1`, active for every status), and its `DO` block checks counts and sums. That is exactly (S)'s "single-part allocation equal to the whole sale". So in production (S) inserts **no allocation of its own**, only the link rows (one per legacy receivable and per legacy commission). (S)'s migration runs after B1's, B2's and B3's in the same release and **never inserts an allocation** (DBA A-L3). A sale with `contract_id` and no active allocation (DR-1b) is 0 by construction in production, because B1 creates them all in the same deploy. If one exists, the guard `DO` that opens the links migration raises and the deploy stops; nothing is repaired.
 
 ### 8.2 Comparison
 
@@ -204,13 +205,14 @@ CREATE INDEX sale_allocation_legacy_links_allocation_idx ON finance.sale_allocat
 
 - Section 1: unchanged; R2's steps 1 and 3 are still dropped.
 - 2.1's rows 5 to 14 read through `allocation_money` / `finance.sale_allocation_money` instead of the state rule. Rows 1-4 (by origin) keep working: they still ask for `Sale(id)`, which also finds the legacy rows. They may move to the view later, but don't need to.
-- Section 5: the view migration of 5 is replaced by `20261212100100_add_sale_allocation_legacy_links`, with `SET LOCAL lock_timeout = '5s'`:
+- Section 5: the view migration of 5 is replaced by `<v>_add_sale_allocation_legacy_links` (version at build time, §14.6), with `SET LOCAL lock_timeout = '5s'`:
+  - first, the guard `DO` of section 5 (DR-1a to DR-1d, DR-5), raising on any count;
   - create the table, its indexes and the trigger;
   - insert the links (`gen_random_uuid()`, `created_at = now()`);
   - a `DO` block that checks the counts and the Σ amount and Σ value against the same selection made independently. It also checks: no title or commission linked twice (the unique indexes); every link on an active whole allocation of the same sale and company; every commission's brokerage on the allocation's contract; and no allocation with money under both a link and a `sale_allocation` row (DR-5). Any difference raises, and nothing is inserted.
   - then `CREATE VIEW finance.sale_allocation_money`.
-  - Down: refuses while any link exists unless `finance.allow_dev_down = 'on'` is set (development); otherwise it drops the view, the trigger and the table. It never touches a money row.
-- Order: B1 `20261201100000` → B2 → B3 `20261211120000` → `120100` → `130000` → `130100` → guard `20261212100000` → links `20261212100100`, all in one release. This is never before B3, and only after "pode aplicar" on a named dry run.
+  - Down: refuses while any link exists, with no escape (DBA A-L2; a development database is reset instead). Without links it drops the view, the trigger and the table. It never touches a money row.
+- Order: §14.6. All in one release. This is never before B3, and only after "pode aplicar" on a named dry run.
 
 ### 8.4 Recommendation (replaces section 3)
 
@@ -583,3 +585,173 @@ Each choice inserts; nothing existing is edited. A's receivable stays settled (i
   - Proposed: **owner, or a member with `sale:update` and `title:create`** for credit and refund. The cash payment still needs `settlement:create`, as any payment.
   - The broker-debit answer needs `commission:update` and `title:create` (12.3).
   - **Question for the user through the PO** (permissions are product): accept this split?
+
+## 13. Two items for the user (both options written; not decided by the team)
+
+### 13.1 The brokerage payable when a commission is reversed
+
+| | Option 1: shrink in place, audited (AC-33c as the PO wrote it) | Option 2: a partial `reversal` on the payable |
+|---|---|---|
+| What is written | the payable's installment `amount` drops by the commission's value, never below its settled amount; `Book::json` records `amount_before`/`amount_after` (§10.4) | an `offsets` row `purpose = 'reversal'`, `reason_code = 'commission_reversed'`, partial (ADR 0042 D2.R 1), settling the payable's open part by the commission's value; the installment's `amount` never changes; the pointer is never set (the payable stays active) |
+| What the screen shows | a smaller payable | the same payable, with "Estorno de comissão: R$ X" in its settlements |
+| Paid part | the excess over what is settled becomes a broker-debit proposal (§12.3) | the same |
+| Growth later (a new commission) | the installment grows in place, audited (Q-19b) | the same; a payable can then carry both a partial reversal and a larger amount, which reads as "R$ Y, estornado R$ X" |
+| Code | today's `Book` path plus the audit fields | `Title::reverse` partial on a `brokerage` title, `Book` writes an offset instead of lowering `amount`, the reports show `reversed` under "Comissão de corretagem" |
+| Effort | 0 beyond §10.4 | about ½ day more in step 3 |
+| Database | none new | `reason_code` already allows `commission_reversed` (ADR 0042 D9.R) |
+
+ADR 0042 D2.R 1 already allows both: the `brokerage` payable is listed for a partial reversal **only if option 2 is chosen**. Recommendation, if asked: option 1. A payable is the company's own running total to the broker, and AC-33c already allows it in place with a full audit.
+
+### 13.2 The commission's `reversed` status and the one-active-commission index
+
+| | Option 1: the same approval as titles (Q-19e) | Option 2: no new status, no index change |
+|---|---|---|
+| Status | new stored value `reversed`, widening `commissions_status_check` by content (a widening, no approval of its own) | the status is unchanged (`earned` or `pending`); "Estornada" is derived from `commission_reversals` (net 0) |
+| Uniqueness | `commissions_origin_key` (unique `(origin, origin_id)` among not `canceled`) replaced by one also excluding `reversed`: new index first, old one dropped in a later migration, as §10.5 | `commissions_origin_key` unchanged; a re-earn on the same origin is impossible, which is acceptable because every re-creation in §9.3 uses a new allocation id (buyer change ends and recreates the allocation); a remainder has no commission |
+| Readers | the payable sums `earned`; reversed rows are excluded by status | every reader of commission values (payable, lists, totals, margin, export) subtracts `commission_reversals`, or the repository answers the net |
+| Triggers | `commissions_reversed_one_way` (§14.3) | `commission_reversals` insert-only; no one-way trigger on the status |
+| Risk | dropping `commissions_origin_key` loosens a guard; the new index carries the rule | a reader that forgets the net double counts |
+| Effort | as written in step 3 | about ½ day more (net everywhere), none in migrations |
+
+Recommendation, if asked: option 1, with the index swap stated in the task as approved by the user, the same way Q-19e covers titles.
+
+## 14. Revision 5: the Database Architect's round on `1bd92764` (A-H1 to A-L4)
+
+### 14.1 A reversed title never reopens (A-H1)
+
+- **The pointer's validity trigger:** `finance.check_title_reversed()` as `CONSTRAINT TRIGGER titles_reversed_by_valid AFTER INSERT OR UPDATE ON finance.titles DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.reversed_by_offset_id IS NOT NULL)`. At commit it checks that the offset exists, has `purpose = 'reversal'` and the title's company, is not deleted, has a settlement on this title, and that it is the full reversal of ADR 0042 D2.R 1.
+- **The installments stay closed:** `finance.check_installment_reversed()` as `CONSTRAINT TRIGGER installments_reversed_closed AFTER INSERT OR UPDATE ON finance.installments DEFERRABLE INITIALLY DEFERRED FOR EACH ROW`. When the installment's title has `reversed_by_offset_id` set, it requires `settled = amount` at commit. So removing a settlement, correcting one downward, or undoing a barter offset on a reversed title fails in the database even if a use case forgot.
+- **The use cases answer first:** 422 `title_reversed` ("Esta conta foi estornada e não pode ser reaberta.", ADR 0042 D2.R 4) from settlement `remove`, settlement `update` (ADR 0022 correction), `reverse_offset` and `undo_offsets` (barter), and ADR 0042's `/offsets/{id}/reverse`, whenever a title they touch is reversed. Each is tested against a reversed title.
+- **§11 (settlement reversals) carries the same rule:** a settlement reversal on a reversed title is refused `title_reversed`, and `installments_reversed_closed` covers it too.
+
+### 14.2 Every query by origin, and its filter (A-M1)
+
+"Active" means `deleted_at IS NULL AND reversed_by_offset_id IS NULL`.
+
+| Query | What it is for | Filter after B4-item9 |
+|---|---|---|
+| `infra/database/queries.rs:50` (installments of `sale` and `sale_allocation` titles of the sales; `find_sales`, sale summaries) | the note's duplicatas and D7.f's installment multiset | **active only** (a reversed title has nothing to invoice and nothing due) |
+| `queries.rs:86` (first due date of `fixation` titles) | the fixation's due date shown on the sale | `deleted_at IS NULL` as today; fixation titles are only ever partly reversed and never carry the pointer (ADR 0042 D2.R 1), so no change; a comment-free test proves a partial reversal keeps it |
+| `title_repository.rs:298` `by_origins` | every use case that finds "the title of this operation" (reallocation, cancel, `undo_sale`, labels, barter) | **active only**. A new `by_origins_with_history` (all not removed, reversed included, ordered by `origin_seq`) serves the history screens and the audit `before` |
+| `title_repository.rs:42` (`GET /titles` list, `origin`/`origin_id` filters) | the titles list | **no filter**: reversed titles are listed with status "Estornado" (history) |
+| view `finance.titles_missing_invoice` (B3 `20261211130000`) | "sem nota fiscal" | **active only** (`AND t.reversed_by_offset_id IS NULL`); a reversed title is never flagged |
+| `document_repository.rs:2438-2441` (fiscal note ↔ title by `operation = origin` or `title_id`; `sale_allocation` through its sale) | the note's coverage of a title and the debtor re-point (ADR 0012 slice 2) | matching by operation: **active only**; matching by `fn.title_id = t.id` keeps the exact title even if it was later reversed (the history of what the note covered) |
+| `fiscal_note_titles.rs:221` (the sale's operation for a note) | note → sale | none (by sale, not by title) |
+| `backend/crates/weighing/docs/queries/s1-tickets-deleted-at-scale.sql` 159, 192 | ops report | active only, and add `sale_allocation` (2.1 row 17) |
+| the view `finance.sale_allocation_money` (§8.1) | the allocation's money | `sale_allocation` titles: **active and reversed** (history), each with a `reversed` flag; the readers that need "what is owed" filter active |
+
+**Test (step 2, Postgres):** a remainder repriced twice gives `Sale(id)` titles `origin_seq` 1 (reversed), 2 (reversed) and 3 (active). Then:
+- `by_origins` answers only 3, and `by_origins_with_history` answers all three;
+- `find_sales` installments come only from 3;
+- `titles_missing_invoice` never lists 1 or 2;
+- a note matched by operation covers only 3;
+- the titles list shows all three.
+
+### 14.3 Write order, conflicts, and the one-way triggers (A-M2, A-M3)
+
+- **Unit of work order** for a reversal followed by a re-issue, in one transaction:
+  1. insert the reversal offset and its settlements (installments' `settled` up);
+  2. update T1 with `reversed_by_offset_id`;
+  3. insert T2 (`origin_seq` + 1) and its installments.
+
+  The unique indexes are checked per statement (not deferrable), so T1 must leave `titles_origin_active_key` before T2 enters. `write_title` and `write_offset` follow this order whenever a title of `Changes` carries a new pointer.
+- **23505** on `titles_origin_active_key` or `titles_origin_seq_key` maps to `RepositoryError::Conflict` → 409 `conflict`. This is the race of two re-issues; the other request already won.
+- **The one-way triggers compare rows, because the unit of work saves the full row:**
+  - `titles_reversed_by_write_once` (`BEFORE UPDATE ON finance.titles FOR EACH ROW`): when `OLD.reversed_by_offset_id IS NOT NULL`, it refuses `NEW.reversed_by_offset_id IS DISTINCT FROM OLD.reversed_by_offset_id`, and `NEW.deleted_at IS DISTINCT FROM OLD.deleted_at` (**a reversed title can never be removed**). A full-row save that rewrites equal values passes. Before the pointer is set, a change of it from `NULL` to a value is allowed (step 2 of the order).
+  - **Commissions, if §13.2 option 1:** `commissions_reversed_one_way` (`BEFORE UPDATE OR DELETE ON finance.commissions FOR EACH ROW`):
+    - when `OLD.status = 'reversed'`, an update with `NEW IS DISTINCT FROM OLD` (the whole row) is refused;
+    - a `DELETE` is refused outside the company purge (ADR 0042 D9.R's exact purge pattern, `finance.purging_company`);
+    - a move to `reversed` without a `commission_reversals` row of that commission is refused at commit by a deferred constraint trigger.
+- **B4's `Book::write` hard-deletes commissions** (`Book.deleted`, when a brokerage is removed without settlements). Under this rule:
+  - `Book::write` never deletes a commission with a reversal;
+  - a brokerage that has one is **ended** (`Book::end`), not removed;
+  - `change_brokerage(Remove)` without settlements chooses `end` when any of its commissions has a reversal.
+
+  Tested.
+
+### 14.4 Database guards on the new money tables (A-M4, A-L1)
+
+```sql
+CREATE TABLE finance.commission_reversals (
+  id UUID PRIMARY KEY, company_id UUID NOT NULL, commission_id UUID NOT NULL,
+  amount BIGINT NOT NULL, reason_code TEXT NOT NULL, reason TEXT NOT NULL,
+  reversed_on DATE NOT NULL, created_by UUID, created_at TIMESTAMPTZ NOT NULL,
+  CONSTRAINT commission_reversals_commission_fkey FOREIGN KEY (commission_id) REFERENCES finance.commissions (id),
+  CONSTRAINT commission_reversals_commission_key UNIQUE (commission_id),
+  CONSTRAINT commission_reversals_id_company_key UNIQUE (id, company_id),
+  CONSTRAINT commission_reversals_amount_check CHECK (amount > 0),
+  CONSTRAINT commission_reversals_reason_check CHECK (reason_code IN ('ticket_reversed','allocation_ended','sale_canceled','buyer_changed','refund','buyer_credit') AND length(reason) BETWEEN 1 AND 200)
+);
+CREATE TABLE finance.broker_debit_proposals (
+  id UUID PRIMARY KEY, company_id UUID NOT NULL, broker_id UUID NOT NULL, brokerage_id UUID NOT NULL,
+  commission_id UUID NOT NULL, commission_reversal_id UUID NOT NULL, amount BIGINT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  CONSTRAINT broker_debit_proposals_reversal_fkey FOREIGN KEY (commission_reversal_id, company_id)
+    REFERENCES finance.commission_reversals (id, company_id),
+  CONSTRAINT broker_debit_proposals_commission_fkey FOREIGN KEY (commission_id) REFERENCES finance.commissions (id),
+  CONSTRAINT broker_debit_proposals_brokerage_fkey FOREIGN KEY (brokerage_id) REFERENCES finance.brokerages (id),
+  CONSTRAINT broker_debit_proposals_reversal_key UNIQUE (commission_reversal_id),
+  CONSTRAINT broker_debit_proposals_id_company_key UNIQUE (id, company_id),
+  CONSTRAINT broker_debit_proposals_amount_check CHECK (amount > 0)
+);
+CREATE TABLE finance.broker_debit_decisions (
+  id UUID PRIMARY KEY, company_id UUID NOT NULL, proposal_id UUID NOT NULL,
+  decision TEXT NOT NULL, reason TEXT, title_id UUID, decided_by UUID NOT NULL, decided_at TIMESTAMPTZ NOT NULL,
+  CONSTRAINT broker_debit_decisions_proposal_fkey FOREIGN KEY (proposal_id, company_id)
+    REFERENCES finance.broker_debit_proposals (id, company_id),
+  CONSTRAINT broker_debit_decisions_title_fkey FOREIGN KEY (title_id, company_id)
+    REFERENCES finance.titles (id, company_id),
+  CONSTRAINT broker_debit_decisions_proposal_key UNIQUE (proposal_id),
+  CONSTRAINT broker_debit_decisions_decision_check CHECK (decision IN ('confirmed','declined')),
+  CONSTRAINT broker_debit_decisions_shape_check CHECK (
+    (decision = 'confirmed' AND title_id IS NOT NULL AND reason IS NULL)
+    OR (decision = 'declined' AND title_id IS NULL AND reason IS NOT NULL AND length(reason) BETWEEN 1 AND 500))
+);
+```
+
+- **Company checks:**
+  - `commission_id`, `brokerage_id` and `broker_id` are checked against the company by the use case and by a `BEFORE INSERT` trigger on each table (`commissions` and `brokerages` have no `(id, company_id)` key; adding one is outside this change, A-L1).
+  - Titles use the composite FK through `titles_id_company_key`, added by content (a `DO` that adds `UNIQUE (id, company_id)` only when missing, as D1 did for `sales`; a key over the primary key rejects no row).
+- **The links of (S) (A-L1):**
+  - `title_id` gets the composite FK `(title_id, company_id) → titles (id, company_id)`;
+  - `commission_id` gets a single-column FK to `commissions (id)` plus the migration's `DO` company check (links are inserted only by that migration).
+- **Insert-only:** all three tables, and the links, carry ADR 0042 D9.R's guard: `UPDATE` never; `DELETE` only in the purge (`finance.purging_company`, transaction-bound); `TRUNCATE` never.
+- **Downs** refuse while any row exists (`DO` raises).
+- **Tests:**
+  - a second decision on one proposal is refused by `broker_debit_decisions_proposal_key`, so two concurrent confirms leave one title (the second gets 409);
+  - a second reversal of one commission is refused by `commission_reversals_commission_key`;
+  - a decision `confirmed` without a title fails the CHECK.
+
+### 14.5 Purge order (A-L4)
+
+`finance`'s `PURGE_ORDER` (`company_data_repository.rs`):
+1. its **first** statement sets `finance.purging_company` (ADR 0042 D9.R);
+2. then `broker_debit_decisions` → `broker_debit_proposals` → `commission_reversals`;
+3. then `sale_allocation_legacy_links` and `sale_relaunch_links`;
+4. all of these before `commissions`, `titles` (and installments, settlements, offsets) and `sale_allocations`, in today's order for those.
+
+`titles.reversed_by_offset_id` has **no FK** (the deferred trigger of 14.1 validates it), so titles and offsets are purged in today's order with no cycle. A purge test runs on a company with every new row kind and leaves no row of it.
+
+### 14.6 Migration order and versioning (A-M5)
+
+- **No fixed versions.** Every version in this amendment (`<v>`) is assigned **at build time**, after every `finance` migration on `main` and on every open branch (ADR 0025 Delta 11 rule 1), and the names `20261212…` written in earlier revisions are withdrawn.
+- **The order, as the Database Architect fixed it:**
+  1. **B1** `20261201100000` (on `main`);
+  2. **main**'s later migrations;
+  3. **S0** (ADR 0042 S0-F, if built first);
+  4. **B2**;
+  5. **B3** (`20261211120000` → `120100` → `130000` → `130100`);
+  6. **M1-schema** (ADR 0042 D9.R: `generalize_offsets` → `validate_offsets` → `add_offsets_reversal_purpose` → `validate_offsets_reversal_purpose`);
+  7. **B4-item9 step 2** (`add_titles_reversal_pointer`: `titles_id_company_key` by content, the columns, triggers and the two new indexes; then `drop_titles_origin_key`);
+  8. **step 3** (`commission_reversals`, `broker_debit_*`, and the commissions status widening and index swap if §13.2 option 1);
+  9. **step 5 (S)** (`add_sale_allocation_legacy_links`: guard `DO`, table, links, view).
+- **Locks:** each migration takes `ACCESS EXCLUSIVE` on the tables it alters (catalog changes, index builds on `titles`, triggers) under `lock_timeout = '5s'`. This is acceptable because the deploy stops the app before migrating (stop-then-start), so nothing waits behind it. `VALIDATE` steps take `SHARE UPDATE EXCLUSIVE`.
+
+### 14.7 What changes in the slice plan (§10.10)
+
+- **Step 1:** ADR 0042 D9.R (revision R2): `reason_code`, the exact purge pattern, the settlements trigger, the content guards in both orders. About 1 day.
+- **Step 2:** 14.1, 14.2, 14.3 and the test of 14.2. About 1½ days, was 1.
+- **Step 3:** 14.4, and §13's two options depending on the user's answers. About 1 day (+½ with §13.1 option 2, +½ with §13.2 option 2).
+- **Step 5:** A-L1's FKs, no allocation insert, the guard `DO` first, no dev escape.
+- **Step 6:** the guard migration is gone (it is step 5's first `DO`); only the docs and OpenAPI remain. ½ day.
+- **Total:** about 6½ to 7½ days.
