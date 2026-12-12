@@ -828,3 +828,22 @@ Leveling (Q-W15) runs on every drop of the uncovered quantity, a cancelled waive
 - **User (2026-12-11 morning, America/Sao_Paulo):** GitHub Actions billing fixed by the user; Actions are used ONLY for the scale app (`scale-app.yml`), never for backend/frontend/license/e2e workflows (those stay local per the 2026-12-03 rule). "pode fazer o merge": PRs #6 (#123, d90f9cc9), #7 (frontend deps, 01dc3406) and #8 (Rust deps, 3fa1bc8a) merged. PR #9 (LGPD) waits for the full e2e and the user's F-5 / AC-3 answers. The first dispatch of the 0.1.1 release (run 48762397199) was still refused for billing.
 
 - **Maestro (2026-12-11 night, America/Sao_Paulo), #121 part 2 B3, reversible:** (1) a title or commission of origin `sale_allocation` answers `origin_sale_id` (the sale's id) so screens link to the sale; (2) the titles list filter `origin=sale` ("Venda") also returns `sale_allocation` receivables; `origin_id` filtering stays exact. To confirm with the user. Rejected: a dual-origin fallback so B3 could ship before R2 (about 8 sites with permanent dual semantics).
+
+## 2026-12-12 — User answers to the delivery report (#121 part 2, #128 S0, B2, R2)
+
+- **R2 (ADR 0037 D3):** not approved. Prerequisite: a read-only dry-run report per company (affected sales, receivable and commission totals before/after, which must match exactly, and the sales that don't fit). Money rows are append-only: a correction is a reversal plus new entries. R2 ships only with B3, never before, and only after the user's explicit "pode aplicar". Canonical: ADR 0037 R2 amendment (agent/adr0037r2, pending).
+- **B2 FK `offsets_sale_company_fkey`:** approved under conditions. An orphan check must return zero (otherwise list the orphans for the user); composite (sale_id, company_id); NOT VALID, then VALIDATE in a separate step.
+- **Titles filter "Venda":** confirmed that it includes split-part receivables. Each row shows its part and buyer. This replaces the Maestro's reversible decision of 2026-12-11.
+- **Manual receivable vs "Pago em nome do sócio":** mutually exclusive. The second action is blocked with an error. Existing conflicts are listed for manual resolution; no automatic fix.
+- **Title deletion:** no hard-delete screen. Deletion is allowed only with no settlements or movements, admin-only and audited; everything else uses cancel or reversal.
+- **"Com saldo não alocado":** excludes producer sales, which stay reachable through their own filter.
+- **Freed fixation quantity:** no automatic flow. Backlog item: a future suggestion with manual confirmation.
+- **Split suggestion:** requires contract-view permission.
+- **Commission on a kept reversal:** the answer needs clarification (pending).
+- **Price edit that undoes splits:** warn, listing the affected splits. Block instead when a part has a settlement or an authorized invoice.
+- **Copy:**
+  - integration-key refusal approved;
+  - "Esta conta está marcada como paga em nome de um sócio. Desmarque antes de excluir." approved;
+  - position overflow becomes "Não foi possível calcular a posição: os valores ultrapassam o limite suportado. Fale com o suporte.";
+  - export label "Alocação de vendas" (several sales) or "Alocação de venda".
+- **PRs:** the user merges #12 then #13. #11 needs the full local verification on its head first. Canonical product docs: agent/po-1212 (pending).
