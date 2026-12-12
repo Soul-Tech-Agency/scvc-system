@@ -12,8 +12,16 @@ use crate::application::usecases::Labels;
 use crate::application::usecases::sale::cancel::{CancelSaleRequest, CancelSaleUseCase};
 use crate::application::usecases::sale::get::{GetSaleRequest, GetSaleUseCase};
 use crate::application::usecases::sale::list::{ListSalesRequest, ListSalesUseCase};
+use crate::application::usecases::sale::reallocation::LineRequest;
+use crate::application::usecases::sale::set_allocations::{
+    SetSaleAllocationsRequest, SetSaleAllocationsUseCase,
+};
+use crate::application::usecases::sale::suggestion::{
+    SuggestAllocationsRequest, SuggestAllocationsUseCase, SuggestionCandidate,
+};
 use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
 use crate::enterprise::entities::sale::{Sale, SaleItem};
+use crate::enterprise::value_objects::allocation::AllocationLine;
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -22,6 +30,113 @@ pub struct UpdateSaleBody {
     #[schema(example = 6_500)]
     price_per_sack: Option<i64>,
     contract_id: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AllocationLineBody {
+    contract_id: Uuid,
+    #[schema(example = 19_819_800)]
+    quantity: i64,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetSaleAllocationsBody {
+    #[schema(example = 3)]
+    version: i64,
+    allocations: Vec<AllocationLineBody>,
+    #[schema(example = 6_500)]
+    remainder_price_per_sack: Option<i64>,
+    confirm_over_contract: Option<bool>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SuggestionCandidateData {
+    contract_id: Uuid,
+    #[schema(required = true, example = "008/2026")]
+    number: Option<String>,
+    #[schema(required = true, example = "Cerealista Boa Safra")]
+    partner_name: Option<String>,
+    delivery_from: NaiveDate,
+    quantity: i64,
+    delivered: i64,
+    remaining: i64,
+    complete: bool,
+    over_delivered: bool,
+    #[schema(example = "fixed")]
+    pricing: String,
+    #[schema(required = true, example = 13_000)]
+    price_per_sack: Option<i64>,
+    #[schema(required = true)]
+    premium: Option<i64>,
+    #[schema(example = "open")]
+    status: String,
+    #[schema(example = "term")]
+    payment_modality: String,
+    #[schema(required = true, example = 30)]
+    payment_term_days: Option<i32>,
+    #[schema(required = true)]
+    payment_due_on: Option<NaiveDate>,
+    has_brokerage: bool,
+    has_barter: bool,
+}
+
+impl SuggestionCandidateData {
+    fn new(candidate: &SuggestionCandidate, labels: &Labels) -> Self {
+        let contract = &candidate.contract;
+        let payment = contract.payment();
+        Self {
+            contract_id: contract.id(),
+            number: contract.number().map(|number| number.as_str().to_string()),
+            partner_name: labels.partner(contract.partner_id()).map(str::to_string),
+            delivery_from: contract.delivery_from(),
+            quantity: contract.quantity(),
+            delivered: candidate.delivered,
+            remaining: candidate.remaining,
+            complete: candidate.complete,
+            over_delivered: candidate.over_delivered,
+            pricing: contract.pricing().as_str().to_string(),
+            price_per_sack: contract.pricing().price_per_sack(),
+            premium: contract.premium(),
+            status: if contract.closed_at().is_some() {
+                "closed".to_string()
+            } else {
+                "open".to_string()
+            },
+            payment_modality: payment.modality().as_str().to_string(),
+            payment_term_days: payment.term_days(),
+            payment_due_on: payment.due_on(),
+            has_brokerage: candidate.has_brokerage,
+            has_barter: !contract.barter_purchase_ids().is_empty(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SuggestionLineData {
+    contract_id: Uuid,
+    quantity: i64,
+}
+
+impl From<&AllocationLine> for SuggestionLineData {
+    fn from(line: &AllocationLine) -> Self {
+        Self {
+            contract_id: line.target_id,
+            quantity: line.quantity,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AllocationSuggestionData {
+    candidates: Vec<SuggestionCandidateData>,
+    lines: Vec<SuggestionLineData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AllocationSuggestionBody {
+    data: AllocationSuggestionData,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -105,7 +220,6 @@ impl SaleAllocationData {
             .iter()
             .map(|allocation| {
                 let contract = labels.contract(allocation.target_id());
-                let items = sale.allocation_items(allocation.id());
                 Self {
                     id: allocation.id(),
                     contract_id: allocation.target_id(),
@@ -132,15 +246,11 @@ impl SaleAllocationData {
                     quantity: allocation.quantity(),
                     position: allocation.position(),
                     value: sale.allocation_value(allocation.id()),
-                    unpriced_quantity: if items.is_empty() {
-                        allocation.quantity()
-                    } else {
-                        items
-                            .iter()
-                            .filter(|item| !item.is_priced())
-                            .map(SaleItem::quantity)
-                            .sum()
-                    },
+                    unpriced_quantity: sale
+                        .allocation_items(allocation.id())
+                        .filter(|item| !item.is_priced())
+                        .map(SaleItem::quantity)
+                        .sum(),
                     title: TitleSummaryData::from_labels(labels, allocation.id()),
                     commission: DeliveryCommissionData::of(labels, allocation.id()),
                 }
@@ -188,6 +298,8 @@ pub struct SaleData {
     title: TitleSummaryData,
     #[schema(required = true)]
     commission: Option<DeliveryCommissionData>,
+    #[schema(example = 3)]
+    version: i64,
     created_at: DateTime<Utc>,
 }
 
@@ -239,6 +351,7 @@ impl SaleData {
             value: sale.value(),
             title: TitleSummaryData::from_labels(labels, receivable_id(sale)),
             commission: DeliveryCommissionData::of(labels, receivable_id(sale)),
+            version: sale.version(),
             created_at: sale.created_at(),
         }
     }
@@ -274,6 +387,8 @@ pub struct SaleListQuery {
     contract_id: Option<Uuid>,
     ticket_id: Option<Uuid>,
     movement_id: Option<Uuid>,
+    #[param(value_type = Option<bool>, example = true)]
+    unallocated: Option<String>,
 }
 
 #[utoipa::path(
@@ -284,11 +399,11 @@ pub struct SaleListQuery {
     security(("session" = []), ("integration_key" = [])),
     params(SaleListQuery),
     responses(
-        (status = 200, description = "The company's sales (they follow the stock's exits from the company's own stock and its sale transfers), latest first (`sold_on`, `created_at`, then `id`); `from` and `to` are dates on `sold_on`; `contract_id` keeps the sales with an active allocation to that contract. Each one carries its `allocations` and `unallocated_quantity`, as in `finance_sale_get`", body = SaleListBody),
+        (status = 200, description = "The company's sales (they follow the stock's exits from the company's own stock and its sale transfers), latest first (`sold_on`, `created_at`, then `id`); `from` and `to` are dates on `sold_on`; `contract_id` keeps the sales with an active allocation to that contract; `unallocated=true` keeps the sales not canceled with a quantity no contract takes (`unallocated_quantity` above 0, \"Com saldo não alocado\"), `unallocated=false` the others, before the page is cut. Each one carries its `allocations` and `unallocated_quantity`, as in `finance_sale_get`", body = SaleListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `sale:read` (`forbidden`)", body = ErrorBody),
-        (status = 422, description = "Invalid page, status, or period (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "Invalid page, status, period, or `unallocated` (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -312,6 +427,7 @@ pub async fn list(
                 contract_id: query.contract_id,
                 ticket_id: query.ticket_id,
                 movement_id: query.movement_id,
+                unallocated: query.unallocated,
             },
         )
         .await?;
@@ -363,7 +479,7 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The sale's id")),
     request_body(
         content = UpdateSaleBody,
-        description = "Prices a pending sale: the buyer, and either the buyer's typed price or a sale contract of the buyer for the product and the sale's harvest. With a buyer and every item priced, the sale is priced and its receivable is generated (for a contract a fixar, its items' values join their fixations' receivables)"
+        description = "Prices a pending sale: the buyer, and either the buyer's typed price or a sale contract of the buyer for the product and the sale's harvest. `contract_id` is one allocation of the whole quantity (it replaces any split, as `finance_sale_allocations_set` with one line of the sale's quantity, without the over-contract confirmation); `price_per_sack` prices the whole sale with no allocation. A new buyer is re-checked against every allocated contract, and the allocations' own receivables are redone for him. With a buyer and every item priced, the sale is priced and its receivables are generated (for a contract a fixar, its items' values join their fixations' receivables)"
     ),
     responses(
         (status = 200, description = "The sale; allocated to a contract with a broker, it earns his commission (`commission`, `null` for a caller without `commission:read`), and leaving a contract undoes the commission it earned there", body = SaleBody),
@@ -395,6 +511,100 @@ pub async fn update(
         .await?;
     Ok(Json(SaleBody {
         data: SaleData::new(&response.data, &response.labels),
+    }))
+}
+
+#[utoipa::path(
+    put,
+    path = "/sales/{id}/allocations",
+    operation_id = "finance_sale_allocations_set",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The sale's id")),
+    request_body(
+        content = SetSaleAllocationsBody,
+        description = "Replaces the sale's whole list of allocations, under its `version`: each line a sale contract and a quantity in grams above 0, at most 20 lines, two lines of one contract merged into one allocation; `[]` removes every allocation. A line unchanged (same contract and quantity) keeps its allocation, receivable and commission; a changed or removed one is ended and its receivable and commission undone, a new one is priced by its contract (a `fixed` contract's price, or that contract's fixations, oldest first) and gets its own receivable (a `fixed` contract, due by its terms) and its broker's commission. `remainder_price_per_sack` prices what no contract takes (\"venda avulsa\", one receivable due on `sold_on`); without it that remainder stays unpriced, with no receivable. `confirm_over_contract: true` saves lines that take a contract past its quantity"
+    ),
+    responses(
+        (status = 200, description = "The sale with its new `allocations`, `unallocated_quantity` and `version`, as in `finance_sale_get`; a list equal to the saved one changes nothing", body = SaleBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `sale:update` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such sale, or a contract not found in the company or removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The sale's `version` is not the current one, or it or a contract changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "More than 20 lines (`invalid` on `allocations`); a quantity of 0 or less (`invalid` on `allocations[i].quantity`); a contract the sale's buyer is not a buyer of, of another product or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`; a line kept unchanged is not re-checked for it), on `allocations[i].contract_id`; lines above the sale's quantity (`allocation_exceeds_sale`); a sale to a producer, which is never allocated (`invalid` on `allocations`); a remainder price with nothing left without contract, or of 0 or less (`invalid` on `remainder_price_per_sack`); lines that take contracts past their quantity without `confirm_over_contract: true` (`allocation_over_contract`, with `over_contract`: `[{ contract_id, number, excess }]`, `excess` in grams, and `field` on the first such line's `allocations[i].quantity`); a receivable that would be undone and has a settlement or an offset, a fixation receivable that would fall below what was settled on it, or a broker's payable already settled (`title_has_settlements`, with `title_id`, the allocation's `contract_id`, and `field` on its line's `allocations[i].quantity`, or `allocations` when the line was removed, or `remainder_price_per_sack` for the remainder's receivable); a canceled or reversed sale (`sale_not_pending`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn set_allocations(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<SetSaleAllocationsBody>,
+) -> Result<Json<SaleBody>, UseCaseError> {
+    let response =
+        SetSaleAllocationsUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(
+                &actor,
+                SetSaleAllocationsRequest {
+                    id,
+                    version: body.version,
+                    allocations: body
+                        .allocations
+                        .iter()
+                        .map(|line| LineRequest {
+                            contract_id: line.contract_id,
+                            quantity: line.quantity,
+                        })
+                        .collect(),
+                    remainder_price_per_sack: body.remainder_price_per_sack,
+                    confirm_over_contract: body.confirm_over_contract.unwrap_or(false),
+                },
+            )
+            .await?;
+    Ok(Json(SaleBody {
+        data: SaleData::new(&response.data, &response.labels),
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/sales/{id}/allocation-suggestion",
+    operation_id = "finance_sale_allocation_suggestion",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The sale's id")),
+    responses(
+        (status = 200, description = "A read, nothing saved. `candidates`: the open sale contracts of the sale's product and harvest of which the sale's buyer is a buyer (the principal or an additional one), oldest first (`delivery_from`, then registration); each with `delivered` and `remaining` (`quantity` − `delivered`, at least 0) leaving this sale's own allocations out, `complete` (`delivered` reaches `quantity`, \"Contrato completo\") and `over_delivered` on the same `delivered`, its pricing and payment terms, `has_brokerage` (a current broker) and `has_barter`. `lines`: the sale's quantity filled in that order, each contract up to its `remaining`, a complete one never; what is left is not in `lines`. No candidates for a sale without buyer or harvest, or a sale to a producer", body = AllocationSuggestionBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `sale:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such sale in the company (`not_found`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn allocation_suggestion(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<AllocationSuggestionBody>, UseCaseError> {
+    let response =
+        SuggestAllocationsUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(&actor, SuggestAllocationsRequest { id })
+            .await?;
+    Ok(Json(AllocationSuggestionBody {
+        data: AllocationSuggestionData {
+            candidates: response
+                .candidates
+                .iter()
+                .map(|candidate| SuggestionCandidateData::new(candidate, &response.labels))
+                .collect(),
+            lines: response
+                .lines
+                .iter()
+                .map(SuggestionLineData::from)
+                .collect(),
+        },
     }))
 }
 
@@ -634,6 +844,15 @@ mod tests {
                 None,
             )
         };
+        let shares = vec![share(second, 58_900_200, 2), share(first, 19_000_000, 1)];
+        let item = |quantity, allocation_id| {
+            SaleItem::restore(quantity, None, None, None, None, allocation_id).unwrap()
+        };
+        let items = vec![
+            item(19_000_000, Some(shares[1].id())),
+            item(58_900_200, Some(shares[0].id())),
+            item(78_720_000 - 19_000_000 - 58_900_200, None),
+        ];
         let base = draft();
         let sale = Sale::restore(SaleRecord {
             id: Uuid::now_v7(),
@@ -649,8 +868,8 @@ mod tests {
             harvest_id: None,
             price_per_sack: None,
             contract_id: None,
-            allocations: vec![share(second, 58_900_200, 2), share(first, 19_000_000, 1)],
-            items: vec![SaleItem::restore(base.quantity, None, None, None, None).unwrap()],
+            allocations: shares,
+            items,
             status: CommercialStatus::Pending,
             version: 3,
             created_at: Utc::now(),
@@ -671,5 +890,6 @@ mod tests {
         assert_eq!(allocations[1]["contract_id"], second.to_string());
         assert_eq!(allocations[1]["quantity"], 58_900_200);
         assert!(allocations[1]["value"].is_null());
+        assert_eq!(allocations[1]["unpriced_quantity"], 58_900_200);
     }
 }

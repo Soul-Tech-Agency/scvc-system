@@ -335,7 +335,7 @@ pub async fn undo_offsets(
     repositories: &Repositories,
     actor: &Actor,
     sale: &Sale,
-    receivable: &mut Title,
+    receivables: &mut [Title],
     changes: &mut Changes,
 ) -> Result<bool, UseCaseError> {
     let offsets = repositories
@@ -345,24 +345,34 @@ pub async fn undo_offsets(
     if offsets.is_empty() {
         return Ok(false);
     }
-    let contract_id = offsets[0].contract_id();
-    if !changes
-        .touched_contracts
-        .iter()
-        .any(|touched| touched.id() == contract_id)
-    {
+    let mut contract_ids: Vec<Uuid> = offsets.iter().map(Offset::contract_id).collect();
+    contract_ids.sort();
+    contract_ids.dedup();
+    for contract_id in contract_ids {
+        if changes
+            .touched_contracts
+            .iter()
+            .any(|touched| touched.id() == contract_id)
+        {
+            continue;
+        }
         let contract = repositories
             .contracts
             .find(actor.company_id(), contract_id)
             .await?;
         changes.touched_contracts.extend(contract);
     }
-    let mut titles = BTreeMap::from([(receivable.id(), receivable.clone())]);
+    let mut titles: BTreeMap<Uuid, Title> = receivables
+        .iter()
+        .map(|title| (title.id(), title.clone()))
+        .collect();
     for offset in offsets {
         reverse(repositories, actor, offset, &mut titles, changes).await?;
     }
-    if let Some(title) = titles.remove(&receivable.id()) {
-        *receivable = title;
+    for receivable in receivables.iter_mut() {
+        if let Some(title) = titles.remove(&receivable.id()) {
+            *receivable = title;
+        }
     }
     changes
         .titles

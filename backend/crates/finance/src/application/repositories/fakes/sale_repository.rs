@@ -58,6 +58,11 @@ impl SaleRepository for FakeFinance {
                         .ticket_id
                         .is_none_or(|id| sale.ticket_id() == Some(id))
                     && filter.movement_id.is_none_or(|id| sale.movement_id() == id)
+                    && filter.unallocated.is_none_or(|unallocated| {
+                        unallocated
+                            == (sale.status() != CommercialStatus::Canceled
+                                && sale.unallocated_quantity() > 0)
+                    })
             })
             .cloned()
             .collect();
@@ -97,7 +102,6 @@ impl SaleRepository for FakeFinance {
                         allocation.target_id() == contract_id
                             && sale
                                 .allocation_items(allocation.id())
-                                .iter()
                                 .any(|item| !item.is_priced())
                     })
             })

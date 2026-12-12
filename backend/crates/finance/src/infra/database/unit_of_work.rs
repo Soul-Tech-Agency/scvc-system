@@ -1614,14 +1614,17 @@ async fn write_sale_items(conn: &mut PgConnection, sale: &Sale) -> Result<(), Re
     let fixations: Vec<Option<Uuid>> = items.iter().map(|item| item.fixation_id()).collect();
     let board_prices: Vec<Option<Uuid>> = items.iter().map(|item| item.board_price_id()).collect();
     let values: Vec<Option<i64>> = items.iter().map(|item| item.value()).collect();
+    let allocation_ids: Vec<Option<Uuid>> = items.iter().map(|item| item.allocation_id()).collect();
     sqlx::query(
         "INSERT INTO finance.sale_items
            (sale_id, line, quantity, price_per_sack, fixation_id, board_price_id, value,
             allocation_id)
-         SELECT $1, line, quantity, price_per_sack, fixation_id, board_price_id, value, $8
+         SELECT $1, line, quantity, price_per_sack, fixation_id, board_price_id, value,
+                allocation_id
          FROM unnest($2::smallint[], $3::bigint[], $4::bigint[], $5::uuid[], $6::uuid[],
-                     $7::bigint[])
-           AS item (line, quantity, price_per_sack, fixation_id, board_price_id, value)",
+                     $7::bigint[], $8::uuid[])
+           AS item (line, quantity, price_per_sack, fixation_id, board_price_id, value,
+                    allocation_id)",
     )
     .bind(sale.id())
     .bind(&lines)
@@ -1630,7 +1633,7 @@ async fn write_sale_items(conn: &mut PgConnection, sale: &Sale) -> Result<(), Re
     .bind(&fixations)
     .bind(&board_prices)
     .bind(&values)
-    .bind(sale.whole_allocation_id())
+    .bind(&allocation_ids)
     .execute(&mut *conn)
     .await
     .map_err(write_error)?;

@@ -4,24 +4,13 @@ use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::reallocation::{LineRequest, Target, reallocate};
 use super::{label_ids, sale_json};
-use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
-use crate::application::usecases::barter::offset_sale;
-use crate::application::usecases::brokerage::{
-    books_json, brokers, earn, release, sale_commission_origin, sale_delivery, settle_books,
-    write_books,
-};
-use crate::application::usecases::commercial::{
-    FixationPool, check_sale_contract, fixation_titles, release_fixation_items, sale_title,
-};
+use crate::application::usecases::brokerage::{books_json, brokers, write_books};
 use crate::application::usecases::{
-    Labels, Ports, Repositories, invalid, load_labels, product_name, require_partner,
-    system_category,
+    Labels, Ports, Repositories, invalid, load_labels, require_partner,
 };
-use crate::enterprise::entities::sale::Sale;
-use crate::enterprise::entities::title::title_has_settlements;
-use crate::enterprise::value_objects::pricing::Pricing;
-use crate::enterprise::value_objects::system_category::SystemCategory;
+use crate::enterprise::entities::sale::{RemainderPricing, Sale};
 
 pub struct UpdateSaleRequest {
     pub id: Uuid,
@@ -73,114 +62,50 @@ impl UpdateSaleUseCase {
             ));
         }
         let mut sale = stored.clone();
-        let mut changes = Changes::default();
         if let Some(buyer_id) = request.buyer_id {
             require_partner(&self.ports, actor.company_id(), buyer_id).await?;
             sale.set_buyer(buyer_id)?;
         }
-
-        let repricing = request.price_per_sack.is_some()
-            || request
-                .contract_id
-                .is_some_and(|id| Some(id) != stored.contract_id());
-        if repricing && stored.is_priced_by_fixations() {
-            let titles = fixation_titles(&self.repositories, actor.company_id(), &stored).await?;
-            let released =
-                release_fixation_items(&stored, &titles).ok_or_else(title_has_settlements)?;
-            changes.titles.extend(released);
-        }
-        let mut books = Vec::new();
-        if repricing && stored.contract_id().is_some() {
-            books.extend(
-                release(
-                    &self.repositories,
-                    actor.company_id(),
-                    sale_commission_origin(&stored),
-                )
-                .await?,
-            );
-        }
-        if repricing && let Some(old) = stored.contract_id() {
-            let old = self
-                .repositories
-                .contracts
-                .find(actor.company_id(), old)
-                .await?;
-            changes.touched_contracts.extend(old);
-        }
-
-        let name = product_name(&self.ports, actor.company_id(), sale.product_id()).await?;
-        let category =
-            system_category(&self.repositories, actor, SystemCategory::GrainSale).await?;
-        let mut pool = None;
-        if let Some(price) = request.price_per_sack {
-            sale.price_typed(price, actor.user_id())?;
-        }
-        let contract_id = if repricing {
-            request.contract_id
-        } else {
-            sale.contract_id()
-        };
-        let contract = match contract_id {
-            Some(id) => Some(
-                self.repositories
-                    .contracts
-                    .find(actor.company_id(), id)
-                    .await?
-                    .ok_or(UseCaseError::NotFound("contract"))?,
+        let current: Vec<LineRequest> = stored
+            .allocations()
+            .active()
+            .iter()
+            .map(|allocation| LineRequest {
+                contract_id: allocation.target_id(),
+                quantity: allocation.quantity(),
+            })
+            .collect();
+        let (lines, remainder) = match (request.price_per_sack, request.contract_id) {
+            (Some(price), _) => (Vec::new(), RemainderPricing::Typed(price)),
+            (None, Some(contract_id)) => (
+                vec![LineRequest {
+                    contract_id,
+                    quantity: stored.quantity(),
+                }],
+                RemainderPricing::Unpriced,
             ),
-            None => None,
+            (None, None) => (current, RemainderPricing::Keep),
         };
-        if let Some(contract) = &contract {
-            check_sale_contract(&sale, contract)?;
-            if repricing {
-                match contract.pricing() {
-                    Pricing::Fixed(price) => {
-                        sale.price_by_fixed_contract(contract.id(), price, actor.user_id())?
-                    }
-                    Pricing::ToBeFixed => {
-                        sale.allocate_to_be_fixed(contract.id(), actor.user_id())?;
-                        let mut fixations = FixationPool::load(
-                            &self.repositories,
-                            contract,
-                            name.clone(),
-                            category.id(),
-                            None,
-                        )
-                        .await?;
-                        fixations.allocate(&mut sale)?;
-                        pool = Some(fixations);
-                    }
-                }
-                changes
-                    .touched_contracts
-                    .retain(|touched| touched.id() != contract.id());
-                changes.touched_contracts.push(contract.clone());
-            }
-        }
-        if sale == stored {
-            return self.respond(actor, sale).await;
-        }
-
-        if repricing && let Some(contract) = &contract {
-            books.extend(earn(&self.repositories, contract, &sale_delivery(&sale)).await?);
-        }
-        settle_books(&mut books, &self.repositories, &self.ports, actor).await?;
-        let mut title = sale_title(&sale, contract.as_ref(), name.as_deref(), category.id())?;
-        if let (Some(contract), Some(title)) = (&contract, title.as_mut()) {
-            offset_sale(
-                &self.repositories,
-                actor,
-                contract,
-                &sale,
-                title,
-                &mut changes,
-            )
-            .await?;
-        }
-        if let Some(pool) = pool {
-            pool.write(&mut changes);
-        }
+        let Some(done) = reallocate(
+            &self.repositories,
+            &self.ports,
+            actor,
+            &stored,
+            sale,
+            Target {
+                lines: &lines,
+                remainder,
+                confirm_over_contract: None,
+                paths: false,
+            },
+        )
+        .await?
+        else {
+            return self.respond(actor, stored).await;
+        };
+        let sale = done.sale;
+        let mut changes = done.changes;
+        let books = done.books;
         let mut subjects: Vec<Uuid> = stored
             .buyer_id()
             .into_iter()
@@ -193,15 +118,11 @@ impl UpdateSaleUseCase {
                 .before(sale_json(&stored))
                 .after(json!({
                     "sale": sale_json(&sale),
-                    "title_id": title.as_ref().map(|title| title.id()),
+                    "title_id": done.created_title_ids.first(),
                     "commissions": books_json(&books),
                 }))
                 .subject_ids(subjects),
         );
-        if let Some(title) = title {
-            changes.titles.push(Stored::New(title));
-        }
-        changes.sales.push(Stored::Changed(sale.clone()));
         write_books(&books, &mut changes);
         self.repositories.unit_of_work.commit(changes).await?;
 
@@ -229,6 +150,7 @@ mod tests {
     use crate::enterprise::value_objects::commercial_status::CommercialStatus;
     use crate::enterprise::value_objects::contract_kind::ContractKind;
     use crate::enterprise::value_objects::payment_modality::PaymentModality;
+    use crate::enterprise::value_objects::pricing::Pricing;
     use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
     fn request(id: Uuid) -> UpdateSaleRequest {

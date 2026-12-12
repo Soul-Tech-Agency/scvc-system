@@ -1,6 +1,9 @@
 pub mod cancel;
 pub mod get;
 pub mod list;
+pub mod reallocation;
+pub mod set_allocations;
+pub mod suggestion;
 pub mod update;
 
 use serde_json::json;

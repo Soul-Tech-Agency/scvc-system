@@ -19,6 +19,7 @@ pub struct SaleFilter {
     pub contract_id: Option<Uuid>,
     pub ticket_id: Option<Uuid>,
     pub movement_id: Option<Uuid>,
+    pub unallocated: Option<bool>,
 }
 
 #[async_trait]

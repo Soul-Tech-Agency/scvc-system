@@ -2130,7 +2130,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 158);
+    assert_eq!(total, 160);
 }
 
 impl Api {
@@ -8021,4 +8021,129 @@ async fn a_shareholders_withdrawal_is_fee_free_listed_by_its_mark_and_by_shareho
             "{uri}"
         );
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_sale_is_split_by_put_with_line_paths_and_suggested_in_contract_order(pool: PgPool) {
+    let api = api(&pool).await;
+    let first = api
+        .contract(
+            "sale",
+            100,
+            json!({ "pricing": "fixed", "price_per_sack": 12_000, "payment_modality": "on_delivery" }),
+        )
+        .await;
+    let second = api
+        .contract(
+            "sale",
+            1_000,
+            json!({ "pricing": "fixed", "price_per_sack": 12_200, "payment_modality": "term", "payment_term_days": 30 }),
+        )
+        .await;
+    let exit = MovementRegistered {
+        counterparty_id: Some(api.buyer),
+        ..api.movement(MovementKind::Exit, None, vec![(None, -300 * SACK)])
+    };
+    api.deliver(&exit).await;
+    let sales = api
+        .ok(
+            Method::GET,
+            &format!("/sales?movement_id={}", exit.movement_id),
+            None,
+        )
+        .await;
+    let sale = &sales["data"][0];
+    let path = format!("/sales/{}/allocations", id(sale));
+
+    let suggestion = api
+        .ok(
+            Method::GET,
+            &format!("/sales/{}/allocation-suggestion", id(sale)),
+            None,
+        )
+        .await;
+    assert_eq!(
+        suggestion["data"]["candidates"][0]["contract_id"],
+        first["id"]
+    );
+    assert_eq!(suggestion["data"]["candidates"][0]["remaining"], 100 * SACK);
+    assert_eq!(
+        suggestion["data"]["candidates"][1]["payment_modality"],
+        "term"
+    );
+    assert_eq!(suggestion["data"]["candidates"][1]["has_brokerage"], false);
+    assert_eq!(
+        suggestion["data"]["lines"],
+        json!([
+            { "contract_id": first["id"], "quantity": 100 * SACK },
+            { "contract_id": second["id"], "quantity": 200 * SACK },
+        ])
+    );
+
+    let (status, over) = api
+        .owner(
+            Method::PUT,
+            &path,
+            Some(json!({
+                "version": sale["version"],
+                "allocations": [
+                    { "contract_id": second["id"], "quantity": 100 * SACK },
+                    { "contract_id": first["id"], "quantity": 150 * SACK },
+                ],
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{over}");
+    assert_eq!(over["error"]["code"], "allocation_over_contract");
+    assert_eq!(over["error"]["field"], "allocations[1].quantity");
+    assert_eq!(
+        over["error"]["over_contract"][0]["contract_id"],
+        first["id"]
+    );
+    assert_eq!(over["error"]["over_contract"][0]["excess"], 50 * SACK);
+
+    let saved = api
+        .ok(
+            Method::PUT,
+            &path,
+            Some(json!({
+                "version": sale["version"],
+                "allocations": [
+                    { "contract_id": first["id"], "quantity": 100 * SACK },
+                    { "contract_id": second["id"], "quantity": 150 * SACK },
+                ],
+            })),
+        )
+        .await;
+    let data = &saved["data"];
+    assert_eq!(data["version"], sale["version"].as_i64().unwrap() + 1);
+    assert_eq!(data["unallocated_quantity"], 50 * SACK);
+    assert_eq!(data["status"], "pending");
+    assert!(data["contract_id"].is_null());
+    assert_eq!(data["allocations"][0]["contract_id"], first["id"]);
+    assert_eq!(data["allocations"][1]["quantity"], 150 * SACK);
+    assert_eq!(data["allocations"][1]["unpriced_quantity"], 0);
+    assert!(data["allocations"][1]["title_id"].is_string());
+
+    let listed = api.ok(Method::GET, "/sales?unallocated=true", None).await;
+    assert_eq!(listed["meta"]["total"], 1);
+    let (status, code) = api
+        .error(
+            Method::PUT,
+            &path,
+            Some(json!({ "version": data["version"], "allocations": [], "unknown": 1 })),
+        )
+        .await;
+    assert_eq!(
+        (status, code.as_str()),
+        (StatusCode::BAD_REQUEST, "bad_request")
+    );
+    let (status, code) = api
+        .error(
+            Method::PUT,
+            &path,
+            Some(json!({ "version": sale["version"], "allocations": [] })),
+        )
+        .await;
+    assert_eq!((status, code.as_str()), (StatusCode::CONFLICT, "conflict"));
 }

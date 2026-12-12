@@ -44828,11 +44828,20 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "unallocated",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "example": true
           }
         ],
         "responses": {
           "200": {
-            "description": "The company's sales (they follow the stock's exits from the company's own stock and its sale transfers), latest first (`sold_on`, `created_at`, then `id`); `from` and `to` are dates on `sold_on`; `contract_id` keeps the sales with an active allocation to that contract. Each one carries its `allocations` and `unallocated_quantity`, as in `finance_sale_get`",
+            "description": "The company's sales (they follow the stock's exits from the company's own stock and its sale transfers), latest first (`sold_on`, `created_at`, then `id`); `from` and `to` are dates on `sold_on`; `contract_id` keeps the sales with an active allocation to that contract; `unallocated=true` keeps the sales not canceled with a quantity no contract takes (`unallocated_quantity` above 0, \"Com saldo não alocado\"), `unallocated=false` the others, before the page is cut. Each one carries its `allocations` and `unallocated_quantity`, as in `finance_sale_get`",
             "content": {
               "application/json": {
                 "schema": {
@@ -44872,7 +44881,7 @@
             }
           },
           "422": {
-            "description": "Invalid page, status, or period (`invalid`, with `field`)",
+            "description": "Invalid page, status, period, or `unallocated` (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -45021,7 +45030,7 @@
           }
         ],
         "requestBody": {
-          "description": "Prices a pending sale: the buyer, and either the buyer's typed price or a sale contract of the buyer for the product and the sale's harvest. With a buyer and every item priced, the sale is priced and its receivable is generated (for a contract a fixar, its items' values join their fixations' receivables)",
+          "description": "Prices a pending sale: the buyer, and either the buyer's typed price or a sale contract of the buyer for the product and the sale's harvest. `contract_id` is one allocation of the whole quantity (it replaces any split, as `finance_sale_allocations_set` with one line of the sale's quantity, without the over-contract confirmation); `price_per_sack` prices the whole sale with no allocation. A new buyer is re-checked against every allocated contract, and the allocations' own receivables are redone for him. With a buyer and every item priced, the sale is priced and its receivables are generated (for a contract a fixar, its items' values join their fixations' receivables)",
           "content": {
             "application/json": {
               "schema": {
@@ -45094,6 +45103,229 @@
           },
           "422": {
             "description": "Not pending (`sale_not_pending`), a contract the sale's buyer is not a buyer of (the principal or an additional buyer), or of another product or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), a fixation receivable already settled (`title_has_settlements`), or invalid data (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/sales/{id}/allocation-suggestion": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_sale_allocation_suggestion",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The sale's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A read, nothing saved. `candidates`: the open sale contracts of the sale's product and harvest of which the sale's buyer is a buyer (the principal or an additional one), oldest first (`delivery_from`, then registration); each with `delivered` and `remaining` (`quantity` − `delivered`, at least 0) leaving this sale's own allocations out, `complete` (`delivered` reaches `quantity`, \"Contrato completo\") and `over_delivered` on the same `delivered`, its pricing and payment terms, `has_brokerage` (a current broker) and `has_barter`. `lines`: the sale's quantity filled in that order, each contract up to its `remaining`, a complete one never; what is left is not in `lines`. No candidates for a sale without buyer or harvest, or a sale to a producer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AllocationSuggestionBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `sale:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such sale in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/sales/{id}/allocations": {
+      "put": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_sale_allocations_set",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The sale's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Replaces the sale's whole list of allocations, under its `version`: each line a sale contract and a quantity in grams above 0, at most 20 lines, two lines of one contract merged into one allocation; `[]` removes every allocation. A line unchanged (same contract and quantity) keeps its allocation, receivable and commission; a changed or removed one is ended and its receivable and commission undone, a new one is priced by its contract (a `fixed` contract's price, or that contract's fixations, oldest first) and gets its own receivable (a `fixed` contract, due by its terms) and its broker's commission. `remainder_price_per_sack` prices what no contract takes (\"venda avulsa\", one receivable due on `sold_on`); without it that remainder stays unpriced, with no receivable. `confirm_over_contract: true` saves lines that take a contract past its quantity",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSaleAllocationsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The sale with its new `allocations`, `unallocated_quantity` and `version`, as in `finance_sale_get`; a list equal to the saved one changes nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SaleBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `sale:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such sale, or a contract not found in the company or removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The sale's `version` is not the current one, or it or a contract changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "More than 20 lines (`invalid` on `allocations`); a quantity of 0 or less (`invalid` on `allocations[i].quantity`); a contract the sale's buyer is not a buyer of, of another product or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`; a line kept unchanged is not re-checked for it), on `allocations[i].contract_id`; lines above the sale's quantity (`allocation_exceeds_sale`); a sale to a producer, which is never allocated (`invalid` on `allocations`); a remainder price with nothing left without contract, or of 0 or less (`invalid` on `remainder_price_per_sack`); lines that take contracts past their quantity without `confirm_over_contract: true` (`allocation_over_contract`, with `over_contract`: `[{ contract_id, number, excess }]`, `excess` in grams, and `field` on the first such line's `allocations[i].quantity`); a receivable that would be undone and has a settlement or an offset, a fixation receivable that would fall below what was settled on it, or a broker's payable already settled (`title_has_settlements`, with `title_id`, the allocation's `contract_id`, and `field` on its line's `allocations[i].quantity`, or `allocations` when the line was removed, or `remainder_price_per_sack` for the remainder's receivable); a canceled or reversed sale (`sale_not_pending`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -55003,7 +55235,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The company's titles not removed, by the next open due date (settled ones last), then latest first. `status`: `open` (anything left to settle, partial and overdue included), `overdue` (an open installment past its due date), or `settled`; `from` and `to` keep the titles with an installment due in the period; `origin` is `manual`, `purchase`, `sale`, `fixation`, `withdrawal`, `freight`, `input_purchase`, `brokerage`, `monthly_withholding`, or another origin a title answers; `origin=sale` also keeps the receivables of a sale's allocations (`sale_allocation`), one \"Venda\" filter. Each title carries `origin_sale_id`, the sale of a `sale_allocation` title (`null` for every other origin). `meta.totals` sums what is left to settle in the whole filtered set, and the overdue part of it",
+            "description": "The company's titles not removed, by the next open due date (settled ones last), then latest first. `status`: `open` (anything left to settle, partial and overdue included), `overdue` (an open installment past its due date), or `settled`; `from` and `to` keep the titles with an installment due in the period; `origin` is `manual`, `purchase`, `sale`, `fixation`, `withdrawal`, `freight`, `input_purchase`, `brokerage`, `monthly_withholding`, or another origin a title answers; `origin=sale` also keeps the receivables of a sale's allocations (`sale_allocation`), one \"Venda\" filter. `origin_id` matches the title's own `origin_id` exactly: a sale's id finds its `sale` receivable (the priced remainder) but not the receivables of its allocations, whose `origin_id` is the allocation's id (filter those by `origin=sale_allocation`, or read them on the sale's `allocations`). Each title carries `origin_sale_id`, the sale of a `sale_allocation` title (`null` for every other origin). `meta.totals` sums what is left to settle in the whole filtered set, and the overdue part of it",
             "content": {
               "application/json": {
                 "schema": {
@@ -58655,6 +58887,25 @@
           "disregard"
         ]
       },
+      "AllocationLineBody": {
+        "type": "object",
+        "required": [
+          "contract_id",
+          "quantity"
+        ],
+        "properties": {
+          "contract_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "example": 19819800
+          }
+        },
+        "additionalProperties": false
+      },
       "AllocationListBody": {
         "type": "object",
         "required": [
@@ -58757,6 +59008,38 @@
           "valid_from": {
             "type": "string",
             "format": "date"
+          }
+        }
+      },
+      "AllocationSuggestionBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AllocationSuggestionData"
+          }
+        }
+      },
+      "AllocationSuggestionData": {
+        "type": "object",
+        "required": [
+          "candidates",
+          "lines"
+        ],
+        "properties": {
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SuggestionCandidateData"
+            }
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SuggestionLineData"
+            }
           }
         }
       },
@@ -80734,6 +81017,7 @@
               "unpriced_quantity",
               "value",
               "commission",
+              "version",
               "created_at"
             ],
             "properties": {
@@ -80861,6 +81145,11 @@
                   "null"
                 ],
                 "format": "int64"
+              },
+              "version": {
+                "type": "integer",
+                "format": "int64",
+                "example": 3
               }
             }
           }
@@ -81996,6 +82285,41 @@
             "example": "vacation_due"
           }
         }
+      },
+      "SetSaleAllocationsBody": {
+        "type": "object",
+        "required": [
+          "version",
+          "allocations"
+        ],
+        "properties": {
+          "allocations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AllocationLineBody"
+            }
+          },
+          "confirm_over_contract": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "remainder_price_per_sack": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 6500
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "example": 3
+          }
+        },
+        "additionalProperties": false
       },
       "SettingsBody": {
         "type": "object",
@@ -83670,6 +83994,136 @@
           "reversal_requested",
           "reverted"
         ]
+      },
+      "SuggestionCandidateData": {
+        "type": "object",
+        "required": [
+          "contract_id",
+          "number",
+          "partner_name",
+          "delivery_from",
+          "quantity",
+          "delivered",
+          "remaining",
+          "complete",
+          "over_delivered",
+          "pricing",
+          "price_per_sack",
+          "premium",
+          "status",
+          "payment_modality",
+          "payment_term_days",
+          "payment_due_on",
+          "has_brokerage",
+          "has_barter"
+        ],
+        "properties": {
+          "complete": {
+            "type": "boolean"
+          },
+          "contract_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "delivered": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "delivery_from": {
+            "type": "string",
+            "format": "date"
+          },
+          "has_barter": {
+            "type": "boolean"
+          },
+          "has_brokerage": {
+            "type": "boolean"
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "008/2026"
+          },
+          "over_delivered": {
+            "type": "boolean"
+          },
+          "partner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Cerealista Boa Safra"
+          },
+          "payment_due_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "payment_modality": {
+            "type": "string",
+            "example": "term"
+          },
+          "payment_term_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "example": 30
+          },
+          "premium": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "price_per_sack": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 13000
+          },
+          "pricing": {
+            "type": "string",
+            "example": "fixed"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "remaining": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string",
+            "example": "open"
+          }
+        }
+      },
+      "SuggestionLineData": {
+        "type": "object",
+        "required": [
+          "contract_id",
+          "quantity"
+        ],
+        "properties": {
+          "contract_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
       },
       "TaskBody": {
         "type": "object",

@@ -98,11 +98,15 @@ pub fn purchase_delivery(purchase: &Purchase) -> Delivery {
     }
 }
 
-pub fn sale_commission_origin(sale: &Sale) -> CommissionOrigin {
-    sale.whole_allocation_id().map_or(
-        CommissionOrigin::Sale(sale.id()),
-        CommissionOrigin::SaleAllocation,
-    )
+pub fn sale_commission_origins(sale: &Sale) -> Vec<CommissionOrigin> {
+    std::iter::once(CommissionOrigin::Sale(sale.id()))
+        .chain(
+            sale.allocations()
+                .active()
+                .iter()
+                .map(|allocation| CommissionOrigin::SaleAllocation(allocation.id())),
+        )
+        .collect()
 }
 
 pub fn sale_delivery(sale: &Sale) -> Delivery {
@@ -122,7 +126,7 @@ pub fn sale_delivery(sale: &Sale) -> Delivery {
     }
 }
 
-fn contract_sale_delivery(sale: &Sale, contract_id: Uuid) -> Delivery {
+pub fn contract_sale_delivery(sale: &Sale, contract_id: Uuid) -> Delivery {
     match sale
         .allocations()
         .active()
@@ -344,6 +348,14 @@ impl Book {
         let commission = self.commissions[index].clone();
         self.changed.insert(commission.id());
         Some(commission)
+    }
+
+    pub fn reverted(&self, origin: CommissionOrigin) -> bool {
+        self.commissions.iter().any(|commission| {
+            commission.origin() == origin
+                && commission.status() == CommissionStatus::Reverted
+                && self.changed.contains(&commission.id())
+        })
     }
 
     pub fn end(&mut self) {
@@ -834,20 +846,58 @@ pub async fn undo(
     Ok(None)
 }
 
-pub async fn release(
+pub async fn undo_all(
     repositories: &Repositories,
     company_id: Uuid,
-    origin: CommissionOrigin,
-) -> Result<Option<Book>, UseCaseError> {
-    let book = undo(repositories, company_id, origin).await?;
-    if book.as_ref().is_some_and(|book| {
-        book.commissions.iter().any(|commission| {
-            commission.origin() == origin && commission.status() == CommissionStatus::Reverted
-        })
-    }) {
-        return Err(title_has_settlements().into());
+    origins: &[CommissionOrigin],
+) -> Result<Vec<Book>, UseCaseError> {
+    move_deliveries(repositories, company_id, origins, &[]).await
+}
+
+pub async fn move_deliveries(
+    repositories: &Repositories,
+    company_id: Uuid,
+    ended: &[CommissionOrigin],
+    earned: &[(Contract, Delivery)],
+) -> Result<Vec<Book>, UseCaseError> {
+    let ended: Vec<CommissionOrigin> = ended
+        .iter()
+        .copied()
+        .filter(|origin| origin.id().is_some())
+        .collect();
+    let mut books = books_of_deliveries(repositories, company_id, &ended).await?;
+    for book in &mut books {
+        for origin in &ended {
+            book.undo(*origin);
+        }
     }
-    Ok(book)
+    for (contract, delivery) in earned {
+        let Some(brokerage) = repositories
+            .brokerages
+            .current_of(company_id, &[contract.id()])
+            .await?
+            .into_iter()
+            .next()
+        else {
+            continue;
+        };
+        match books
+            .iter_mut()
+            .find(|book| book.brokerage.id() == brokerage.id())
+        {
+            Some(book) => {
+                book.earn(delivery)?;
+            }
+            None => {
+                let mut book = Book::load(repositories, contract, brokerage).await?;
+                if book.earn(delivery)?.is_some() {
+                    books.push(book);
+                }
+            }
+        }
+    }
+    books.retain(Book::has_changes);
+    Ok(books)
 }
 
 pub async fn register_brokerage(

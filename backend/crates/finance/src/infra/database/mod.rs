@@ -189,6 +189,8 @@ mod sale_allocation_read_tests;
 #[cfg(test)]
 mod sale_allocation_tests;
 #[cfg(test)]
+mod sale_split_tests;
+#[cfg(test)]
 mod scheduled_salary_intercompany_tests;
 #[cfg(test)]
 mod scheduled_salary_settled_tests;

@@ -1,10 +1,12 @@
+use std::collections::{HashMap, HashSet};
+
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::DomainError;
 use shared_kernel::value_objects::MovementKind;
 use uuid::Uuid;
 
 use crate::enterprise::value_objects::allocation::{
-    Allocation, AllocationChange, AllocationLine, AllocationSource, Allocations,
+    Allocation, AllocationChange, AllocationDiff, AllocationLine, AllocationSource, Allocations,
 };
 use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
@@ -17,6 +19,7 @@ pub struct SaleItem {
     fixation_id: Option<Uuid>,
     board_price_id: Option<Uuid>,
     value: Option<i64>,
+    allocation_id: Option<Uuid>,
 }
 
 impl SaleItem {
@@ -27,7 +30,13 @@ impl SaleItem {
             fixation_id: None,
             board_price_id: None,
             value: None,
+            allocation_id: None,
         }
+    }
+
+    fn of(mut self, allocation_id: Option<Uuid>) -> Self {
+        self.allocation_id = allocation_id;
+        self
     }
 
     fn priced(
@@ -42,6 +51,7 @@ impl SaleItem {
             fixation_id,
             board_price_id,
             value: Some(value_of(quantity, price_per_sack)?),
+            allocation_id: None,
         })
     }
 
@@ -51,6 +61,7 @@ impl SaleItem {
         fixation_id: Option<Uuid>,
         board_price_id: Option<Uuid>,
         value: Option<i64>,
+        allocation_id: Option<Uuid>,
     ) -> Result<Self, DomainError> {
         if quantity <= 0
             || price_per_sack.is_some() != value.is_some()
@@ -67,6 +78,7 @@ impl SaleItem {
             fixation_id,
             board_price_id,
             value,
+            allocation_id,
         })
     }
 
@@ -90,9 +102,20 @@ impl SaleItem {
         self.value
     }
 
+    pub fn allocation_id(&self) -> Option<Uuid> {
+        self.allocation_id
+    }
+
     pub fn is_priced(&self) -> bool {
         self.price_per_sack.is_some()
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemainderPricing {
+    Keep,
+    Unpriced,
+    Typed(i64),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -162,6 +185,19 @@ pub struct SaleRecord {
     pub created_at: DateTime<Utc>,
 }
 
+fn priced_value<'a>(mut items: impl Iterator<Item = &'a SaleItem>) -> Option<i64> {
+    let mut total: i128 = 0;
+    let mut any = false;
+    for item in items.by_ref() {
+        total += i128::from(item.value?);
+        any = true;
+    }
+    if !any {
+        return None;
+    }
+    cents(total).ok()
+}
+
 fn invalid(field: &'static str, message: &str) -> DomainError {
     DomainError::Invalid {
         field,
@@ -180,6 +216,48 @@ fn check(quantity: i64, movement_kind: MovementKind) -> Result<(), DomainError> 
         ));
     }
     Ok(())
+}
+
+fn assign_items(
+    mut items: Vec<SaleItem>,
+    active: &[SaleAllocation],
+    quantity: i64,
+) -> Result<Vec<SaleItem>, DomainError> {
+    for item in &mut items {
+        item.allocation_id = item
+            .allocation_id
+            .filter(|id| active.iter().any(|allocation| allocation.id() == *id));
+    }
+    if let [whole] = active
+        && whole.quantity() == quantity
+        && items.iter().all(|item| item.allocation_id.is_none())
+    {
+        for item in &mut items {
+            item.allocation_id = Some(whole.id());
+        }
+    }
+    let share = |allocation_id: Option<Uuid>| -> i128 {
+        items
+            .iter()
+            .filter(|item| item.allocation_id == allocation_id)
+            .map(|item| i128::from(item.quantity))
+            .sum()
+    };
+    let allocated: i128 = active
+        .iter()
+        .map(|allocation| i128::from(allocation.quantity()))
+        .sum();
+    if active
+        .iter()
+        .any(|allocation| share(Some(allocation.id())) != i128::from(allocation.quantity()))
+        || share(None) != i128::from(quantity) - allocated
+    {
+        return Err(invalid(
+            "items",
+            "Os itens não somam as alocações da venda.",
+        ));
+    }
+    Ok(items)
 }
 
 impl Sale {
@@ -221,6 +299,7 @@ impl Sale {
             ));
         }
         let allocations = SaleAllocations::restore(record.allocations, record.quantity)?;
+        let items = assign_items(record.items, allocations.active(), record.quantity)?;
         Ok(Self {
             id: record.id,
             company_id: record.company_id,
@@ -236,7 +315,7 @@ impl Sale {
             price_per_sack: record.price_per_sack,
             contract_id: record.contract_id,
             allocations,
-            items: record.items,
+            items,
             status: record.status,
             version: record.version,
             created_at: record.created_at,
@@ -312,26 +391,31 @@ impl Sale {
         }
     }
 
-    pub fn allocation_items(&self, allocation_id: Uuid) -> &[SaleItem] {
-        match self.whole_allocation() {
-            Some(whole) if whole.id() == allocation_id => &self.items,
-            _ => &[],
-        }
+    pub fn allocation_items(&self, allocation_id: Uuid) -> impl Iterator<Item = &SaleItem> {
+        self.items
+            .iter()
+            .filter(move |item| item.allocation_id == Some(allocation_id))
+    }
+
+    pub fn remainder_items(&self) -> impl Iterator<Item = &SaleItem> {
+        self.items
+            .iter()
+            .filter(|item| item.allocation_id.is_none())
+    }
+
+    pub fn allocation_of(&self, contract_id: Uuid) -> Option<&SaleAllocation> {
+        self.allocations
+            .active()
+            .iter()
+            .find(|allocation| allocation.target_id() == contract_id)
     }
 
     pub fn allocation_value(&self, allocation_id: Uuid) -> Option<i64> {
-        let items = self.allocation_items(allocation_id);
-        if items.is_empty() || !items.iter().all(SaleItem::is_priced) {
-            return None;
-        }
-        cents(
-            items
-                .iter()
-                .filter_map(SaleItem::value)
-                .map(i128::from)
-                .sum(),
-        )
-        .ok()
+        priced_value(self.allocation_items(allocation_id))
+    }
+
+    pub fn remainder_value(&self) -> Option<i64> {
+        priced_value(self.remainder_items())
     }
 
     pub fn allocated_contract_ids(&self) -> impl Iterator<Item = Uuid> + '_ {
@@ -471,9 +555,78 @@ impl Sale {
             .collect();
         self.allocations
             .replace(&lines, self.quantity, AllocationChange::replaced(by))?;
+        let whole = self.whole_allocation().map(Allocation::id);
+        for item in &mut self.items {
+            item.allocation_id = whole;
+        }
         Ok(())
     }
 
+    pub fn reallocate(
+        &mut self,
+        lines: &[AllocationLine],
+        prices: &HashMap<Uuid, Option<i64>>,
+        remainder: RemainderPricing,
+        change: AllocationChange,
+    ) -> Result<AllocationDiff, DomainError> {
+        if self.movement_kind == MovementKind::Transfer {
+            return Err(invalid(
+                "allocations",
+                "Venda para produtor pela lousa não vai para contrato.",
+            ));
+        }
+        let remainder_before = self.unallocated_quantity();
+        let diff = self.allocations.replace(lines, self.quantity, change)?;
+        let created: HashSet<Uuid> = diff.created.iter().map(Allocation::id).collect();
+        let mut items = Vec::with_capacity(self.items.len());
+        for allocation in self.allocations.active() {
+            if !created.contains(&allocation.id()) {
+                items.extend(self.allocation_items(allocation.id()).copied());
+                continue;
+            }
+            let item = match prices.get(&allocation.target_id()).copied().flatten() {
+                Some(price) => SaleItem::priced(allocation.quantity(), price, None, None)?,
+                None => SaleItem::unpriced(allocation.quantity()),
+            };
+            items.push(item.of(Some(allocation.id())));
+        }
+        let left = self.unallocated_quantity();
+        let price_per_sack = match remainder {
+            RemainderPricing::Typed(price) => {
+                if left == 0 {
+                    return Err(invalid(
+                        "remainder_price_per_sack",
+                        "Não há quantidade sem contrato para esse preço.",
+                    ));
+                }
+                if price <= 0 {
+                    return Err(invalid(
+                        "remainder_price_per_sack",
+                        "O preço por saca deve ser maior que zero.",
+                    ));
+                }
+                items.push(SaleItem::priced(left, price, None, None)?);
+                Some(price)
+            }
+            RemainderPricing::Keep if left > 0 && left == remainder_before => {
+                items.extend(self.remainder_items().copied());
+                self.price_per_sack
+            }
+            _ => {
+                if left > 0 {
+                    items.push(SaleItem::unpriced(left));
+                }
+                None
+            }
+        };
+        self.items = items;
+        self.price_per_sack = price_per_sack;
+        self.contract_id = self.whole_allocation().map(Allocation::target_id);
+        self.recompute_status();
+        Ok(diff)
+    }
+
+    #[cfg(test)]
     pub fn price_typed(
         &mut self,
         price_per_sack: i64,
@@ -494,6 +647,7 @@ impl Sale {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn price_by_fixed_contract(
         &mut self,
         contract_id: Uuid,
@@ -509,6 +663,7 @@ impl Sale {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn allocate_to_be_fixed(
         &mut self,
         contract_id: Uuid,
@@ -540,13 +695,46 @@ impl Sale {
         Ok(())
     }
 
+    pub fn price_from_fixation(
+        &mut self,
+        contract_id: Uuid,
+        fixation_id: Uuid,
+        price_per_sack: i64,
+        available: i64,
+    ) -> Result<Option<SaleItem>, DomainError> {
+        let Some(allocation_id) = self.allocation_of(contract_id).map(Allocation::id) else {
+            return Ok(None);
+        };
+        self.take_into(Some(allocation_id), fixation_id, price_per_sack, available)
+    }
+
+    #[cfg(test)]
     pub fn take_from_fixation(
         &mut self,
         fixation_id: Uuid,
         price_per_sack: i64,
         available: i64,
     ) -> Result<Option<SaleItem>, DomainError> {
-        let Some(index) = self.items.iter().position(|item| !item.is_priced()) else {
+        let allocation_id = self
+            .items
+            .iter()
+            .find(|item| !item.is_priced())
+            .and_then(|item| item.allocation_id);
+        self.take_into(allocation_id, fixation_id, price_per_sack, available)
+    }
+
+    fn take_into(
+        &mut self,
+        allocation_id: Option<Uuid>,
+        fixation_id: Uuid,
+        price_per_sack: i64,
+        available: i64,
+    ) -> Result<Option<SaleItem>, DomainError> {
+        let Some(index) = self
+            .items
+            .iter()
+            .position(|item| !item.is_priced() && item.allocation_id == allocation_id)
+        else {
             return Ok(None);
         };
         let unpriced = self.items[index].quantity;
@@ -554,7 +742,8 @@ impl Sale {
         if taken <= 0 {
             return Ok(None);
         }
-        let item = SaleItem::priced(taken, price_per_sack, Some(fixation_id), None)?;
+        let item =
+            SaleItem::priced(taken, price_per_sack, Some(fixation_id), None)?.of(allocation_id);
         if taken == unpriced {
             self.items[index] = item;
         } else {
@@ -572,6 +761,13 @@ impl Sale {
         {
             self.status = CommercialStatus::Priced;
         }
+    }
+
+    fn recompute_status(&mut self) {
+        if self.status == CommercialStatus::Priced {
+            self.status = CommercialStatus::Pending;
+        }
+        self.refresh_status();
     }
 
     pub fn cancel(&mut self) -> Result<(), DomainError> {
@@ -713,8 +909,8 @@ mod tests {
         let whole = sale.whole_allocation().unwrap().clone();
         assert_eq!(whole.target_id(), contract_id);
         assert_eq!(sale.unallocated_quantity(), 0);
-        assert_eq!(sale.allocation_items(whole.id()), sale.items());
-        assert!(sale.allocation_items(Uuid::now_v7()).is_empty());
+        assert!(sale.allocation_items(whole.id()).eq(sale.items().iter()));
+        assert_eq!(sale.allocation_items(Uuid::now_v7()).count(), 0);
         assert!(sale.is_allocated_to(contract_id));
         assert_eq!(sale.allocated_quantity_of(contract_id), 90_000_000);
         assert_eq!(sale.allocated_quantity_of(Uuid::now_v7()), 0);
@@ -741,7 +937,10 @@ mod tests {
             price_per_sack: None,
             contract_id: None,
             allocations: vec![allocation],
-            items: vec![SaleItem::unpriced(90_000_000)],
+            items: vec![
+                SaleItem::unpriced(30_000_000).of(Some(allocation_id)),
+                SaleItem::unpriced(60_000_000),
+            ],
             status: CommercialStatus::Pending,
             version: 0,
             created_at: Utc::now(),
@@ -751,7 +950,251 @@ mod tests {
         assert!(sale.whole_allocation().is_none());
         assert_eq!(sale.unallocated_quantity(), 60_000_000);
         assert_eq!(sale.allocated_quantity_of(contract_id), 30_000_000);
-        assert!(sale.allocation_items(allocation_id).is_empty());
+        assert_eq!(sale.allocation_items(allocation_id).count(), 1);
+        assert_eq!(sale.remainder_items().count(), 1);
+    }
+
+    fn record(allocations: Vec<Allocation>, items: Vec<SaleItem>) -> SaleRecord {
+        SaleRecord {
+            id: Uuid::now_v7(),
+            company_id: Uuid::now_v7(),
+            movement_id: Uuid::now_v7(),
+            movement_kind: MovementKind::Exit,
+            ticket_id: None,
+            buyer_id: Some(Uuid::now_v7()),
+            product_id: Uuid::now_v7(),
+            quantity: 90_000_000,
+            sold_on: "2026-03-10".parse().unwrap(),
+            occurred_at: Utc::now(),
+            harvest_id: None,
+            price_per_sack: None,
+            contract_id: None,
+            allocations,
+            items,
+            status: CommercialStatus::Pending,
+            version: 0,
+            created_at: Utc::now(),
+        }
+    }
+
+    #[test]
+    fn items_saved_without_their_whole_allocation_are_read_as_its_items() {
+        let whole = Allocation::restore(
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            90_000_000,
+            1,
+            Utc::now(),
+            None,
+        );
+        let whole_id = whole.id();
+
+        let sale =
+            Sale::restore(record(vec![whole], vec![SaleItem::unpriced(90_000_000)])).unwrap();
+
+        assert_eq!(sale.allocation_items(whole_id).count(), 1);
+        assert_eq!(sale.remainder_items().count(), 0);
+    }
+
+    #[test]
+    fn items_that_do_not_add_up_to_their_allocation_are_refused() {
+        let share = Allocation::restore(
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            30_000_000,
+            1,
+            Utc::now(),
+            None,
+        );
+        let share_id = share.id();
+
+        assert!(matches!(
+            Sale::restore(record(
+                vec![share],
+                vec![
+                    SaleItem::unpriced(40_000_000).of(Some(share_id)),
+                    SaleItem::unpriced(50_000_000),
+                ],
+            )),
+            Err(DomainError::Invalid { field: "items", .. })
+        ));
+    }
+
+    fn line(target_id: Uuid, quantity: i64) -> AllocationLine {
+        AllocationLine {
+            target_id,
+            quantity,
+        }
+    }
+
+    #[test]
+    fn a_split_prices_each_share_by_its_contract_and_leaves_the_rest_unpriced() {
+        let mut sale = sale(MovementKind::Exit, Some(Uuid::now_v7()), 78_720_000);
+        let fixed = Uuid::now_v7();
+        let to_be_fixed = Uuid::now_v7();
+        let prices = HashMap::from([(fixed, Some(12_000)), (to_be_fixed, None)]);
+
+        let diff = sale
+            .reallocate(
+                &[line(fixed, 19_819_800), line(to_be_fixed, 50_000_000)],
+                &prices,
+                RemainderPricing::Unpriced,
+                AllocationChange::replaced(None),
+            )
+            .unwrap();
+
+        assert_eq!(diff.created.len(), 2);
+        let first = sale.allocation_of(fixed).unwrap().id();
+        let second = sale.allocation_of(to_be_fixed).unwrap().id();
+        assert_eq!(sale.allocation_value(first), Some(3_963_960));
+        assert_eq!(sale.allocation_value(second), None);
+        assert_eq!(sale.unallocated_quantity(), 8_900_200);
+        assert_eq!(sale.unpriced_quantity(), 58_900_200);
+        assert_eq!(sale.contract_id(), None);
+        assert_eq!(sale.status(), CommercialStatus::Pending);
+    }
+
+    #[test]
+    fn a_typed_remainder_price_with_every_share_priced_prices_the_sale() {
+        let mut sale = sale(MovementKind::Exit, Some(Uuid::now_v7()), 90_000_000);
+        let fixed = Uuid::now_v7();
+
+        sale.reallocate(
+            &[line(fixed, 60_000_000)],
+            &HashMap::from([(fixed, Some(12_000))]),
+            RemainderPricing::Typed(6_000),
+            AllocationChange::replaced(None),
+        )
+        .unwrap();
+
+        assert_eq!(sale.status(), CommercialStatus::Priced);
+        assert_eq!(sale.price_per_sack(), Some(6_000));
+        assert_eq!(sale.remainder_value(), Some(3_000_000));
+        assert_eq!(sale.value(), Some(12_000_000 + 3_000_000));
+    }
+
+    #[test]
+    fn a_remainder_price_needs_a_remainder() {
+        let mut sale = sale(MovementKind::Exit, Some(Uuid::now_v7()), 90_000_000);
+        let fixed = Uuid::now_v7();
+
+        assert!(matches!(
+            sale.reallocate(
+                &[line(fixed, 90_000_000)],
+                &HashMap::from([(fixed, Some(12_000))]),
+                RemainderPricing::Typed(6_000),
+                AllocationChange::replaced(None),
+            ),
+            Err(DomainError::Invalid {
+                field: "remainder_price_per_sack",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn a_whole_share_is_mirrored_in_the_contract_and_unpricing_a_part_makes_it_pending_again() {
+        let mut sale = sale(MovementKind::Exit, Some(Uuid::now_v7()), 90_000_000);
+        let fixed = Uuid::now_v7();
+        let prices = HashMap::from([(fixed, Some(12_000))]);
+        sale.reallocate(
+            &[line(fixed, 90_000_000)],
+            &prices,
+            RemainderPricing::Unpriced,
+            AllocationChange::replaced(None),
+        )
+        .unwrap();
+        assert_eq!(sale.contract_id(), Some(fixed));
+        assert_eq!(sale.status(), CommercialStatus::Priced);
+
+        sale.reallocate(
+            &[line(fixed, 30_000_000)],
+            &prices,
+            RemainderPricing::Unpriced,
+            AllocationChange::replaced(None),
+        )
+        .unwrap();
+
+        assert_eq!(sale.contract_id(), None);
+        assert_eq!(sale.status(), CommercialStatus::Pending);
+    }
+
+    #[test]
+    fn an_unchanged_share_keeps_its_items_and_a_kept_remainder_its_price() {
+        let mut sale = sale(MovementKind::Exit, Some(Uuid::now_v7()), 90_000_000);
+        let to_be_fixed = Uuid::now_v7();
+        let prices = HashMap::from([(to_be_fixed, None)]);
+        sale.reallocate(
+            &[line(to_be_fixed, 60_000_000)],
+            &prices,
+            RemainderPricing::Typed(6_000),
+            AllocationChange::replaced(None),
+        )
+        .unwrap();
+        sale.price_from_fixation(to_be_fixed, Uuid::now_v7(), 13_000, 30_000_000)
+            .unwrap()
+            .unwrap();
+        let before = sale.clone();
+
+        let diff = sale
+            .reallocate(
+                &[line(to_be_fixed, 60_000_000)],
+                &prices,
+                RemainderPricing::Keep,
+                AllocationChange::replaced(None),
+            )
+            .unwrap();
+
+        assert_eq!(diff.kept.len(), 1);
+        assert_eq!(sale.items(), before.items());
+        assert_eq!(sale.price_per_sack(), Some(6_000));
+    }
+
+    #[test]
+    fn a_fixation_prices_only_the_share_of_its_contract() {
+        let mut sale = sale(MovementKind::Exit, Some(Uuid::now_v7()), 90_000_000);
+        let first = Uuid::now_v7();
+        let second = Uuid::now_v7();
+        sale.reallocate(
+            &[line(first, 30_000_000), line(second, 60_000_000)],
+            &HashMap::from([(first, None), (second, None)]),
+            RemainderPricing::Unpriced,
+            AllocationChange::replaced(None),
+        )
+        .unwrap();
+
+        let taken = sale
+            .price_from_fixation(second, Uuid::now_v7(), 13_000, 90_000_000)
+            .unwrap()
+            .unwrap();
+
+        let second_id = sale.allocation_of(second).unwrap().id();
+        assert_eq!(taken.quantity(), 60_000_000);
+        assert_eq!(taken.allocation_id(), Some(second_id));
+        assert_eq!(sale.unpriced_quantity(), 30_000_000);
+        assert!(
+            sale.price_from_fixation(Uuid::now_v7(), Uuid::now_v7(), 1, 1)
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_sale_to_a_producer_is_never_allocated() {
+        let mut sale = sale(MovementKind::Transfer, Some(Uuid::now_v7()), 60_000);
+
+        assert!(matches!(
+            sale.reallocate(
+                &[],
+                &HashMap::new(),
+                RemainderPricing::Unpriced,
+                AllocationChange::replaced(None),
+            ),
+            Err(DomainError::Invalid {
+                field: "allocations",
+                ..
+            })
+        ));
     }
 
     #[test]
