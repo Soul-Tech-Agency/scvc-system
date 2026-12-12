@@ -67,6 +67,8 @@ A `Pending` purchase or sale is priced again, in the same transaction as the cha
 - a fixation is registered on its sale contract: the new fixation's quantity goes to the unpriced items of that contract, oldest sale first, and the fixation's receivable is generated with their value;
 - a lousa entry in effect at its moment is registered, for a sale to a producer that waits for one.
 
+Nothing else prices it: a fixation's quantity freed by a sale canceled, reversed, or moved off its contract (an allocation ended) stays free and is never handed to another sale by itself (user, 2026-12-12); only a new fixation or the user's own change prices a waiting sale (a suggestion with manual confirmation is backlog #132).
+
 ## Titles
 
 The title a purchase generates (a payable to the producer, of the purchase's net value: its value minus the taxes withheld), a sale or a fixation of a sale contract generates (a receivable from the buyer), or a withdrawal generates (a receivable from the producer) is due by how it was priced and, under a contract, by the contract's payment modality. A brokerage's payable to the broker is due on the date agreed with him (see The payable in `docs/brokerage.md`); a withheld tax's payable to the government, one per tax and month, on the tax's day of the next month (see The payable to the government in `docs/withholdings.md`). "Its date" is the purchase's `purchased_on`, the sale's `sold_on`, or the fixation's `fixed_on`.
