@@ -1,0 +1,390 @@
+# OpenAPI 3.1 fragment for ADR 0042 D8 (#128 S0, "Posição do sócio"), for the backend, MSW and the frontend.
+# Routes mounted by app behind the GrainMerchant gate (a farm gets 404). Money in cents, quantities in grams, dates ISO 8601.
+# Reads: owner or shareholder_account:read. Marks: owner, or shareholder_account:read + shareholder_account:post + title:read. Reference price: owner only.
+# Both permissions are owner-granted and never on an integration key. Synthetic ids. Texts marked "proposed" go to the PO/designer.
+openapi: 3.1.0
+info: { title: ADR 0042 S0 shareholder position (fragment), version: 0.1.0 }
+tags:
+  - { name: finance, description: Posição do sócio }
+paths:
+  /shareholder-positions:
+    get:
+      operationId: finance_shareholder_position_list
+      tags: [finance]
+      description: One row per current sócio of the active company (Settings shareholder_ids), ordered by name. Empty when there is none.
+      responses:
+        '200':
+          description: The sócios' totals.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/ShareholderPositionSummary' } }
+              example:
+                data:
+                  - { partner_id: "0c000000-0000-4000-8000-000000000001", partner_name: "Marco Antônio Martins Ramos", company_owes_total: 15000000, shareholder_owes_total: 22037980, net: -7037980, grain_value_missing: false }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /shareholder-positions/{partner_id}:
+    get:
+      operationId: finance_shareholder_position_get
+      tags: [finance]
+      description: >-
+        The sócio's position, computed at the request; posts nothing. Each list answers at most 500 lines with a truncated
+        flag; totals and net always cover every line. Sums are checked; an overflow answers 422 invalid. 404 when partner_id is not a current sócio of the
+        active company (a removed partner, a former sócio or another company's partner alike).
+      parameters:
+        - { name: partner_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The position.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties: { data: { $ref: '#/components/schemas/ShareholderPosition' } }
+              example:
+                data:
+                  partner_id: "0c000000-0000-4000-8000-000000000001"
+                  partner_name: "Marco Antônio Martins Ramos"
+                  as_of: "2026-12-11"
+                  company_owes:
+                    total: 15000000
+                    ledger_balance: null
+                    open_payables_truncated: false
+                    open_payables:
+                      - title_id: "0c000000-0000-4000-8000-000000000010"
+                        description: "Compra de milho 23/09/2026"
+                        origin: purchase
+                        category_name: "Compra de grão"
+                        next_due_on: "2026-09-30"
+                        amount: 15000000
+                        settled_amount: 0
+                        open_amount: 15000000
+                        purchase: { purchase_id: "0c000000-0000-4000-8000-000000000011", occurred_on: "2026-09-23", gross_value: 15248550, withheld: 248550, net_value: 15000000 }
+                  shareholder_owes:
+                    total: 22037980
+                    paid_bills:
+                      total: 4000000
+                      truncated: false
+                      items:
+                        - { mark_id: "0c000000-0000-4000-8000-000000000020", title_id: "0c000000-0000-4000-8000-000000000021", payee_name: "Copel", description: "Energia fazenda", last_settled_on: "2026-08-10", paid_amount: 4000000, marked_by_name: "Luan", marked_at: "2026-12-11T14:00:00Z" }
+                    open_receivables: { total: 0, truncated: false, items: [] }
+                    grain_debts:
+                      total_value: 18037980
+                      truncated: false
+                      items:
+                        - product_id: "0c000000-0000-4000-8000-000000000030"
+                          product_name: "Milho"
+                          harvest_id: "0c000000-0000-4000-8000-000000000031"
+                          harvest_name: "Milho safrinha 2026"
+                          quantity_grams: 180379800
+                          reference_price: { price_per_sack: 6000, set_by_name: "Marco Antônio Martins Ramos", set_at: "2026-12-11T13:00:00Z" }
+                          reference_value: 18037980
+                  net: { amount: -7037980, grain_value_missing: false }
+                  not_charged: []
+                  not_charged_truncated: false
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /shareholder-reference-prices:
+    post:
+      operationId: finance_shareholder_reference_price_set
+      tags: [finance]
+      description: >-
+        Owner only. Stores a new reference price for the sócio and grain product (append-only; the latest is current). Posts
+        nothing. Checks: 403; price > 0 and capped (invalid); not a current sócio (422 not_a_shareholder); product 404; not
+        Grain (422 product_not_grain).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReferencePriceInput' }
+            example: { partner_id: "0c000000-0000-4000-8000-000000000001", product_id: "0c000000-0000-4000-8000-000000000030", price_per_sack: 6000 }
+      responses:
+        '201':
+          description: The stored price.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties: { data: { $ref: '#/components/schemas/ReferencePrice' } }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422':
+          description: invalid, not_a_shareholder or product_not_grain.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              example: { error: { code: not_a_shareholder, message: "Só um sócio cadastrado nas configurações tem conta corrente." } }
+  /shareholder-bill-marks:
+    post:
+      operationId: finance_shareholder_bill_mark_register
+      tags: [finance]
+      description: >-
+        Marks an existing company payable as paid on the sócio's behalf ("Pago em nome do sócio"). The title, its settlements
+        and every report stay unchanged. Owner, or shareholder_account:read + shareholder_account:post + title:read (the same for unmark). Checks in order: 403; not_a_shareholder (422); title 404; shareholder_bill_not_payable
+        (422; also origins monthly_withholding and intercompany_payable); shareholder_bill_salary (422); shareholder_bill_own_payable
+        (422); shareholder_bill_unpaid (422); shareholder_bill_already_marked (409).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BillMarkInput' }
+            example: { title_id: "0c000000-0000-4000-8000-000000000021", partner_id: "0c000000-0000-4000-8000-000000000001" }
+      responses:
+        '201':
+          description: The mark.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties: { data: { $ref: '#/components/schemas/BillMark' } }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409':
+          description: shareholder_bill_already_marked.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              example: { error: { code: shareholder_bill_already_marked, message: "Esta conta já está marcada para Marco Antônio Martins Ramos." } }
+        '422':
+          description: not_a_shareholder, shareholder_bill_not_payable, shareholder_bill_salary, shareholder_bill_own_payable, shareholder_bill_unpaid.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              example: { error: { code: shareholder_bill_salary, message: "Salários não entram no acerto do sócio." } }
+  /shareholder-bill-marks/{id}/unmark:
+    post:
+      operationId: finance_shareholder_bill_mark_unmark
+      tags: [finance]
+      description: Unmarks with a required reason (1..200 characters, no control character); the mark stays as history. 404 when not a live mark of the company.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties: { reason: { type: string, minLength: 1, maxLength: 200 } }
+            example: { reason: "Conta era da empresa, marcada por engano" }
+      responses:
+        '200':
+          description: The mark, unmarked.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties: { data: { $ref: '#/components/schemas/BillMark' } }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422':
+          description: invalid reason ("Informe o motivo para desmarcar.", proposed).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+components:
+  responses:
+    Error:
+      description: Kernel error body.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorBody' }
+  schemas:
+    ErrorBody:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties: { code: { type: string }, message: { type: string }, field: { type: string } }
+    ShareholderPositionSummary:
+      type: object
+      required: [partner_id, partner_name, company_owes_total, shareholder_owes_total, net, grain_value_missing]
+      properties:
+        partner_id: { type: string, format: uuid }
+        partner_name: { type: [string, 'null'] }
+        company_owes_total: { type: integer, format: int64 }
+        shareholder_owes_total: { type: integer, format: int64 }
+        net: { type: integer, format: int64, description: "> 0 a favor do sócio; < 0 a favor da empresa; 0 zerado" }
+        grain_value_missing: { type: boolean }
+    TitleLine:
+      type: object
+      required: [title_id, description, origin, category_name, next_due_on, amount, settled_amount, open_amount]
+      properties:
+        title_id: { type: string, format: uuid }
+        description: { type: string }
+        origin: { type: string }
+        category_name: { type: [string, 'null'] }
+        next_due_on: { type: [string, 'null'], format: date }
+        amount: { type: integer, format: int64 }
+        settled_amount: { type: integer, format: int64 }
+        open_amount: { type: integer, format: int64 }
+    PayableLine:
+      allOf:
+        - $ref: '#/components/schemas/TitleLine'
+        - type: object
+          required: [purchase]
+          properties:
+            purchase:
+              type: [object, 'null']
+              description: only for origin purchase (AC-29)
+              required: [purchase_id, occurred_on, gross_value, withheld, net_value]
+              properties:
+                purchase_id: { type: string, format: uuid }
+                occurred_on: { type: string, format: date }
+                gross_value: { type: integer, format: int64 }
+                withheld: { type: integer, format: int64 }
+                net_value: { type: integer, format: int64 }
+    PaidBillLine:
+      type: object
+      required: [mark_id, title_id, payee_name, description, last_settled_on, paid_amount, marked_by_name, marked_at]
+      properties:
+        mark_id: { type: string, format: uuid }
+        title_id: { type: string, format: uuid }
+        payee_name: { type: [string, 'null'], description: "null = Sem favorecido" }
+        description: { type: string }
+        last_settled_on: { type: [string, 'null'], format: date }
+        paid_amount: { type: integer, format: int64 }
+        marked_by_name: { type: [string, 'null'] }
+        marked_at: { type: string, format: date-time }
+    GrainDebtLine:
+      type: object
+      required: [product_id, product_name, harvest_id, harvest_name, quantity_grams, reference_price, reference_value]
+      properties:
+        product_id: { type: string, format: uuid }
+        product_name: { type: [string, 'null'] }
+        harvest_id: { type: [string, 'null'], format: uuid, description: "null = sem safra" }
+        harvest_name: { type: [string, 'null'] }
+        quantity_grams: { type: integer, format: int64, description: the debt, positive }
+        reference_price:
+          type: [object, 'null']
+          required: [price_per_sack, set_by_name, set_at]
+          properties:
+            price_per_sack: { type: integer, format: int64 }
+            set_by_name: { type: [string, 'null'] }
+            set_at: { type: string, format: date-time }
+        reference_value: { type: [integer, 'null'], format: int64, description: "quantity_grams × price_per_sack / 60000, half up" }
+    NotChargedLine:
+      type: object
+      required: [kind, amount, quantity_grams, reason, decided_by_name, decided_at]
+      properties:
+        kind: { type: string, enum: [title, grain_debt] }
+        amount: { type: [integer, 'null'], format: int64 }
+        quantity_grams: { type: [integer, 'null'], format: int64 }
+        reason: { type: string }
+        decided_by_name: { type: [string, 'null'] }
+        decided_at: { type: string, format: date-time }
+    ShareholderPosition:
+      type: object
+      required: [partner_id, partner_name, as_of, company_owes, shareholder_owes, net, not_charged, not_charged_truncated]
+      properties:
+        partner_id: { type: string, format: uuid }
+        partner_name: { type: [string, 'null'] }
+        as_of: { type: string, format: date }
+        company_owes:
+          type: object
+          required: [total, ledger_balance, open_payables, open_payables_truncated]
+          properties:
+            total: { type: integer, format: int64, description: over every line, not only the returned ones }
+            ledger_balance: { type: [integer, 'null'], format: int64, description: "null until #128 S1" }
+            open_payables: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/PayableLine' } }
+            open_payables_truncated: { type: boolean, description: true when the sócio has more than 500 open payables }
+        shareholder_owes:
+          type: object
+          required: [total, paid_bills, open_receivables, grain_debts]
+          properties:
+            total: { type: integer, format: int64 }
+            paid_bills:
+              type: object
+              required: [total, truncated, items]
+              properties:
+                total: { type: integer, format: int64 }
+                truncated: { type: boolean }
+                items: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/PaidBillLine' } }
+            open_receivables:
+              type: object
+              required: [total, truncated, items]
+              properties:
+                total: { type: integer, format: int64 }
+                truncated: { type: boolean }
+                items: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/TitleLine' } }
+            grain_debts:
+              type: object
+              required: [total_value, truncated, items]
+              properties:
+                total_value: { type: integer, format: int64, description: sum of the non-null reference values }
+                truncated: { type: boolean }
+                items: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/GrainDebtLine' } }
+        net:
+          type: object
+          required: [amount, grain_value_missing]
+          properties:
+            amount: { type: integer, format: int64 }
+            grain_value_missing: { type: boolean }
+        not_charged: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/NotChargedLine' }, description: empty until the waiver slices ship }
+        not_charged_truncated: { type: boolean }
+    ReferencePriceInput:
+      type: object
+      additionalProperties: false
+      required: [partner_id, product_id, price_per_sack]
+      properties:
+        partner_id: { type: string, format: uuid }
+        product_id: { type: string, format: uuid }
+        price_per_sack: { type: integer, format: int64, minimum: 1, maximum: 10000000000000 }
+    ReferencePrice:
+      type: object
+      required: [id, partner_id, product_id, price_per_sack, set_by_name, set_at]
+      properties:
+        id: { type: string, format: uuid }
+        partner_id: { type: string, format: uuid }
+        product_id: { type: string, format: uuid }
+        price_per_sack: { type: integer, format: int64 }
+        set_by_name: { type: [string, 'null'] }
+        set_at: { type: string, format: date-time }
+    BillMarkInput:
+      type: object
+      additionalProperties: false
+      required: [title_id, partner_id]
+      properties:
+        title_id: { type: string, format: uuid }
+        partner_id: { type: string, format: uuid }
+    BillMark:
+      type: object
+      required: [id, title_id, partner_id, partner_name, marked_by_name, marked_at, unmarked_by_name, unmarked_at, unmark_reason]
+      properties:
+        id: { type: string, format: uuid }
+        title_id: { type: string, format: uuid }
+        partner_id: { type: string, format: uuid }
+        partner_name: { type: [string, 'null'] }
+        marked_by_name: { type: [string, 'null'] }
+        marked_at: { type: string, format: date-time }
+        unmarked_by_name: { type: [string, 'null'] }
+        unmarked_at: { type: [string, 'null'], format: date-time }
+        unmark_reason: { type: [string, 'null'] }
+    TitleShareholderMark:
+      description: >-
+        New field shareholder_mark on GET /titles/{id}: filled only for an owner or a caller with shareholder_account:read
+        (null otherwise), so the title's detail shows "Pago em nome do sócio: {sócio}" and the unmark action.
+      type: [object, 'null']
+      required: [id, partner_id, partner_name, marked_at]
+      properties:
+        id: { type: string, format: uuid }
+        partner_id: { type: string, format: uuid }
+        partner_name: { type: [string, 'null'] }
+        marked_at: { type: string, format: date-time }
