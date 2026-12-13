@@ -8,6 +8,17 @@ type TicketDiscountData = components["schemas"]["TicketDiscountData"];
 type ParticipantAliasData = components["schemas"]["ParticipantAliasData"];
 type ProductAliasData = components["schemas"]["ProductAliasData"];
 type DiscountAliasData = components["schemas"]["DiscountAliasData"];
+type ScaleRemovalData = components["schemas"]["ScaleRemovalData"];
+
+export type ScaleRemovalFixture = Omit<ScaleRemovalData, "reasons"> & {
+  reasons: string[];
+  links?: {
+    kind: string;
+    reference: string | null;
+    record_id: string | null;
+    detail: Record<string, unknown> | null;
+  }[];
+};
 
 export const SCALE_ID = "01960000-0000-7000-8000-000000000b01";
 export const TICKET_ID = "01960000-0000-7000-8000-000000000e01";
@@ -150,4 +161,31 @@ export function aDiscountAlias(overrides: Partial<DiscountAliasData> = {}): Disc
     created_at: "2026-10-14T12:13:00Z",
     ...overrides,
   };
+}
+
+export function aScaleRemoval(overrides: Partial<ScaleRemovalFixture> = {}): ScaleRemovalData {
+  const removal: ScaleRemovalFixture = {
+    id: "01960000-0000-7000-8000-000000000e91",
+    status: "in_review",
+    origin: "app_report",
+    outcome: "pending",
+    automatic: false,
+    detected_at: "2026-12-03T13:50:00Z",
+    removed_at_scale_at: "2026-12-03T13:47:00Z",
+    removed_by_scale_user: "Operador Teste",
+    reasons: ["linked"],
+    links: [],
+    reason: null,
+    reason_note: null,
+    reason_set_at: null,
+    reason_set_by: null,
+    resolved_at: null,
+    resolved_by: null,
+    reversed_at: null,
+    returned_at: null,
+    reposted_at: null,
+    events: [],
+    ...overrides,
+  };
+  return removal as unknown as ScaleRemovalData;
 }

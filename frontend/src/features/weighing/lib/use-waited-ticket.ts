@@ -15,7 +15,12 @@ export function isWaitingForJob(ticket: Ticket): boolean {
 export function useWaitedTicket(id: string) {
   const stock = useWaitWindow(ANOTHER_MODULE_WINDOW);
   const job = useWaitWindow(SCHEDULED_JOB_WINDOW);
-  const stockWhile = stock.refetchWhile<Ticket>((data) => isWaiting(data.stock_status));
+  const stockWhile = stock.refetchWhile<Ticket>(
+    (data) =>
+      isWaiting(data.stock_status) ||
+      data.scale_removal?.status === "open" ||
+      data.scale_removal?.status === "reverting",
+  );
   const jobWhile = job.refetchWhile<Ticket>(isWaitingForJob);
   const ticket = useTicket(id, (query) => {
     const waitingStock = stockWhile(query);

@@ -39,6 +39,15 @@ import {
   WeightsSection,
 } from "./ticket-sections";
 import { TicketStatusBlock } from "./ticket-status-block";
+import { isHeldAtScale } from "../api/scale-removals";
+import { DECIDE_FIRST, KEEP_FIRST, scaleBadgeLook } from "../lib/scale-removal";
+import { SCALE_HEADING_ID, ScaleRemovalBlock } from "./scale-removal-block";
+import {
+  ScaleRemovalDecisionDialog,
+  ScaleRemovalReasonDialog,
+  type DecisionMode,
+} from "./scale-removal-dialogs";
+import { ScaleRemovalMarks } from "./scale-removal-parts";
 import { TextLink } from "@/components/shared/text-link";
 
 const TRAIL = [{ label: "Tickets", href: TICKETS_PATH }] as const;
@@ -54,6 +63,7 @@ function useMoreActions(ticket: Ticket, open: (dialog: TicketDialog) => void): M
   const canSeeFreights = useCan("freight:read");
   const canSeeHistory = useCan("change_record:read");
   const inStock = isInStock(ticket.stock_status) ? UNDO_FIRST : null;
+  const held = isHeldAtScale(ticket) ? KEEP_FIRST : null;
   return [
     ...(canUpdate
       ? [
@@ -61,7 +71,7 @@ function useMoreActions(ticket: Ticket, open: (dialog: TicketDialog) => void): M
             kind: "action" as const,
             label: thirdPartyLabel(ticket),
             onSelect: () => open("third-party"),
-            disabledReason: inStock,
+            disabledReason: held ?? inStock,
           },
         ]
       : []),
@@ -130,7 +140,11 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
   const [linking, setLinking] = useState<LinkCode | null>(null);
   const [linkOpen, setLinkOpen] = useState(false);
   const [urgent, setUrgent] = useState(false);
+  const [decision, setDecision] = useState<DecisionMode | null>(null);
+  const [lastDecision, setLastDecision] = useState<DecisionMode>("keep");
+  const [reasonOpen, setReasonOpen] = useState(false);
   const title = ticketTitle(ticket);
+  const held = isHeldAtScale(ticket);
 
   const remember = () => {
     opener.current = document.activeElement;
@@ -149,6 +163,20 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
     event.preventDefault();
     statusHeading.current?.focus();
   };
+  const returnToScale = (event: Event) => {
+    if (opener.current?.isConnected) return;
+    event.preventDefault();
+    document.getElementById(SCALE_HEADING_ID)?.focus();
+  };
+  const decide = (mode: DecisionMode) => {
+    remember();
+    setLastDecision(mode);
+    setDecision(mode);
+  };
+  const openReason = () => {
+    remember();
+    setReasonOpen(true);
+  };
   const entries = useMoreActions(ticket, open);
 
   return (
@@ -163,12 +191,22 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
             <DirectionBadge direction={ticket.direction} />
             <SituationBadge status={ticket.stock_status} />
             <TicketMarks ticket={ticket} />
+            <ScaleRemovalMarks removal={ticket.scale_removal} />
           </>
         }
         description={ticket.corrected ? <CorrectedLine ticket={ticket} /> : undefined}
         actions={
           <div className="flex w-full items-center gap-2 sm:w-auto">
-            {canCorrect ? (
+            {canCorrect && held ? (
+              <span className="flex flex-col items-start max-sm:flex-1">
+                <Button type="button" variant="outline" disabled aria-describedby="corrigir-bloqueado" className="max-sm:h-11 max-sm:w-full">
+                  Corrigir
+                </Button>
+                <span id="corrigir-bloqueado" className="text-xs text-muted-foreground">
+                  {KEEP_FIRST}
+                </span>
+              </span>
+            ) : canCorrect ? (
               <Button asChild variant="outline" className="max-sm:h-11 max-sm:flex-1">
                 <Link href={correctionHref(ticket.id)}>Corrigir</Link>
               </Button>
@@ -177,8 +215,11 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
           </div>
         }
       />
+      <ScaleRemovalBlock ticket={ticket} onDecide={decide} onReason={openReason} />
       <TicketStatusBlock
         ticket={ticket}
+        held={held}
+        heldNote={<p className="text-muted-foreground">{DECIDE_FIRST}</p>}
         timedOut={timedOut}
         refreshing={refreshing}
         urgent={urgent}
@@ -206,6 +247,31 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
         onChanged={() => setUrgent(true)}
         onCloseAutoFocus={returnFocus}
       />
+      {ticket.scale_removal ? (
+        <>
+          <ScaleRemovalDecisionDialog
+            ticket={ticket}
+            mode={decision ?? lastDecision}
+            open={decision !== null}
+            onOpenChange={(next) => {
+              if (!next) setDecision(null);
+            }}
+            onDone={() => {
+              setUrgent(true);
+              onRefresh();
+            }}
+            onRefresh={onRefresh}
+            onCloseAutoFocus={returnToScale}
+          />
+          <ScaleRemovalReasonDialog
+            ticket={ticket}
+            open={reasonOpen}
+            onOpenChange={setReasonOpen}
+            onRefresh={onRefresh}
+            onCloseAutoFocus={returnToScale}
+          />
+        </>
+      ) : null}
       {linking ? (
         <LinkAliasDialog
           code={linking}
@@ -222,12 +288,18 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
 function TicketDetail({ id, renderExtra }: { id: string; renderExtra?: (ticket: Ticket) => ReactNode }) {
   const { ticket, timedOut, restart } = useWaitedTicket(id);
   const [seen, setSeen] = useState<StockStatus | null>(null);
+  const [seenScale, setSeenScale] = useState<string | null | undefined>(undefined);
   const [announcement, setAnnouncement] = useState("");
   const data = ticket.data;
 
   if (data && data.stock_status !== seen) {
     if (seen !== null) setAnnouncement(settledText(data.stock_status));
     setSeen(data.stock_status);
+  }
+  const scaleLabel = data ? (scaleBadgeLook(data.scale_removal)?.label ?? null) : undefined;
+  if (data && scaleLabel !== seenScale) {
+    if (seenScale !== undefined && scaleLabel) setAnnouncement(`Situação na balança: ${scaleLabel}.`);
+    setSeenScale(scaleLabel);
   }
 
   if (ticket.isPending) {

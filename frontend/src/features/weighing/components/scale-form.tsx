@@ -49,6 +49,7 @@ import {
   ResponsibleNotAllowed,
   type CurrentResponsible,
 } from "./responsible-field";
+import { AutoReversalSection } from "./auto-reversal-section";
 import { ScaleIdentifier } from "./scale-identifier";
 
 const TRAIL = [{ label: "Balanças", href: SCALES_PATH }] as const;
@@ -339,6 +340,7 @@ function ScaleEditContent({ id, scale }: { id: string; scale: ReturnType<typeof 
         />
         {canUpdate ? <ScaleEditForm scale={data} /> : <ScaleReadOnly scale={data} />}
       </div>
+      <AutoReversalSection scale={data} onRefresh={() => void scale.refetch()} />
       <ScaleIdentifier id={id} />
       <RemoveScaleDialog
         target={data}
