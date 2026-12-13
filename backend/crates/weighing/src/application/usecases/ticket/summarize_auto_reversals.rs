@@ -85,12 +85,19 @@ impl SummarizeAutoReversalsUseCase {
                 "ticket_ids": digest.tickets.iter().map(|(id, _)| id).collect::<Vec<_>>(),
             }));
             let event = EventEnvelope::new(&actor, &summary);
-            if self
+            match self
                 .ticket_repository
                 .record_auto_reversal_summary(digest.scale_id, day, &action, &event)
-                .await?
+                .await
             {
-                sent.push(summary);
+                Ok(true) => sent.push(summary),
+                Ok(false) => {}
+                Err(error) => tracing::error!(
+                    scale_id = %digest.scale_id,
+                    company_id = %digest.company_id,
+                    %error,
+                    "the scale's daily summary could not be recorded; the other scales go on"
+                ),
             }
         }
         Ok(SummarizeAutoReversalsResponse { data: sent })
@@ -213,6 +220,19 @@ mod tests {
                 .len(),
             1
         );
+    }
+
+    #[tokio::test]
+    async fn a_scale_that_fails_is_logged_and_the_run_goes_on_and_retries_later() {
+        let world = World::new().linked();
+        reversed(&world, "801", true, "2026-12-10T10:00:00-03:00").await;
+        world.store.fail_saves_of(world.scale.id());
+
+        assert!(summarize(&world, "2026-12-10").await.is_empty());
+        assert!(world.store.events().is_empty());
+
+        world.store.failing_saves_clear_for_test();
+        assert_eq!(summarize(&world, "2026-12-10").await.len(), 1);
     }
 
     #[test]

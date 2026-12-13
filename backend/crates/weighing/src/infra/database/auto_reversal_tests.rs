@@ -11,7 +11,9 @@ use crate::application::notices::{
 };
 use crate::application::ports::fakes::ticket_link_directory::FakeTicketLinkDirectory;
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
-use crate::application::repositories::traits::ticket_repository::{CapNotice, TicketRepository};
+use crate::application::repositories::traits::ticket_repository::{
+    CapNotice, ReversalCap, TicketRepository,
+};
 use crate::application::usecases::fixtures::integration;
 use crate::application::usecases::fixtures::owner;
 use crate::application::usecases::scale::set_auto_reversal::{
@@ -228,7 +230,7 @@ async fn a_linked_ticket_goes_to_review_with_its_links_stored_and_one_message(po
         bench.pg.company_id(),
         ticket.id(),
         TicketLink {
-            kind: TicketLinkKind::Sale,
+            kind: TicketLinkKind::ServiceContract,
             reference: Some("CT-7".to_string()),
             record_id: Some(Uuid::now_v7()),
             detail: Some(TicketLinkDetail {
@@ -247,7 +249,7 @@ async fn a_linked_ticket_goes_to_review_with_its_links_stored_and_one_message(po
     let removal = stored.pending_scale_removal().unwrap();
     assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
     assert_eq!(removal.reasons(), [ReviewReason::Linked]);
-    assert_eq!(removal.links()[0].kind, TicketLinkKind::Sale);
+    assert_eq!(removal.links()[0].kind, TicketLinkKind::ServiceContract);
     assert_eq!(
         removal.links()[0]
             .detail
@@ -320,11 +322,11 @@ async fn only_open_episodes_out_of_flight_and_unchecked_automatic_reversals_are_
     let due: Vec<Uuid> = bench
         .pg
         .tickets()
-        .scale_removals_due(10)
+        .scale_removals_due(None, 10)
         .await
         .unwrap()
         .into_iter()
-        .map(|key| key.id)
+        .map(|due| due.key.id)
         .collect();
 
     assert_eq!(due, [open.id()]);
@@ -370,6 +372,7 @@ async fn a_cap_notice_within_24_hours_is_refused_and_writes_nothing(pool: PgPool
                 scale_id: bench.pg.world.scale.id(),
                 at: Utc::now(),
             }),
+            None,
         )
         .await;
 
@@ -438,5 +441,65 @@ async fn the_switch_is_stored_with_who_turned_it_on_and_read_back(pool: PgPool) 
             .await
             .len(),
         1
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_reversal_saved_over_the_cap_is_refused_inside_the_locked_transaction(pool: PgPool) {
+    let bench = Bench::new(pool.clone()).await;
+    bench.turn_on().await;
+    for index in 0..3 {
+        let external_id = format!("90{index}");
+        bench.posted(&external_id).await;
+        bench.report(&external_id, false, 30).await;
+    }
+    bench.resolve().await;
+    let late = bench.posted("999").await;
+    bench.report("999", false, 30).await;
+    let mut resolved = bench.pg.stored(late.id()).await;
+    resolved
+        .resolve_scale_removal(Vec::new(), None, Utc::now())
+        .unwrap();
+    let removal = resolved.pending_scale_removal().unwrap().clone();
+    let cap = |limit| {
+        Some(ReversalCap {
+            scale_id: bench.pg.world.scale.id(),
+            limit,
+            at: Utc::now(),
+        })
+    };
+
+    let refused = bench
+        .pg
+        .tickets()
+        .save_scale_resolution(&resolved, &removal, &[], None, cap(3))
+        .await;
+
+    assert!(matches!(refused, Err(RepositoryError::Conflict(_))));
+    assert_eq!(
+        bench
+            .pg
+            .stored(late.id())
+            .await
+            .pending_scale_removal()
+            .unwrap()
+            .status(),
+        ScaleRemovalStatus::Open
+    );
+    bench
+        .pg
+        .tickets()
+        .save_scale_resolution(&resolved, &removal, &[], None, cap(4))
+        .await
+        .unwrap();
+    assert_eq!(
+        bench
+            .pg
+            .stored(late.id())
+            .await
+            .pending_scale_removal()
+            .unwrap()
+            .status(),
+        ScaleRemovalStatus::Reverting
     );
 }

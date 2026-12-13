@@ -34,6 +34,7 @@ macro_rules! text_enum {
 }
 
 pub mod awaiting_alert;
+pub mod correction_source;
 pub mod deletion_reason;
 pub mod direction;
 pub mod discount_values;

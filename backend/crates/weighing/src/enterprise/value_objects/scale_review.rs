@@ -57,6 +57,13 @@ pub enum ReviewReason {
     Linked,
     DailyCap,
     LinkedAfterReversal,
+    ProducerChange,
+    ProductChange,
+    CustomerChange,
+    DirectionChange,
+    ThirdPartyChange,
+    DateOtherHarvest,
+    HarvestUnknown,
 }
 
 text_enum!(ReviewReason, "reasons", "Motivo de revisão inválido.", {
@@ -67,6 +74,13 @@ text_enum!(ReviewReason, "reasons", "Motivo de revisão inválido.", {
     Linked => "linked",
     DailyCap => "daily_cap",
     LinkedAfterReversal => "linked_after_reversal",
+    ProducerChange => "producer_change",
+    ProductChange => "product_change",
+    CustomerChange => "customer_change",
+    DirectionChange => "direction_change",
+    ThirdPartyChange => "third_party_change",
+    DateOtherHarvest => "date_other_harvest",
+    HarvestUnknown => "harvest_unknown",
 });
 
 impl ReviewReason {
@@ -78,6 +92,64 @@ impl ReviewReason {
         }
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ScaleChangeStatus {
+    Open,
+    InReview,
+    Reverting,
+    Applied,
+    Declined,
+    Superseded,
+}
+
+text_enum!(ScaleChangeStatus, "status", "Situação da alteração na balança inválida.", {
+    Open => "open",
+    InReview => "in_review",
+    Reverting => "reverting",
+    Applied => "applied",
+    Declined => "declined",
+    Superseded => "superseded",
+});
+
+impl ScaleChangeStatus {
+    pub fn is_resolved(&self) -> bool {
+        matches!(
+            self,
+            ScaleChangeStatus::Applied
+                | ScaleChangeStatus::Declined
+                | ScaleChangeStatus::Superseded
+        )
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RedoStatus {
+    Suggested,
+    Confirmed,
+    Rejected,
+}
+
+text_enum!(RedoStatus, "status", "Situação da ligação inválida.", {
+    Suggested => "suggested",
+    Confirmed => "confirmed",
+    Rejected => "rejected",
+});
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RedoMatch {
+    ScaleCode,
+    TractorPlate,
+    FirstWeighingAt,
+    Manual,
+}
+
+text_enum!(RedoMatch, "matched_on", "Critério da ligação inválido.", {
+    ScaleCode => "scale_code",
+    TractorPlate => "tractor_plate",
+    FirstWeighingAt => "first_weighing_at",
+    Manual => "manual",
+});
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RemovalOrigin {
@@ -304,6 +376,18 @@ mod tests {
         }
         for source in PresenceSource::ALL {
             assert_eq!(source.as_str().parse::<PresenceSource>().unwrap(), *source);
+        }
+        for status in ScaleChangeStatus::ALL {
+            assert_eq!(
+                status.as_str().parse::<ScaleChangeStatus>().unwrap(),
+                *status
+            );
+        }
+        for status in RedoStatus::ALL {
+            assert_eq!(status.as_str().parse::<RedoStatus>().unwrap(), *status);
+        }
+        for matched in RedoMatch::ALL {
+            assert_eq!(matched.as_str().parse::<RedoMatch>().unwrap(), *matched);
         }
     }
 

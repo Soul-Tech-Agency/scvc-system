@@ -1,0 +1,336 @@
+use std::sync::Arc;
+
+use chrono::{Duration, Utc};
+use shared_kernel::events::InboxEntry;
+use shared_kernel::{Actor, PageRequest, UseCaseError};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::application::ports::fakes::ticket_link_directory::FakeTicketLinkDirectory;
+use crate::application::repositories::traits::scale_repository::ScaleRepository;
+use crate::application::repositories::traits::ticket_repository::{TicketFilter, TicketRepository};
+use crate::application::usecases::fixtures::{integration, owner};
+use crate::application::usecases::ticket::apply_stock_result::{
+    ApplyStockResultRequest, ApplyStockResultUseCase, StockResult,
+};
+use crate::application::usecases::ticket::get::{GetTicketRequest, GetTicketUseCase};
+use crate::application::usecases::ticket::register::{
+    RegisterTicketRequest, RegisterTicketResponse, RegisterTicketUseCase,
+};
+use crate::application::usecases::ticket::report_presence::{
+    ReportScalePresenceRequest, ReportScalePresenceUseCase,
+};
+use crate::enterprise::entities::ticket::Ticket;
+use crate::enterprise::entities::ticket_change::{CorrectionSource, FieldValue};
+use crate::enterprise::value_objects::deletion_reason::DeletionReasonCode;
+use crate::enterprise::value_objects::scale_review::{
+    RedoStatus, ReviewReason, ScaleChangeStatus, ScaleReview,
+};
+use crate::enterprise::value_objects::stock_status::StockStatus;
+use crate::infra::database::scale_repository::PgScaleRepository;
+use crate::infra::database::testing::PgWorld;
+
+struct Bench {
+    pg: PgWorld,
+    harvest: Uuid,
+}
+
+impl Bench {
+    async fn new(pool: PgPool) -> Self {
+        let pg = PgWorld::new(pool).await;
+        sqlx::query(
+            "UPDATE weighing.scales SET auto_resolve_since = now() - interval '400 days',
+                    auto_resolve_enabled_by_user_id = $2
+             WHERE id = $1",
+        )
+        .bind(pg.world.scale.id())
+        .bind(Uuid::now_v7())
+        .execute(&pg.pool)
+        .await
+        .unwrap();
+        Self {
+            harvest: pg.world.harvest,
+            pg,
+        }
+    }
+
+    async fn answer(&self, ticket: Uuid, result: StockResult) {
+        ApplyStockResultUseCase::new(
+            self.pg.tickets(),
+            self.pg.sources().aliases,
+            Arc::new(PgScaleRepository::new(self.pg.pool.clone())),
+        )
+        .handle(
+            &Actor::system(None, self.pg.company_id()),
+            ApplyStockResultRequest {
+                ticket_id: ticket,
+                result,
+                inbox: InboxEntry {
+                    event_id: Uuid::now_v7(),
+                    subscriber: "weighing.test",
+                },
+            },
+        )
+        .await
+        .unwrap();
+    }
+
+    async fn posted(&self, external_id: &str) -> Ticket {
+        let mut request = self.pg.request();
+        request.external_id = external_id.to_string();
+        let ticket = self.pg.import(request).await;
+        self.pg.link().await;
+        crate::infra::jobs::request_ticket_stock(self.pg.pool.clone(), None)
+            .await
+            .unwrap();
+        self.answer(
+            ticket.id(),
+            StockResult::PostedIn {
+                movement_id: Uuid::now_v7(),
+                negative_balance: None,
+                harvest: Some(Some(self.harvest)),
+            },
+        )
+        .await;
+        self.pg.stored(ticket.id()).await
+    }
+
+    async fn send(
+        &self,
+        request: RegisterTicketRequest,
+    ) -> Result<RegisterTicketResponse, UseCaseError> {
+        RegisterTicketUseCase::new(self.pg.tickets(), self.pg.sources())
+            .handle(
+                &integration(self.pg.company_id(), &["ticket:create"]),
+                request,
+            )
+            .await
+    }
+
+    async fn run_jobs(&self) {
+        crate::infra::jobs::resolve_scale_removals(
+            self.pg.pool.clone(),
+            Arc::new(FakeTicketLinkDirectory::default()),
+            None,
+        )
+        .await
+        .unwrap();
+    }
+}
+
+fn weight(external_id: &str, gross: i32, event_id: &str, pg: &PgWorld) -> RegisterTicketRequest {
+    let mut request = pg.request();
+    request.external_id = external_id.to_string();
+    request.gross_weight_kg = gross;
+    request.event_id = Some(event_id.to_string());
+    request
+}
+
+fn in_stock(result: Result<RegisterTicketResponse, UseCaseError>) {
+    match result {
+        Err(UseCaseError::Conflict { code, .. }) => assert_eq!(code, "ticket_in_stock"),
+        Err(other) => panic!("expected ticket_in_stock, got {other:?}"),
+        Ok(_) => panic!("expected ticket_in_stock, got Ok"),
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_weight_changed_at_the_scale_is_redone_through_the_database(pool: PgPool) {
+    let bench = Bench::new(pool).await;
+    let ticket = bench.posted("9001").await;
+    assert_eq!(ticket.stock().posted_harvest(), Some(Some(bench.harvest)));
+
+    in_stock(bench.send(weight("9001", 33_100, "e-2", &bench.pg)).await);
+    let held = bench.pg.stored(ticket.id()).await;
+    let change = held.pending_scale_change().unwrap();
+    assert_eq!(change.status(), ScaleChangeStatus::Open);
+    assert_eq!(change.changes()[0].after, FieldValue::Kilograms(33_100));
+
+    bench.run_jobs().await;
+    let reverting = bench.pg.stored(ticket.id()).await;
+    assert_eq!(
+        reverting.pending_scale_change().unwrap().status(),
+        ScaleChangeStatus::Reverting
+    );
+    let scale_id = bench.pg.world.scale.id();
+    let used = PgScaleRepository::new(bench.pg.pool.clone())
+        .auto_reversal_volumes(bench.pg.company_id(), &[scale_id], Utc::now())
+        .await
+        .unwrap()
+        .remove(&scale_id)
+        .unwrap()
+        .used_last_24h;
+    assert_eq!(used, 1);
+
+    bench.answer(ticket.id(), StockResult::Reversed).await;
+    let applied = bench.pg.stored(ticket.id()).await;
+    assert_eq!(applied.gross_weight_kg(), 33_100);
+    assert_eq!(applied.stock().status(), StockStatus::Requested);
+    assert_eq!(
+        applied.latest_scale_change().unwrap().status(),
+        ScaleChangeStatus::Applied
+    );
+    let correction = applied.corrections().last().unwrap();
+    assert_eq!(correction.source(), CorrectionSource::ScaleRedo);
+    assert_eq!(
+        correction.changes().unwrap()[0].before,
+        FieldValue::Kilograms(33_000)
+    );
+
+    let retried = bench
+        .send(weight("9001", 33_100, "e-2", &bench.pg))
+        .await
+        .unwrap();
+    assert_eq!(retried.data.gross_weight_kg(), 33_100);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_change_in_review_is_listed_and_counted(pool: PgPool) {
+    let bench = Bench::new(pool).await;
+    let ticket = bench.posted("9001").await;
+    let producer = || {
+        let mut request = weight("9001", 33_000, "e-2", &bench.pg);
+        request.participants[0].external_id = "16".to_string();
+        request
+    };
+    in_stock(bench.send(producer()).await);
+    let version = bench.pg.stored(ticket.id()).await.version();
+    in_stock(bench.send(producer()).await);
+    let mut renamed = producer();
+    renamed.event_id = Some("e-3".to_string());
+    renamed.tractor_plate = Some("XYZ9A88".to_string());
+    in_stock(bench.send(renamed).await);
+    let episodes: Vec<(String,)> =
+        sqlx::query_as("SELECT status FROM weighing.ticket_scale_changes ORDER BY detected_at")
+            .fetch_all(&bench.pg.pool)
+            .await
+            .unwrap();
+    assert_eq!(episodes, [("in_review".to_string(),)]);
+    assert_eq!(bench.pg.stored(ticket.id()).await.version(), version + 1);
+
+    let held = bench.pg.stored(ticket.id()).await;
+    assert_eq!(
+        held.pending_scale_change().unwrap().reasons(),
+        [ReviewReason::ProducerChange]
+    );
+    let page = bench
+        .pg
+        .tickets()
+        .list(
+            bench.pg.company_id(),
+            &TicketFilter {
+                scale_review: Some(ScaleReview::Change),
+                ..TicketFilter::default()
+            },
+            &PageRequest::new(None, None).unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(page.total, 1);
+    assert_eq!(page.items[0].id(), ticket.id());
+    let summary = bench
+        .pg
+        .tickets()
+        .scale_review_summary(bench.pg.company_id())
+        .await
+        .unwrap();
+    assert_eq!(summary.changes, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_ticket_deleted_and_redone_with_the_same_code_is_paired_through_the_database(
+    pool: PgPool,
+) {
+    let bench = Bench::new(pool).await;
+    let old = bench.posted("9001").await;
+    ReportScalePresenceUseCase::new(bench.pg.tickets(), bench.pg.sources())
+        .handle(
+            &integration(bench.pg.company_id(), &["ticket:create"]),
+            ReportScalePresenceRequest {
+                scale_id: bench.pg.world.scale.id(),
+                external_id: "9001".to_string(),
+                present: Some(false),
+                observed_at: Some((Utc::now() - Duration::seconds(30)).to_rfc3339()),
+                removed_at_scale_at: None,
+                backlog: false,
+                source: None,
+            },
+        )
+        .await
+        .unwrap();
+    let mut redo = bench.pg.request();
+    redo.external_id = "9002".to_string();
+    redo.gross_weight_kg = 33_120;
+    let new = bench.pg.import(redo).await;
+
+    bench.run_jobs().await;
+
+    let got = GetTicketUseCase::new(bench.pg.tickets(), bench.pg.sources())
+        .handle(
+            &owner(bench.pg.company_id()),
+            GetTicketRequest { id: old.id() },
+        )
+        .await
+        .unwrap();
+    assert_eq!(got.redos.len(), 1);
+    assert_eq!(got.redos[0].redo.status(), RedoStatus::Confirmed);
+    assert_eq!(got.redos[0].redo.new_ticket_id(), new.id());
+    assert_eq!(got.redos[0].other_scale_code, new.scale_code());
+    assert_eq!(got.redos[0].difference_grams, 120_000);
+    assert_eq!(
+        got.data
+            .pending_scale_removal()
+            .unwrap()
+            .reason()
+            .unwrap()
+            .code(),
+        DeletionReasonCode::Redone
+    );
+    let from_new = bench
+        .pg
+        .tickets()
+        .find_redos(bench.pg.company_id(), new.id())
+        .await
+        .unwrap();
+    assert_eq!(from_new[0].difference_grams, 120_000);
+    assert!(
+        bench
+            .pg
+            .tickets()
+            .find_redos(Uuid::now_v7(), new.id())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let files =
+        crate::infra::database::export::export_company(&bench.pg.pool, bench.pg.company_id())
+            .await
+            .unwrap();
+    let redos = files
+        .iter()
+        .find(|entry| entry.path() == "balanca/tickets_refeitos_na_balanca.csv")
+        .unwrap();
+    let text = String::from_utf8_lossy(redos.bytes()).to_string();
+    assert!(text.contains(&old.id().to_string()));
+    assert!(text.contains(&new.id().to_string()));
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_change_episodes_are_exported_with_the_company(pool: PgPool) {
+    let bench = Bench::new(pool).await;
+    let ticket = bench.posted("9001").await;
+    in_stock(bench.send(weight("9001", 33_100, "e-2", &bench.pg)).await);
+
+    let files =
+        crate::infra::database::export::export_company(&bench.pg.pool, bench.pg.company_id())
+            .await
+            .unwrap();
+
+    let changes = files
+        .iter()
+        .find(|entry| entry.path() == "balanca/alteracoes_na_balanca_dos_tickets.csv")
+        .unwrap();
+    let text = String::from_utf8_lossy(changes.bytes()).to_string();
+    assert!(text.contains(&ticket.id().to_string()));
+    assert!(text.contains("gross_weight_kg"));
+}

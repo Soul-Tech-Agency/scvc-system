@@ -11,15 +11,18 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::discount_alias_repository::DiscountAliasRow;
+use super::field_changes::{changes_from_json, changes_json};
 use super::participant_alias_repository::ParticipantAliasRow;
 use super::product_alias_repository::ProductAliasRow;
 use super::ticket_links::{links_from_json, links_json};
 use super::{INBOX, corrupt, foreign_key_conflict, like_pattern, ticket_alerts};
 use crate::application::repositories::traits::ticket_repository::{
-    Admission, Admit, AlertBatch, AutoReversalDigest, AwaitingScale, CapNotice, Decide,
-    PresenceVerdict, Recorded, ScaleEvent, ScaleReviewSummary, StockAnswer, TicketAliases,
-    TicketFilter, TicketKey, TicketRepository,
+    Admission, Admit, AlertBatch, AutoReversalDigest, AwaitingScale, CapNotice, Decide, DueRemoval,
+    PresenceVerdict, Recorded, RedoView, RedoWrite, ReversalCap, ScaleEvent, ScaleReviewSummary,
+    StockAnswer, TicketAliases, TicketFilter, TicketKey, TicketRepository,
 };
+use crate::enterprise::entities::scale_change::{ScaleChange, ScaleChangeRecord};
+use crate::enterprise::entities::scale_redo::{RedoCandidate, ScaleRedo, ScaleRedoRecord};
 use crate::enterprise::entities::scale_removal::{
     ScaleRemoval, ScaleRemovalEvent, ScaleRemovalRecord,
 };
@@ -33,8 +36,8 @@ use crate::enterprise::value_objects::discount_values::DiscountWeight;
 use crate::enterprise::value_objects::negative_balance::NegativeBalance;
 use crate::enterprise::value_objects::plate::Plate;
 use crate::enterprise::value_objects::scale_review::{
-    EventActor, EventActorKind, RemovalEventKind, RemovalOrigin, RemovalOutcome, ReviewReason,
-    ScaleRemovalStatus,
+    EventActor, EventActorKind, RedoMatch, RedoStatus, RemovalEventKind, RemovalOrigin,
+    RemovalOutcome, ReviewReason, ScaleChangeStatus, ScaleRemovalStatus,
 };
 use crate::enterprise::value_objects::stock_status::StockStatus;
 use crate::enterprise::value_objects::weights::moment;
@@ -56,7 +59,8 @@ macro_rules! select_tickets {
                 t.last_sent_fingerprint, t.last_presence_observed_at, t.version, t.created_at,
                 t.deleted_at, k.stock_status, k.stock_movement_id, k.stock_rejection,
                 k.harvest_id, k.stock_weight_grams, k.alerted_at, k.negative_balance_grams,
-                k.negative_balance_harvest_id, k.repost_due
+                k.negative_balance_harvest_id, k.repost_due, k.posted_harvest_id,
+                k.posted_harvest_known
          FROM weighing.tickets t
          JOIN weighing.ticket_stock k ON k.ticket_id = t.id"
     };
@@ -72,7 +76,9 @@ macro_rules! filter_tickets {
             AND ($6::text IS NULL OR t.direction = $6)
             AND ($7::boolean IS NULL OR t.third_party = $7)
             AND ($8::boolean IS NULL OR EXISTS (
-                  SELECT 1 FROM weighing.ticket_corrections c WHERE c.ticket_id = t.id) = $8)
+                  SELECT 1 FROM weighing.ticket_corrections c
+                  WHERE c.ticket_id = t.id
+                    AND c.source IS DISTINCT FROM 'scale_transport') = $8)
             AND ($9::text IS NULL OR k.stock_status = $9)
             AND ($10::uuid IS NULL OR EXISTS (
                   SELECT 1 FROM weighing.ticket_products p
@@ -116,7 +122,10 @@ macro_rules! filter_tickets {
                   SELECT 1 FROM weighing.ticket_scale_removals r
                   WHERE r.ticket_id = t.id AND r.returned_at IS NULL
                     AND (($20 = 'removal' AND r.status = 'in_review')
-                         OR ($20 = 'reason_pending' AND r.reason IS NULL))))
+                         OR ($20 = 'reason_pending' AND r.reason IS NULL)))
+                 OR ($20 = 'change' AND EXISTS (
+                  SELECT 1 FROM weighing.ticket_scale_changes g
+                  WHERE g.ticket_id = t.id AND g.status = 'in_review')))
             AND ($21::boolean IS NULL OR EXISTS (
                   SELECT 1 FROM weighing.ticket_scale_removals r
                   WHERE r.ticket_id = t.id AND r.status = 'kept') = $21)
@@ -157,6 +166,216 @@ struct TicketRow {
     negative_balance_grams: Option<i64>,
     negative_balance_harvest_id: Option<Uuid>,
     repost_due: bool,
+    posted_harvest_id: Option<Uuid>,
+    posted_harvest_known: bool,
+}
+
+#[derive(sqlx::FromRow)]
+struct ScaleChangeRow {
+    id: Uuid,
+    ticket_id: Uuid,
+    event_id: Option<String>,
+    fingerprint: String,
+    changes: Value,
+    detected_at: DateTime<Utc>,
+    changed_at_scale_at: Option<DateTime<Utc>>,
+    status: String,
+    reasons: Vec<String>,
+    automatic: bool,
+    links: Value,
+    date_harvest_id: Option<Uuid>,
+    date_harvest_known: bool,
+    reversal_requested_at: Option<DateTime<Utc>>,
+    reversed_at: Option<DateTime<Utc>>,
+    applied_at: Option<DateTime<Utc>>,
+    resolved_at: Option<DateTime<Utc>>,
+    resolved_by_user_id: Option<Uuid>,
+    created_at: DateTime<Utc>,
+}
+
+impl ScaleChangeRow {
+    fn into_change(self) -> Result<ScaleChange, DomainError> {
+        ScaleChange::restore(ScaleChangeRecord {
+            id: self.id,
+            event_id: self.event_id,
+            fingerprint: self.fingerprint,
+            changes: changes_from_json(&self.changes)?,
+            detected_at: self.detected_at,
+            changed_at_scale_at: self.changed_at_scale_at,
+            status: self.status.parse::<ScaleChangeStatus>()?,
+            reasons: self
+                .reasons
+                .iter()
+                .map(|reason| reason.parse::<ReviewReason>())
+                .collect::<Result<_, _>>()?,
+            automatic: self.automatic,
+            links: links_from_json(&self.links)?,
+            date_harvest: self.date_harvest_known.then_some(self.date_harvest_id),
+            reversal_requested_at: self.reversal_requested_at,
+            reversed_at: self.reversed_at,
+            applied_at: self.applied_at,
+            resolved_at: self.resolved_at,
+            resolved_by_user_id: self.resolved_by_user_id,
+            created_at: self.created_at,
+        })
+    }
+}
+
+const SELECT_CHANGES: &str = "SELECT id, ticket_id, event_id, fingerprint, changes, detected_at,
+        changed_at_scale_at, status, reasons, automatic, links, date_harvest_id,
+        date_harvest_known, reversal_requested_at, reversed_at, applied_at, resolved_at,
+        resolved_by_user_id, created_at
+ FROM weighing.ticket_scale_changes WHERE ticket_id = ANY($1)
+ ORDER BY ticket_id, detected_at, id";
+
+async fn write_scale_changes(
+    conn: &mut PgConnection,
+    ticket: &Ticket,
+) -> Result<(), RepositoryError> {
+    let changes = ticket.scale_changes();
+    if changes.is_empty() {
+        return Ok(());
+    }
+    let ids: Vec<Uuid> = changes.iter().map(ScaleChange::id).collect();
+    let statuses: Vec<&str> = changes
+        .iter()
+        .map(|change| change.status().as_str())
+        .collect();
+    let reasons: Vec<Value> = changes
+        .iter()
+        .map(|change| {
+            Value::from(
+                change
+                    .reasons()
+                    .iter()
+                    .map(|reason| reason.as_str())
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .collect();
+    let fingerprints: Vec<&str> = changes.iter().map(ScaleChange::fingerprint).collect();
+    let event_ids: Vec<Option<&str>> = changes.iter().map(ScaleChange::event_id).collect();
+    let automatic: Vec<bool> = changes.iter().map(ScaleChange::automatic).collect();
+    let links: Vec<Value> = changes
+        .iter()
+        .map(|change| links_json(change.links()))
+        .collect();
+    let reversal_requested: Vec<Option<DateTime<Utc>>> = changes
+        .iter()
+        .map(ScaleChange::reversal_requested_at)
+        .collect();
+    let reversed: Vec<Option<DateTime<Utc>>> =
+        changes.iter().map(ScaleChange::reversed_at).collect();
+    let applied: Vec<Option<DateTime<Utc>>> = changes.iter().map(ScaleChange::applied_at).collect();
+    let resolved: Vec<Option<DateTime<Utc>>> =
+        changes.iter().map(ScaleChange::resolved_at).collect();
+    let resolved_by: Vec<Option<Uuid>> = changes
+        .iter()
+        .map(ScaleChange::resolved_by_user_id)
+        .collect();
+    sqlx::query(
+        "UPDATE weighing.ticket_scale_changes g
+         SET status = c.status, reasons = ARRAY(SELECT jsonb_array_elements_text(c.reasons)),
+             fingerprint = c.fingerprint, event_id = c.event_id, automatic = c.automatic,
+             links = c.links, reversal_requested_at = c.reversal_requested_at,
+             reversed_at = c.reversed_at, applied_at = c.applied_at,
+             resolved_at = c.resolved_at, resolved_by_user_id = c.resolved_by_user_id
+         FROM UNNEST($2::uuid[], $3::text[], $4::jsonb[], $5::text[], $6::text[], $7::bool[],
+                     $8::jsonb[], $9::timestamptz[], $10::timestamptz[], $11::timestamptz[],
+                     $12::timestamptz[], $13::uuid[])
+           AS c (id, status, reasons, fingerprint, event_id, automatic, links,
+                 reversal_requested_at, reversed_at, applied_at, resolved_at,
+                 resolved_by_user_id)
+         WHERE g.id = c.id AND g.ticket_id = $1",
+    )
+    .bind(ticket.id())
+    .bind(&ids)
+    .bind(&statuses)
+    .bind(&reasons)
+    .bind(&fingerprints)
+    .bind(&event_ids)
+    .bind(&automatic)
+    .bind(&links)
+    .bind(&reversal_requested)
+    .bind(&reversed)
+    .bind(&applied)
+    .bind(&resolved)
+    .bind(&resolved_by)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "INSERT INTO weighing.ticket_scale_changes
+           (id, ticket_id, status, reasons, fingerprint, event_id, automatic, links,
+            reversal_requested_at, reversed_at, applied_at, resolved_at, resolved_by_user_id,
+            changes, detected_at, changed_at_scale_at, date_harvest_id, date_harvest_known,
+            created_at)
+         SELECT c.id, $1, c.status, ARRAY(SELECT jsonb_array_elements_text(c.reasons)),
+                c.fingerprint, c.event_id, c.automatic, c.links, c.reversal_requested_at,
+                c.reversed_at, c.applied_at, c.resolved_at, c.resolved_by_user_id, c.changes,
+                c.detected_at, c.changed_at_scale_at, c.date_harvest_id, c.date_harvest_known,
+                c.created_at
+         FROM UNNEST($2::uuid[], $3::text[], $4::jsonb[], $5::text[], $6::text[], $7::bool[],
+                     $8::jsonb[], $9::timestamptz[], $10::timestamptz[], $11::timestamptz[],
+                     $12::timestamptz[], $13::uuid[], $14::jsonb[], $15::timestamptz[],
+                     $16::timestamptz[], $17::uuid[], $18::bool[], $19::timestamptz[])
+           AS c (id, status, reasons, fingerprint, event_id, automatic, links,
+                 reversal_requested_at, reversed_at, applied_at, resolved_at,
+                 resolved_by_user_id, changes, detected_at, changed_at_scale_at,
+                 date_harvest_id, date_harvest_known, created_at)
+         ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(ticket.id())
+    .bind(&ids)
+    .bind(&statuses)
+    .bind(&reasons)
+    .bind(&fingerprints)
+    .bind(&event_ids)
+    .bind(&automatic)
+    .bind(&links)
+    .bind(&reversal_requested)
+    .bind(&reversed)
+    .bind(&applied)
+    .bind(&resolved)
+    .bind(&resolved_by)
+    .bind(
+        changes
+            .iter()
+            .map(|change| changes_json(change.changes()))
+            .collect::<Vec<_>>(),
+    )
+    .bind(
+        changes
+            .iter()
+            .map(ScaleChange::detected_at)
+            .collect::<Vec<_>>(),
+    )
+    .bind(
+        changes
+            .iter()
+            .map(ScaleChange::changed_at_scale_at)
+            .collect::<Vec<_>>(),
+    )
+    .bind(
+        changes
+            .iter()
+            .map(|change| change.date_harvest().flatten())
+            .collect::<Vec<_>>(),
+    )
+    .bind(
+        changes
+            .iter()
+            .map(|change| change.date_harvest().is_some())
+            .collect::<Vec<_>>(),
+    )
+    .bind(
+        changes
+            .iter()
+            .map(ScaleChange::created_at)
+            .collect::<Vec<_>>(),
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
 }
 
 #[derive(sqlx::FromRow)]
@@ -176,6 +395,8 @@ struct CorrectionRow {
     user_id: Option<Uuid>,
     reason: String,
     fields: Vec<String>,
+    source: Option<String>,
+    changes: Option<Value>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -299,6 +520,7 @@ impl ScaleRemovalRow {
 #[derive(Default)]
 struct Children {
     scale_removals: HashMap<Uuid, Vec<ScaleRemoval>>,
+    scale_changes: HashMap<Uuid, Vec<ScaleChange>>,
     products: HashMap<Uuid, TicketProduct>,
     participants: HashMap<Uuid, Vec<Participant>>,
     discounts: HashMap<Uuid, Vec<Discount>>,
@@ -359,8 +581,10 @@ impl TicketRow {
                 )
             })
             .map_err(corrupt)?
-            .with_repost_due(self.repost_due),
+            .with_repost_due(self.repost_due)
+            .with_posted_harvest(self.posted_harvest_known.then_some(self.posted_harvest_id)),
             scale_removals: children.scale_removals.remove(&self.id).unwrap_or_default(),
+            scale_changes: children.scale_changes.remove(&self.id).unwrap_or_default(),
             last_presence_observed_at: self.last_presence_observed_at,
             created_at: self.created_at,
             deleted_at: self.deleted_at,
@@ -431,7 +655,7 @@ async fn hydrate(
     }
 
     let corrections: Vec<CorrectionRow> = sqlx::query_as(
-        "SELECT ticket_id, corrected_at, user_id, reason, fields
+        "SELECT ticket_id, corrected_at, user_id, reason, fields, source, changes
          FROM weighing.ticket_corrections WHERE ticket_id = ANY($1)
          ORDER BY ticket_id, corrected_at",
     )
@@ -439,10 +663,30 @@ async fn hydrate(
     .fetch_all(&mut *conn)
     .await?;
     for row in corrections {
+        let changes = row
+            .changes
+            .as_ref()
+            .map(changes_from_json)
+            .transpose()
+            .map_err(corrupt)?;
         children.corrections.entry(row.ticket_id).or_default().push(
             TicketCorrection::restore(row.corrected_at, row.user_id, &row.reason, row.fields)
+                .and_then(|correction| correction.with_history(row.source.as_deref(), changes))
                 .map_err(corrupt)?,
         );
+    }
+
+    let changes: Vec<ScaleChangeRow> = sqlx::query_as(SELECT_CHANGES)
+        .bind(&ids)
+        .fetch_all(&mut *conn)
+        .await?;
+    for row in changes {
+        let ticket_id = row.ticket_id;
+        children
+            .scale_changes
+            .entry(ticket_id)
+            .or_default()
+            .push(row.into_change().map_err(corrupt)?);
     }
 
     let removals: Vec<ScaleRemovalRow> = sqlx::query_as(
@@ -651,6 +895,164 @@ async fn write_removal(
     write_removal_events(conn, removal).await
 }
 
+#[derive(sqlx::FromRow)]
+struct RedoViewRow {
+    id: Uuid,
+    old_ticket_id: Uuid,
+    new_ticket_id: Uuid,
+    status: String,
+    matched_on: Vec<String>,
+    suggested_at: DateTime<Utc>,
+    resolved_at: Option<DateTime<Utc>>,
+    resolved_by_user_id: Option<Uuid>,
+    other_scale_code: String,
+    difference_grams: i64,
+}
+
+impl RedoViewRow {
+    fn into_redo(self) -> Result<ScaleRedo, DomainError> {
+        ScaleRedo::restore(ScaleRedoRecord {
+            id: self.id,
+            old_ticket_id: self.old_ticket_id,
+            new_ticket_id: self.new_ticket_id,
+            status: self.status.parse::<RedoStatus>()?,
+            matched_on: self
+                .matched_on
+                .iter()
+                .map(|matched| matched.parse::<RedoMatch>())
+                .collect::<Result<_, _>>()?,
+            suggested_at: self.suggested_at,
+            resolved_at: self.resolved_at,
+            resolved_by_user_id: self.resolved_by_user_id,
+        })
+    }
+}
+
+async fn write_redo(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    write: &RedoWrite,
+) -> Result<(), RepositoryError> {
+    let redo = &write.redo;
+    let matched_on: Vec<&str> = redo.matched_on().iter().map(RedoMatch::as_str).collect();
+    let written = match write.read_as {
+        None => {
+            sqlx::query(
+                "INSERT INTO weighing.ticket_scale_redos
+                   (id, old_ticket_id, new_ticket_id, status, matched_on, suggested_at,
+                    resolved_at, resolved_by_user_id)
+                 SELECT $1, $2, $3, $4, $5, $6, $7, $8
+                 WHERE EXISTS (SELECT 1 FROM weighing.tickets WHERE id = $2 AND company_id = $9)
+                   AND EXISTS (SELECT 1 FROM weighing.tickets WHERE id = $3 AND company_id = $9)",
+            )
+            .bind(redo.id())
+            .bind(redo.old_ticket_id())
+            .bind(redo.new_ticket_id())
+            .bind(redo.status().as_str())
+            .bind(&matched_on)
+            .bind(redo.suggested_at())
+            .bind(redo.resolved_at())
+            .bind(redo.resolved_by_user_id())
+            .bind(company_id)
+            .execute(&mut *conn)
+            .await
+        }
+        Some(read_as) => {
+            sqlx::query(
+                "UPDATE weighing.ticket_scale_redos d
+                 SET status = $3, resolved_at = $4, resolved_by_user_id = $5
+                 FROM weighing.tickets o
+                 WHERE d.id = $1 AND o.id = d.old_ticket_id AND o.company_id = $2
+                   AND d.status = $6",
+            )
+            .bind(redo.id())
+            .bind(company_id)
+            .bind(redo.status().as_str())
+            .bind(redo.resolved_at())
+            .bind(redo.resolved_by_user_id())
+            .bind(read_as.as_str())
+            .execute(&mut *conn)
+            .await
+        }
+    }
+    .map_err(redo_conflict)?;
+    if written.rows_affected() != 1 {
+        return Err(RepositoryError::Conflict(
+            "weighing.ticket_scale_redos".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+fn redo_conflict(error: sqlx::Error) -> RepositoryError {
+    let unique = error
+        .as_database_error()
+        .filter(|database| database.is_unique_violation())
+        .and_then(|database| database.constraint())
+        .map(str::to_string);
+    match unique {
+        Some(constraint) => RepositoryError::Conflict(constraint),
+        None => error.into(),
+    }
+}
+
+async fn check_cap(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    cap: ReversalCap,
+) -> Result<(), RepositoryError> {
+    let locked: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM weighing.scales WHERE id = $1 AND company_id = $2 FOR UPDATE",
+    )
+    .bind(cap.scale_id)
+    .bind(company_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let used: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM weighing.ticket_scale_removal_events e
+                 JOIN weighing.ticket_scale_removals r ON r.id = e.episode_id
+                 JOIN weighing.tickets t ON t.id = r.ticket_id
+                 WHERE t.company_id = $2 AND t.scale_id = $1
+                   AND e.kind = 'reversal_requested' AND e.actor_kind = 'system'
+                   AND e.at > $3 - interval '24 hours')
+              + (SELECT count(*) FROM weighing.ticket_scale_changes g
+                 JOIN weighing.tickets t ON t.id = g.ticket_id
+                 WHERE t.company_id = $2 AND t.scale_id = $1 AND g.automatic
+                   AND g.reversal_requested_at > $3 - interval '24 hours')",
+    )
+    .bind(cap.scale_id)
+    .bind(company_id)
+    .bind(cap.at)
+    .fetch_one(&mut *conn)
+    .await?;
+    if locked.is_none() || used >= cap.limit {
+        return Err(RepositoryError::Conflict("weighing.scales".to_string()));
+    }
+    Ok(())
+}
+
+async fn notice_cap(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    notice: CapNotice,
+) -> Result<(), RepositoryError> {
+    let noticed = sqlx::query(
+        "UPDATE weighing.scales SET auto_cap_notified_at = $3
+         WHERE id = $1 AND company_id = $2
+           AND (auto_cap_notified_at IS NULL
+                OR auto_cap_notified_at <= $3 - interval '24 hours')",
+    )
+    .bind(notice.scale_id)
+    .bind(company_id)
+    .bind(notice.at)
+    .execute(&mut *conn)
+    .await?;
+    if noticed.rows_affected() != 1 {
+        return Err(RepositoryError::Conflict("weighing.scales".to_string()));
+    }
+    Ok(())
+}
+
 fn is_removal_key(constraint: &str) -> bool {
     REMOVALS_UNIQUE_KEYS.contains(&constraint)
 }
@@ -763,11 +1165,13 @@ async fn write_children(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), 
     let corrections = ticket.corrections();
     if !corrections.is_empty() {
         sqlx::query(
-            "INSERT INTO weighing.ticket_corrections (ticket_id, corrected_at, user_id, reason, fields)
+            "INSERT INTO weighing.ticket_corrections
+               (ticket_id, corrected_at, user_id, reason, fields, source, changes)
              SELECT $1, c.corrected_at, c.user_id, c.reason,
-                    ARRAY(SELECT jsonb_array_elements_text(c.fields))
-             FROM UNNEST($2::timestamptz[], $3::uuid[], $4::text[], $5::jsonb[])
-               AS c (corrected_at, user_id, reason, fields)
+                    ARRAY(SELECT jsonb_array_elements_text(c.fields)), c.source, c.changes
+             FROM UNNEST($2::timestamptz[], $3::uuid[], $4::text[], $5::jsonb[], $6::text[],
+                         $7::jsonb[])
+               AS c (corrected_at, user_id, reason, fields, source, changes)
              ON CONFLICT (ticket_id, corrected_at) DO NOTHING",
         )
         .bind(ticket.id())
@@ -795,10 +1199,22 @@ async fn write_children(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), 
                 .map(|correction| Value::from(correction.fields().to_vec()))
                 .collect::<Vec<_>>(),
         )
+        .bind(
+            corrections
+                .iter()
+                .map(|correction| correction.source().as_str())
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            corrections
+                .iter()
+                .map(|correction| correction.changes().map(changes_json))
+                .collect::<Vec<_>>(),
+        )
         .execute(&mut *conn)
         .await?;
     }
-    Ok(())
+    write_scale_changes(conn, ticket).await
 }
 
 async fn insert_ticket(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), RepositoryError> {
@@ -891,7 +1307,8 @@ async fn update_ticket(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), R
         "UPDATE weighing.ticket_stock
          SET stock_status = $2, stock_movement_id = $3, stock_rejection = $4, harvest_id = $5,
              stock_weight_grams = $6, alerted_at = $7, negative_balance_grams = $8,
-             negative_balance_harvest_id = $9, repost_due = $10
+             negative_balance_harvest_id = $9, repost_due = $10, posted_harvest_id = $11,
+             posted_harvest_known = $12
          WHERE ticket_id = $1",
     )
     .bind(ticket.id())
@@ -908,6 +1325,8 @@ async fn update_ticket(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), R
             .and_then(|balance| balance.harvest_id()),
     )
     .bind(stock.repost_due())
+    .bind(stock.posted_harvest().flatten())
+    .bind(stock.posted_harvest().is_some())
     .execute(&mut *conn)
     .await?;
     write_children(conn, ticket).await
@@ -1297,7 +1716,10 @@ impl TicketRepository for PgTicketRepository {
         let rows = sqlx::query_as::<_, TicketRow>(concat!(
             select_tickets!(),
             filter_tickets!(),
-            " ORDER BY CASE WHEN $20::text IS NOT NULL THEN (
+            " ORDER BY CASE WHEN $20::text = 'change' THEN (
+                 SELECT g.detected_at FROM weighing.ticket_scale_changes g
+                 WHERE g.ticket_id = t.id AND g.status = 'in_review')
+               WHEN $20::text IS NOT NULL THEN (
                  SELECT r.detected_at FROM weighing.ticket_scale_removals r
                  WHERE r.ticket_id = t.id AND r.returned_at IS NULL) END ASC NULLS LAST,
                CASE WHEN $20::text IS NOT NULL THEN t.id END ASC,
@@ -1466,7 +1888,7 @@ impl TicketRepository for PgTicketRepository {
         removal: &ScaleRemoval,
         records: &[Recorded],
     ) -> Result<(), RepositoryError> {
-        self.save_scale_resolution(ticket, removal, records, None)
+        self.save_scale_resolution(ticket, removal, records, None, None)
             .await
     }
 
@@ -1476,25 +1898,16 @@ impl TicketRepository for PgTicketRepository {
         removal: &ScaleRemoval,
         records: &[Recorded],
         cap_notice: Option<CapNotice>,
+        reversal_cap: Option<ReversalCap>,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
         update_ticket(&mut tx, ticket).await?;
+        if let Some(cap) = reversal_cap {
+            check_cap(&mut tx, ticket.company_id(), cap).await?;
+        }
         write_removal(&mut tx, ticket.id(), removal, false).await?;
         if let Some(notice) = cap_notice {
-            let noticed = sqlx::query(
-                "UPDATE weighing.scales SET auto_cap_notified_at = $3
-                 WHERE id = $1 AND company_id = $2
-                   AND (auto_cap_notified_at IS NULL
-                        OR auto_cap_notified_at <= $3 - interval '24 hours')",
-            )
-            .bind(notice.scale_id)
-            .bind(ticket.company_id())
-            .bind(notice.at)
-            .execute(&mut *tx)
-            .await?;
-            if noticed.rows_affected() != 1 {
-                return Err(RepositoryError::Conflict("weighing.scales".to_string()));
-            }
+            notice_cap(&mut tx, ticket.company_id(), notice).await?;
         }
         for recorded in records {
             outbox::enqueue(&mut tx, &recorded.action, &recorded.events).await?;
@@ -1503,21 +1916,167 @@ impl TicketRepository for PgTicketRepository {
         Ok(())
     }
 
-    async fn scale_removals_due(&self, limit: i64) -> Result<Vec<TicketKey>, RepositoryError> {
+    async fn save_scale_change_resolution(
+        &self,
+        ticket: &Ticket,
+        records: &[Recorded],
+        cap_notice: Option<CapNotice>,
+        reversal_cap: Option<ReversalCap>,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        update_ticket(&mut tx, ticket).await?;
+        if let Some(cap) = reversal_cap {
+            check_cap(&mut tx, ticket.company_id(), cap).await?;
+        }
+        if let Some(notice) = cap_notice {
+            notice_cap(&mut tx, ticket.company_id(), notice).await?;
+        }
+        for recorded in records {
+            outbox::enqueue(&mut tx, &recorded.action, &recorded.events).await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn find_redos(
+        &self,
+        company_id: Uuid,
+        ticket_id: Uuid,
+    ) -> Result<Vec<RedoView>, RepositoryError> {
+        let rows: Vec<RedoViewRow> = sqlx::query_as(
+            "SELECT d.id, d.old_ticket_id, d.new_ticket_id, d.status, d.matched_on,
+                    d.suggested_at, d.resolved_at, d.resolved_by_user_id,
+                    other.scale_code AS other_scale_code,
+                    ((n.gross_weight_kg - n.tare_weight_kg)::bigint * 1000 - n.discount_weight_grams)
+                    - ((o.gross_weight_kg - o.tare_weight_kg)::bigint * 1000 - o.discount_weight_grams)
+                      AS difference_grams
+             FROM weighing.ticket_scale_redos d
+             JOIN weighing.tickets o ON o.id = d.old_ticket_id
+             JOIN weighing.tickets n ON n.id = d.new_ticket_id
+             JOIN weighing.tickets other
+               ON other.id = CASE WHEN d.old_ticket_id = $2 THEN d.new_ticket_id
+                                  ELSE d.old_ticket_id END
+             WHERE o.company_id = $1 AND n.company_id = $1
+               AND (d.old_ticket_id = $2 OR d.new_ticket_id = $2)
+             ORDER BY d.suggested_at, d.id",
+        )
+        .bind(company_id)
+        .bind(ticket_id)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|row| {
+                let other_scale_code = row.other_scale_code.clone();
+                let difference_grams = row.difference_grams;
+                Ok(RedoView {
+                    redo: row.into_redo().map_err(corrupt)?,
+                    other_scale_code,
+                    difference_grams,
+                })
+            })
+            .collect()
+    }
+
+    async fn find_redo(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<ScaleRedo>, RepositoryError> {
+        let row: Option<RedoViewRow> = sqlx::query_as(
+            "SELECT d.id, d.old_ticket_id, d.new_ticket_id, d.status, d.matched_on,
+                    d.suggested_at, d.resolved_at, d.resolved_by_user_id,
+                    o.scale_code AS other_scale_code, 0::bigint AS difference_grams
+             FROM weighing.ticket_scale_redos d
+             JOIN weighing.tickets o ON o.id = d.old_ticket_id
+             WHERE d.id = $2 AND o.company_id = $1",
+        )
+        .bind(company_id)
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
+        row.map(|row| row.into_redo().map_err(corrupt)).transpose()
+    }
+
+    async fn redo_candidates(
+        &self,
+        old: &Ticket,
+        around: DateTime<Utc>,
+    ) -> Result<Vec<RedoCandidate>, RepositoryError> {
+        let rows: Vec<(Uuid, String, i64, bool, bool, bool)> = sqlx::query_as(
+            "SELECT n.id, n.scale_code,
+                    (n.gross_weight_kg - n.tare_weight_kg)::bigint * 1000 - n.discount_weight_grams,
+                    n.scale_code = o.scale_code,
+                    n.tractor_plate IS NOT NULL AND n.tractor_plate = o.tractor_plate,
+                    abs(extract(epoch FROM n.first_weighing_at - o.first_weighing_at)) <= 86400
+             FROM weighing.tickets o
+             JOIN weighing.tickets n
+               ON n.company_id = o.company_id AND n.scale_id = o.scale_id
+              AND n.direction = o.direction AND n.id <> o.id AND n.deleted_at IS NULL
+             WHERE o.id = $1 AND o.company_id = $2
+               AND n.created_at BETWEEN $3 - interval '48 hours' AND $3 + interval '48 hours'
+               AND (SELECT p.alias_id FROM weighing.ticket_participants p
+                    WHERE p.ticket_id = n.id AND p.partner_type = 'producer')
+                   IS NOT DISTINCT FROM
+                   (SELECT p.alias_id FROM weighing.ticket_participants p
+                    WHERE p.ticket_id = o.id AND p.partner_type = 'producer')
+               AND (SELECT p.alias_id FROM weighing.ticket_products p WHERE p.ticket_id = n.id)
+                   IS NOT DISTINCT FROM
+                   (SELECT p.alias_id FROM weighing.ticket_products p WHERE p.ticket_id = o.id)
+               AND NOT EXISTS (
+                 SELECT 1 FROM weighing.ticket_scale_removals r
+                 WHERE r.ticket_id = n.id
+                   AND r.status IN ('open', 'reverting', 'in_review', 'excluded'))
+               AND NOT EXISTS (
+                 SELECT 1 FROM weighing.ticket_scale_redos d
+                 WHERE d.new_ticket_id = n.id AND d.status <> 'rejected')
+               AND NOT EXISTS (
+                 SELECT 1 FROM weighing.ticket_scale_redos d
+                 WHERE d.old_ticket_id = o.id AND d.new_ticket_id = n.id)
+             ORDER BY n.created_at, n.id
+             LIMIT 20",
+        )
+        .bind(old.id())
+        .bind(old.company_id())
+        .bind(around)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(
+                |(ticket_id, scale_code, final_weight_grams, code, plate, close)| RedoCandidate {
+                    ticket_id,
+                    scale_code,
+                    final_weight_grams,
+                    matched_on: [
+                        (code, RedoMatch::ScaleCode),
+                        (plate, RedoMatch::TractorPlate),
+                        (close, RedoMatch::FirstWeighingAt),
+                    ]
+                    .into_iter()
+                    .filter_map(|(matched, reason)| matched.then_some(reason))
+                    .collect(),
+                },
+            )
+            .collect())
+    }
+
+    async fn redos_due(
+        &self,
+        since: DateTime<Utc>,
+        limit: i64,
+    ) -> Result<Vec<TicketKey>, RepositoryError> {
         let rows: Vec<(Uuid, Uuid, DateTime<Utc>)> = sqlx::query_as(
             "SELECT t.company_id, t.id, t.second_weighing_at
              FROM weighing.ticket_scale_removals r
              JOIN weighing.tickets t ON t.id = r.ticket_id
-             JOIN weighing.ticket_stock k ON k.ticket_id = t.id
-             WHERE t.deleted_at IS NULL
-               AND ((r.status = 'open'
-                     AND k.stock_status NOT IN ('requested', 'reversal_requested'))
-                    OR (r.status = 'excluded' AND r.outcome = 'reversed_by_system'
-                        AND r.reversed_at IS NOT NULL
-                        AND (r.links_checked_at IS NULL OR r.links_checked_at < r.reversed_at)))
+             WHERE t.deleted_at IS NULL AND r.returned_at IS NULL AND r.detected_at >= $1
+               AND NOT EXISTS (
+                 SELECT 1 FROM weighing.ticket_scale_redos d
+                 WHERE d.old_ticket_id = t.id AND d.status <> 'rejected')
              ORDER BY r.detected_at, r.id
-             LIMIT $1",
+             LIMIT $2",
         )
+        .bind(since)
         .bind(limit)
         .fetch_all(&self.pool)
         .await?;
@@ -1528,6 +2087,109 @@ impl TicketRepository for PgTicketRepository {
                 id,
                 second_weighing_at,
             })
+            .collect())
+    }
+
+    async fn save_redos(
+        &self,
+        company_id: Uuid,
+        ticket: Option<(&Ticket, &ScaleRemoval)>,
+        redos: &[RedoWrite],
+        records: &[Recorded],
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        if let Some((ticket, removal)) = ticket {
+            update_ticket(&mut tx, ticket).await?;
+            write_removal(&mut tx, ticket.id(), removal, false).await?;
+        }
+        for write in redos.iter().filter(|write| write.read_as.is_some()) {
+            write_redo(&mut tx, company_id, write).await?;
+        }
+        for write in redos.iter().filter(|write| write.read_as.is_none()) {
+            write_redo(&mut tx, company_id, write).await?;
+        }
+        for recorded in records {
+            outbox::enqueue(&mut tx, &recorded.action, &recorded.events).await?;
+        }
+        tx.commit().await.map_err(RepositoryError::from)?;
+        Ok(())
+    }
+
+    async fn scale_changes_due(
+        &self,
+        after: Option<DueRemoval>,
+        limit: i64,
+    ) -> Result<Vec<DueRemoval>, RepositoryError> {
+        let rows: Vec<(Uuid, Uuid, DateTime<Utc>, DateTime<Utc>, Uuid)> = sqlx::query_as(
+            "SELECT t.company_id, t.id, t.second_weighing_at, g.detected_at, g.id
+             FROM weighing.ticket_scale_changes g
+             JOIN weighing.tickets t ON t.id = g.ticket_id
+             JOIN weighing.ticket_stock k ON k.ticket_id = t.id
+             WHERE t.deleted_at IS NULL AND g.status = 'open'
+               AND k.stock_status NOT IN ('requested', 'reversal_requested')
+               AND ($2::timestamptz IS NULL OR (g.detected_at, g.id) > ($2::timestamptz, $3::uuid))
+             ORDER BY g.detected_at, g.id
+             LIMIT $1",
+        )
+        .bind(limit)
+        .bind(after.map(|due| due.detected_at))
+        .bind(after.map(|due| due.episode_id))
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(
+                |(company_id, id, second_weighing_at, detected_at, episode_id)| DueRemoval {
+                    key: TicketKey {
+                        company_id,
+                        id,
+                        second_weighing_at,
+                    },
+                    detected_at,
+                    episode_id,
+                },
+            )
+            .collect())
+    }
+
+    async fn scale_removals_due(
+        &self,
+        after: Option<DueRemoval>,
+        limit: i64,
+    ) -> Result<Vec<DueRemoval>, RepositoryError> {
+        let rows: Vec<(Uuid, Uuid, DateTime<Utc>, DateTime<Utc>, Uuid)> = sqlx::query_as(
+            "SELECT t.company_id, t.id, t.second_weighing_at, r.detected_at, r.id
+             FROM weighing.ticket_scale_removals r
+             JOIN weighing.tickets t ON t.id = r.ticket_id
+             JOIN weighing.ticket_stock k ON k.ticket_id = t.id
+             WHERE t.deleted_at IS NULL
+               AND ((r.status = 'open'
+                     AND k.stock_status NOT IN ('requested', 'reversal_requested'))
+                    OR (r.status = 'excluded' AND r.outcome = 'reversed_by_system'
+                        AND r.reversed_at IS NOT NULL
+                        AND (r.links_checked_at IS NULL OR r.links_checked_at < r.reversed_at)))
+               AND ($2::timestamptz IS NULL OR (r.detected_at, r.id) > ($2::timestamptz, $3::uuid))
+             ORDER BY r.detected_at, r.id
+             LIMIT $1",
+        )
+        .bind(limit)
+        .bind(after.map(|due| due.detected_at))
+        .bind(after.map(|due| due.episode_id))
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(
+                |(company_id, id, second_weighing_at, detected_at, episode_id)| DueRemoval {
+                    key: TicketKey {
+                        company_id,
+                        id,
+                        second_weighing_at,
+                    },
+                    detected_at,
+                    episode_id,
+                },
+            )
             .collect())
     }
 
@@ -1610,8 +2272,17 @@ impl TicketRepository for PgTicketRepository {
         .bind(company_id)
         .fetch_one(&self.pool)
         .await?;
+        let changes: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM weighing.ticket_scale_changes g
+             JOIN weighing.tickets t ON t.id = g.ticket_id
+             WHERE t.company_id = $1 AND t.deleted_at IS NULL AND g.status = 'in_review'",
+        )
+        .bind(company_id)
+        .fetch_one(&self.pool)
+        .await?;
         Ok(ScaleReviewSummary {
             removals,
+            changes,
             reasons_pending,
         })
     }
@@ -1677,7 +2348,12 @@ impl TicketRepository for PgTicketRepository {
                  WHERE k.ticket_id = t.id
                    AND k.stock_status IN ('requested', 'posted', 'reversal_requested'))
                AND NOT EXISTS (
-                 SELECT 1 FROM weighing.ticket_scale_removals r WHERE r.ticket_id = t.id)",
+                 SELECT 1 FROM weighing.ticket_scale_removals r WHERE r.ticket_id = t.id)
+               AND NOT EXISTS (
+                 SELECT 1 FROM weighing.ticket_scale_changes g WHERE g.ticket_id = t.id)
+               AND NOT EXISTS (
+                 SELECT 1 FROM weighing.ticket_scale_redos d
+                 WHERE d.old_ticket_id = t.id OR d.new_ticket_id = t.id)",
         )
         .bind(ticket.id())
         .bind(ticket.company_id())
@@ -3079,7 +3755,11 @@ mod race_tests {
                 ..
             })
         ));
-        assert_eq!(pg.stored(ticket.id()).await, stored);
+        let held = pg.stored(ticket.id()).await;
+        assert_eq!(held.gross_weight_kg(), stored.gross_weight_kg());
+        assert_eq!(held.stock(), stored.stock());
+        assert_eq!(held.corrections(), stored.corrections());
+        assert!(held.pending_scale_change().is_some());
     }
 
     #[sqlx::test(migrations = false)]
@@ -3498,7 +4178,10 @@ mod resend_tests {
                 ..
             })
         ));
-        assert_eq!(pg.stored(first.id()).await, corrected);
+        let held = pg.stored(first.id()).await;
+        assert_eq!(held.discounts(), corrected.discounts());
+        assert_eq!(held.corrections(), corrected.corrections());
+        assert!(held.pending_scale_change().is_some());
         sqlx::query(
             "UPDATE weighing.ticket_stock
              SET stock_status = 'rejected', stock_rejection = 'insufficient_stock'

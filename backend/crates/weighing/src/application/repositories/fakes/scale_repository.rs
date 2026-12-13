@@ -174,7 +174,17 @@ impl ScaleRepository for FakeStore {
                             && event.actor().kind == EventActorKind::System
                             && event.at() > now - AUTO_REVERSAL_WINDOW
                     })
-                    .count();
+                    .count()
+                    + of_scale
+                        .iter()
+                        .flat_map(|ticket| ticket.scale_changes())
+                        .filter(|change| {
+                            change.automatic()
+                                && change
+                                    .reversal_requested_at()
+                                    .is_some_and(|at| at > now - AUTO_REVERSAL_WINDOW)
+                        })
+                        .count();
                 (
                     *id,
                     AutoReversalVolume {

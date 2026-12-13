@@ -10,6 +10,7 @@ mod auto_reversal_tests;
 pub mod company_data_repository;
 pub mod discount_alias_repository;
 pub mod export;
+pub mod field_changes;
 #[cfg(test)]
 mod migration_tests;
 pub mod participant_alias_repository;
@@ -17,6 +18,8 @@ pub mod participant_alias_repository;
 mod presence_tests;
 pub mod product_alias_repository;
 pub mod queries;
+#[cfg(test)]
+mod scale_change_tests;
 pub mod scale_repository;
 pub mod ticket_alerts;
 mod ticket_links;
@@ -67,14 +70,15 @@ pub(crate) mod testing {
     use crate::application::repositories::traits::scale_repository::ScaleRepository;
     use crate::application::repositories::traits::ticket_repository::{
         Admission, Admit, AlertBatch, AutoReversalDigest, AwaitingScale, CapNotice, Decide,
-        PresenceVerdict, Recorded, ScaleEvent, ScaleReviewSummary, StockAnswer, TicketAliases,
-        TicketFilter, TicketKey, TicketRepository,
+        DueRemoval, PresenceVerdict, Recorded, RedoView, RedoWrite, ReversalCap, ScaleEvent,
+        ScaleReviewSummary, StockAnswer, TicketAliases, TicketFilter, TicketKey, TicketRepository,
     };
     use crate::application::usecases::fixtures::{World, integration};
     use crate::application::usecases::ticket::TicketSources;
     use crate::application::usecases::ticket::register::{
         RegisterTicketRequest, RegisterTicketUseCase,
     };
+    use crate::enterprise::entities::scale_redo::{RedoCandidate, ScaleRedo};
     use crate::enterprise::entities::scale_removal::ScaleRemoval;
     use crate::enterprise::entities::ticket::Ticket;
     use crate::infra::database::scale_repository::PgScaleRepository;
@@ -352,15 +356,86 @@ pub(crate) mod testing {
             removal: &ScaleRemoval,
             records: &[Recorded],
             cap_notice: Option<CapNotice>,
+            reversal_cap: Option<ReversalCap>,
         ) -> Result<(), RepositoryError> {
             self.rival_writes_first().await;
             self.inner
-                .save_scale_resolution(ticket, removal, records, cap_notice)
+                .save_scale_resolution(ticket, removal, records, cap_notice, reversal_cap)
                 .await
         }
 
-        async fn scale_removals_due(&self, limit: i64) -> Result<Vec<TicketKey>, RepositoryError> {
-            self.inner.scale_removals_due(limit).await
+        async fn scale_removals_due(
+            &self,
+            after: Option<DueRemoval>,
+            limit: i64,
+        ) -> Result<Vec<DueRemoval>, RepositoryError> {
+            self.inner.scale_removals_due(after, limit).await
+        }
+
+        async fn save_scale_change_resolution(
+            &self,
+            ticket: &Ticket,
+            records: &[Recorded],
+            cap_notice: Option<CapNotice>,
+            reversal_cap: Option<ReversalCap>,
+        ) -> Result<(), RepositoryError> {
+            self.rival_writes_first().await;
+            self.inner
+                .save_scale_change_resolution(ticket, records, cap_notice, reversal_cap)
+                .await
+        }
+
+        async fn scale_changes_due(
+            &self,
+            after: Option<DueRemoval>,
+            limit: i64,
+        ) -> Result<Vec<DueRemoval>, RepositoryError> {
+            self.inner.scale_changes_due(after, limit).await
+        }
+
+        async fn find_redos(
+            &self,
+            company_id: Uuid,
+            ticket_id: Uuid,
+        ) -> Result<Vec<RedoView>, RepositoryError> {
+            self.inner.find_redos(company_id, ticket_id).await
+        }
+
+        async fn find_redo(
+            &self,
+            company_id: Uuid,
+            id: Uuid,
+        ) -> Result<Option<ScaleRedo>, RepositoryError> {
+            self.inner.find_redo(company_id, id).await
+        }
+
+        async fn redo_candidates(
+            &self,
+            old: &Ticket,
+            around: DateTime<Utc>,
+        ) -> Result<Vec<RedoCandidate>, RepositoryError> {
+            self.inner.redo_candidates(old, around).await
+        }
+
+        async fn redos_due(
+            &self,
+            since: DateTime<Utc>,
+            limit: i64,
+        ) -> Result<Vec<TicketKey>, RepositoryError> {
+            self.inner.redos_due(since, limit).await
+        }
+
+        async fn save_redos(
+            &self,
+            company_id: Uuid,
+            ticket: Option<(&Ticket, &ScaleRemoval)>,
+            redos: &[RedoWrite],
+            records: &[Recorded],
+        ) -> Result<(), RepositoryError> {
+            self.rival_writes_first().await;
+            self.inner
+                .save_redos(company_id, ticket, redos, records)
+                .await
         }
 
         async fn auto_reversals_between(

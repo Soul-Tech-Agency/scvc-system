@@ -224,6 +224,10 @@ impl ScaleRepository for PgScaleRepository {
                      WHERE t.company_id = s.company_id AND t.scale_id = s.id
                        AND e.kind = 'reversal_requested' AND e.actor_kind = 'system'
                        AND e.at > $3 - interval '24 hours')
+                    + (SELECT count(*) FROM weighing.ticket_scale_changes g
+                       JOIN weighing.tickets t ON t.id = g.ticket_id
+                       WHERE t.company_id = s.company_id AND t.scale_id = s.id AND g.automatic
+                         AND g.reversal_requested_at > $3 - interval '24 hours')
              FROM weighing.scales s
              WHERE s.company_id = $1 AND s.id = ANY($2)",
         )

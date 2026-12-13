@@ -638,8 +638,13 @@ impl ScaleRemoval {
     }
 
     pub fn owes_repost_on_return(&self) -> bool {
-        self.status == ScaleRemovalStatus::Excluded
-            && self.outcome == RemovalOutcome::ReversedBySystem
+        let reversed_by_system = self.status == ScaleRemovalStatus::Excluded
+            && self.outcome == RemovalOutcome::ReversedBySystem;
+        let linked_after_it = self.status == ScaleRemovalStatus::InReview
+            && self.automatic
+            && self.reversed_at.is_some()
+            && self.reasons.contains(&ReviewReason::LinkedAfterReversal);
+        reversed_by_system || linked_after_it
     }
 
     pub fn awaits_reversal_after_return(&self) -> bool {
@@ -1135,6 +1140,19 @@ mod tests {
         assert_eq!(removal.reposted_at(), Some(at("2026-12-10T18:00:00Z")));
         assert_eq!(kinds(&removal).last(), Some(&RemovalEventKind::Reposted));
         assert!(!removal.record_repost(Utc::now()));
+    }
+
+    #[test]
+    fn a_review_for_a_link_after_the_automatic_reversal_is_reposted_when_the_ticket_comes_back() {
+        let mut removal = reversed_by_system();
+        removal.recheck_links(vec![freight()], at("2026-12-10T17:03:00Z"));
+        assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
+
+        assert!(removal.owes_repost_on_return());
+        removal.give_back(at("2026-12-10T18:00:00Z")).unwrap();
+        assert!(removal.record_repost(at("2026-12-10T18:00:00Z")));
+        assert_eq!(removal.status(), ScaleRemovalStatus::Returned);
+        assert_eq!(removal.outcome(), RemovalOutcome::ReturnedReposted);
     }
 
     #[test]

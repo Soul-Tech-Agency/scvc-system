@@ -10,20 +10,25 @@ use uuid::Uuid;
 
 use super::paginate;
 use super::store::{FakeAlert, FakeStore};
+use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
     Admission, Admit, AlertBatch, AlertRequest, AlertSettlement, AutoReversalDigest, AwaitingScale,
-    CapNotice, Decide, DueAlert, DueScale, PresenceVerdict, Recorded, ScaleEvent,
-    ScaleReviewSummary, StockAnswer, TicketAliases, TicketFilter, TicketKey, TicketRepository,
+    CapNotice, Decide, DueAlert, DueRemoval, DueScale, PresenceVerdict, Recorded, RedoView,
+    RedoWrite, ReversalCap, ScaleEvent, ScaleReviewSummary, StockAnswer, TicketAliases,
+    TicketFilter, TicketKey, TicketRepository,
 };
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
+use crate::enterprise::entities::scale_redo::{RedoCandidate, ScaleRedo};
 use crate::enterprise::entities::scale_removal::ScaleRemoval;
 use crate::enterprise::entities::ticket::{PresenceStep, Ticket};
 use crate::enterprise::value_objects::awaiting_alert::{
     AlertContext, AlertReason, AlertStatus, Placement, catch_up_due, catch_up_summary_gap_start,
     ceiling_window_start, place,
 };
-use crate::enterprise::value_objects::scale_review::{ScaleRemovalStatus, ScaleReview};
+use crate::enterprise::value_objects::scale_review::{
+    RedoMatch, RedoStatus, ScaleChangeStatus, ScaleRemovalStatus, ScaleReview,
+};
 use crate::enterprise::value_objects::stock_status::StockStatus;
 use shared_kernel::events::{MissingProducer, MissingProduct};
 
@@ -240,14 +245,17 @@ impl FakeStore {
             && filter
                 .scale_redo_target
                 .is_none_or(|wanted| !ticket.held_by_scale_removal() == wanted)
-            && filter.scale_review.is_none_or(|review| {
-                ticket
+            && filter.scale_review.is_none_or(|review| match review {
+                ScaleReview::Change => ticket
+                    .pending_scale_change()
+                    .is_some_and(|change| change.status() == ScaleChangeStatus::InReview),
+                ScaleReview::Removal | ScaleReview::ReasonPending => ticket
                     .pending_scale_removal()
                     .is_some_and(|removal| match review {
                         ScaleReview::Removal => removal.status() == ScaleRemovalStatus::InReview,
                         ScaleReview::Change => false,
                         ScaleReview::ReasonPending => removal.reason().is_none(),
-                    })
+                    }),
             })
             && filter.product_alias_id.is_none_or(|id| {
                 ticket
@@ -442,14 +450,17 @@ impl TicketRepository for FakeStore {
             .filter(|ticket| self.matches(ticket, filter))
             .collect();
         tickets.sort_by_key(|ticket| std::cmp::Reverse((ticket.second_weighing_at(), ticket.id())));
-        if filter.scale_review.is_some() {
+        if let Some(review) = filter.scale_review {
             tickets.sort_by_key(|ticket| {
-                (
-                    ticket
+                let detected = match review {
+                    ScaleReview::Change => ticket
+                        .pending_scale_change()
+                        .map(|change| change.detected_at()),
+                    ScaleReview::Removal | ScaleReview::ReasonPending => ticket
                         .pending_scale_removal()
                         .map(|removal| removal.detected_at()),
-                    ticket.id(),
-                )
+                };
+                (detected, ticket.id())
             });
         }
         Ok(paginate(tickets, page))
@@ -671,7 +682,22 @@ impl TicketRepository for FakeStore {
         removal: &ScaleRemoval,
         records: &[Recorded],
         cap_notice: Option<CapNotice>,
+        reversal_cap: Option<ReversalCap>,
     ) -> Result<(), RepositoryError> {
+        if let Some(cap) = reversal_cap {
+            let used = ScaleRepository::auto_reversal_volumes(
+                self,
+                ticket.company_id(),
+                &[cap.scale_id],
+                cap.at,
+            )
+            .await?
+            .get(&cap.scale_id)
+            .map_or(i64::MAX, |volume| volume.used_last_24h);
+            if used >= cap.limit {
+                return Err(RepositoryError::Conflict("weighing.scales".to_string()));
+            }
+        }
         if let Some(notice) = cap_notice {
             let due = self
                 .scale(notice.scale_id)
@@ -689,8 +715,12 @@ impl TicketRepository for FakeStore {
         Ok(())
     }
 
-    async fn scale_removals_due(&self, limit: i64) -> Result<Vec<TicketKey>, RepositoryError> {
-        let mut due: Vec<(DateTime<Utc>, TicketKey)> = self
+    async fn scale_removals_due(
+        &self,
+        after: Option<DueRemoval>,
+        limit: i64,
+    ) -> Result<Vec<DueRemoval>, RepositoryError> {
+        let mut due: Vec<DueRemoval> = self
             .tickets()
             .iter()
             .filter(|ticket| !ticket.is_removed())
@@ -698,23 +728,26 @@ impl TicketRepository for FakeStore {
                 let removal = ticket.pending_scale_removal()?;
                 let open =
                     removal.status() == ScaleRemovalStatus::Open && !ticket.stock_in_flight();
-                (open || removal.owes_links_recheck()).then(|| {
-                    (
-                        removal.detected_at(),
-                        TicketKey {
-                            company_id: ticket.company_id(),
-                            id: ticket.id(),
-                            second_weighing_at: ticket.second_weighing_at(),
-                        },
-                    )
+                (open || removal.owes_links_recheck()).then(|| DueRemoval {
+                    key: TicketKey {
+                        company_id: ticket.company_id(),
+                        id: ticket.id(),
+                        second_weighing_at: ticket.second_weighing_at(),
+                    },
+                    detected_at: removal.detected_at(),
+                    episode_id: removal.id(),
+                })
+            })
+            .filter(|due| {
+                after.is_none_or(|after| {
+                    (due.detected_at, due.episode_id) > (after.detected_at, after.episode_id)
                 })
             })
             .collect();
-        due.sort_by_key(|(detected_at, key)| (*detected_at, key.id));
+        due.sort_by_key(|due| (due.detected_at, due.episode_id));
         Ok(due
             .into_iter()
             .take(usize::try_from(limit).unwrap_or_default())
-            .map(|(_, key)| key)
             .collect())
     }
 
@@ -773,6 +806,9 @@ impl TicketRepository for FakeStore {
         action: &ActionPerformed,
         event: &EventEnvelope,
     ) -> Result<bool, RepositoryError> {
+        if self.failing_saves.lock().unwrap().contains(&scale_id) {
+            return Err(RepositoryError::Unexpected("summary refused".into()));
+        }
         if !self.auto_summaries.lock().unwrap().insert((scale_id, day)) {
             return Ok(false);
         }
@@ -790,16 +826,300 @@ impl TicketRepository for FakeStore {
             .filter(|ticket| ticket.company_id() == company_id && !ticket.is_removed())
             .filter_map(|ticket| ticket.pending_scale_removal().cloned())
             .collect();
+        let changes = self
+            .tickets()
+            .iter()
+            .filter(|ticket| ticket.company_id() == company_id && !ticket.is_removed())
+            .filter(|ticket| {
+                ticket
+                    .pending_scale_change()
+                    .is_some_and(|change| change.status() == ScaleChangeStatus::InReview)
+            })
+            .count() as i64;
         Ok(ScaleReviewSummary {
             removals: pending
                 .iter()
                 .filter(|removal| removal.status() == ScaleRemovalStatus::InReview)
                 .count() as i64,
+            changes,
             reasons_pending: pending
                 .iter()
                 .filter(|removal| removal.reason().is_none())
                 .count() as i64,
         })
+    }
+
+    async fn save_scale_change_resolution(
+        &self,
+        ticket: &Ticket,
+        records: &[Recorded],
+        cap_notice: Option<CapNotice>,
+        reversal_cap: Option<ReversalCap>,
+    ) -> Result<(), RepositoryError> {
+        if let Some(cap) = reversal_cap {
+            let used = ScaleRepository::auto_reversal_volumes(
+                self,
+                ticket.company_id(),
+                &[cap.scale_id],
+                cap.at,
+            )
+            .await?
+            .get(&cap.scale_id)
+            .map_or(i64::MAX, |volume| volume.used_last_24h);
+            if used >= cap.limit {
+                return Err(RepositoryError::Conflict("weighing.scales".to_string()));
+            }
+        }
+        if let Some(notice) = cap_notice {
+            let due = self
+                .scale(notice.scale_id)
+                .is_some_and(|scale| scale.cap_notice_due(notice.at));
+            if !due {
+                return Err(RepositoryError::Conflict("weighing.scales".to_string()));
+            }
+        }
+        self.store_ticket(ticket)?;
+        for recorded in records {
+            self.record(&recorded.action, &recorded.events);
+        }
+        if let Some(notice) = cap_notice {
+            self.update_scale(notice.scale_id, |scale| {
+                scale.notice_cap_for_test(notice.at)
+            });
+        }
+        Ok(())
+    }
+
+    async fn scale_changes_due(
+        &self,
+        after: Option<DueRemoval>,
+        limit: i64,
+    ) -> Result<Vec<DueRemoval>, RepositoryError> {
+        let mut due: Vec<DueRemoval> = self
+            .tickets()
+            .iter()
+            .filter(|ticket| !ticket.is_removed() && !ticket.stock_in_flight())
+            .filter_map(|ticket| {
+                let change = ticket.pending_scale_change()?;
+                (change.status() == ScaleChangeStatus::Open).then(|| DueRemoval {
+                    key: TicketKey {
+                        company_id: ticket.company_id(),
+                        id: ticket.id(),
+                        second_weighing_at: ticket.second_weighing_at(),
+                    },
+                    detected_at: change.detected_at(),
+                    episode_id: change.id(),
+                })
+            })
+            .filter(|due| {
+                after.is_none_or(|after| {
+                    (due.detected_at, due.episode_id) > (after.detected_at, after.episode_id)
+                })
+            })
+            .collect();
+        due.sort_by_key(|due| (due.detected_at, due.episode_id));
+        Ok(due
+            .into_iter()
+            .take(usize::try_from(limit).unwrap_or_default())
+            .collect())
+    }
+
+    async fn find_redos(
+        &self,
+        company_id: Uuid,
+        ticket_id: Uuid,
+    ) -> Result<Vec<RedoView>, RepositoryError> {
+        let mut views = Vec::new();
+        for redo in self.redos() {
+            if redo.old_ticket_id() != ticket_id && redo.new_ticket_id() != ticket_id {
+                continue;
+            }
+            let (Some(old), Some(new)) = (
+                self.ticket(redo.old_ticket_id())
+                    .filter(|ticket| ticket.company_id() == company_id),
+                self.ticket(redo.new_ticket_id())
+                    .filter(|ticket| ticket.company_id() == company_id),
+            ) else {
+                continue;
+            };
+            let other = if redo.old_ticket_id() == ticket_id {
+                &new
+            } else {
+                &old
+            };
+            views.push(RedoView {
+                other_scale_code: other.scale_code().to_string(),
+                difference_grams: new.final_weight_grams() - old.final_weight_grams(),
+                redo,
+            });
+        }
+        views.sort_by_key(|view| (view.redo.suggested_at(), view.redo.id()));
+        Ok(views)
+    }
+
+    async fn find_redo(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<ScaleRedo>, RepositoryError> {
+        Ok(self.redos().into_iter().find(|redo| {
+            redo.id() == id
+                && self
+                    .ticket(redo.old_ticket_id())
+                    .is_some_and(|ticket| ticket.company_id() == company_id)
+        }))
+    }
+
+    async fn redo_candidates(
+        &self,
+        old: &Ticket,
+        around: DateTime<Utc>,
+    ) -> Result<Vec<RedoCandidate>, RepositoryError> {
+        let redos = self.redos();
+        let alias = |ticket: &Ticket, partner_type: PartnerType| {
+            ticket
+                .participant(partner_type)
+                .map(|participant| participant.alias_id())
+        };
+        let mut candidates: Vec<(DateTime<Utc>, RedoCandidate)> = self
+            .tickets()
+            .into_iter()
+            .filter(|new| {
+                new.company_id() == old.company_id()
+                    && new.scale_id() == old.scale_id()
+                    && new.direction() == old.direction()
+                    && new.id() != old.id()
+                    && !new.is_removed()
+                    && !new.held_by_scale_removal()
+                    && (new.created_at() - around).num_seconds().abs() <= 48 * 3600
+                    && alias(new, PartnerType::Producer) == alias(old, PartnerType::Producer)
+                    && new.product().map(|product| product.alias_id())
+                        == old.product().map(|product| product.alias_id())
+                    && !redos.iter().any(|redo| {
+                        (redo.new_ticket_id() == new.id() && redo.is_open())
+                            || (redo.old_ticket_id() == old.id()
+                                && redo.new_ticket_id() == new.id())
+                    })
+            })
+            .map(|new| {
+                let matched_on = [
+                    (new.scale_code() == old.scale_code(), RedoMatch::ScaleCode),
+                    (
+                        new.tractor_plate().is_some() && new.tractor_plate() == old.tractor_plate(),
+                        RedoMatch::TractorPlate,
+                    ),
+                    (
+                        (new.first_weighing_at() - old.first_weighing_at())
+                            .num_seconds()
+                            .abs()
+                            <= 24 * 3600,
+                        RedoMatch::FirstWeighingAt,
+                    ),
+                ]
+                .into_iter()
+                .filter_map(|(matched, reason)| matched.then_some(reason))
+                .collect();
+                (
+                    new.created_at(),
+                    RedoCandidate {
+                        ticket_id: new.id(),
+                        scale_code: new.scale_code().to_string(),
+                        final_weight_grams: new.final_weight_grams(),
+                        matched_on,
+                    },
+                )
+            })
+            .collect();
+        candidates.sort_by_key(|(at, candidate)| (*at, candidate.ticket_id));
+        Ok(candidates
+            .into_iter()
+            .map(|(_, candidate)| candidate)
+            .collect())
+    }
+
+    async fn redos_due(
+        &self,
+        since: DateTime<Utc>,
+        limit: i64,
+    ) -> Result<Vec<TicketKey>, RepositoryError> {
+        let redos = self.redos();
+        Ok(self
+            .tickets()
+            .into_iter()
+            .filter(|ticket| !ticket.is_removed())
+            .filter(|ticket| {
+                ticket
+                    .pending_scale_removal()
+                    .is_some_and(|removal| removal.detected_at() >= since)
+            })
+            .filter(|ticket| {
+                !redos
+                    .iter()
+                    .any(|redo| redo.old_ticket_id() == ticket.id() && redo.is_open())
+            })
+            .take(usize::try_from(limit).unwrap_or_default())
+            .map(|ticket| TicketKey {
+                company_id: ticket.company_id(),
+                id: ticket.id(),
+                second_weighing_at: ticket.second_weighing_at(),
+            })
+            .collect())
+    }
+
+    async fn save_redos(
+        &self,
+        company_id: Uuid,
+        ticket: Option<(&Ticket, &ScaleRemoval)>,
+        redos: &[RedoWrite],
+        records: &[Recorded],
+    ) -> Result<(), RepositoryError> {
+        let conflict = || RepositoryError::Conflict("weighing.ticket_scale_redos".to_string());
+        let mut stored = self.redos();
+        for write in redos {
+            let redo = &write.redo;
+            let in_company = |id: Uuid| {
+                self.ticket(id)
+                    .is_some_and(|ticket| ticket.company_id() == company_id)
+            };
+            if !in_company(redo.old_ticket_id()) || !in_company(redo.new_ticket_id()) {
+                return Err(conflict());
+            }
+            match write.read_as {
+                Some(read_as) => {
+                    let current = stored
+                        .iter_mut()
+                        .find(|current| current.id() == redo.id())
+                        .filter(|current| current.status() == read_as)
+                        .ok_or_else(conflict)?;
+                    *current = redo.clone();
+                }
+                None => stored.push(redo.clone()),
+            }
+            let open = |pick: fn(&ScaleRedo) -> Uuid| {
+                let mut ids: Vec<Uuid> = stored
+                    .iter()
+                    .filter(|redo| redo.status() != RedoStatus::Rejected)
+                    .map(pick)
+                    .collect();
+                let all = ids.len();
+                ids.sort();
+                ids.dedup();
+                ids.len() == all
+            };
+            if !open(ScaleRedo::old_ticket_id) || !open(ScaleRedo::new_ticket_id) {
+                return Err(RepositoryError::Conflict(
+                    "ticket_scale_redos_new_key".to_string(),
+                ));
+            }
+        }
+        if let Some((ticket, removal)) = ticket {
+            TicketRepository::save_scale_removal(self, ticket, removal, &[]).await?;
+        }
+        *self.redos.lock().unwrap() = stored;
+        for recorded in records {
+            self.record(&recorded.action, &recorded.events);
+        }
+        Ok(())
     }
 
     async fn answer(
@@ -855,8 +1175,12 @@ impl TicketRepository for FakeStore {
         if tickets.iter().any(|stored| {
             stored.id() == ticket.id()
                 && stored.company_id() == ticket.company_id()
-                && (stored.stock().status().in_stock() || !stored.scale_removals().is_empty())
-        }) {
+                && (stored.stock().status().in_stock() || stored.has_scale_history())
+        }) || self
+            .redos()
+            .iter()
+            .any(|redo| redo.old_ticket_id() == ticket.id() || redo.new_ticket_id() == ticket.id())
+        {
             return Err(conflict());
         }
         let before = tickets.len();

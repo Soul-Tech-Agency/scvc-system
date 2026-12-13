@@ -41,10 +41,14 @@ use crate::application::usecases::scale::remove::RemoveScaleUseCase;
 use crate::application::usecases::scale::set_auto_reversal::SetScaleAutoReversalUseCase;
 use crate::application::usecases::scale::update::UpdateScaleUseCase;
 use crate::application::usecases::scale_program::get::GetScaleProgramUseCase;
+use crate::application::usecases::ticket::decide_scale_change::{
+    DecideScaleChangeUseCase, ScaleChangeDecision,
+};
 use crate::application::usecases::ticket::get::GetTicketUseCase;
 use crate::application::usecases::ticket::keep_scale_removal::KeepScaleRemovalUseCase;
 use crate::application::usecases::ticket::list::ListTicketsUseCase;
 use crate::application::usecases::ticket::purge::PurgeTicketUseCase;
+use crate::application::usecases::ticket::redo::RejectScaleRedoUseCase;
 use crate::application::usecases::ticket::register::RegisterTicketUseCase;
 use crate::application::usecases::ticket::remove::RemoveTicketUseCase;
 use crate::application::usecases::ticket::report_presence::ReportScalePresenceUseCase;
@@ -82,6 +86,9 @@ struct UseCases {
     report_presence: ReportScalePresenceUseCase,
     keep_scale_removal: KeepScaleRemovalUseCase,
     revert_scale_removal: RevertScaleRemovalUseCase,
+    apply_scale_change: DecideScaleChangeUseCase,
+    decline_scale_change: DecideScaleChangeUseCase,
+    reject_scale_redo: RejectScaleRedoUseCase,
     set_scale_removal_reason: SetScaleRemovalReasonUseCase,
     scale_review_summary: ScaleReviewSummaryUseCase,
     list_participant_aliases: ListParticipantAliasesUseCase,
@@ -151,6 +158,17 @@ pub fn router(
         report_presence: ReportScalePresenceUseCase::new(tickets.clone(), sources.clone()),
         keep_scale_removal: KeepScaleRemovalUseCase::new(tickets.clone(), sources.clone()),
         revert_scale_removal: RevertScaleRemovalUseCase::new(tickets.clone(), sources.clone()),
+        apply_scale_change: DecideScaleChangeUseCase::new(
+            tickets.clone(),
+            sources.clone(),
+            ScaleChangeDecision::Apply,
+        ),
+        decline_scale_change: DecideScaleChangeUseCase::new(
+            tickets.clone(),
+            sources.clone(),
+            ScaleChangeDecision::Decline,
+        ),
+        reject_scale_redo: RejectScaleRedoUseCase::new(tickets.clone(), sources.clone()),
         set_scale_removal_reason: SetScaleRemovalReasonUseCase::new(tickets.clone(), sources),
         scale_review_summary: ScaleReviewSummaryUseCase::new(tickets),
         list_participant_aliases: ListParticipantAliasesUseCase::new(
@@ -223,6 +241,15 @@ pub fn router(
             put(ticket::set_scale_removal_reason),
         )
         .route(
+            "/tickets/{id}/scale-change/apply",
+            post(ticket::apply_scale_change),
+        )
+        .route(
+            "/tickets/{id}/scale-change/decline",
+            post(ticket::decline_scale_change),
+        )
+        .route("/scale-redos/{id}/reject", post(ticket::reject_scale_redo))
+        .route(
             "/scales/{scale_id}/tickets/{external_id}/presence",
             put(ticket::report_presence),
         )
@@ -268,6 +295,9 @@ pub fn router(
         ticket::set_scale_removal_reason,
         ticket::keep_scale_removal,
         ticket::revert_scale_removal,
+        ticket::apply_scale_change,
+        ticket::decline_scale_change,
+        ticket::reject_scale_redo,
         ticket::scale_review_summary,
         participant_alias::list,
         participant_alias::get,
@@ -305,6 +335,15 @@ pub fn router(
         ticket::TicketParticipantData,
         ticket::TicketDiscountData,
         ticket::TicketCorrectionData,
+        ticket::CorrectionSourceData,
+        ticket::FieldChangeData,
+        ticket::ScaleChangeStatusData,
+        ticket::ScaleChangeData,
+        ticket::RedoStatusData,
+        ticket::RedoMatchData,
+        ticket::RedoRoleData,
+        ticket::ScaleRedoData,
+        ticket::ScaleRedoCandidateData,
         ticket::ScaleRemovalStatusData,
         ticket::ScaleReviewReasonData,
         ticket::RemovalOriginData,
@@ -317,6 +356,7 @@ pub fn router(
         ticket::DeletionReasonData,
         ticket::ScaleRemovalData,
         ticket::TicketLinkKindData,
+        ticket::TitleRoleData,
         ticket::TicketLinkDetailData,
         ticket::TicketLinkData,
         ticket::PresenceBody,
@@ -1692,7 +1732,7 @@ mod tests {
                 assert!(operation["responses"]["500"].is_object(), "{method} {path}");
             }
         }
-        assert_eq!(ids.len(), 30);
+        assert_eq!(ids.len(), 33);
     }
 
     #[test]
@@ -2963,6 +3003,81 @@ mod tests {
         assert_eq!(stranger, missing);
         assert_eq!(stranger, removed);
         assert_eq!(stranger.1["error"]["code"], "not_found");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn link_amounts_are_shown_only_to_the_owner_and_title_readers(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let id = send_ticket(&api, &scale, "9001").await;
+        put_presence(
+            &api,
+            &scale,
+            "9001",
+            json!({ "present": false, "observed_at": observed(5) }),
+        )
+        .await;
+        sqlx::query(
+            "UPDATE weighing.ticket_scale_removals SET links = $2::jsonb
+             WHERE ticket_id = $1::uuid",
+        )
+        .bind(&id)
+        .bind(json!([{
+            "kind": "title",
+            "reference": "T-9",
+            "record_id": Uuid::now_v7(),
+            "detail": {
+                "title_id": Uuid::now_v7(),
+                "title_role": "other",
+                "title_amount_cents": 150000,
+                "title_settled_cents": 50000
+            }
+        }]))
+        .execute(&pool)
+        .await
+        .unwrap();
+        let uri = format!("/tickets/{id}");
+        let link = |body: &Value| body["data"]["scale_removal"]["links"][0].clone();
+
+        let (_, owner) = api.owner(Method::GET, &uri, None).await;
+        let (_, reader) = api
+            .call(
+                As::Member(&["ticket:read", "title:read"]),
+                Method::GET,
+                &uri,
+                None,
+            )
+            .await;
+        let (_, member) = api
+            .call(As::Member(&["ticket:read"]), Method::GET, &uri, None)
+            .await;
+        let (_, key) = api
+            .call(
+                As::Key(&["ticket:read", "title:read"]),
+                Method::GET,
+                &uri,
+                None,
+            )
+            .await;
+        let (_, listed) = api
+            .call(As::Member(&["ticket:read"]), Method::GET, "/tickets", None)
+            .await;
+
+        for body in [&owner, &reader] {
+            assert_eq!(link(body)["detail"]["title_amount_cents"], 150000);
+            assert_eq!(link(body)["detail"]["title_settled_cents"], 50000);
+        }
+        for shown in [
+            link(&member),
+            link(&key),
+            listed["data"][0]["scale_removal"]["links"][0].clone(),
+        ] {
+            assert_eq!(shown["kind"], "title");
+            assert_eq!(shown["reference"], "T-9");
+            assert_eq!(shown["detail"]["title_role"], "other");
+            assert!(shown["detail"]["title_amount_cents"].is_null());
+            assert!(shown["detail"]["title_settled_cents"].is_null());
+        }
     }
 
     #[sqlx::test(migrations = false)]
