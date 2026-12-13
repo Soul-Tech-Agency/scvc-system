@@ -10452,7 +10452,8 @@ mod tests {
     }
 
     /// Security F-5 (user, 2026-12-12): the assistant gets each account's opening and closing
-    /// balance of the listed period, payroll included; a screen doesn't.
+    /// balance of the listed period, payroll included; a screen doesn't. Security L-1 (user,
+    /// 2026-12-13): only for whole calendar months already over.
     #[sqlx::test]
     async fn the_assistant_s_transaction_list_carries_the_period_balances_and_a_screen_s_does_not(
         pool: PgPool,
@@ -10464,16 +10465,21 @@ mod tests {
             access,
         } = connect_assistant_with(pool, "read").await;
         payroll_expense_in_march(&api, &session, &company).await;
-        let path = "/transactions?from=2026-03-06&to=2026-03-31";
+        let path = "/transactions?from=2026-03-01&to=2026-03-31";
 
         let (status, answer) = mcp_get(&api.router, path, &access, Some(MCP_SECRET)).await;
         assert_eq!(status, StatusCode::OK, "{answer}");
-        assert_eq!(answer["data"], json!([]), "{answer}");
         let balances = answer["period_balances"].as_array().unwrap();
         assert_eq!(balances.len(), 1, "{answer}");
         assert_eq!(balances[0]["account_name"], "Caixa");
-        assert_eq!(balances[0]["opening"], -5_000);
+        assert_eq!(balances[0]["opening"], 0);
         assert_eq!(balances[0]["closing"], -5_000);
+
+        let partial = "/transactions?from=2026-03-06&to=2026-03-31";
+        let (status, answer) = mcp_get(&api.router, partial, &access, Some(MCP_SECRET)).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert_eq!(answer["data"], json!([]), "{answer}");
+        assert!(answer.get("period_balances").is_none(), "{answer}");
 
         let (status, _, screen) = api
             .call("GET", path, Some(&session), Some(&company), None)
