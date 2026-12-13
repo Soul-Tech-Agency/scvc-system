@@ -23,12 +23,13 @@ pub use application::ports::ticket_directory::{TicketDirectory, TicketInfo};
 pub use application::usecases::import::{
     IMPORT_PERMISSION, PERMISSION as INVOICE_CREATE_PERMISSION,
 };
-pub use enterprise::value_objects::invoice::OperationKind;
+pub use enterprise::value_objects::invoice::{IssueStatus, OperationKind};
 pub use enterprise::value_objects::nfe_environment::NfeEnvironment;
 pub use infra::assistant::{assistant_write_environment, sends_to_sefaz};
 pub use infra::database::export::export_company_page;
 pub use infra::database::public_queries::{
-    DuplicataRef, FiscalNoteRef, NoteForTitle, find_fiscal_notes_by_access_key, find_note_for_title,
+    ActiveIssuedInvoice, DuplicataRef, FiscalNoteRef, NoteForTitle,
+    active_issued_invoices_for_sales, find_fiscal_notes_by_access_key, find_note_for_title,
 };
 pub use infra::events::subscribers;
 pub use infra::gateways::icp_brasil_signature::{

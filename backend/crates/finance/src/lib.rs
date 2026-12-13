@@ -37,6 +37,10 @@ pub use application::queries::sale::{
 };
 pub use application::queries::scheduled_salary::{SalaryPayment, ScheduledSalaryPayment};
 pub use application::queries::settings::SettingsSummary;
+pub use application::queries::ticket_link::{
+    TicketCommercialLink, TicketCommercialLinkKind, TicketLinkContractKind, TicketLinkFixation,
+    TicketLinkTitle, TicketLinkTitleRole,
+};
 pub use application::usecases::document::purge::PurgeReport as DocumentsPurgeReport;
 pub use enterprise::value_objects::ticket_direction::TicketDirection;
 pub use infra::database::export::{export_company, export_company_page};
@@ -57,6 +61,7 @@ pub use infra::database::queries::{
     find_salary_payments_since, find_sales, find_scheduled_salary_payment_states, find_settings,
     find_title_partner_id,
 };
+pub use infra::database::ticket_links::ticket_commercial_links;
 pub use infra::events::{fiscal_note_subscriber, subscribers, withholding_competence_subscriber};
 pub use infra::http::title_from_fiscal_note::{FiscalNoteTitlesApiDoc, fiscal_note_titles_router};
 pub use infra::http::{
