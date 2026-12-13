@@ -240,6 +240,11 @@ describe("historyEntries", () => {
         }),
       ],
     });
+    const byWhom = (rejected_by: { user_id: string; name: string | null } | null) =>
+      historyEntries(aB3Ticket({ scale_redos: [aScaleRedo({ status: "rejected", rejected_at: "2026-12-03T15:00:00Z", rejected_by })] }))[0]
+        ?.header;
+    expect(byWhom(null)).toBe("Ligação com o ticket 48214 desfeita pelo sistema.");
+    expect(byWhom({ user_id: "u3", name: null })).toBe("Ligação com o ticket 48214 desfeita por um ex-membro.");
     expect(historyEntries(ticket).map((entry) => entry.header)).toEqual([
       "Ligação com o ticket 48214 desfeita por Luan Dias.",
       "Estoque estornado na revisão por Ana Souza em 03/12/2026 11:00.",

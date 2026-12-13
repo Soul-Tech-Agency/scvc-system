@@ -355,7 +355,9 @@ function redoEntries(redo: ScaleRedo): HistoryEntry[] {
       key: `redo-rejected-${redo.id}`,
       at: redo.rejected_at ?? redo.paired_at,
       icon: "replace",
-      header: `Ligação com o ticket ${redo.other_scale_code} desfeita por ${personName(redo.rejected_by)}.`,
+      header: redo.rejected_by
+        ? `Ligação com o ticket ${redo.other_scale_code} desfeita por ${personName(redo.rejected_by)}.`
+        : `Ligação com o ticket ${redo.other_scale_code} desfeita pelo sistema.`,
     });
   }
   return entries;
