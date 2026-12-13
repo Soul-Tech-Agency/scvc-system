@@ -26,7 +26,7 @@ use super::withholding_tax_repository::lock_tax;
 use super::{INBOX, conflict, corrupt, write_error};
 use crate::application::repositories::traits::unit_of_work::{
     Changes, MonthlyWithholdingChange, RecalculatedTax, SALARY_MONTH_CHANGED, SalaryMonthGuard,
-    SettingsChange, Stored, UnitOfWork,
+    SettingsChange, Stored, UnitOfWork, UnsettledTitles,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
     settled_event, settled_payables,
@@ -595,6 +595,39 @@ async fn check_titles_cover_settlements(
     .fetch_one(&mut *conn)
     .await?;
     if short {
+        return Err(conflict("titles"));
+    }
+    Ok(())
+}
+
+async fn check_unsettled_titles(
+    conn: &mut PgConnection,
+    guard: &UnsettledTitles,
+) -> Result<(), RepositoryError> {
+    if guard.title_ids.is_empty() {
+        return Ok(());
+    }
+    let mut ids = guard.title_ids.clone();
+    ids.sort();
+    ids.dedup();
+    sqlx::query(
+        "SELECT id FROM finance.titles WHERE company_id = $1 AND id = ANY($2)
+         ORDER BY id FOR UPDATE",
+    )
+    .bind(guard.company_id)
+    .bind(&ids)
+    .execute(&mut *conn)
+    .await?;
+    let settled: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+           SELECT 1 FROM finance.settlements
+           WHERE company_id = $1 AND title_id = ANY($2) AND deleted_at IS NULL)",
+    )
+    .bind(guard.company_id)
+    .bind(&ids)
+    .fetch_one(&mut *conn)
+    .await?;
+    if settled {
         return Err(conflict("titles"));
     }
     Ok(())
@@ -2436,6 +2469,9 @@ impl PgUnitOfWork {
         }
         for change in &changes.sales {
             write_sale(&mut tx, change).await?;
+        }
+        if let Some(guard) = &changes.unsettled_titles {
+            check_unsettled_titles(&mut tx, guard).await?;
         }
         for change in &changes.withdrawals {
             write_withdrawal(&mut tx, change).await?;

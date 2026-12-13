@@ -136,6 +136,15 @@ pub struct RecalculatedTax {
     pub title_ids: Vec<Uuid>,
 }
 
+/// Receivables a write read without a settlement and must still find without one: the unit of
+/// work locks them `FOR UPDATE` in id order right after the sales (targets, sale, titles) and
+/// refuses the commit as a conflict when any has a live settlement (a payment or an offset).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnsettledTitles {
+    pub company_id: Uuid,
+    pub title_ids: Vec<Uuid>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsChange {
     pub before: Settings,
@@ -181,6 +190,7 @@ pub struct Changes {
     pub deleted_links: Vec<ContractLink>,
     pub purchases: Vec<Stored<Purchase>>,
     pub sales: Vec<Stored<Sale>>,
+    pub unsettled_titles: Option<UnsettledTitles>,
     pub withdrawals: Vec<Stored<Withdrawal>>,
     pub input_purchases: Vec<Stored<InputPurchase>>,
     pub employee_payments: Vec<Stored<EmployeePayment>>,

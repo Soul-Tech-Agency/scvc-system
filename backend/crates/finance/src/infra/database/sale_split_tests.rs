@@ -543,6 +543,52 @@ async fn a_fixation_receivable_settled_after_it_was_read_never_shrinks_below_it(
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_patch_ending_a_split_refuses_a_payment_on_a_fed_fixation_receivable_it_read_unpaid(
+    pool: PgPool,
+) {
+    let pg = Pg::new(&pool).await;
+    let to_be_fixed = pg.contract(Pricing::ToBeFixed).await;
+    let fixation = pg.fixation(&to_be_fixed, 100, 60_000).await;
+    let sale = pg.sale(sacks(120)).await;
+    let saved = pg.split(&sale, &[(&to_be_fixed, sacks(60))]).await;
+    let other = pg.sale(sacks(120)).await;
+    pg.split(&other, &[(&to_be_fixed, sacks(40))]).await;
+    let receivable = pg
+        .receivable(TitleOrigin::Fixation(fixation.id()))
+        .await
+        .unwrap();
+    assert_eq!(receivable.amount(), 6_000_000);
+    pg.settle_behind_its_back(&receivable, 1_000).await;
+
+    let result = UpdateSaleUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
+        .handle(
+            &pg.owner,
+            UpdateSaleRequest {
+                id: saved.id(),
+                buyer_id: None,
+                price_per_sack: Some(6_500),
+                contract_id: None,
+                version: Some(saved.version()),
+                confirm_end_allocations: Some(true),
+            },
+        )
+        .await;
+
+    assert!(matches!(
+        result,
+        Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+    ));
+    assert_eq!(pg.find_sale(sale.id()).await, saved);
+    assert_eq!(
+        pg.receivable(TitleOrigin::Fixation(fixation.id()))
+            .await
+            .unwrap()
+            .amount(),
+        6_000_000
+    );
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_legacy_sale_receivable_and_the_remainders_new_one_are_swapped_in_one_commit(
     pool: PgPool,
 ) {

@@ -600,6 +600,15 @@ fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
     check_service(state, changes)?;
     check_versions!(state.purchases, &changes.purchases, "purchases");
     check_versions!(state.sales, &changes.sales, "sales");
+    if let Some(guard) = &changes.unsettled_titles
+        && state.settlements.iter().any(|settlement| {
+            settlement.company_id() == guard.company_id
+                && guard.title_ids.contains(&settlement.title_id())
+                && settlement.deleted_at().is_none()
+        })
+    {
+        return Err(conflict("titles"));
+    }
     check_versions!(state.withdrawals, &changes.withdrawals, "withdrawals");
     check_versions!(
         state.input_purchases,
@@ -996,6 +1005,7 @@ impl UnitOfWork for FakeFinance {
             deleted_links,
             purchases,
             sales,
+            unsettled_titles: _,
             withdrawals,
             input_purchases,
             employee_payments,

@@ -5709,7 +5709,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The brokers' commissions, latest `earned_on` first, then `created_at` and `id`; `from` and `to` are dates on `earned_on`; `status` is `pending` (a percentage waiting for its delivery's price), `earned`, `canceled`, or `reverted` (its delivery was undone after the broker's payable was paid, kept for the user to settle by hand). Each one carries its contract, its broker, its delivery (`origin` and `origin_id`: `purchase` or `sale` with its id, `sale_allocation` with the id of the sale's allocation to the contract, `null` for the `fixed` amount; `origin_sale_id` the sale of a `sale_allocation` commission, `null` otherwise), and its brokerage's `due_on` and payable (`title_id`, `title_status`), all three `null` while the brokerage has no date (\"a pagar, sem data\"). `meta.totals` sums the whole filtered set: `earned` (earned and reverted commissions), `without_due_date` (those of brokerages without a date), `open` and `settled` (those of brokerages with a date, the payable's payments counted against the oldest commissions first)",
+            "description": "The brokers' commissions, latest `earned_on` first, then `created_at` and `id`; `from` and `to` are dates on `earned_on`; `status` is `pending` (a percentage waiting for its delivery's price), `earned`, `canceled`, or `reverted` (its delivery was undone after the broker's payable was paid, kept for the user to settle by hand). Each one carries its contract, its broker, its delivery (`origin` and `origin_id`, `null` for the `fixed` amount), and its brokerage's `due_on` and payable (`title_id`, `title_status`), all three `null` while the brokerage has no date (\"a pagar, sem data\"). `meta.totals` sums the whole filtered set: `earned` (earned and reverted commissions), `without_due_date` (those of brokerages without a date), `open` and `settled` (those of brokerages with a date, the payable's payments counted against the oldest commissions first)",
             "content": {
               "application/json": {
                 "schema": {
@@ -8171,20 +8171,11 @@
               "type": "string"
             },
             "example": "false"
-          },
-          {
-            "name": "complete",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            },
-            "example": "false"
           }
         ],
         "responses": {
           "200": {
-            "description": "The company's contracts not removed, latest first (`created_at`, then `id`); `status` is `open` or `closed`; `number` finds the contract with that whole number, compared trimmed and without case; `broker_id` keeps the contracts whose current brokerage has that broker; `partner_id` finds a contract by its principal or by any additional buyer; `complete` (`true` or `false`) keeps the contracts whose `delivered` reaches their `quantity` (\"Contrato completo\") or not, before the page is cut. Each one comes with its figures (`complete` when `delivered` reaches `quantity`, `over_delivered` when it passes it, both derived, never stored), its brokerage, and its `additional_buyers_count`, without `buyers` (see `finance_contract_get`)",
+            "description": "The company's contracts not removed, latest first (`created_at`, then `id`); `status` is `open` or `closed`; `number` finds the contract with that whole number, compared trimmed and without case; `broker_id` keeps the contracts whose current brokerage has that broker; `partner_id` finds a contract by its principal or by any additional buyer. Each one comes with its figures, its brokerage, and its `additional_buyers_count`, without `buyers` (see `finance_contract_get`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -8224,7 +8215,7 @@
             }
           },
           "422": {
-            "description": "Invalid page, kind, modality, status, `signed`, or `complete` (`invalid`, with `field`)",
+            "description": "Invalid page, kind, modality, or status (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -17462,15 +17453,6 @@
               "type": "string"
             },
             "example": "false"
-          },
-          {
-            "name": "complete",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            },
-            "example": "false"
           }
         ],
         "responses": {
@@ -17525,7 +17507,7 @@
             }
           },
           "422": {
-            "description": "Invalid kind, modality, status, signed or complete (`invalid`, with `field`)",
+            "description": "Invalid kind, modality, status or signed (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -17858,7 +17840,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The company's finance settings, or the defaults while nothing was set (a markup of R$ 10,00, no drying and cleaning fee, no sócios, no payment terms, no shortfall charge term, and `shareholder_withdrawals_fee_free` off); the sócios ordered by name, `partner_name` `null` when `party` no longer finds him; `partner_name` comes only for the owner or a caller with `partner:read` or `receiving_capacity:read`, otherwise every sócio has `partner_name` `null` and they are ordered by id",
+            "description": "The company's finance settings, or the defaults while nothing was set (a markup of R$ 10,00, no drying and cleaning fee, no sócios, no payment terms, and no shortfall charge term); the sócios ordered by name, `partner_name` `null` when `party` no longer finds him; `partner_name` comes only for the owner or a caller with `partner:read` or `receiving_capacity:read`, otherwise every sócio has `partner_name` `null` and they are ordered by id",
             "content": {
               "application/json": {
                 "schema": {
@@ -17931,7 +17913,7 @@
           }
         ],
         "requestBody": {
-          "description": "Only the values that change; setting the drying and cleaning fee values the withdrawals waiting for one and creates their receivables; `shareholder_ids` is sent whole (`[]` empties it); `null` clears a payment term or the shortfall charge term (`shortfall_charge_term_business_days`, \"Prazo da cobrança de isenção\", business days added to the approval date to propose a waiver shortfall charge's due date; it moves no approved charge); `shareholder_withdrawals_fee_free` (\"Retiradas de sócios sem taxa\") turns on or off the sócio exemption for the withdrawals created afterwards, `null` or absent leaves it unchanged, and it changes no existing withdrawal",
+          "description": "Only the values that change; setting the drying and cleaning fee values the withdrawals waiting for one and creates their receivables; `shareholder_ids` is sent whole (`[]` empties it); `null` clears a payment term or the shortfall charge term (`shortfall_charge_term_business_days`, \"Prazo da cobrança de isenção\", business days added to the approval date to propose a waiver shortfall charge's due date; it moves no approved charge)",
           "content": {
             "application/json": {
               "schema": {
@@ -17953,7 +17935,7 @@
             }
           },
           "400": {
-            "description": "Malformed request, an unknown field, or a `shareholder_withdrawals_fee_free` that isn't a boolean (`bad_request`), or no active company (`company_required`)",
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -44828,30 +44810,11 @@
               "type": "string",
               "format": "uuid"
             }
-          },
-          {
-            "name": "unallocated",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean"
-            },
-            "example": true
-          },
-          {
-            "name": "movement_kind",
-            "in": "query",
-            "description": "`exit` (a sale from the company's stock) or `transfer` (a sale to a producer,\n\"Vendas a produtores\")",
-            "required": false,
-            "schema": {
-              "type": "string"
-            },
-            "example": "transfer"
           }
         ],
         "responses": {
           "200": {
-            "description": "The company's sales (they follow the stock's exits from the company's own stock and its sale transfers), latest first (`sold_on`, `created_at`, then `id`); `from` and `to` are dates on `sold_on`; `contract_id` keeps the sales with an active allocation to that contract; `unallocated=true` keeps the sales not canceled, other than sales to producers, with a quantity no contract takes (`unallocated_quantity` above 0, \"Com saldo não alocado\"), `unallocated=false` the others, before the page is cut; `movement_kind` is `exit` (sales from the company's stock) or `transfer` (sales to producers, \"Vendas a produtores\"), also before the page. Each one carries its `allocations` and `unallocated_quantity`, as in `finance_sale_get`",
+            "description": "The company's sales (they follow the stock's exits from the company's own stock and its sale transfers), latest first (`sold_on`, `created_at`, then `id`); `from` and `to` are dates on `sold_on`",
             "content": {
               "application/json": {
                 "schema": {
@@ -44891,7 +44854,7 @@
             }
           },
           "422": {
-            "description": "Invalid page, status, period, `unallocated`, or `movement_kind` (`invalid`, with `field`)",
+            "description": "Invalid page, status, or period (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -44947,7 +44910,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The sale, with its priced items and its receivable, and its broker's `commission` (`id`, `value`, `status`), `null` without one and for a caller without `commission:read`. `allocations` lists its active shares by contract, in `position` order (contract number, buyer, pricing, `contract_price_per_sack` (the `fixed` price, `null` a fixar), `contract_status` (`open` or `closed`), `over_contract` (the contract's `delivered` passes its quantity, \"Acima do contrato\"), quantity, `position`, value, unpriced quantity, its own receivable (`sale_allocation` origin) as `title_id`, `title_status`, `title_next_due_on`, `title_overdue` and the other `title_*` fields, all `null` for a part a fixar, whose money is in the fixations' receivables, and its commission, `null` without `commission:read`), and `unallocated_quantity` what no contract takes; the flat `contract_*` fields are filled only when one allocation takes the whole quantity, and the flat `title_*` and `commission` then show that allocation's, otherwise the sale's own (the remainder's)",
+            "description": "The sale, with its priced items and its receivable, and its broker's `commission` (`id`, `value`, `status`), `null` without one and for a caller without `commission:read`",
             "content": {
               "application/json": {
                 "schema": {
@@ -45040,7 +45003,7 @@
           }
         ],
         "requestBody": {
-          "description": "Prices a pending sale: the buyer, and either the buyer's typed price or a sale contract of the buyer for the product and the sale's harvest. `contract_id` is one allocation of the whole quantity (it replaces any split, as `finance_sale_allocations_set` with one line of the sale's quantity; a contract taken past its quantity is refused with `allocation_over_contract`, and saving it so needs the confirmation of `finance_sale_allocations_set`); `price_per_sack` prices the whole sale with no allocation. When the sale has allocations, a `price_per_sack`, or a `contract_id` other than that of an allocation of the whole quantity, ends them all: it is refused while a part's own receivable, or a fixation receivable a part a fixar feeds, has a settlement or an offset (`sale_split_locked`), and otherwise needs `confirm_end_allocations: true` with the sale's `version` (the list of what it undoes is the sale's `allocations`). `version`, when sent, must be the sale's current one. A new buyer is re-checked against every allocated contract, and the allocations' own receivables are redone for him. With a buyer and every item priced, the sale is priced and its receivables are generated (for a contract a fixar, its items' values join their fixations' receivables)",
+          "description": "Prices a pending sale: the buyer, and either the buyer's typed price or a sale contract of the buyer for the product and the sale's harvest. With a buyer and every item priced, the sale is priced and its receivable is generated (for a contract a fixar, its items' values join their fixations' receivables)",
           "content": {
             "application/json": {
               "schema": {
@@ -45102,7 +45065,7 @@
             }
           },
           "409": {
-            "description": "`version` is not the sale's current one, or it or a contract changed at the same time (`conflict`)",
+            "description": "It, or the contract, changed at the same time (`conflict`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -45112,230 +45075,7 @@
             }
           },
           "422": {
-            "description": "Not pending (`sale_not_pending`); an edit that ends the sale's allocations while a part's receivable or a fixation receivable it feeds has a settlement or an offset (`sale_split_locked` on `price_per_sack` or `contract_id`, with `contract_id` and `title_id`), or without `confirm_end_allocations: true` (`sale_split_confirmation_required` on `confirm_end_allocations`), or confirmed without `version` (`invalid` on `version`); a contract taken past its quantity (`allocation_over_contract`, with `over_contract`), a contract the sale's buyer is not a buyer of (the principal or an additional buyer), or of another product or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), a fixation receivable already settled, or an ended allocation's receivable with a settlement or its broker's payable paid (`title_has_settlements`, with `title_id` and `contract_id`), or invalid data (`invalid`, with `field`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unexpected error (`internal`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "$ref": "#/components/responses/Timeout"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          },
-          {
-            "integration_key": []
-          }
-        ]
-      }
-    },
-    "/sales/{id}/allocation-suggestion": {
-      "get": {
-        "tags": [
-          "finance"
-        ],
-        "operationId": "finance_sale_allocation_suggestion",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/XCompanyId"
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The sale's id",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "A read, nothing saved. `candidates`: the open sale contracts of the sale's product and harvest of which the sale's buyer is a buyer (the principal or an additional one), oldest first (`delivery_from`, then registration); each with `delivered` and `remaining` (`quantity` − `delivered`, at least 0) leaving this sale's own allocations out, `complete` (`delivered` reaches `quantity`, \"Contrato completo\") and `over_delivered` on the same `delivered`, its pricing and payment terms, `has_brokerage` (a current broker) and `has_barter`. `lines`: the sale's quantity filled in that order, each contract up to its `remaining`, a complete one never; what is left is not in `lines`. No candidates for a sale without buyer or harvest, or a sale to a producer",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AllocationSuggestionBody"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not logged in (`unauthenticated`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Missing `sale:read` or `contract:read` (`forbidden`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No such sale in the company (`not_found`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unexpected error (`internal`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "$ref": "#/components/responses/Timeout"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          },
-          {
-            "integration_key": []
-          }
-        ]
-      }
-    },
-    "/sales/{id}/allocations": {
-      "put": {
-        "tags": [
-          "finance"
-        ],
-        "operationId": "finance_sale_allocations_set",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/XCompanyId"
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The sale's id",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "description": "Replaces the sale's whole list of allocations, under its `version`: each line a sale contract and a quantity in grams above 0, at most 20 lines, each contract on one line only; `[]` removes every allocation. A line unchanged (same contract and quantity) keeps its allocation, receivable and commission; a changed or removed one is ended and its receivable and commission undone, a new one is priced by its contract (a `fixed` contract's price, or that contract's fixations, oldest first) and gets its own receivable (a `fixed` contract, due by its terms) and its broker's commission. `remainder_price_per_sack` prices what no contract takes (\"venda avulsa\", one receivable due on `sold_on`); without it that remainder stays unpriced, with no receivable. `confirm_over_contract: true` saves lines that take a contract past its quantity",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetSaleAllocationsBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "The sale with its new `allocations`, `unallocated_quantity` and `version`, as in `finance_sale_get`; a list equal to the saved one changes nothing",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SaleBody"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not logged in (`unauthenticated`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Missing `sale:update` (`forbidden`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No such sale, or a contract not found in the company or removed (`not_found`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The sale's `version` is not the current one, or it, a contract, or a receivable it would undo changed at the same time (`conflict`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "More than 20 lines (`invalid` on `allocations`); a quantity of 0 or less (`invalid` on `allocations[i].quantity`); a contract the sale's buyer is not a buyer of, of another product or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`; a line kept unchanged is not re-checked for it), on `allocations[i].contract_id`; a contract repeated on a later line (`invalid` on that line's `allocations[i].contract_id`, with `contract_id`); lines above the sale's quantity (`allocation_exceeds_sale`); a sale to a producer, which is never allocated (`invalid` on `allocations`); a remainder price with nothing left without contract, or of 0 or less (`invalid` on `remainder_price_per_sack`); lines that take contracts past their quantity without `confirm_over_contract: true` (`allocation_over_contract`, with `over_contract`: `[{ contract_id, number, excess }]`, `excess` in grams, and `field` on the first such line's `allocations[i].quantity`); a receivable that would be undone and has a settlement or an offset, a fixation receivable that would fall below what was settled on it, or a broker's payable already settled (`title_has_settlements`, with `title_id`, the allocation's `contract_id`, and `field` on its line's `allocations[i].quantity`, or `allocations` when the line was removed, or `remainder_price_per_sack` for the remainder's receivable); a sale that is not pending (`sale_not_pending`: until the locks after a note exist, only a pending sale is split)",
+            "description": "Not pending (`sale_not_pending`), a contract the sale's buyer is not a buyer of (the principal or an additional buyer), or of another product or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), a fixation receivable already settled (`title_has_settlements`), or invalid data (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -55245,7 +54985,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The company's titles not removed, by the next open due date (settled ones last), then latest first. `status`: `open` (anything left to settle, partial and overdue included), `overdue` (an open installment past its due date), or `settled`; `from` and `to` keep the titles with an installment due in the period; `origin` is `manual`, `purchase`, `sale`, `fixation`, `withdrawal`, `freight`, `input_purchase`, `brokerage`, `monthly_withholding`, or another origin a title answers; `origin=sale` also keeps the receivables of a sale's allocations (`sale_allocation`), one \"Venda\" filter. `origin_id` matches the title's own `origin_id` exactly: a sale's id finds its `sale` receivable (the priced remainder) but not the receivables of its allocations, whose `origin_id` is the allocation's id (filter those by `origin=sale_allocation`, or read them on the sale's `allocations`). Each title carries `origin_sale_id`, the sale of a `sale_allocation` title (`null` for every other origin). `meta.totals` sums what is left to settle in the whole filtered set, and the overdue part of it",
+            "description": "The company's titles not removed, by the next open due date (settled ones last), then latest first. `status`: `open` (anything left to settle, partial and overdue included), `overdue` (an open installment past its due date), or `settled`; `from` and `to` keep the titles with an installment due in the period; `origin` is `manual`, `purchase`, `sale`, `fixation`, `withdrawal`, `freight`, `input_purchase`, `brokerage`, or `monthly_withholding`. `meta.totals` sums what is left to settle in the whole filtered set, and the overdue part of it",
             "content": {
               "application/json": {
                 "schema": {
@@ -57306,24 +57046,6 @@
               "type": "string",
               "format": "uuid"
             }
-          },
-          {
-            "name": "fee_exemption",
-            "in": "query",
-            "description": "Only the withdrawals created fee-free as a sócio's; any other value answers 400",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/FeeExemptionData"
-            }
-          },
-          {
-            "name": "shareholder_with_fee",
-            "in": "query",
-            "description": "\"Sócios com taxa\": with `true`, only the withdrawals neither canceled nor reverted whose\nproducer is a sócio in Settings now and whose fee value is above 0; `false` or absent = no\nfilter; a value other than `true` or `false` answers 400",
-            "required": false,
-            "schema": {
-              "type": "boolean"
-            }
           }
         ],
         "responses": {
@@ -57338,7 +57060,7 @@
             }
           },
           "400": {
-            "description": "Malformed query, including a `fee_exemption` other than `shareholder` or a `shareholder_with_fee` other than `true`/`false` (`bad_request`), or no active company (`company_required`)",
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -58897,25 +58619,6 @@
           "disregard"
         ]
       },
-      "AllocationLineBody": {
-        "type": "object",
-        "required": [
-          "contract_id",
-          "quantity"
-        ],
-        "properties": {
-          "contract_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "quantity": {
-            "type": "integer",
-            "format": "int64",
-            "example": 19819800
-          }
-        },
-        "additionalProperties": false
-      },
       "AllocationListBody": {
         "type": "object",
         "required": [
@@ -59018,38 +58721,6 @@
           "valid_from": {
             "type": "string",
             "format": "date"
-          }
-        }
-      },
-      "AllocationSuggestionBody": {
-        "type": "object",
-        "required": [
-          "data"
-        ],
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/AllocationSuggestionData"
-          }
-        }
-      },
-      "AllocationSuggestionData": {
-        "type": "object",
-        "required": [
-          "candidates",
-          "lines"
-        ],
-        "properties": {
-          "candidates": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SuggestionCandidateData"
-            }
-          },
-          "lines": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SuggestionLineData"
-            }
           }
         }
       },
@@ -62114,7 +61785,6 @@
           "broker_name",
           "origin",
           "origin_id",
-          "origin_sale_id",
           "earned_on",
           "rate",
           "value",
@@ -62192,13 +61862,6 @@
             "example": "sale"
           },
           "origin_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "origin_sale_id": {
             "type": [
               "string",
               "null"
@@ -63499,8 +63162,6 @@
           "status",
           "closed_at",
           "delivered",
-          "complete",
-          "over_delivered",
           "fixed",
           "covered",
           "uncovered",
@@ -63586,9 +63247,6 @@
             ],
             "format": "int64",
             "example": 10
-          },
-          "complete": {
-            "type": "boolean"
           },
           "covered": {
             "type": "integer",
@@ -63692,9 +63350,6 @@
               "null"
             ],
             "example": "004/2026"
-          },
-          "over_delivered": {
-            "type": "boolean"
           },
           "partner_id": {
             "type": "string",
@@ -66286,14 +65941,6 @@
           "code": {
             "type": "string"
           },
-          "contract_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid",
-            "description": "ADR 0041 §6c: the part's contract of `sale_invoiced_value_change` and `title_has_settlements`; omitted otherwise."
-          },
           "field": {
             "type": [
               "string",
@@ -66318,54 +65965,11 @@
           "message": {
             "type": "string"
           },
-          "over_contract": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "$ref": "#/components/schemas/ErrorOverContract"
-            },
-            "description": "ADR 0041 §6c: the contracts taken past their quantity by `allocation_over_contract` and `purchase_over_contract`; omitted otherwise."
-          },
           "reason": {
             "type": [
               "string",
               "null"
             ]
-          },
-          "title_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid",
-            "description": "ADR 0041 §6c: the receivable that blocks `title_has_settlements`; omitted otherwise."
-          }
-        }
-      },
-      "ErrorOverContract": {
-        "type": "object",
-        "required": [
-          "contract_id",
-          "number",
-          "excess"
-        ],
-        "properties": {
-          "contract_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "excess": {
-            "type": "integer",
-            "format": "int64",
-            "description": "The quantity past the contract's, in grams (> 0).",
-            "example": 1500000,
-            "minimum": 1
-          },
-          "number": {
-            "type": "string",
-            "example": "015"
           }
         }
       },
@@ -66697,13 +66301,6 @@
             }
           }
         }
-      },
-      "FeeExemptionData": {
-        "type": "string",
-        "description": "Why a withdrawal was created without the fee: `shareholder`, a sócio's while Settings\n`shareholder_withdrawals_fee_free` was on (ADR 0039)",
-        "enum": [
-          "shareholder"
-        ]
       },
       "FieldBody": {
         "type": "object",
@@ -80879,111 +80476,6 @@
           }
         }
       },
-      "SaleAllocationData": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/TitleSummaryData"
-          },
-          {
-            "type": "object",
-            "required": [
-              "id",
-              "contract_id",
-              "contract_number",
-              "contract_partner_name",
-              "contract_pricing",
-              "contract_price_per_sack",
-              "contract_status",
-              "over_contract",
-              "quantity",
-              "position",
-              "value",
-              "unpriced_quantity",
-              "commission"
-            ],
-            "properties": {
-              "commission": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/DeliveryCommissionData"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "contract_id": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "contract_number": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "example": "007/2026"
-              },
-              "contract_partner_name": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "example": "Cerealista Boa Safra"
-              },
-              "contract_price_per_sack": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "format": "int64",
-                "example": 13000
-              },
-              "contract_pricing": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "example": "fixed"
-              },
-              "contract_status": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "example": "open"
-              },
-              "id": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "over_contract": {
-                "type": "boolean"
-              },
-              "position": {
-                "type": "integer",
-                "format": "int32",
-                "example": 1
-              },
-              "quantity": {
-                "type": "integer",
-                "format": "int64",
-                "example": 19819800
-              },
-              "unpriced_quantity": {
-                "type": "integer",
-                "format": "int64"
-              },
-              "value": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "format": "int64"
-              }
-            }
-          }
-        ]
-      },
       "SaleBody": {
         "type": "object",
         "required": [
@@ -81021,22 +80513,13 @@
               "sold_on",
               "status",
               "price_per_sack",
-              "allocations",
-              "unallocated_quantity",
               "items",
               "unpriced_quantity",
               "value",
               "commission",
-              "version",
               "created_at"
             ],
             "properties": {
-              "allocations": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/SaleAllocationData"
-                }
-              },
               "buyer_id": {
                 "type": [
                   "string",
@@ -81141,10 +80624,6 @@
                 ],
                 "example": "000123"
               },
-              "unallocated_quantity": {
-                "type": "integer",
-                "format": "int64"
-              },
               "unpriced_quantity": {
                 "type": "integer",
                 "format": "int64"
@@ -81155,11 +80634,6 @@
                   "null"
                 ],
                 "format": "int64"
-              },
-              "version": {
-                "type": "integer",
-                "format": "int64",
-                "example": 3
               }
             }
           }
@@ -82296,41 +81770,6 @@
           }
         }
       },
-      "SetSaleAllocationsBody": {
-        "type": "object",
-        "required": [
-          "version",
-          "allocations"
-        ],
-        "properties": {
-          "allocations": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AllocationLineBody"
-            }
-          },
-          "confirm_over_contract": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "remainder_price_per_sack": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "example": 6500
-          },
-          "version": {
-            "type": "integer",
-            "format": "int64",
-            "example": 3
-          }
-        },
-        "additionalProperties": false
-      },
       "SettingsBody": {
         "type": "object",
         "required": [
@@ -82350,8 +81789,7 @@
           "shareholders",
           "buyer_payment_business_days",
           "producer_payment_business_days",
-          "shortfall_charge_term_business_days",
-          "shareholder_withdrawals_fee_free"
+          "shortfall_charge_term_business_days"
         ],
         "properties": {
           "buyer_payment_business_days": {
@@ -82377,10 +81815,6 @@
             ],
             "format": "int32",
             "example": 3
-          },
-          "shareholder_withdrawals_fee_free": {
-            "type": "boolean",
-            "example": false
           },
           "shareholders": {
             "type": "array",
@@ -84005,136 +83439,6 @@
           "reverted"
         ]
       },
-      "SuggestionCandidateData": {
-        "type": "object",
-        "required": [
-          "contract_id",
-          "number",
-          "partner_name",
-          "delivery_from",
-          "quantity",
-          "delivered",
-          "remaining",
-          "complete",
-          "over_delivered",
-          "pricing",
-          "price_per_sack",
-          "premium",
-          "status",
-          "payment_modality",
-          "payment_term_days",
-          "payment_due_on",
-          "has_brokerage",
-          "has_barter"
-        ],
-        "properties": {
-          "complete": {
-            "type": "boolean"
-          },
-          "contract_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "delivered": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "delivery_from": {
-            "type": "string",
-            "format": "date"
-          },
-          "has_barter": {
-            "type": "boolean"
-          },
-          "has_brokerage": {
-            "type": "boolean"
-          },
-          "number": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "example": "008/2026"
-          },
-          "over_delivered": {
-            "type": "boolean"
-          },
-          "partner_name": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "example": "Cerealista Boa Safra"
-          },
-          "payment_due_on": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date"
-          },
-          "payment_modality": {
-            "type": "string",
-            "example": "term"
-          },
-          "payment_term_days": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32",
-            "example": 30
-          },
-          "premium": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64"
-          },
-          "price_per_sack": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "example": 13000
-          },
-          "pricing": {
-            "type": "string",
-            "example": "fixed"
-          },
-          "quantity": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "remaining": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "status": {
-            "type": "string",
-            "example": "open"
-          }
-        }
-      },
-      "SuggestionLineData": {
-        "type": "object",
-        "required": [
-          "contract_id",
-          "quantity"
-        ],
-        "properties": {
-          "contract_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "quantity": {
-            "type": "integer",
-            "format": "int64"
-          }
-        }
-      },
       "TaskBody": {
         "type": "object",
         "required": [
@@ -85482,7 +84786,6 @@
               "category_system_key",
               "origin",
               "origin_id",
-              "origin_sale_id",
               "origin_status",
               "planting_id",
               "planting_name",
@@ -85575,13 +84878,6 @@
                 "example": "manual"
               },
               "origin_id": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "format": "uuid"
-              },
-              "origin_sale_id": {
                 "type": [
                   "string",
                   "null"
@@ -88238,12 +87534,6 @@
             ],
             "format": "uuid"
           },
-          "confirm_end_allocations": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
           "contract_id": {
             "type": [
               "string",
@@ -88258,14 +87548,6 @@
             ],
             "format": "int64",
             "example": 6500
-          },
-          "version": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "example": 3
           }
         },
         "additionalProperties": false
@@ -88537,13 +87819,6 @@
               "type": "string",
               "format": "uuid"
             }
-          },
-          "shareholder_withdrawals_fee_free": {
-            "type": [
-              "boolean",
-              "null"
-            ],
-            "example": true
           },
           "shortfall_charge_term_business_days": {
             "type": [
@@ -89552,7 +88827,6 @@
               "waived_quantity",
               "charged_quantity",
               "waiver_allocations",
-              "fee_exemption",
               "created_at"
             ],
             "properties": {
@@ -89574,17 +88848,6 @@
               "created_at": {
                 "type": "string",
                 "format": "date-time"
-              },
-              "fee_exemption": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/FeeExemptionData",
-                    "description": "`shareholder` when it was created fee-free as a sócio's (ADR 0039); `null` otherwise. It\nnever changes: with a `charge.fee_per_sack` above 0 the fee was set by hand afterwards"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
               },
               "harvest_id": {
                 "type": [
