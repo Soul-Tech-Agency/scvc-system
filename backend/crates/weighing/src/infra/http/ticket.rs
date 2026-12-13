@@ -2093,6 +2093,25 @@ mod tests {
     }
 
     #[test]
+    fn a_resend_held_as_a_change_answers_409_with_retry_after_300_and_other_conflicts_without_it() {
+        let held = RegisterError::UseCase(UseCaseError::Conflict {
+            code: "ticket_in_stock",
+            message: "Desfaça o lançamento do ticket no estoque antes de reenviá-lo.".to_string(),
+        })
+        .into_response();
+        let other = RegisterError::UseCase(UseCaseError::Conflict {
+            code: "ticket_conflict",
+            message: "x".to_string(),
+        })
+        .into_response();
+
+        assert_eq!(held.status(), StatusCode::CONFLICT);
+        assert_eq!(held.headers()[header::RETRY_AFTER], "300");
+        assert_eq!(other.status(), StatusCode::CONFLICT);
+        assert!(other.headers().get(header::RETRY_AFTER).is_none());
+    }
+
+    #[test]
     fn the_register_body_accepts_decimals_as_numbers_or_text_and_blank_lists() {
         let body: RegisterTicketBody = serde_json::from_value(json!({
             "scale_id": "0199e3c4-5b1a-7c2d-9e8f-1a2b3c4d5e6f",
