@@ -2719,6 +2719,25 @@ mod tests {
         }
     }
 
+    #[sqlx::test(migrations = false)]
+    async fn a_deadlock_on_a_title_or_settlement_write_answers_a_contention_conflict(pool: PgPool) {
+        for code in ["40001", "40P01"] {
+            let error = sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+                "DO $$ BEGIN RAISE EXCEPTION 'contention' USING ERRCODE = '{code}'; END $$"
+            )))
+            .execute(&pool)
+            .await
+            .unwrap_err();
+
+            let mapped = contention_is_conflict(write_error(error));
+
+            assert!(
+                matches!(&mapped, RepositoryError::Conflict(name) if name == "finance.contention"),
+                "{code}: {mapped:?}"
+            );
+        }
+    }
+
     #[test]
     fn the_salary_month_key_is_pinned() {
         let company_id: Uuid = "0190a6f2-3c4d-7e8f-9a0b-1c2d3e4f5a6b".parse().unwrap();
