@@ -326,6 +326,38 @@ async fn period_balances_count_every_live_transaction_of_the_company_s_accounts_
 }
 
 #[sqlx::test(migrations = false)]
+async fn period_balances_of_another_company_s_account_are_empty(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    pg.account("Caixa", 0).await;
+    let other = Account::new(
+        Uuid::now_v7(),
+        "Outra empresa",
+        AccountKind::Cash,
+        None,
+        5,
+        date("2026-01-01"),
+    )
+    .unwrap();
+    let other_id = other.id();
+    let mut changes = pg.audited(other_id);
+    changes.accounts.push(Stored::New(other));
+    pg.repositories.unit_of_work.commit(changes).await.unwrap();
+
+    let balances = pg
+        .repositories
+        .transactions
+        .period_balances(
+            pg.kit.company_id,
+            Some(other_id),
+            &DatePeriod::new(Some(date("2026-10-01")), Some(date("2026-10-31"))).unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert!(balances.is_empty());
+}
+
+#[sqlx::test(migrations = false)]
 async fn ac_5_a_transfer_is_corrected_from_its_in_side_with_the_same_ids(pool: PgPool) {
     let pg = Pg::new(&pool).await;
     let sicredi = pg.account("Sicredi PJ", 0).await;

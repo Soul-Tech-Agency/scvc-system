@@ -7,6 +7,7 @@ use crate::application::repositories::traits::transaction_repository::{
     PeriodBalance, TransactionEntry, TransactionFilter,
 };
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, page, parse};
+use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::period::DatePeriod;
 
 pub struct ListTransactionsRequest {
@@ -67,7 +68,9 @@ impl ListTransactionsUseCase {
             label_ids(entries.items.iter()),
         )
         .await?;
-        let period_balances = if actor.caller().assistant_connection_id().is_some() {
+        let period_balances = if actor.caller().assistant_connection_id().is_some()
+            && filter.period.covers_whole_months(today())
+        {
             Some(
                 self.repositories
                     .transactions
@@ -89,10 +92,12 @@ impl ListTransactionsUseCase {
 
 #[cfg(test)]
 mod tests {
+    use chrono::Days;
     use shared_kernel::DomainError;
 
     use super::*;
     use crate::application::usecases::fixtures::{Kit, date};
+    use crate::enterprise::value_objects::calendar::first_of_month;
     use crate::enterprise::value_objects::cash_direction::CashDirection;
 
     fn request() -> ListTransactionsRequest {
@@ -170,12 +175,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_assistant_s_period_balances_follow_the_account_filter_and_an_open_period() {
+    async fn the_assistant_s_period_balances_follow_the_account_filter_over_several_whole_months() {
         let kit = Kit::new();
         let cash = kit.account("Caixa", 1_000);
         kit.account("Banco", 0);
-        kit.manual_transaction(&cash, CashDirection::In, 500, "2026-02-28");
-        kit.manual_transaction(&cash, CashDirection::Out, 200, "2026-03-05");
+        kit.manual_transaction(&cash, CashDirection::In, 500, "2026-01-31");
+        kit.manual_transaction(&cash, CashDirection::Out, 200, "2026-02-05");
+        kit.manual_transaction(&cash, CashDirection::Out, 100, "2026-03-31");
+        kit.manual_transaction(&cash, CashDirection::Out, 50, "2026-04-01");
 
         let response = ListTransactionsUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(
@@ -183,6 +190,8 @@ mod tests {
                     .with_assistant_connection(Uuid::now_v7()),
                 ListTransactionsRequest {
                     account_id: Some(cash.id()),
+                    from: Some(date("2026-02-01")),
+                    to: Some(date("2026-03-31")),
                     ..request()
                 },
             )
@@ -192,7 +201,81 @@ mod tests {
         let balances = response.period_balances.unwrap();
         assert_eq!(balances.len(), 1);
         assert_eq!(balances[0].account_id, cash.id());
-        assert_eq!((balances[0].opening, balances[0].closing), (1_000, 1_300));
+        assert_eq!((balances[0].opening, balances[0].closing), (1_500, 1_200));
+    }
+
+    async fn assistant_balances(
+        from: Option<NaiveDate>,
+        to: Option<NaiveDate>,
+    ) -> ListTransactionsResponse {
+        let kit = Kit::new();
+        let cash = kit.account("Caixa", 1_000);
+        kit.manual_transaction(&cash, CashDirection::Out, 200, "2026-03-10");
+
+        ListTransactionsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner().with_assistant_connection(Uuid::now_v7()),
+                ListTransactionsRequest {
+                    from,
+                    to,
+                    ..request()
+                },
+            )
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_assistant_gets_no_period_balances_for_a_partial_first_month() {
+        let response = assistant_balances(Some(date("2026-03-02")), Some(date("2026-03-31"))).await;
+
+        assert!(response.period_balances.is_none());
+        assert_eq!(response.data.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_assistant_gets_no_period_balances_for_a_partial_last_month() {
+        let response = assistant_balances(Some(date("2026-03-01")), Some(date("2026-03-30"))).await;
+
+        assert!(response.period_balances.is_none());
+        assert_eq!(response.data.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_assistant_gets_no_period_balances_for_a_single_day() {
+        let response = assistant_balances(Some(date("2026-03-10")), Some(date("2026-03-10"))).await;
+
+        assert!(response.period_balances.is_none());
+        assert_eq!(response.data.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_assistant_gets_no_period_balances_while_the_current_month_is_incomplete() {
+        let start = first_of_month(today());
+        let end = first_of_month(start + Days::new(62)) - Days::new(1);
+
+        let response = assistant_balances(Some(start), Some(end)).await;
+
+        assert!(response.period_balances.is_none());
+    }
+
+    #[tokio::test]
+    async fn the_assistant_gets_no_period_balances_for_an_open_ended_period() {
+        assert!(
+            assistant_balances(Some(date("2026-03-01")), None)
+                .await
+                .period_balances
+                .is_none()
+        );
+        assert!(
+            assistant_balances(None, Some(date("2026-03-31")))
+                .await
+                .period_balances
+                .is_none()
+        );
+        let unbounded = assistant_balances(None, None).await;
+        assert!(unbounded.period_balances.is_none());
+        assert_eq!(unbounded.data.len(), 1);
     }
 
     #[tokio::test]
