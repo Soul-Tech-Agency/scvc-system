@@ -46,8 +46,8 @@ Account 1 hit its weekly limit 2026-12-11 ~19:40 (America/Sao_Paulo); its subage
 | Slice | Status | Branch @ revision | Gates | Blockers | Next step |
 |---|---|---|---|---|---|
 | I-0 shared kernel (ADR 0041 §6c) | reviewed | agent/i0-shared 88658f0d | Code Reviewer APPROVED | — | integration |
-| B2 sale allocations drive contract figures (ADR 0037 Delta 7) | QA verified, reviewed | agent/b2-finance 6e9a6dd3 | backend-qa, Code Reviewer + DBA, QA [Security] APPROVED | FK offsets_sale_company_fkey held for the user's approval | integration with B3 |
-| B3 receivables and commissions per allocation | QA verified, reviewed | agent/b3-finance 0b661315 | backend-qa APPROVED; Code Reviewer + DBA APPROVED except H1; QA [Security] APPROVED | H1: R2 reconcile + re-point (ADR 0037 D3 R2 steps 1, 3) changes existing rows, not written, needs the user's approval; B3 ships only with R2 | user approval, then R2 + review |
+| B2 sale allocations drive contract figures (ADR 0037 Delta 7) | QA verified, reviewed | agent/b2-finance 6e9a6dd3 | backend-qa, Code Reviewer + DBA, QA [Security] APPROVED | FK approved by the user 12-13 | integration with B3 |
+| B3 receivables and commissions per allocation | QA verified, reviewed | agent/b3-finance 0b661315 | backend-qa APPROVED; Code Reviewer + DBA APPROVED except H1; QA [Security] APPROVED | R2 approved by the user 12-13 (option S, §13.1 and §13.2 option 1); not written yet; dry run "pode aplicar" before applying | backend-dev R2, then backend-qa, Code Reviewer + DBA, QA [Security] |
 | FX1 fiscal note basis per part | QA verified, reviewed | agent/fx1-fiscal 0461380d | backend-qa, Code Reviewer APPROVED | — | integration |
 | W-1/W-2 weighing purchase-ticket queries | QA verified, reviewed | agent/w2-weighing eb22c2a5 | backend-qa, Code Reviewer APPROVED | — | integration |
 | IN-1 inventory movement harvests | QA verified, reviewed | agent/in1-inventory d8ea0635 | backend-qa, Code Reviewer APPROVED | — | integration |
