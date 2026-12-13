@@ -420,9 +420,10 @@ pub(crate) mod testing {
         async fn redos_due(
             &self,
             since: DateTime<Utc>,
+            after: Option<DueRemoval>,
             limit: i64,
-        ) -> Result<Vec<TicketKey>, RepositoryError> {
-            self.inner.redos_due(since, limit).await
+        ) -> Result<Vec<DueRemoval>, RepositoryError> {
+            self.inner.redos_due(since, after, limit).await
         }
 
         async fn save_redos(

@@ -61,8 +61,8 @@ When `TicketStockReversed` arrives the episode is `excluded` (`reversed_by_syste
 
 **Detection.** A scale resend (`POST /tickets`) that changes a field that moves the stock (see `docs/corrections.md`) while the ticket is `requested`, `posted` or `reversal_requested` still answers 409 `ticket_in_stock`, now with `Retry-After: 300`, and in the same transaction (`hold_scale_change`):
 - the fields that do not move the stock (scale code, first weighing, plates, driver, carrier, grain merchant, names, a discount's measured value or percentage with the same kilograms) are applied at once as a correction (AC-21, AC-23, AC-27);
-- the fields that move it open a **change episode** (`ScaleChange`, `weighing.ticket_scale_changes`) with `changes[]` (each `{ field, before, after }`) and the version's fingerprint; record `weighing.ticket.scale_change_detected` (the integration key). The same version again writes nothing; a newer one supersedes the episode not resolved (`superseded`), or only renews its fingerprint when its stock fields are the same; while the episode is `reverting` a newer version only applies its other fields and waits.
-- The import's optional body field `changed_at_scale_at` (the log mark's time) is kept on the episode.
+- the fields that move it open a **change episode** (`ScaleChange`, `weighing.ticket_scale_changes`) with `changes[]` (each `{ field, before, after }`) and the version's fingerprint; record `weighing.ticket.scale_change_detected` (the integration key). The same version again writes nothing; a newer one supersedes the episode not resolved (`superseded`), or only renews its fingerprint when its stock fields are the same; while the episode is `reverting` a newer version only applies its other fields and waits. After 5 episodes opened for the ticket in 24 hours, a newer version updates the waiting episode in place instead of opening another (versions going back and forth never pile up).
+- The import's optional body field `changed_at_scale_at` (the log mark's time) is kept on the episode; more than 5 minutes ahead of the server's clock answers 422 `invalid` on `changed_at_scale_at` and writes nothing; a time before the ticket's second weighing is ignored (kept `null`).
 - A ticket not in the stock takes the version as before; an episode of that ticket is closed as `applied` (same version) or `superseded` (another one).
 
 **The episode.** One not resolved per ticket.
@@ -83,7 +83,7 @@ At detection a change of the producer (`producer_change`), product (`product_cha
 2. `date_other_harvest`: the new date falls in another harvest (asked at detection through `HarvestCatalog::harvest_at`);
 3. `auto_off` (the switch off, or turned on after the change was detected) or `backlog` (the change happened at the scale, `changed_at_scale_at`, else the ticket's second weighing, before the switch was turned on);
 4. `linked` (the same blocking links as a deletion, kept on the episode);
-5. `daily_cap` (the cap is shared with the deletions: removals and changes count together);
+5. `daily_cap` (the cap is shared with the deletions: removals and changes count together; a change's automatic reversal refused by the stock no longer counts, and what a person does next is never automatic);
 
 otherwise the usual revert by `System` (`cause: "scale_change"`), episode `reverting`, `automatic`. When `TicketStockReversed` arrives the stored `changes` are applied as a correction (`source` `scale_redo` when automatic, `scale` for a person's "Aplicar alteração"), the version becomes the scale's last sent version, and the ticket is sent to the stock again in its pinned harvest (record `weighing.ticket.scale_change_applied`, with `TicketStockRequested`); `TicketStockReversalRejected` sends it back to `in_review` (`insufficient_stock` or `stock_rejected`). Records: `scale_change_to_review`, `scale_change_reversal_requested`, `scale_change_superseded`.
 

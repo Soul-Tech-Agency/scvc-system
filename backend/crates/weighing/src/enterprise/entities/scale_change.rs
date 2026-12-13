@@ -346,9 +346,33 @@ impl ScaleChange {
             return false;
         }
         self.status = ScaleChangeStatus::InReview;
+        self.automatic = false;
         self.resolved_at = None;
         self.resolved_by_user_id = None;
         self.reasons = vec![ReviewReason::of_refused_reversal(code)];
+        true
+    }
+
+    pub fn refresh(&mut self, detected: DetectedChange<'_>) -> bool {
+        if !matches!(
+            self.status,
+            ScaleChangeStatus::Open | ScaleChangeStatus::InReview
+        ) {
+            return false;
+        }
+        let reasons = field_reasons(&detected.changes);
+        self.status = if reasons.is_empty() {
+            ScaleChangeStatus::Open
+        } else {
+            ScaleChangeStatus::InReview
+        };
+        self.reasons = reasons;
+        self.links = Vec::new();
+        self.fingerprint = detected.fingerprint.to_string();
+        self.event_id = detected.event_id.map(str::to_string);
+        self.changes = detected.changes;
+        self.date_harvest = detected.date_harvest;
+        self.changed_at_scale_at = detected.changed_at_scale_at.map(moment);
         true
     }
 
@@ -526,6 +550,7 @@ mod tests {
         assert!(refused.refuse_reversal("insufficient_stock", Utc::now()));
         assert_eq!(refused.status(), ScaleChangeStatus::InReview);
         assert_eq!(refused.reasons(), [ReviewReason::InsufficientStock]);
+        assert!(!refused.automatic());
 
         assert!(change.finish_reversal(Utc::now()));
         assert_eq!(change.status(), ScaleChangeStatus::Applied);
