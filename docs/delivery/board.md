@@ -60,6 +60,7 @@ Account 1 hit its weekly limit 2026-12-11 ~19:40 (America/Sao_Paulo); its subage
 | Scale link provider queries (finance, fiscal) | implemented | agent/scale-links bf4b8c5a (from main) | — | — | backend-qa, Code Reviewer |
 | Scale deletion screens + B2 switch (frontend weighing) | QA verified, reviewed | agent/fe-scale 247a2341 | Code Reviewer APPROVED; frontend-qa APPROVED 247a2341 (548 tests); B3 screens wait for the B3 contract | shell banner + menu entry + schema.ts (shared) | integration |
 | Scale B3 changed tickets, transport, redo pairing (weighing) | in progress | agent/scale-b3 (from scale-b2 f783ec73) | — | — | backend-qa, Code Reviewer + DBA, QA [Security] |
+| #87 slice 3a company logo (party) | partial, parked | agent/p87-logo e8a476b9 (migration company_logos additive, read side, export, purge row, docs) | not gated yet | needs ADR 0035 slice 2 integration first: shared_kernel LOGO_POLICY/storage, party deps (multipart, bytes), app wiring, limiter, assistant-operations | plan slice 2 integration (Typst deps, heavy) with the user; then finish 3a and gate |
 | Scale spec texts (PO, user 12-13 decisions) | in progress | agent/po-scale (on scale-b2) | — | — | Maestro commits |
 | #128 S0 Posição do sócio (backend + frontend) | integrated in PR #13, ready | agent/int-s0 5c4788de | backend-qa, frontend-qa, Code Reviewer, QA [Security] APPROVED; full local verification on 6b05c41f (e2e: S0 menu test fixed and rerun on 5c4788de; other failures pre-existing or load-only) | proposed texts await PO/user | user merge, then deploy |
 
