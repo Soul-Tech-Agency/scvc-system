@@ -189,6 +189,8 @@ fn check_permissions(permissions: &BTreeSet<Permission>) -> Result<(), DomainErr
     Ok(())
 }
 
+const SHAREHOLDER_ACCOUNT_PREFIX: &str = "shareholder_account:";
+
 fn check_grantable(permissions: &BTreeSet<Permission>) -> Result<(), DomainError> {
     check_permissions(permissions)?;
     if permissions
@@ -200,13 +202,19 @@ fn check_grantable(permissions: &BTreeSet<Permission>) -> Result<(), DomainError
             message: "Uma chave de integração não pode cadastrar, alterar nem remover contas para pagamento dos parceiros.".to_string(),
         });
     }
-    if permissions
+    if let Some(permission) = permissions
         .iter()
-        .any(|permission| OWNER_GRANTED_PERMISSIONS.contains(&permission.as_str()))
+        .map(Permission::as_str)
+        .find(|permission| OWNER_GRANTED_PERMISSIONS.contains(permission))
     {
+        let message = if permission.starts_with(SHAREHOLDER_ACCOUNT_PREFIX) {
+            "Chaves de integração não acessam a conta corrente de sócios."
+        } else {
+            "Chaves de integração não usam conta de outra companhia."
+        };
         return Err(DomainError::Invalid {
             field: "permissions",
-            message: "Chaves de integração não usam conta de outra companhia.".to_string(),
+            message: message.to_string(),
         });
     }
     if permissions.iter().any(|permission| {
@@ -238,6 +246,8 @@ mod tests {
         "partner_payment_account:update",
         "partner_payment_account:delete",
         "shared_account:use",
+        "shareholder_account:read",
+        "shareholder_account:post",
         "camera:read",
         "camera:create",
         "camera:update",
@@ -357,6 +367,34 @@ mod tests {
     fn can_never_use_another_companys_account() {
         assert_eq!(
             invalid_field(new_key("ERP", &["partner:read", "shared_account:use"])),
+            (
+                "permissions",
+                "Chaves de integração não usam conta de outra companhia.".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn can_never_hold_the_shareholder_account() {
+        for code in ["shareholder_account:read", "shareholder_account:post"] {
+            assert_eq!(
+                invalid_field(new_key("ERP", &["partner:read", code])),
+                (
+                    "permissions",
+                    "Chaves de integração não acessam a conta corrente de sócios.".to_string()
+                ),
+                "{code}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_shared_account_keeps_its_own_message_beside_a_shareholder_account_permission() {
+        assert_eq!(
+            invalid_field(new_key(
+                "ERP",
+                &["shared_account:use", "shareholder_account:read"]
+            )),
             (
                 "permissions",
                 "Chaves de integração não usam conta de outra companhia.".to_string()

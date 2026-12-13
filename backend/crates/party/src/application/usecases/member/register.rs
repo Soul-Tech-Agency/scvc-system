@@ -377,6 +377,52 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn only_an_owner_registers_a_member_with_the_shareholder_account() {
+        for code in ["shareholder_account:read", "shareholder_account:post"] {
+            let s = setup();
+            let manager = restricted_in(
+                &s.company,
+                Uuid::now_v7(),
+                &[
+                    "member:create",
+                    "shareholder_account:read",
+                    "shareholder_account:post",
+                ],
+            );
+
+            let refused = s
+                .usecase
+                .handle(
+                    &manager,
+                    request("ana@example.com", Role::Restricted, &["ticket:read", code]),
+                )
+                .await;
+            let accepted = s
+                .usecase
+                .handle(
+                    &owner_of(&s.company, s.owner.id()),
+                    request("ana@example.com", Role::Restricted, &["ticket:read", code]),
+                )
+                .await
+                .unwrap()
+                .data;
+
+            assert!(
+                matches!(
+                    refused,
+                    Err(UseCaseError::ForbiddenBecause { permission, .. }) if permission == code
+                ),
+                "{code}"
+            );
+            assert_eq!(
+                accepted.permissions(),
+                &permissions(&["ticket:read", code]),
+                "{code}"
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn a_restricted_member_cannot_add_an_owner() {
         let s = setup();
         let actor = restricted_in(&s.company, Uuid::now_v7(), &["member:create"]);

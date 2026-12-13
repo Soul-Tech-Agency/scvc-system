@@ -4,8 +4,8 @@ use uuid::Uuid;
 
 use super::title_json;
 use crate::application::repositories::traits::unit_of_work::Changes;
-use crate::application::usecases::Repositories;
 use crate::application::usecases::document::link_json as document_link_json;
+use crate::application::usecases::{Repositories, shareholder};
 use crate::enterprise::entities::title::Title;
 
 /// Audits the document links a hard title purge deletes, its settlements' included (M2), and
@@ -83,8 +83,13 @@ impl PurgeTitleUseCase {
             .subject_ids(title.partner_id());
         let mut changes = Changes::audited(action);
         audit_purged_links(&self.repositories, actor, &title, &mut changes).await?;
+        shareholder::audit_purged_marks(&self.repositories, actor, &title, &mut changes).await?;
         changes.purged_titles.push(title.clone());
-        self.repositories.unit_of_work.commit(changes).await?;
+        self.repositories
+            .unit_of_work
+            .commit(changes)
+            .await
+            .map_err(shareholder::purge_refusal)?;
 
         Ok(PurgeTitleResponse { data: title })
     }
@@ -111,6 +116,80 @@ mod tests {
             .unwrap();
 
         assert!(kit.store.titles().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_live_shareholder_mark_refuses_the_purge_and_nothing_is_written() {
+        let kit = Kit::new();
+        let mut title = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
+        title.remove();
+        kit.store_title(&title);
+        let mark = crate::enterprise::entities::shareholder_bill_mark::ShareholderBillMark::new(
+            kit.company_id,
+            title.id(),
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+        );
+        kit.store.seed(|state| state.shareholder_marks.push(mark));
+
+        let result = PurgeTitleUseCase::new(kit.repositories.clone())
+            .handle(&kit.owner(), PurgeTitleRequest { id: title.id() })
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "title_has_shareholder_mark",
+                ..
+            }))
+        ));
+        assert_eq!(kit.store.titles().len(), 1);
+        assert_eq!(kit.store.state().shareholder_marks.len(), 1);
+        assert!(kit.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_unmarked_shareholder_mark_goes_with_the_title_and_is_audited() {
+        let kit = Kit::new();
+        let mut title = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
+        title.remove();
+        kit.store_title(&title);
+        let partner = Uuid::now_v7();
+        let mut mark = crate::enterprise::entities::shareholder_bill_mark::ShareholderBillMark::new(
+            kit.company_id,
+            title.id(),
+            partner,
+            Uuid::now_v7(),
+        );
+        mark.unmark(Uuid::now_v7(), "Engano").unwrap();
+        kit.store
+            .seed(|state| state.shareholder_marks.push(mark.clone()));
+
+        PurgeTitleUseCase::new(kit.repositories.clone())
+            .handle(&kit.owner(), PurgeTitleRequest { id: title.id() })
+            .await
+            .unwrap();
+
+        assert!(kit.store.titles().is_empty());
+        assert!(kit.store.state().shareholder_marks.is_empty());
+        let actions = kit.store.actions();
+        let purged = actions
+            .iter()
+            .find(|action| action.action == "finance.shareholder_bill_mark.purge")
+            .unwrap();
+        assert_eq!(purged.entity_id, mark.id());
+        let before = purged.before.as_ref().unwrap();
+        assert_eq!(before["title_id"], serde_json::json!(title.id()));
+        assert_eq!(before["unmark_reason"], serde_json::json!("Engano"));
+        assert_eq!(
+            purged.personal_fields,
+            ["/partner_id", "/description", "/unmark_reason"]
+        );
+        assert_eq!(purged.subject_ids, [partner]);
+        assert_eq!(
+            purged.read_permission.as_deref(),
+            Some("shareholder_account:read")
+        );
     }
 
     #[tokio::test]

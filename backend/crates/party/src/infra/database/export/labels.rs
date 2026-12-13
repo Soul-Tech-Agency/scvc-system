@@ -7,7 +7,7 @@ use crate::enterprise::value_objects::payment_account::bank_account::BankAccount
 use crate::enterprise::value_objects::payment_account::method::PaymentMethod;
 use crate::enterprise::value_objects::payment_account::pix_key::PixKeyType;
 
-const RESOURCES: [(&str, &str); 37] = [
+const RESOURCES: [(&str, &str); 38] = [
     ("company", "Dados da companhia"),
     ("member", "Membros"),
     ("partner", "Parceiros"),
@@ -32,6 +32,7 @@ const RESOURCES: [(&str, &str); 37] = [
     ("title", "Contas a pagar e a receber"),
     ("settlement", "Baixas"),
     ("shared_account", "Conta de outra companhia"),
+    ("shareholder_account", "Conta corrente de sócios"),
     ("contract", "Contratos"),
     ("fixation", "Fixações"),
     ("contract_link", "Ligações entre contratos"),
@@ -224,6 +225,7 @@ fn action_word<'a>(resource: &str, action: &'a str) -> &'a str {
         (_, "update") => "Editar",
         (_, "delete") => "Remover",
         (_, "use") => "Usar",
+        (_, "post") => "Lançar",
         _ => action,
     }
 }
@@ -377,6 +379,17 @@ mod tests {
                 &codes(&["shared_account:use", "settlement:create"])
             ),
             "Baixas: Criar; Conta de outra companhia: Usar"
+        );
+    }
+
+    #[test]
+    fn the_shareholder_account_permissions_read_as_their_screen_labels() {
+        assert_eq!(
+            permissions(
+                Role::Restricted,
+                &codes(&["shareholder_account:post", "shareholder_account:read"])
+            ),
+            "Conta corrente de sócios: Ver, Lançar"
         );
     }
 

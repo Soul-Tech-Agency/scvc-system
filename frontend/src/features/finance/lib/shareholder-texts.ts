@@ -1,0 +1,109 @@
+export const SHAREHOLDER_POSITIONS_PATH = "/financeiro/posicao-de-socios";
+
+export function shareholderPositionPath(partnerId: string): string {
+  return `${SHAREHOLDER_POSITIONS_PATH}/${partnerId}`;
+}
+
+export const SHAREHOLDER_TEXTS = {
+  listTitle: "Posição dos sócios",
+  listDescription: "Quanto a Cerealista deve a cada sócio, quanto ele deve, e o saldo. Nada é lançado aqui.",
+  detailTitle: "Posição do sócio",
+  notice: "Posição para conferência: nada foi lançado.",
+  noName: "Sem nome",
+  partner: "Sócio",
+  companyOwes: "A Cerealista deve",
+  shareholderOwes: "O sócio deve",
+  net: "Saldo após o encontro",
+  netMissing: "Saldo sem o valor do grão",
+  favorCompany: "A favor da empresa",
+  zero: "Zerado",
+  withoutGrainValue: "sem o valor do grão",
+  noPrice: "Sem preço de referência",
+  emptyTitle: "Nenhum sócio cadastrado",
+  emptyText:
+    "Os sócios são escolhidos nas configurações do Financeiro. Quando houver sócios, a posição de cada um aparece aqui.",
+  openSettings: "Abrir configurações",
+  settingsPath: "/financeiro/configuracoes",
+  notFoundTitle: "Sócio não encontrado",
+  notFoundText: "Ele pode ter saído da lista de sócios nas configurações. Volte para a lista e tente de novo.",
+  backToList: "Voltar para a posição dos sócios",
+  refresh: "Atualizar",
+  refreshName: "Atualizar a posição",
+  refreshing: "Atualizando…",
+  refreshed: "Posição atualizada.",
+  csv: "Baixar CSV",
+  csvPending: "Gerando…",
+  csvDone: "Arquivo baixado.",
+  csvError: "Não foi possível gerar o arquivo. Tente de novo.",
+  print: "Imprimir ou salvar PDF",
+  printHelp: "Na janela de impressão, escolha papel A4 e desmarque «Cabeçalhos e rodapés».",
+  companyOwesHeading: "A Cerealista deve ao sócio",
+  shareholderOwesHeading: "O sócio deve à Cerealista",
+  paidBillsHeading: "Contas pagas pela Cerealista em nome do sócio",
+  receivablesHeading: "Contas a receber do sócio em aberto",
+  grainHeading: "Grão devido",
+  notChargedHeading: "Não cobrado (fora das somas)",
+  payablesCaption: "Contas a pagar em aberto ao sócio",
+  paidBillsCaption: "Contas pagas em nome do sócio",
+  receivablesCaption: "Contas a receber em aberto do sócio",
+  account: "Conta",
+  dueOn: "Vencimento",
+  amount: "Valor da conta",
+  settled: "Já pago",
+  open: "Em aberto",
+  lastSettled: "Último pagamento",
+  paidAmount: "Valor pago",
+  markedBy: "Marcada por",
+  actions: "Ações",
+  total: "Total",
+  totalAll: "Total (todas as linhas)",
+  noCategory: "Sem categoria",
+  noPayee: "Sem favorecido",
+  gross: "Bruto",
+  withheld: "Retido",
+  netValue: "Líquido",
+  purchaseNote: "A conta é pelo líquido. Impostos retidos como registrados na compra.",
+  companyOwesFootnote: "Não entram: salários e o que já foi pago ao sócio.",
+  noPayables: "Nenhuma conta a pagar em aberto ao sócio.",
+  noPaidBills: "Nenhuma conta marcada como paga em nome do sócio.",
+  markHelp: "Para marcar outra conta, abra-a em Contas a pagar e escolha «Pago em nome do sócio».",
+  goToPayables: "Ir para Contas a pagar",
+  noReceivables: "Nenhuma conta a receber em aberto.",
+  receivablesFootnote: "Armazenagem, limpeza e secagem não são cobradas de sócios e não aparecem aqui.",
+  noGrain: "O sócio não deve grão.",
+  grainFootnote: "O valor de referência é só para conferir. O grão continua devido em sacas e nada foi cobrado.",
+  setPrice: "Definir preço",
+  changePrice: "Alterar preço",
+  askOwner: "Peça a um dono para definir o preço.",
+  missingTitle: "Falta o preço de referência",
+  noHarvest: "(sem safra)",
+  truncatedTitle: "Lista cortada",
+  truncatedText: "Mostrando só as primeiras 500 linhas. Os totais contam todas.",
+  truncatedCsv: "Lista cortada em 500 linhas; os totais contam todas.",
+  seeAllPayables: "Ver todas em Contas a pagar",
+  seeAllReceivables: "Ver todas em Contas a receber",
+  kindTitle: "Conta",
+  kindGrain: "Grão",
+  unmark: "Desmarcar",
+  payablesPath: "/financeiro/contas-a-pagar",
+  receivablesPath: "/financeiro/contas-a-receber",
+};
+
+export function partnerNameOf(name: string | null | undefined): string {
+  return name ?? SHAREHOLDER_TEXTS.noName;
+}
+
+export function favorOf(amount: number, partnerName: string | null | undefined): string {
+  if (amount < 0) return SHAREHOLDER_TEXTS.favorCompany;
+  if (amount > 0) return `A favor de ${partnerNameOf(partnerName)}`;
+  return SHAREHOLDER_TEXTS.zero;
+}
+
+export function grainLineName(line: { product_name: string | null; harvest_name: string | null }): string {
+  const product = line.product_name ?? "";
+  if (line.harvest_name === null) return `${product} ${SHAREHOLDER_TEXTS.noHarvest}`.trim();
+  if (product !== "" && line.harvest_name.toLocaleLowerCase("pt-BR").startsWith(product.toLocaleLowerCase("pt-BR"))) {
+    return line.harvest_name;
+  }
+  return `${product} ${line.harvest_name}`.trim();
+}

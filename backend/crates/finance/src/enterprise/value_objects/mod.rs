@@ -99,6 +99,7 @@ pub mod quality_limit;
 pub mod service_pricing;
 pub mod service_statement_status;
 pub mod service_type;
+pub mod shareholder_position;
 pub mod surplus_status;
 pub mod system_category;
 pub mod text;

@@ -57,13 +57,7 @@ impl PurgeCompanyFinanceUseCase {
             return Ok(PurgeCompanyFinanceResponse { data: None });
         }
 
-        let action = ActionPerformed::new(
-            actor,
-            "finance.company_purged",
-            "company",
-            actor.company_id(),
-        )
-        .after(json!({
+        let mut after = json!({
             "accounts": counts.accounts,
             "transactions": counts.transactions,
             "categories": counts.categories,
@@ -105,7 +99,24 @@ impl PurgeCompanyFinanceUseCase {
             "withdrawal_waiver_allocations": counts.withdrawal_waiver_allocations,
             "waiver_shortfall_charges": counts.waiver_shortfall_charges,
             "waiver_shortfall_charge_reductions": counts.waiver_shortfall_charge_reductions,
-        }));
+        });
+        if let Some(fields) = after.as_object_mut() {
+            fields.insert(
+                "shareholder_reference_prices".to_string(),
+                json!(counts.shareholder_reference_prices),
+            );
+            fields.insert(
+                "shareholder_bill_marks".to_string(),
+                json!(counts.shareholder_bill_marks),
+            );
+        }
+        let action = ActionPerformed::new(
+            actor,
+            "finance.company_purged",
+            "company",
+            actor.company_id(),
+        )
+        .after(after);
         let purged = self
             .company_data
             .purge(actor.company_id(), &action, &request.inbox)

@@ -272,6 +272,7 @@ export function aTitle(overrides: Partial<TitleDetailData> = {}): TitleDetailDat
     indicators: { missing_invoice: false, missing_receipt: false, receipt_mismatch: false },
     payroll: false,
     partner_payment_account: null,
+    shareholder_mark: null,
     counterpart_company_name: null,
     ...overrides,
   };

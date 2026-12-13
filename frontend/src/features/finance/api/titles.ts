@@ -27,7 +27,10 @@ import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions
 export type Title = components["schemas"]["TitleData"];
 export type TitleDetail = components["schemas"]["TitleDetailData"];
 export type TitlePaymentAccount = components["schemas"]["TitlePaymentAccountData"];
-export type TitleWithPaymentAccount = TitleDetail & { partner_payment_account?: TitlePaymentAccount | null };
+export type TitleWithPaymentAccount = TitleDetail & {
+  partner_payment_account?: TitlePaymentAccount | null;
+  shareholder_mark?: components["schemas"]["TitleShareholderMark"] | null;
+};
 export type TitlePage = components["schemas"]["TitleListBody"];
 export type Installment = components["schemas"]["InstallmentData"];
 export type RegisterTitleBody = components["schemas"]["RegisterTitleBody"];

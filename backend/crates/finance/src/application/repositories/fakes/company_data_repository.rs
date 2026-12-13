@@ -101,6 +101,8 @@ impl CompanyDataRepository for FakeFinance {
                 .iter()
                 .filter(|reduction| reduction.company_id == company_id)
                 .count() as i64,
+            shareholder_reference_prices: count!(state.shareholder_prices, company_id),
+            shareholder_bill_marks: count!(state.shareholder_marks, company_id),
             ..CompanyFinanceCounts::default()
         })
     }
@@ -124,6 +126,12 @@ impl CompanyDataRepository for FakeFinance {
             .retain(|item| item.company_id() != company_id);
         state
             .categories
+            .retain(|item| item.company_id() != company_id);
+        state
+            .shareholder_marks
+            .retain(|item| item.company_id() != company_id);
+        state
+            .shareholder_prices
             .retain(|item| item.company_id() != company_id);
         state.titles.retain(|item| item.company_id() != company_id);
         state

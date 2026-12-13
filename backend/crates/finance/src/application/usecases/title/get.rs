@@ -8,7 +8,9 @@ use crate::application::ports::partner_directory::PartnerPaymentAccount;
 use crate::application::usecases::document::summary::{
     SettlementBlock, TitleDocumentsSummary, settlement_blocks, title_summaries,
 };
+use crate::application::usecases::shareholder;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
+use crate::enterprise::entities::shareholder_bill_mark::ShareholderBillMark;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 
 pub struct GetTitleRequest {
@@ -21,6 +23,13 @@ pub struct GetTitleResponse {
     pub partner_payment_account: Option<PartnerPaymentAccount>,
     pub documents: Option<TitleDocumentsSummary>,
     pub settlement_documents: HashMap<Uuid, Option<SettlementBlock>>,
+    pub shareholder_mark: Option<TitleShareholderMark>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TitleShareholderMark {
+    pub mark: ShareholderBillMark,
+    pub partner_name: Option<String>,
 }
 
 pub struct GetTitleUseCase {
@@ -90,12 +99,35 @@ impl GetTitleUseCase {
         )
         .await?;
 
+        let shareholder_mark = if actor.has(shareholder::READ) {
+            match self
+                .repositories
+                .shareholders
+                .live_mark_of_title(actor.company_id(), title.id())
+                .await?
+            {
+                Some(mark) => Some(TitleShareholderMark {
+                    partner_name: self
+                        .ports
+                        .partners
+                        .names(actor.company_id(), &[mark.partner_id()])
+                        .await?
+                        .remove(&mark.partner_id()),
+                    mark,
+                }),
+                None => None,
+            }
+        } else {
+            None
+        };
+
         Ok(GetTitleResponse {
             data: TitleView { title, settlements },
             labels,
             partner_payment_account,
             documents,
             settlement_documents,
+            shareholder_mark,
         })
     }
 }
@@ -186,6 +218,49 @@ mod tests {
         .await;
 
         assert_eq!(response.partner_payment_account, Some(pix()));
+    }
+
+    #[tokio::test]
+    async fn shows_the_live_shareholder_mark_only_with_shareholder_account_read() {
+        let kit = Kit::new();
+        let title = title(&kit);
+        let marco = Uuid::now_v7();
+        kit.partners.set(kit.company_id, marco, "Marco");
+        let mark = ShareholderBillMark::new(kit.company_id, title.id(), marco, Uuid::now_v7());
+        kit.store
+            .seed(|state| state.shareholder_marks.push(mark.clone()));
+
+        let reader = get_as(
+            &kit,
+            &kit.member(&["title:read", "shareholder_account:read"]),
+            &title,
+        )
+        .await;
+        let owner = get_as(&kit, &kit.owner(), &title).await;
+        let other = get_as(&kit, &kit.member(&["title:read"]), &title).await;
+
+        let expected = Some(TitleShareholderMark {
+            mark,
+            partner_name: Some("Marco".to_string()),
+        });
+        assert_eq!(reader.shareholder_mark, expected);
+        assert_eq!(owner.shareholder_mark, expected);
+        assert_eq!(other.shareholder_mark, None);
+    }
+
+    #[tokio::test]
+    async fn an_unmarked_title_carries_no_shareholder_mark() {
+        let kit = Kit::new();
+        let title = title(&kit);
+        let mut mark =
+            ShareholderBillMark::new(kit.company_id, title.id(), Uuid::now_v7(), Uuid::now_v7());
+        mark.unmark(Uuid::now_v7(), "Engano").unwrap();
+        kit.store.seed(|state| state.shareholder_marks.push(mark));
+
+        assert_eq!(
+            get_as(&kit, &kit.owner(), &title).await.shareholder_mark,
+            None
+        );
     }
 
     #[tokio::test]
