@@ -1,4 +1,6 @@
+use serde::Deserialize;
 use shared_kernel::RepositoryError;
+use sqlx::types::Json;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -7,6 +9,12 @@ use crate::application::queries::ticket_link::{
     TicketLinkTitle, TicketLinkTitleRole,
 };
 
+#[derive(Deserialize)]
+struct FixationRow {
+    id: Uuid,
+    kind: String,
+}
+
 #[derive(sqlx::FromRow)]
 struct OperationRow {
     id: Uuid,
@@ -14,8 +22,7 @@ struct OperationRow {
     harvest_id: Option<Uuid>,
     contract_id: Option<Uuid>,
     contract_number: Option<String>,
-    fixation_ids: Vec<Uuid>,
-    fixation_kinds: Vec<String>,
+    fixations: Json<Vec<FixationRow>>,
     title_id: Option<Uuid>,
     title_amount: Option<i64>,
     title_settled: Option<i64>,
@@ -36,11 +43,11 @@ impl OperationRow {
     }
 
     fn fixations(&self) -> Result<Vec<TicketLinkFixation>, RepositoryError> {
-        self.fixation_ids
+        self.fixations
+            .0
             .iter()
-            .zip(&self.fixation_kinds)
-            .map(|(id, kind)| {
-                let contract_kind = match kind.as_str() {
+            .map(|fixation| {
+                let contract_kind = match fixation.kind.as_str() {
                     "purchase" => TicketLinkContractKind::Purchase,
                     "sale" => TicketLinkContractKind::Sale,
                     other => {
@@ -50,7 +57,7 @@ impl OperationRow {
                     }
                 };
                 Ok(TicketLinkFixation {
-                    id: *id,
+                    id: fixation.id,
                     contract_kind,
                 })
             })
@@ -82,9 +89,10 @@ impl OperationRow {
 }
 
 const TITLE_OF: &str = "LEFT JOIN LATERAL (
-       SELECT t.id, SUM(i.amount)::BIGINT AS amount, SUM(i.settled)::BIGINT AS settled
+       SELECT t.id, COALESCE(SUM(i.amount), 0)::BIGINT AS amount,
+              COALESCE(SUM(i.settled), 0)::BIGINT AS settled
        FROM finance.titles t
-       JOIN finance.installments i ON i.title_id = t.id
+       LEFT JOIN finance.installments i ON i.title_id = t.id
        WHERE t.company_id = $1 AND t.origin = $3 AND t.origin_id = o.id AND t.deleted_at IS NULL
        GROUP BY t.id
      ) t ON TRUE";
@@ -97,8 +105,7 @@ async fn operations(
     from: &str,
 ) -> Result<Vec<OperationRow>, RepositoryError> {
     let sql = format!(
-        "SELECT o.id, o.status, o.harvest_id, o.contract_id, o.contract_number, o.fixation_ids,
-                o.fixation_kinds,
+        "SELECT o.id, o.status, o.harvest_id, o.contract_id, o.contract_number, o.fixations,
                 t.id AS title_id, t.amount AS title_amount, t.settled AS title_settled
          FROM ({from}) o
          {TITLE_OF}
@@ -114,31 +121,27 @@ async fn operations(
 
 const SALES: &str =
     "SELECT s.id, s.status, s.harvest_id, s.contract_id, c.number AS contract_number,
-           ARRAY(SELECT f.id FROM finance.fixations f
-                 WHERE f.company_id = s.company_id
-                   AND f.id IN (SELECT i.fixation_id FROM finance.sale_items i
-                                WHERE i.sale_id = s.id)
-                 ORDER BY f.id) AS fixation_ids,
-           ARRAY(SELECT fc.kind FROM finance.fixations f
-                 JOIN finance.contracts fc ON fc.id = f.contract_id
-                 WHERE f.company_id = s.company_id
-                   AND f.id IN (SELECT i.fixation_id FROM finance.sale_items i
-                                WHERE i.sale_id = s.id)
-                 ORDER BY f.id) AS fixation_kinds,
+           (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', f.id, 'kind', fc.kind)
+                                      ORDER BY f.id), '[]'::JSONB)
+            FROM finance.fixations f
+            JOIN finance.contracts fc ON fc.id = f.contract_id AND fc.company_id = f.company_id
+            WHERE f.company_id = s.company_id
+              AND f.id IN (SELECT i.fixation_id FROM finance.sale_items i
+                           WHERE i.sale_id = s.id)) AS fixations,
            s.created_at
     FROM finance.sales s
     LEFT JOIN finance.contracts c ON c.id = s.contract_id AND c.company_id = s.company_id
     WHERE s.company_id = $1 AND s.ticket_id = $2";
 
 const WITHDRAWALS: &str = "SELECT w.id, w.status, w.harvest_id, NULL::UUID AS contract_id,
-           NULL::TEXT AS contract_number, '{}'::UUID[] AS fixation_ids, '{}'::TEXT[] AS fixation_kinds, w.created_at
+           NULL::TEXT AS contract_number, '[]'::JSONB AS fixations, w.created_at
     FROM finance.withdrawals w
     WHERE w.company_id = $1 AND w.ticket_id = $2";
 
 const FREIGHTS: &str = "SELECT f.id,
            CASE WHEN f.deleted_at IS NULL THEN 'active' ELSE 'removed' END AS status,
            NULL::UUID AS harvest_id, NULL::UUID AS contract_id, NULL::TEXT AS contract_number,
-           '{}'::UUID[] AS fixation_ids, '{}'::TEXT[] AS fixation_kinds, f.created_at
+           '[]'::JSONB AS fixations, f.created_at
     FROM finance.freights f
     WHERE f.company_id = $1 AND f.ticket_id = $2";
 
@@ -147,23 +150,27 @@ pub async fn ticket_commercial_links(
     company_id: Uuid,
     ticket_id: Uuid,
 ) -> Result<Vec<TicketCommercialLink>, RepositoryError> {
-    let mut conn = pool.acquire().await?;
-    let sales = operations(&mut conn, company_id, ticket_id, "sale", SALES).await?;
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    let conn: &mut PgConnection = &mut tx;
+    let sales = operations(&mut *conn, company_id, ticket_id, "sale", SALES).await?;
     let withdrawals =
-        operations(&mut conn, company_id, ticket_id, "withdrawal", WITHDRAWALS).await?;
-    let freights = operations(&mut conn, company_id, ticket_id, "freight", FREIGHTS).await?;
+        operations(&mut *conn, company_id, ticket_id, "withdrawal", WITHDRAWALS).await?;
+    let freights = operations(&mut *conn, company_id, ticket_id, "freight", FREIGHTS).await?;
 
     let harvest_ids: Vec<Uuid> = sales
         .iter()
         .chain(&withdrawals)
-        .filter(|row| row.status != "reverted")
+        .filter(|row| !row.ended())
         .filter_map(|row| row.harvest_id)
         .collect();
 
     let service_contracts: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT sc.id, sc.number
          FROM finance.service_contracts sc
-         WHERE sc.company_id = $1
+         WHERE sc.company_id = $1 AND sc.deleted_at IS NULL
            AND (EXISTS (SELECT 1 FROM finance.service_ticket_links l
                         WHERE l.company_id = $1 AND l.ticket_id = $2
                           AND l.service_contract_id = sc.id)
@@ -247,6 +254,7 @@ pub async fn ticket_commercial_links(
             .into_iter()
             .map(|id| TicketCommercialLink::new(TicketCommercialLinkKind::ClosedHarvest, id)),
     );
+    tx.commit().await?;
     Ok(links)
 }
 
@@ -959,7 +967,6 @@ mod tests {
         assert!(seed.links(ticket_id).await.is_empty());
     }
 
-    #[ignore = "defect: a canceled sale still ties its harvest, only reverted is excluded"]
     #[sqlx::test(migrations = false)]
     async fn a_canceled_sale_does_not_tie_the_ticket_to_a_closed_harvest(pool: PgPool) {
         migrate(&pool).await;
@@ -989,5 +996,58 @@ mod tests {
         let result = ticket_commercial_links(&pool, Uuid::now_v7(), Uuid::now_v7()).await;
 
         assert!(result.is_err());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_removed_service_contract_is_not_a_link(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed::new(&pool, Uuid::now_v7()).await;
+        let ticket_id = Uuid::now_v7();
+        let contract_id = seed.service_contract("SC-4").await;
+        seed.service_link(contract_id, ticket_id).await;
+        sqlx::query("UPDATE finance.service_contracts SET deleted_at = now() WHERE id = $1")
+            .bind(contract_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        assert!(seed.links(ticket_id).await.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_title_without_installments_is_still_returned(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed::new(&pool, Uuid::now_v7()).await;
+        let ticket_id = Uuid::now_v7();
+        let withdrawal_id = seed.withdrawal(ticket_id, "priced").await;
+        let title_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO finance.titles
+               (id, company_id, kind, partner_id, description, category_id, origin, origin_id,
+                created_at)
+             VALUES ($1, $2, 'receivable', $1, 'Taxa', $3, 'withdrawal', $4, now())",
+        )
+        .bind(title_id)
+        .bind(seed.company_id)
+        .bind(seed.category_id)
+        .bind(withdrawal_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let links = seed.links(ticket_id).await;
+
+        assert_eq!(
+            links,
+            vec![TicketCommercialLink {
+                title: Some(TicketLinkTitle {
+                    id: title_id,
+                    role: TicketLinkTitleRole::WithdrawalFee,
+                    amount_cents: 0,
+                    settled_cents: 0,
+                }),
+                ..TicketCommercialLink::new(TicketCommercialLinkKind::Withdrawal, withdrawal_id)
+            }]
+        );
     }
 }
