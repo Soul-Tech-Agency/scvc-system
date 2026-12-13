@@ -1004,6 +1004,7 @@ async fn check_cap(
     conn: &mut PgConnection,
     company_id: Uuid,
     cap: ReversalCap,
+    saving: Option<Uuid>,
 ) -> Result<(), RepositoryError> {
     let locked: Option<Uuid> = sqlx::query_scalar(
         "SELECT id FROM weighing.scales WHERE id = $1 AND company_id = $2 FOR UPDATE",
@@ -1022,11 +1023,13 @@ async fn check_cap(
               + (SELECT count(*) FROM weighing.ticket_scale_changes g
                  JOIN weighing.tickets t ON t.id = g.ticket_id
                  WHERE t.company_id = $2 AND t.scale_id = $1 AND g.automatic
-                   AND g.reversal_requested_at > $3 - interval '24 hours')",
+                   AND g.reversal_requested_at > $3 - interval '24 hours'
+                   AND g.id IS DISTINCT FROM $4)",
     )
     .bind(cap.scale_id)
     .bind(company_id)
     .bind(cap.at)
+    .bind(saving)
     .fetch_one(&mut *conn)
     .await?;
     if locked.is_none() || used >= cap.limit {
@@ -1907,7 +1910,7 @@ impl TicketRepository for PgTicketRepository {
         let mut tx = self.pool.begin().await?;
         update_ticket(&mut tx, ticket).await?;
         if let Some(cap) = reversal_cap {
-            check_cap(&mut tx, ticket.company_id(), cap).await?;
+            check_cap(&mut tx, ticket.company_id(), cap, None).await?;
         }
         write_removal(&mut tx, ticket.id(), removal, false).await?;
         if let Some(notice) = cap_notice {
@@ -1928,10 +1931,11 @@ impl TicketRepository for PgTicketRepository {
         reversal_cap: Option<ReversalCap>,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        if let Some(cap) = reversal_cap {
-            check_cap(&mut tx, ticket.company_id(), cap).await?;
-        }
         update_ticket(&mut tx, ticket).await?;
+        if let Some(cap) = reversal_cap {
+            let saving = ticket.pending_scale_change().map(ScaleChange::id);
+            check_cap(&mut tx, ticket.company_id(), cap, saving).await?;
+        }
         if let Some(notice) = cap_notice {
             notice_cap(&mut tx, ticket.company_id(), notice).await?;
         }
