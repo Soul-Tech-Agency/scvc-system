@@ -67,8 +67,8 @@ pub(crate) mod testing {
     use crate::application::repositories::traits::scale_repository::ScaleRepository;
     use crate::application::repositories::traits::ticket_repository::{
         Admission, Admit, AlertBatch, AutoReversalDigest, AwaitingScale, CapNotice, Decide,
-        PresenceVerdict, Recorded, ScaleEvent, ScaleReviewSummary, StockAnswer, TicketAliases,
-        TicketFilter, TicketKey, TicketRepository,
+        DueRemoval, PresenceVerdict, Recorded, ReversalCap, ScaleEvent, ScaleReviewSummary,
+        StockAnswer, TicketAliases, TicketFilter, TicketKey, TicketRepository,
     };
     use crate::application::usecases::fixtures::{World, integration};
     use crate::application::usecases::ticket::TicketSources;
@@ -352,15 +352,20 @@ pub(crate) mod testing {
             removal: &ScaleRemoval,
             records: &[Recorded],
             cap_notice: Option<CapNotice>,
+            reversal_cap: Option<ReversalCap>,
         ) -> Result<(), RepositoryError> {
             self.rival_writes_first().await;
             self.inner
-                .save_scale_resolution(ticket, removal, records, cap_notice)
+                .save_scale_resolution(ticket, removal, records, cap_notice, reversal_cap)
                 .await
         }
 
-        async fn scale_removals_due(&self, limit: i64) -> Result<Vec<TicketKey>, RepositoryError> {
-            self.inner.scale_removals_due(limit).await
+        async fn scale_removals_due(
+            &self,
+            after: Option<DueRemoval>,
+            limit: i64,
+        ) -> Result<Vec<DueRemoval>, RepositoryError> {
+            self.inner.scale_removals_due(after, limit).await
         }
 
         async fn auto_reversals_between(

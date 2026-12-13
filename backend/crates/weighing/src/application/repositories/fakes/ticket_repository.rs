@@ -10,10 +10,12 @@ use uuid::Uuid;
 
 use super::paginate;
 use super::store::{FakeAlert, FakeStore};
+use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
     Admission, Admit, AlertBatch, AlertRequest, AlertSettlement, AutoReversalDigest, AwaitingScale,
-    CapNotice, Decide, DueAlert, DueScale, PresenceVerdict, Recorded, ScaleEvent,
-    ScaleReviewSummary, StockAnswer, TicketAliases, TicketFilter, TicketKey, TicketRepository,
+    CapNotice, Decide, DueAlert, DueRemoval, DueScale, PresenceVerdict, Recorded, ReversalCap,
+    ScaleEvent, ScaleReviewSummary, StockAnswer, TicketAliases, TicketFilter, TicketKey,
+    TicketRepository,
 };
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
@@ -671,7 +673,22 @@ impl TicketRepository for FakeStore {
         removal: &ScaleRemoval,
         records: &[Recorded],
         cap_notice: Option<CapNotice>,
+        reversal_cap: Option<ReversalCap>,
     ) -> Result<(), RepositoryError> {
+        if let Some(cap) = reversal_cap {
+            let used = ScaleRepository::auto_reversal_volumes(
+                self,
+                ticket.company_id(),
+                &[cap.scale_id],
+                cap.at,
+            )
+            .await?
+            .get(&cap.scale_id)
+            .map_or(i64::MAX, |volume| volume.used_last_24h);
+            if used >= cap.limit {
+                return Err(RepositoryError::Conflict("weighing.scales".to_string()));
+            }
+        }
         if let Some(notice) = cap_notice {
             let due = self
                 .scale(notice.scale_id)
@@ -689,8 +706,12 @@ impl TicketRepository for FakeStore {
         Ok(())
     }
 
-    async fn scale_removals_due(&self, limit: i64) -> Result<Vec<TicketKey>, RepositoryError> {
-        let mut due: Vec<(DateTime<Utc>, TicketKey)> = self
+    async fn scale_removals_due(
+        &self,
+        after: Option<DueRemoval>,
+        limit: i64,
+    ) -> Result<Vec<DueRemoval>, RepositoryError> {
+        let mut due: Vec<DueRemoval> = self
             .tickets()
             .iter()
             .filter(|ticket| !ticket.is_removed())
@@ -698,23 +719,26 @@ impl TicketRepository for FakeStore {
                 let removal = ticket.pending_scale_removal()?;
                 let open =
                     removal.status() == ScaleRemovalStatus::Open && !ticket.stock_in_flight();
-                (open || removal.owes_links_recheck()).then(|| {
-                    (
-                        removal.detected_at(),
-                        TicketKey {
-                            company_id: ticket.company_id(),
-                            id: ticket.id(),
-                            second_weighing_at: ticket.second_weighing_at(),
-                        },
-                    )
+                (open || removal.owes_links_recheck()).then(|| DueRemoval {
+                    key: TicketKey {
+                        company_id: ticket.company_id(),
+                        id: ticket.id(),
+                        second_weighing_at: ticket.second_weighing_at(),
+                    },
+                    detected_at: removal.detected_at(),
+                    episode_id: removal.id(),
+                })
+            })
+            .filter(|due| {
+                after.is_none_or(|after| {
+                    (due.detected_at, due.episode_id) > (after.detected_at, after.episode_id)
                 })
             })
             .collect();
-        due.sort_by_key(|(detected_at, key)| (*detected_at, key.id));
+        due.sort_by_key(|due| (due.detected_at, due.episode_id));
         Ok(due
             .into_iter()
             .take(usize::try_from(limit).unwrap_or_default())
-            .map(|(_, key)| key)
             .collect())
     }
 
@@ -773,6 +797,9 @@ impl TicketRepository for FakeStore {
         action: &ActionPerformed,
         event: &EventEnvelope,
     ) -> Result<bool, RepositoryError> {
+        if self.failing_saves.lock().unwrap().contains(&scale_id) {
+            return Err(RepositoryError::Unexpected("summary refused".into()));
+        }
         if !self.auto_summaries.lock().unwrap().insert((scale_id, day)) {
             return Ok(false);
         }

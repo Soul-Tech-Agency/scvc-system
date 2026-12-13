@@ -488,6 +488,10 @@ pub fn set_chosen_reason(
         }))
 }
 
+pub fn sees_title_amounts(actor: &Actor) -> bool {
+    actor.user_id().is_some() && actor.has("title:read")
+}
+
 pub fn sees_balance_quantity(actor: &Actor) -> bool {
     actor.has("stock_balance:read")
 }

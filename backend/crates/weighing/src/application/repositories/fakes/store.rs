@@ -69,6 +69,10 @@ impl FakeStore {
         *self.aliases_on_write.lock().unwrap() = Some(Box::new(change));
     }
 
+    pub fn failing_saves_clear_for_test(&self) {
+        self.failing_saves.lock().unwrap().clear();
+    }
+
     pub fn fail_saves_of(&self, ticket_id: Uuid) {
         self.failing_saves.lock().unwrap().insert(ticket_id);
     }

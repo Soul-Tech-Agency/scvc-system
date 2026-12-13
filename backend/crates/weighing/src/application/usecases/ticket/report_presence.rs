@@ -535,6 +535,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_review_for_a_link_after_the_automatic_reversal_closes_and_reposts_on_return() {
+        let (world, id) = reversed_then_deleted(true).await;
+        world.store.update_ticket(id, |ticket| {
+            ticket.recheck_scale_removal_links(
+                vec![crate::enterprise::value_objects::ticket_link::TicketLink {
+                    kind: crate::enterprise::value_objects::ticket_link::TicketLinkKind::Freight,
+                    reference: None,
+                    record_id: None,
+                    detail: None,
+                }],
+                Utc::now(),
+            );
+        });
+        assert_eq!(pending(&world, id), Some(ScaleRemovalStatus::InReview));
+
+        send(&world, true, 5).await.unwrap();
+
+        let ticket = world.store.ticket(id).unwrap();
+        assert_eq!(ticket.stock().status(), StockStatus::Requested);
+        assert!(ticket.pending_scale_removal().is_none());
+        assert_eq!(
+            ticket.latest_scale_removal().unwrap().outcome(),
+            RemovalOutcome::ReturnedReposted
+        );
+        assert_eq!(world.store.published::<TicketStockRequested>().len(), 1);
+    }
+
+    #[tokio::test]
     async fn a_ticket_reversed_by_a_person_that_comes_back_waits_for_a_person() {
         let (world, id) = reversed_then_deleted(false).await;
 

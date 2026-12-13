@@ -121,6 +121,13 @@ impl Scale {
         }
     }
 
+    pub fn auto_reversal_covers(&self, detected_at: DateTime<Utc>) -> bool {
+        self.deleted_at.is_none()
+            && self
+                .auto_resolve_since
+                .is_some_and(|since| since <= detected_at)
+    }
+
     pub fn cap_notice_due(&self, now: DateTime<Utc>) -> bool {
         self.auto_cap_notified_at
             .is_none_or(|at| at <= now - AUTO_REVERSAL_WINDOW)
@@ -212,6 +219,25 @@ mod tests {
         assert_eq!(scale.auto_resolve_since(), None);
         assert_eq!(scale.auto_resolve_enabled_by_user_id(), None);
         assert!(!scale.turn_auto_reversal(false, owner, now));
+    }
+
+    #[test]
+    fn automatic_reversal_covers_only_what_was_detected_since_it_was_last_turned_on() {
+        let mut scale = Scale::new(Uuid::now_v7(), "Balança", Uuid::now_v7()).unwrap();
+        let detected = Utc::now() - chrono::Duration::hours(1);
+        assert!(!scale.auto_reversal_covers(detected));
+
+        scale.turn_auto_reversal(true, Uuid::now_v7(), detected - chrono::Duration::hours(1));
+        assert!(scale.auto_reversal_covers(detected));
+
+        scale.turn_auto_reversal(false, Uuid::now_v7(), Utc::now());
+        scale.turn_auto_reversal(true, Uuid::now_v7(), Utc::now());
+        assert!(!scale.auto_reversal_covers(detected));
+
+        let mut removed = Scale::new(Uuid::now_v7(), "Balança", Uuid::now_v7()).unwrap();
+        removed.turn_auto_reversal(true, Uuid::now_v7(), detected - chrono::Duration::hours(1));
+        removed.remove();
+        assert!(!removed.auto_reversal_covers(detected));
     }
 
     #[test]

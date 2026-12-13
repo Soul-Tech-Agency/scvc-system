@@ -147,6 +147,20 @@ pub struct PresenceVerdict {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReversalCap {
+    pub scale_id: Uuid,
+    pub limit: i64,
+    pub at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DueRemoval {
+    pub key: TicketKey,
+    pub detected_at: DateTime<Utc>,
+    pub episode_id: Uuid,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CapNotice {
     pub scale_id: Uuid,
     pub at: DateTime<Utc>,
@@ -326,13 +340,18 @@ pub trait TicketRepository: Send + Sync {
         removal: &ScaleRemoval,
         records: &[Recorded],
         cap_notice: Option<CapNotice>,
+        reversal_cap: Option<ReversalCap>,
     ) -> Result<(), RepositoryError>;
 
     /// Tickets of every company, not removed, whose deletion episode waits
     /// for the resolver: `open` with the stock not in flight, or reversed by
-    /// the system and not yet checked for links after the reversal; oldest
-    /// detection first, at most `limit`.
-    async fn scale_removals_due(&self, limit: i64) -> Result<Vec<TicketKey>, RepositoryError>;
+    /// the system and not yet checked for links after the reversal; by
+    /// `(detected_at, episode id)` after `after`, at most `limit`.
+    async fn scale_removals_due(
+        &self,
+        after: Option<DueRemoval>,
+        limit: i64,
+    ) -> Result<Vec<DueRemoval>, RepositoryError>;
 
     /// Per scale, the tickets the system reversed automatically with
     /// `reversed_at` in `[from, to)`, skipping the scales already summarized

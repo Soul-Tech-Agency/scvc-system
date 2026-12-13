@@ -32,7 +32,9 @@ use crate::application::usecases::ticket::set_scale_removal_reason::SetScaleRemo
 use crate::application::usecases::ticket::update::{
     DiscountChoice, ParticipantChoice, UpdateTicketRequest,
 };
-use crate::application::usecases::ticket::{TicketLabels, sees_balance_quantity};
+use crate::application::usecases::ticket::{
+    TicketLabels, sees_balance_quantity, sees_title_amounts,
+};
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
 use crate::enterprise::entities::scale::Scale;
@@ -47,7 +49,7 @@ use crate::enterprise::value_objects::scale_review::{
     ScaleRemovalStatus,
 };
 use crate::enterprise::value_objects::stock_status::StockStatus;
-use crate::enterprise::value_objects::ticket_link::{TicketLink, TicketLinkKind};
+use crate::enterprise::value_objects::ticket_link::{TicketLink, TicketLinkKind, TitleRole};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -383,11 +385,19 @@ data_enum!(TicketLinkKindData, TicketLinkKind, {
     Nfe,
     Sale,
     Withdrawal,
+    Purchase,
     Freight,
     ServiceContract,
     HarvestClosing,
     ClosedHarvest,
     Title,
+});
+
+data_enum!(TitleRoleData, TitleRole, {
+    PurchasePayable,
+    SaleReceivable,
+    WithdrawalFee,
+    Other,
 });
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -399,6 +409,8 @@ pub struct TicketLinkDetailData {
     fixation_ids: Vec<Uuid>,
     #[schema(required = true)]
     title_id: Option<Uuid>,
+    #[schema(required = true)]
+    title_role: Option<TitleRoleData>,
     #[schema(required = true)]
     title_amount_cents: Option<i64>,
     #[schema(required = true)]
@@ -433,6 +445,7 @@ impl TicketLinkData {
                 contract_number: detail.contract_number.clone(),
                 fixation_ids: detail.fixation_ids.clone(),
                 title_id: detail.title_id,
+                title_role: detail.title_role.map(Into::into),
                 title_amount_cents: detail.title_amount_cents,
                 title_settled_cents: detail.title_settled_cents,
                 number: detail.number.clone(),
@@ -581,7 +594,12 @@ pub struct ScaleRemovalData {
 }
 
 impl ScaleRemovalData {
-    fn new(removal: &ScaleRemoval, labels: &TicketLabels, with_events: bool) -> Self {
+    fn new(
+        removal: &ScaleRemoval,
+        labels: &TicketLabels,
+        with_events: bool,
+        amounts_visible: bool,
+    ) -> Self {
         let reason_set_by = removal
             .reason()
             .map(|_| match removal.reason_set_by_user_id() {
@@ -601,7 +619,17 @@ impl ScaleRemovalData {
                 .iter()
                 .map(|&reason| reason.into())
                 .collect(),
-            links: removal.links().iter().map(TicketLinkData::new).collect(),
+            links: removal
+                .links()
+                .iter()
+                .map(|link| {
+                    if amounts_visible {
+                        TicketLinkData::new(link)
+                    } else {
+                        TicketLinkData::new(&link.without_amounts())
+                    }
+                })
+                .collect(),
             reason: removal.reason().map(|reason| reason.code().into()),
             reason_note: removal
                 .reason()
@@ -712,6 +740,7 @@ impl TicketData {
         ticket: &Ticket,
         labels: &TicketLabels,
         quantity_visible: bool,
+        amounts_visible: bool,
         with_history: bool,
     ) -> Self {
         let scale = labels.scale(ticket.scale_id());
@@ -833,12 +862,12 @@ impl TicketData {
             alerted_at: stock.alerted_at(),
             scale_removal: ticket
                 .latest_scale_removal()
-                .map(|removal| ScaleRemovalData::new(removal, labels, false)),
+                .map(|removal| ScaleRemovalData::new(removal, labels, false, amounts_visible)),
             scale_removals: with_history.then(|| {
                 ticket
                     .scale_removals()
                     .iter()
-                    .map(|removal| ScaleRemovalData::new(removal, labels, true))
+                    .map(|removal| ScaleRemovalData::new(removal, labels, true, amounts_visible))
                     .collect()
             }),
             created_at: ticket.created_at(),
@@ -855,7 +884,13 @@ pub struct TicketBody {
 impl TicketBody {
     fn new(ticket: &Ticket, labels: &TicketLabels, actor: &Actor) -> Self {
         Self {
-            data: TicketData::new(ticket, labels, sees_balance_quantity(actor), true),
+            data: TicketData::new(
+                ticket,
+                labels,
+                sees_balance_quantity(actor),
+                sees_title_amounts(actor),
+                true,
+            ),
         }
     }
 }
@@ -1079,11 +1114,20 @@ pub async fn list(
         )
         .await?;
     let quantity_visible = sees_balance_quantity(&actor);
+    let amounts_visible = sees_title_amounts(&actor);
     Ok(Json(TicketListBody {
         data: response
             .data
             .iter()
-            .map(|ticket| TicketData::new(ticket, &response.labels, quantity_visible, false))
+            .map(|ticket| {
+                TicketData::new(
+                    ticket,
+                    &response.labels,
+                    quantity_visible,
+                    amounts_visible,
+                    false,
+                )
+            })
             .collect(),
         meta: response.meta,
     }))

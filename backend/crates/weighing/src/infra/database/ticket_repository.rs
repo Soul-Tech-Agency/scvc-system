@@ -16,9 +16,9 @@ use super::product_alias_repository::ProductAliasRow;
 use super::ticket_links::{links_from_json, links_json};
 use super::{INBOX, corrupt, foreign_key_conflict, like_pattern, ticket_alerts};
 use crate::application::repositories::traits::ticket_repository::{
-    Admission, Admit, AlertBatch, AutoReversalDigest, AwaitingScale, CapNotice, Decide,
-    PresenceVerdict, Recorded, ScaleEvent, ScaleReviewSummary, StockAnswer, TicketAliases,
-    TicketFilter, TicketKey, TicketRepository,
+    Admission, Admit, AlertBatch, AutoReversalDigest, AwaitingScale, CapNotice, Decide, DueRemoval,
+    PresenceVerdict, Recorded, ReversalCap, ScaleEvent, ScaleReviewSummary, StockAnswer,
+    TicketAliases, TicketFilter, TicketKey, TicketRepository,
 };
 use crate::enterprise::entities::scale_removal::{
     ScaleRemoval, ScaleRemovalEvent, ScaleRemovalRecord,
@@ -1466,7 +1466,7 @@ impl TicketRepository for PgTicketRepository {
         removal: &ScaleRemoval,
         records: &[Recorded],
     ) -> Result<(), RepositoryError> {
-        self.save_scale_resolution(ticket, removal, records, None)
+        self.save_scale_resolution(ticket, removal, records, None, None)
             .await
     }
 
@@ -1476,9 +1476,35 @@ impl TicketRepository for PgTicketRepository {
         removal: &ScaleRemoval,
         records: &[Recorded],
         cap_notice: Option<CapNotice>,
+        reversal_cap: Option<ReversalCap>,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
         update_ticket(&mut tx, ticket).await?;
+        if let Some(cap) = reversal_cap {
+            let locked: Option<Uuid> = sqlx::query_scalar(
+                "SELECT id FROM weighing.scales WHERE id = $1 AND company_id = $2 FOR UPDATE",
+            )
+            .bind(cap.scale_id)
+            .bind(ticket.company_id())
+            .fetch_optional(&mut *tx)
+            .await?;
+            let used: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM weighing.ticket_scale_removal_events e
+                 JOIN weighing.ticket_scale_removals r ON r.id = e.episode_id
+                 JOIN weighing.tickets t ON t.id = r.ticket_id
+                 WHERE t.company_id = $2 AND t.scale_id = $1
+                   AND e.kind = 'reversal_requested' AND e.actor_kind = 'system'
+                   AND e.at > $3 - interval '24 hours'",
+            )
+            .bind(cap.scale_id)
+            .bind(ticket.company_id())
+            .bind(cap.at)
+            .fetch_one(&mut *tx)
+            .await?;
+            if locked.is_none() || used >= cap.limit {
+                return Err(RepositoryError::Conflict("weighing.scales".to_string()));
+            }
+        }
         write_removal(&mut tx, ticket.id(), removal, false).await?;
         if let Some(notice) = cap_notice {
             let noticed = sqlx::query(
@@ -1503,9 +1529,13 @@ impl TicketRepository for PgTicketRepository {
         Ok(())
     }
 
-    async fn scale_removals_due(&self, limit: i64) -> Result<Vec<TicketKey>, RepositoryError> {
-        let rows: Vec<(Uuid, Uuid, DateTime<Utc>)> = sqlx::query_as(
-            "SELECT t.company_id, t.id, t.second_weighing_at
+    async fn scale_removals_due(
+        &self,
+        after: Option<DueRemoval>,
+        limit: i64,
+    ) -> Result<Vec<DueRemoval>, RepositoryError> {
+        let rows: Vec<(Uuid, Uuid, DateTime<Utc>, DateTime<Utc>, Uuid)> = sqlx::query_as(
+            "SELECT t.company_id, t.id, t.second_weighing_at, r.detected_at, r.id
              FROM weighing.ticket_scale_removals r
              JOIN weighing.tickets t ON t.id = r.ticket_id
              JOIN weighing.ticket_stock k ON k.ticket_id = t.id
@@ -1515,19 +1545,28 @@ impl TicketRepository for PgTicketRepository {
                     OR (r.status = 'excluded' AND r.outcome = 'reversed_by_system'
                         AND r.reversed_at IS NOT NULL
                         AND (r.links_checked_at IS NULL OR r.links_checked_at < r.reversed_at)))
+               AND ($2::timestamptz IS NULL OR (r.detected_at, r.id) > ($2::timestamptz, $3::uuid))
              ORDER BY r.detected_at, r.id
              LIMIT $1",
         )
         .bind(limit)
+        .bind(after.map(|due| due.detected_at))
+        .bind(after.map(|due| due.episode_id))
         .fetch_all(&self.pool)
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(company_id, id, second_weighing_at)| TicketKey {
-                company_id,
-                id,
-                second_weighing_at,
-            })
+            .map(
+                |(company_id, id, second_weighing_at, detected_at, episode_id)| DueRemoval {
+                    key: TicketKey {
+                        company_id,
+                        id,
+                        second_weighing_at,
+                    },
+                    detected_at,
+                    episode_id,
+                },
+            )
             .collect())
     }
 

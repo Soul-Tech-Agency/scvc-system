@@ -317,6 +317,7 @@ pub fn router(
         ticket::DeletionReasonData,
         ticket::ScaleRemovalData,
         ticket::TicketLinkKindData,
+        ticket::TitleRoleData,
         ticket::TicketLinkDetailData,
         ticket::TicketLinkData,
         ticket::PresenceBody,
@@ -2963,6 +2964,81 @@ mod tests {
         assert_eq!(stranger, missing);
         assert_eq!(stranger, removed);
         assert_eq!(stranger.1["error"]["code"], "not_found");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn link_amounts_are_shown_only_to_the_owner_and_title_readers(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let id = send_ticket(&api, &scale, "9001").await;
+        put_presence(
+            &api,
+            &scale,
+            "9001",
+            json!({ "present": false, "observed_at": observed(5) }),
+        )
+        .await;
+        sqlx::query(
+            "UPDATE weighing.ticket_scale_removals SET links = $2::jsonb
+             WHERE ticket_id = $1::uuid",
+        )
+        .bind(&id)
+        .bind(json!([{
+            "kind": "title",
+            "reference": "T-9",
+            "record_id": Uuid::now_v7(),
+            "detail": {
+                "title_id": Uuid::now_v7(),
+                "title_role": "other",
+                "title_amount_cents": 150000,
+                "title_settled_cents": 50000
+            }
+        }]))
+        .execute(&pool)
+        .await
+        .unwrap();
+        let uri = format!("/tickets/{id}");
+        let link = |body: &Value| body["data"]["scale_removal"]["links"][0].clone();
+
+        let (_, owner) = api.owner(Method::GET, &uri, None).await;
+        let (_, reader) = api
+            .call(
+                As::Member(&["ticket:read", "title:read"]),
+                Method::GET,
+                &uri,
+                None,
+            )
+            .await;
+        let (_, member) = api
+            .call(As::Member(&["ticket:read"]), Method::GET, &uri, None)
+            .await;
+        let (_, key) = api
+            .call(
+                As::Key(&["ticket:read", "title:read"]),
+                Method::GET,
+                &uri,
+                None,
+            )
+            .await;
+        let (_, listed) = api
+            .call(As::Member(&["ticket:read"]), Method::GET, "/tickets", None)
+            .await;
+
+        for body in [&owner, &reader] {
+            assert_eq!(link(body)["detail"]["title_amount_cents"], 150000);
+            assert_eq!(link(body)["detail"]["title_settled_cents"], 50000);
+        }
+        for shown in [
+            link(&member),
+            link(&key),
+            listed["data"][0]["scale_removal"]["links"][0].clone(),
+        ] {
+            assert_eq!(shown["kind"], "title");
+            assert_eq!(shown["reference"], "T-9");
+            assert_eq!(shown["detail"]["title_role"], "other");
+            assert!(shown["detail"]["title_amount_cents"].is_null());
+            assert!(shown["detail"]["title_settled_cents"].is_null());
+        }
     }
 
     #[sqlx::test(migrations = false)]
