@@ -881,3 +881,8 @@ Canonical: `docs/adr/0037-sale-allocations-r2-append-only.md` on agent/adr0037r2
 
 - **Release order:** the ADR 0042 migration (`offsets.purpose`) lands before or with B4.
 - **Reports to the user:** plain business language, with technical details in a separate final section.
+
+## 2026-12-13 — production state and deploy (user)
+
+- **Production state:** the deploy service showed 58ac321b ("Media guide…", 2026-12-02) as the last deploy. The user says the new release had not been deployed and that they prefer to deploy on weekends. The user is deploying on 2026-12-13. The 2026-12-03 note "#84 release A deployed" ([log](log/2026-12-03-84-release-a.md)) is therefore uncertain: the revision actually running is to be confirmed after this deploy.
+- `build/first-round` is at 53779c41 (#84 release A). Moving it to current `main` (13ec207d: #123, the frontend and Rust security updates) waits for the user's OK. After a deploy that carries #123, the user turns on "Retiradas de sócios sem taxa" by hand, only in the SCVC grain-merchant company (decision of 2026-12-02 08:25).
