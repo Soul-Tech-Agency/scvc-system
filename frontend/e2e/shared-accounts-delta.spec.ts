@@ -1,5 +1,3 @@
-import { appendFileSync } from "node:fs";
-
 import { expect, test, type Page } from "@playwright/test";
 
 import { wcagViolations } from "./support/axe";
@@ -311,7 +309,9 @@ test.describe("permission checkbox on /membros/novo (AC-32, AC-35)", () => {
   });
 
   test("owner with a link: no-link line absent", async ({ page }) => {
+    const links = page.waitForResponse((response) => new URL(response.url()).pathname === "/sharing-links");
     await open(page, world([link()]), "/membros/novo");
+    await links;
     await expect(page.getByRole("checkbox", { name: NAME })).toBeVisible();
     await expect(page.getByText(NO_LINK)).toHaveCount(0);
   });
@@ -358,7 +358,7 @@ test.describe("contrast of destructive text (measured, for the Designer)", () =>
     return { fg: fg.join(","), bg: bg.join(","), ratio: Math.round(((a + 0.05) / (b + 0.05)) * 100) / 100 };
   }`;
   const log = (project: string, what: string, m: unknown) =>
-    appendFileSync("/srv/www/scvc-sistemas/logs/prumo-78-s1c.contrast.txt", `${project} | ${what} | ${JSON.stringify(m)}\n`);
+    test.info().annotations.push({ type: "contrast", description: `${project} | ${what} | ${JSON.stringify(m)}` });
 
   test("Desfazer vínculo and refusal messages", async ({ page }, info) => {
     await open(
