@@ -18,6 +18,7 @@ import {
 } from "./finance-brokerage-world";
 import { DATASETS, SHORT, errorBody, expectAccessible, expectReachable, memberWith, pageOf } from "./finance-commerce-world";
 import { wcagViolations } from "./support/axe";
+import { chooseFirstOption } from "./support/combobox";
 import { skipToContent, tabTo } from "./support/keyboard";
 
 for (const dataset of DATASETS) {
@@ -462,8 +463,7 @@ for (const dataset of DATASETS) {
         },
       });
       await expect(page.getByRole("heading", { level: 1, name: "Novo padrão" })).toBeVisible();
-      await page.getByRole("combobox", { name: "Produto" }).click();
-      await page.getByRole("option").first().click();
+      await chooseFirstOption(page, page.getByRole("combobox", { name: "Produto" }));
       await page.getByRole("button", { name: "Adicionar do laudo" }).click();
       await page.getByRole("option", { name: "Umidade" }).click();
       await page.getByRole("option", { name: "Insetos (sim/não)" }).click();
