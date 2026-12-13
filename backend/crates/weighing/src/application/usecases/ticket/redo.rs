@@ -19,6 +19,7 @@ use crate::enterprise::value_objects::weights::moment;
 
 const PAIRING_WINDOW: Duration = Duration::hours(48);
 const BATCH: i64 = 100;
+const PAGES_PER_RUN: usize = 10;
 const IN_USE: &str = "Este ticket já está ligado a outro ticket excluído na balança.";
 const TARGET_EXCLUDED: &str =
     "Este ticket também foi excluído na balança e não pode ser o novo ticket.";
@@ -213,23 +214,31 @@ impl PairScaleRedosUseCase {
     ) -> Result<PairScaleRedosResponse, UseCaseError> {
         require_system_caller(caller)?;
         let now = moment(Utc::now());
-        let due = self
-            .ticket_repository
-            .redos_due(now - PAIRING_WINDOW, BATCH)
-            .await?;
         let mut paired = Vec::new();
-        for key in due {
-            let actor = Actor::system(caller.request_id(), key.company_id);
-            match self.pair(&actor, key.id, now).await {
-                Ok(Some(redo)) => paired.push(redo),
-                Ok(None) => {}
-                Err(error) => tracing::warn!(
-                    ticket_id = %key.id,
-                    company_id = %key.company_id,
-                    %error,
-                    "the deleted ticket could not be paired; it is tried again next run"
-                ),
+        let mut after = None;
+        for _ in 0..PAGES_PER_RUN {
+            let due = self
+                .ticket_repository
+                .redos_due(now - PAIRING_WINDOW, after, BATCH)
+                .await?;
+            let Some(last) = due.last().copied() else {
+                break;
+            };
+            for removal in due {
+                let key = removal.key;
+                let actor = Actor::system(caller.request_id(), key.company_id);
+                match self.pair(&actor, key.id, now).await {
+                    Ok(Some(redo)) => paired.push(redo),
+                    Ok(None) => {}
+                    Err(error) => tracing::warn!(
+                        ticket_id = %key.id,
+                        company_id = %key.company_id,
+                        %error,
+                        "the deleted ticket could not be paired; it is tried again next run"
+                    ),
+                }
             }
+            after = Some(last);
         }
         Ok(PairScaleRedosResponse { data: paired })
     }

@@ -273,19 +273,39 @@ async fn write_scale_changes(
         .iter()
         .map(ScaleChange::resolved_by_user_id)
         .collect();
+    let fields: Vec<Value> = changes
+        .iter()
+        .map(|change| changes_json(change.changes()))
+        .collect();
+    let changed_at: Vec<Option<DateTime<Utc>>> = changes
+        .iter()
+        .map(ScaleChange::changed_at_scale_at)
+        .collect();
+    let date_harvests: Vec<Option<Uuid>> = changes
+        .iter()
+        .map(|change| change.date_harvest().flatten())
+        .collect();
+    let date_known: Vec<bool> = changes
+        .iter()
+        .map(|change| change.date_harvest().is_some())
+        .collect();
     sqlx::query(
         "UPDATE weighing.ticket_scale_changes g
          SET status = c.status, reasons = ARRAY(SELECT jsonb_array_elements_text(c.reasons)),
              fingerprint = c.fingerprint, event_id = c.event_id, automatic = c.automatic,
              links = c.links, reversal_requested_at = c.reversal_requested_at,
              reversed_at = c.reversed_at, applied_at = c.applied_at,
-             resolved_at = c.resolved_at, resolved_by_user_id = c.resolved_by_user_id
+             resolved_at = c.resolved_at, resolved_by_user_id = c.resolved_by_user_id,
+             changes = c.changes, changed_at_scale_at = c.changed_at_scale_at,
+             date_harvest_id = c.date_harvest_id, date_harvest_known = c.date_harvest_known
          FROM UNNEST($2::uuid[], $3::text[], $4::jsonb[], $5::text[], $6::text[], $7::bool[],
                      $8::jsonb[], $9::timestamptz[], $10::timestamptz[], $11::timestamptz[],
-                     $12::timestamptz[], $13::uuid[])
+                     $12::timestamptz[], $13::uuid[], $14::jsonb[], $15::timestamptz[],
+                     $16::uuid[], $17::bool[])
            AS c (id, status, reasons, fingerprint, event_id, automatic, links,
                  reversal_requested_at, reversed_at, applied_at, resolved_at,
-                 resolved_by_user_id)
+                 resolved_by_user_id, changes, changed_at_scale_at, date_harvest_id,
+                 date_harvest_known)
          WHERE g.id = c.id AND g.ticket_id = $1",
     )
     .bind(ticket.id())
@@ -301,6 +321,10 @@ async fn write_scale_changes(
     .bind(&applied)
     .bind(&resolved)
     .bind(&resolved_by)
+    .bind(&fields)
+    .bind(&changed_at)
+    .bind(&date_harvests)
+    .bind(&date_known)
     .execute(&mut *conn)
     .await?;
     sqlx::query(
@@ -337,36 +361,16 @@ async fn write_scale_changes(
     .bind(&applied)
     .bind(&resolved)
     .bind(&resolved_by)
-    .bind(
-        changes
-            .iter()
-            .map(|change| changes_json(change.changes()))
-            .collect::<Vec<_>>(),
-    )
+    .bind(&fields)
     .bind(
         changes
             .iter()
             .map(ScaleChange::detected_at)
             .collect::<Vec<_>>(),
     )
-    .bind(
-        changes
-            .iter()
-            .map(ScaleChange::changed_at_scale_at)
-            .collect::<Vec<_>>(),
-    )
-    .bind(
-        changes
-            .iter()
-            .map(|change| change.date_harvest().flatten())
-            .collect::<Vec<_>>(),
-    )
-    .bind(
-        changes
-            .iter()
-            .map(|change| change.date_harvest().is_some())
-            .collect::<Vec<_>>(),
-    )
+    .bind(&changed_at)
+    .bind(&date_harvests)
+    .bind(&date_known)
     .bind(
         changes
             .iter()
@@ -1924,10 +1928,10 @@ impl TicketRepository for PgTicketRepository {
         reversal_cap: Option<ReversalCap>,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        update_ticket(&mut tx, ticket).await?;
         if let Some(cap) = reversal_cap {
             check_cap(&mut tx, ticket.company_id(), cap).await?;
         }
+        update_ticket(&mut tx, ticket).await?;
         if let Some(notice) = cap_notice {
             notice_cap(&mut tx, ticket.company_id(), notice).await?;
         }
@@ -2063,30 +2067,40 @@ impl TicketRepository for PgTicketRepository {
     async fn redos_due(
         &self,
         since: DateTime<Utc>,
+        after: Option<DueRemoval>,
         limit: i64,
-    ) -> Result<Vec<TicketKey>, RepositoryError> {
-        let rows: Vec<(Uuid, Uuid, DateTime<Utc>)> = sqlx::query_as(
-            "SELECT t.company_id, t.id, t.second_weighing_at
+    ) -> Result<Vec<DueRemoval>, RepositoryError> {
+        let rows: Vec<(Uuid, Uuid, DateTime<Utc>, DateTime<Utc>, Uuid)> = sqlx::query_as(
+            "SELECT t.company_id, t.id, t.second_weighing_at, r.detected_at, r.id
              FROM weighing.ticket_scale_removals r
              JOIN weighing.tickets t ON t.id = r.ticket_id
              WHERE t.deleted_at IS NULL AND r.returned_at IS NULL AND r.detected_at >= $1
                AND NOT EXISTS (
                  SELECT 1 FROM weighing.ticket_scale_redos d
                  WHERE d.old_ticket_id = t.id AND d.status <> 'rejected')
+               AND ($3::timestamptz IS NULL OR (r.detected_at, r.id) > ($3::timestamptz, $4::uuid))
              ORDER BY r.detected_at, r.id
              LIMIT $2",
         )
         .bind(since)
         .bind(limit)
+        .bind(after.map(|due| due.detected_at))
+        .bind(after.map(|due| due.episode_id))
         .fetch_all(&self.pool)
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(company_id, id, second_weighing_at)| TicketKey {
-                company_id,
-                id,
-                second_weighing_at,
-            })
+            .map(
+                |(company_id, id, second_weighing_at, detected_at, episode_id)| DueRemoval {
+                    key: TicketKey {
+                        company_id,
+                        id,
+                        second_weighing_at,
+                    },
+                    detected_at,
+                    episode_id,
+                },
+            )
             .collect())
     }
 

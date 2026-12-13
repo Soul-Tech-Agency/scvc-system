@@ -52,6 +52,8 @@ const IN_STOCK_REMOVAL: &str = "Desfaça o lançamento do ticket no estoque ante
 const IN_STOCK_RESEND: &str = "Desfaça o lançamento do ticket no estoque antes de reenviá-lo.";
 pub const SCALE_RESEND_REASON: &str = "Corrigido pela balança";
 pub const MAX_REMOVALS_PER_DAY: usize = 5;
+pub const MAX_CHANGES_PER_DAY: usize = 5;
+const CHANGE_WINDOW: Duration = Duration::hours(24);
 const REMOVAL_WINDOW: Duration = Duration::hours(24);
 const REMOVED_AT_SCALE: &str =
     "Este ticket foi excluído na balança. Use \"Manter no sistema\" antes de alterá-lo.";
@@ -910,14 +912,21 @@ impl Ticket {
         if edited.changes.is_empty() {
             return Ok(wrote);
         }
+        let second_weighing_at = self.second_weighing_at;
         let detected = DetectedChange {
             fingerprint,
             event_id,
             changes: edited.changes,
             date_harvest,
-            changed_at_scale_at,
+            changed_at_scale_at: changed_at_scale_at.filter(|at| *at >= second_weighing_at),
             at,
         };
+        let since = moment(at) - CHANGE_WINDOW;
+        let opened_today = self
+            .scale_changes
+            .iter()
+            .filter(|change| change.created_at() > since)
+            .count();
         match self
             .scale_changes
             .iter_mut()
@@ -928,6 +937,9 @@ impl Ticket {
                     || pending.fingerprint() == fingerprint => {}
             Some(pending) if pending.same_changes(&detected.changes) => {
                 wrote |= pending.refingerprint(fingerprint, event_id);
+            }
+            Some(pending) if opened_today >= MAX_CHANGES_PER_DAY => {
+                wrote |= pending.refresh(detected);
             }
             Some(pending) => {
                 pending.supersede();
@@ -1716,15 +1728,25 @@ impl Ticket {
         })
     }
 
+    #[cfg(test)]
     pub fn resend(
         &mut self,
         fingerprint: &str,
         changes: TicketChanges,
     ) -> Result<Option<bool>, DomainError> {
+        self.resend_at(fingerprint, changes, Utc::now())
+    }
+
+    pub fn resend_at(
+        &mut self,
+        fingerprint: &str,
+        changes: TicketChanges,
+        at: DateTime<Utc>,
+    ) -> Result<Option<bool>, DomainError> {
         let moves = self.amend(Amendment::Scale, changes, IN_STOCK_RESEND)?;
         if moves.is_some() {
             self.last_sent_fingerprint = Some(fingerprint.to_string());
-            self.close_scale_change_by_import(fingerprint, Utc::now());
+            self.close_scale_change_by_import(fingerprint, at);
         }
         Ok(moves)
     }

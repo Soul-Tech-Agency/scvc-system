@@ -401,12 +401,14 @@ pub trait TicketRepository: Send + Sync {
     ) -> Result<Vec<RedoCandidate>, RepositoryError>;
 
     /// Tickets of every company, not removed, with a deletion episode not
-    /// returned detected after `since` and no pair as the old ticket.
+    /// returned detected after `since` and no pair as the old ticket; by
+    /// `(detected_at, episode id)` after `after`, at most `limit`.
     async fn redos_due(
         &self,
         since: DateTime<Utc>,
+        after: Option<DueRemoval>,
         limit: i64,
-    ) -> Result<Vec<TicketKey>, RepositoryError>;
+    ) -> Result<Vec<DueRemoval>, RepositoryError>;
 
     /// Writes the pairs (new ones inserted, known ones updated while still
     /// in the status they were read in) with their records, and the ticket's

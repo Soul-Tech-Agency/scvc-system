@@ -37,6 +37,9 @@ const RESENT_AFTER_REMOVAL: &str =
     "Este ticket foi removido do sistema e não pode ser recebido de novo.";
 const EVENT_REUSED: &str = "Este evento da balança já foi recebido com outros dados.";
 const IN_STOCK_RESEND: &str = "Desfaça o lançamento do ticket no estoque antes de reenviá-lo.";
+const CHANGED_IN_THE_FUTURE: &str =
+    "A data da alteração na balança está adiantada. Acerte a data e a hora do Windows.";
+const CLOCK_TOLERANCE: chrono::Duration = chrono::Duration::minutes(5);
 
 pub struct ImportedCodeRequest {
     pub external_id: String,
@@ -462,7 +465,11 @@ fn amend(
 ) -> Result<Admission, DomainError> {
     let mut next = ticket.clone();
     let moves = next
-        .resend(fingerprint, resent_changes(ticket, import, aliases)?)?
+        .resend_at(
+            fingerprint,
+            resent_changes(ticket, import, aliases)?,
+            setup.now,
+        )?
         .ok_or_else(|| DomainError::Rule {
             code: "ticket_unchanged",
             message: "O reenvio não altera nenhum campo do ticket.".to_string(),
@@ -597,7 +604,15 @@ impl RegisterTicketUseCase {
         actor.require("ticket:create")?;
 
         let catch_up_id = request.catch_up_id.clone();
+        let now = (self.clock)();
         let changed_at_scale_at = request.changed_at_scale_at;
+        if changed_at_scale_at.is_some_and(|at| at > now + CLOCK_TOLERANCE) {
+            return Err(DomainError::Invalid {
+                field: "changed_at_scale_at",
+                message: CHANGED_IN_THE_FUTURE.to_string(),
+            }
+            .into());
+        }
         let event_id = request
             .event_id
             .as_deref()
@@ -614,7 +629,7 @@ impl RegisterTicketUseCase {
             .ok_or(UseCaseError::NotFound("scale"))?;
         let setup = AlertSetup {
             mode: self.alert_mode,
-            now: (self.clock)(),
+            now,
             scale: &scale,
             catch_up_id: catch_up_id.as_deref(),
             changed_at_scale_at,
@@ -763,7 +778,7 @@ impl RegisterTicketUseCase {
             import,
             &provisional(&candidates, &ticket, &previous),
         )?;
-        match ticket.clone().resend(&fingerprint, changes) {
+        match ticket.clone().resend_at(&fingerprint, changes, setup.now) {
             Ok(Some(_)) => {}
             Ok(None) => return self.unchanged(ticket, import, event_id).await,
             Err(DomainError::Rule {

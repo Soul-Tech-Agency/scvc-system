@@ -185,6 +185,34 @@ async fn a_weight_changed_at_the_scale_is_redone_through_the_database(pool: PgPo
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_last_automatic_redo_under_the_cap_is_not_counted_against_itself(pool: PgPool) {
+    let bench = Bench::new(pool).await;
+    let other = bench.posted("9002").await;
+    sqlx::query(
+        "INSERT INTO weighing.ticket_scale_changes
+           (id, ticket_id, fingerprint, changes, detected_at, status, automatic,
+            reversal_requested_at, created_at)
+         SELECT gen_random_uuid(), $1, 'fp',
+                '[{\"field\":\"gross_weight_kg\",\"before\":\"1\",\"after\":\"2\"}]'::jsonb,
+                now(), 'superseded', true, now(), now()
+         FROM generate_series(1, 2)",
+    )
+    .bind(other.id())
+    .execute(&bench.pg.pool)
+    .await
+    .unwrap();
+    let ticket = bench.posted("9001").await;
+    in_stock(bench.send(weight("9001", 33_100, "e-2", &bench.pg)).await);
+
+    bench.run_jobs().await;
+
+    let stored = bench.pg.stored(ticket.id()).await;
+    let change = stored.pending_scale_change().unwrap();
+    assert_eq!(change.status(), ScaleChangeStatus::Reverting);
+    assert!(change.automatic());
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_change_in_review_is_listed_and_counted(pool: PgPool) {
     let bench = Bench::new(pool).await;
     let ticket = bench.posted("9001").await;

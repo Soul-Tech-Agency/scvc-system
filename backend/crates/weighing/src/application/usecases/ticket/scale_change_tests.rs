@@ -417,6 +417,173 @@ async fn a_refused_reversal_sends_the_change_to_review() {
     assert_eq!(change.reasons(), [ReviewReason::InsufficientStock]);
 }
 
+async fn used_last_24h(bench: &Bench) -> i64 {
+    bench
+        .world
+        .store
+        .auto_reversal_volumes(
+            bench.world.company_id,
+            &[bench.world.scale.id()],
+            Utc::now(),
+        )
+        .await
+        .unwrap()
+        .remove(&bench.world.scale.id())
+        .unwrap()
+        .used_last_24h
+}
+
+#[tokio::test]
+async fn a_person_applying_after_a_refused_automatic_reversal_is_recorded_as_the_scale_and_leaves_the_cap()
+ {
+    let bench = Bench::new();
+    let ticket = bench.weight_change_held().await;
+    bench.resolve().await;
+    assert_eq!(used_last_24h(&bench).await, 1);
+    bench
+        .answer(
+            &bench.stored(&ticket),
+            StockResult::ReversalRejected {
+                code: "insufficient_stock".to_string(),
+            },
+        )
+        .await;
+    assert!(
+        !bench
+            .stored(&ticket)
+            .pending_scale_change()
+            .unwrap()
+            .automatic()
+    );
+
+    let reverting = bench
+        .decide(
+            &owner(bench.world.company_id),
+            &ticket,
+            ScaleChangeDecision::Apply,
+        )
+        .await
+        .unwrap();
+    bench.answer(&reverting, StockResult::Reversed).await;
+
+    let applied = bench.stored(&ticket);
+    assert_eq!(applied.gross_weight_kg(), 33_100);
+    assert_eq!(
+        applied.corrections().last().unwrap().source(),
+        CorrectionSource::Scale
+    );
+    assert!(!applied.latest_scale_change().unwrap().automatic());
+    assert_eq!(used_last_24h(&bench).await, 0);
+}
+
+#[tokio::test]
+async fn a_change_time_ahead_of_the_clock_is_refused_and_one_before_the_weighing_is_ignored() {
+    let bench = Bench::new();
+    let ticket = bench.posted().await;
+    bench
+        .world
+        .store
+        .update_scale(bench.world.scale.id(), |scale| {
+            scale.turn_auto_resolve_on_for_test(Utc::now() - Duration::days(1))
+        });
+
+    let ahead = bench
+        .send(bench.version("e-2", |request| {
+            request.gross_weight_kg = 33_100;
+            request.changed_at_scale_at = Some(Utc::now() + Duration::hours(1));
+        }))
+        .await;
+    match ahead {
+        Err(UseCaseError::Domain(DomainError::Invalid { field, .. })) => {
+            assert_eq!(field, "changed_at_scale_at")
+        }
+        Err(other) => panic!("expected invalid, got {other:?}"),
+        Ok(_) => panic!("expected invalid, got Ok"),
+    }
+    assert!(bench.stored(&ticket).pending_scale_change().is_none());
+
+    let before_weighing = bench
+        .send(bench.version("e-3", |request| {
+            request.gross_weight_kg = 33_100;
+            request.changed_at_scale_at = Some(moment("2020-01-01T00:00:00Z"));
+        }))
+        .await;
+    assert_eq!(conflict(before_weighing), "ticket_in_stock");
+    let change = bench
+        .stored(&ticket)
+        .pending_scale_change()
+        .cloned()
+        .unwrap();
+    assert_eq!(change.changed_at_scale_at(), None);
+
+    bench.resolve().await;
+    assert_eq!(
+        bench
+            .stored(&ticket)
+            .pending_scale_change()
+            .unwrap()
+            .reasons(),
+        [ReviewReason::Backlog]
+    );
+}
+
+#[tokio::test]
+async fn versions_going_back_and_forth_keep_at_most_five_changes_a_day_and_update_the_waiting_one()
+{
+    let bench = Bench::switched_off();
+    let ticket = bench.posted().await;
+
+    for (index, gross) in [
+        33_100, 33_200, 33_100, 33_200, 33_100, 33_200, 33_100, 33_300,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let refused = bench
+            .send(bench.version(&format!("e-{index}"), |request| {
+                request.gross_weight_kg = gross
+            }))
+            .await;
+        assert_eq!(conflict(refused), "ticket_in_stock");
+    }
+
+    let stored = bench.stored(&ticket);
+    assert_eq!(stored.scale_changes().len(), 5);
+    assert_eq!(
+        stored.pending_scale_change().unwrap().changes()[0].after,
+        FieldValue::Kilograms(33_300)
+    );
+}
+
+#[tokio::test]
+async fn the_pairing_pages_past_a_hundred_deletions_without_a_candidate() {
+    let bench = Bench::new();
+    for index in 0..101 {
+        let mut request = bench.world.request();
+        request.external_id = format!("8{index:03}");
+        request.participants[0].external_id = "99".to_string();
+        let ticket = bench.world.import_request(request).await;
+        bench.world.detect_removal(ticket.id());
+    }
+    let mut old = bench.world.request();
+    old.external_id = "9100".to_string();
+    let old = bench.world.import_request(old).await;
+    bench.world.detect_removal(old.id());
+    let mut redo = bench.world.request();
+    redo.external_id = "9101".to_string();
+    let new = bench.world.import_request(redo).await;
+
+    PairScaleRedosUseCase::new(bench.world.store.clone(), bench.world.aliases())
+        .handle(&system_caller(), PairScaleRedosRequest)
+        .await
+        .unwrap();
+
+    let pairs = bench.world.store.redos();
+    assert_eq!(pairs.len(), 1);
+    assert_eq!(pairs[0].old_ticket_id(), old.id());
+    assert_eq!(pairs[0].new_ticket_id(), new.id());
+}
+
 #[tokio::test]
 async fn with_the_switch_off_the_change_goes_to_review() {
     let bench = Bench::switched_off();
