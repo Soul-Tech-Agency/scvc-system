@@ -11,6 +11,7 @@ use super::decide_scale_change::{
     DecideScaleChangeRequest, DecideScaleChangeUseCase, ScaleChangeDecision,
 };
 use super::get::{GetTicketRequest, GetTicketUseCase};
+use super::list::{ListTicketsRequest, ListTicketsUseCase};
 use super::purge::{PurgeTicketRequest, PurgeTicketUseCase};
 use super::redo::{
     PairScaleRedosRequest, PairScaleRedosUseCase, RejectScaleRedoRequest, RejectScaleRedoUseCase,
@@ -1633,4 +1634,100 @@ async fn a_deletion_detected_while_the_change_reverts_supersedes_it_when_the_sto
             .published::<TicketStockRequested>()
             .is_empty()
     );
+}
+
+#[tokio::test]
+async fn every_correction_written_from_a_change_names_its_episode() {
+    let automatic = Bench::new();
+    let ticket = automatic.weight_change_held().await;
+    automatic.resolve().await;
+    automatic
+        .answer(&automatic.stored(&ticket), StockResult::Reversed)
+        .await;
+    let applied = automatic.stored(&ticket);
+    assert_eq!(
+        applied.corrections().last().unwrap().scale_change_id(),
+        Some(applied.latest_scale_change().unwrap().id())
+    );
+
+    let imported = Bench::switched_off();
+    let ticket = imported.weight_change_held().await;
+    imported.world.store.update_ticket(ticket.id(), |ticket| {
+        ticket.revert().unwrap();
+        ticket.record_reversed();
+    });
+    let applied = imported
+        .send(imported.version("e-2", |request| request.gross_weight_kg = 33_100))
+        .await
+        .unwrap()
+        .data;
+    assert_eq!(
+        applied.corrections().last().unwrap().scale_change_id(),
+        Some(applied.latest_scale_change().unwrap().id())
+    );
+
+    let plain = Bench::new();
+    let ticket = plain.world.ticket_in(StockStatus::Reverted).await;
+    let corrected = plain
+        .send(plain.version("e-2", |request| request.tare_weight_kg = 15_100))
+        .await
+        .unwrap()
+        .data;
+    assert_eq!(corrected.id(), ticket.id());
+    assert_eq!(
+        corrected.corrections().last().unwrap().scale_change_id(),
+        None
+    );
+}
+
+#[tokio::test]
+async fn the_list_carries_the_open_pairs_of_its_page_and_get_keeps_the_rejected_ones() {
+    let redo = Redo::new(|_| {}).await;
+    redo.pair().await;
+    let new = redo.new_ticket();
+    let person = owner(redo.bench.world.company_id);
+
+    let listed = ListTicketsUseCase::new(redo.bench.world.store.clone(), redo.bench.sources())
+        .handle(&person, ListTicketsRequest::default())
+        .await
+        .unwrap();
+    let of = |id: Uuid| {
+        listed
+            .redos
+            .iter()
+            .filter(|view| view.ticket_id == id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(of(redo.old.id()).len(), 1);
+    assert_eq!(of(new.id()).len(), 1);
+    let removal = redo.bench.stored(&redo.old);
+    let removal = removal.latest_scale_removal().unwrap();
+    assert_eq!(
+        of(new.id())[0].other_removed_at,
+        Some(
+            removal
+                .removed_at_scale_at()
+                .unwrap_or(removal.detected_at())
+        )
+    );
+    assert_eq!(of(redo.old.id())[0].other_removed_at, None);
+
+    let pair = redo.bench.world.store.redos()[0].id();
+    RejectScaleRedoUseCase::new(redo.bench.world.store.clone(), redo.bench.sources())
+        .handle(&person, RejectScaleRedoRequest { id: pair })
+        .await
+        .unwrap();
+
+    let listed = ListTicketsUseCase::new(redo.bench.world.store.clone(), redo.bench.sources())
+        .handle(&person, ListTicketsRequest::default())
+        .await
+        .unwrap();
+    assert!(listed.redos.is_empty());
+    let got = GetTicketUseCase::new(redo.bench.world.store.clone(), redo.bench.sources())
+        .handle(&person, GetTicketRequest { id: new.id() })
+        .await
+        .unwrap();
+    assert_eq!(got.redos.len(), 1);
+    assert_eq!(got.redos[0].redo.status(), RedoStatus::Rejected);
+    assert_eq!(got.redos[0].redo.resolved_by_user_id(), person.user_id());
 }
