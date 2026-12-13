@@ -401,6 +401,14 @@ pub(crate) mod testing {
             self.inner.find_redos(company_id, ticket_id).await
         }
 
+        async fn find_open_redos(
+            &self,
+            company_id: Uuid,
+            ticket_ids: &[Uuid],
+        ) -> Result<Vec<RedoView>, RepositoryError> {
+            self.inner.find_open_redos(company_id, ticket_ids).await
+        }
+
         async fn find_redo(
             &self,
             company_id: Uuid,
@@ -420,9 +428,10 @@ pub(crate) mod testing {
         async fn redos_due(
             &self,
             since: DateTime<Utc>,
+            after: Option<DueRemoval>,
             limit: i64,
-        ) -> Result<Vec<TicketKey>, RepositoryError> {
-            self.inner.redos_due(since, limit).await
+        ) -> Result<Vec<DueRemoval>, RepositoryError> {
+            self.inner.redos_due(since, after, limit).await
         }
 
         async fn save_redos(

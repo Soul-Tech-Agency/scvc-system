@@ -2,20 +2,25 @@
 -- scale (the change episodes), each correction's history field by field, the
 -- harvest a posting landed on, and the pairs of a ticket deleted and redone
 -- at the scale. Additive only: two new tables and nullable columns, or a
--- column with a constant default; no row is changed.
+-- column with a constant default; no row is changed. The two checks on the
+-- existing tables are NOT VALID: their new columns are null or false on every
+-- existing row, so no row can break them, and the tables are not scanned.
 SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE weighing.ticket_corrections
   ADD COLUMN source TEXT,
   ADD COLUMN changes JSONB,
+  ADD COLUMN scale_change_id UUID,
   ADD CONSTRAINT ticket_corrections_source_check
-    CHECK (source IS NULL OR source IN ('user', 'scale', 'scale_transport', 'scale_redo'));
+    CHECK (source IS NULL OR source IN ('user', 'scale', 'scale_transport', 'scale_redo'))
+    NOT VALID;
 
 ALTER TABLE weighing.ticket_stock
   ADD COLUMN posted_harvest_id UUID,
   ADD COLUMN posted_harvest_known BOOLEAN NOT NULL DEFAULT false,
   ADD CONSTRAINT ticket_stock_posted_harvest_check
-    CHECK (posted_harvest_known OR posted_harvest_id IS NULL);
+    CHECK (posted_harvest_known OR posted_harvest_id IS NULL)
+    NOT VALID;
 
 CREATE TABLE weighing.ticket_scale_changes (
   id                    UUID PRIMARY KEY,

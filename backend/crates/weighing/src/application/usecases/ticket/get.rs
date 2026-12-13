@@ -44,10 +44,13 @@ impl GetTicketUseCase {
             .find_by_id(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("ticket"))?;
-        let labels = TicketLabels::load(&self.sources, actor.company_id(), &[&ticket]).await?;
+        let mut labels = TicketLabels::load(&self.sources, actor.company_id(), &[&ticket]).await?;
         let redos = self
             .ticket_repository
             .find_redos(actor.company_id(), ticket.id())
+            .await?;
+        labels
+            .load_redo_users(&self.sources, actor.company_id(), &redos)
             .await?;
         let paired = redos
             .iter()

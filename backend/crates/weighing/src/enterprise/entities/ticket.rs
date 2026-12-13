@@ -52,6 +52,8 @@ const IN_STOCK_REMOVAL: &str = "Desfaça o lançamento do ticket no estoque ante
 const IN_STOCK_RESEND: &str = "Desfaça o lançamento do ticket no estoque antes de reenviá-lo.";
 pub const SCALE_RESEND_REASON: &str = "Corrigido pela balança";
 pub const MAX_REMOVALS_PER_DAY: usize = 5;
+pub const MAX_CHANGES_PER_DAY: usize = 5;
+const CHANGE_WINDOW: Duration = Duration::hours(24);
 const REMOVAL_WINDOW: Duration = Duration::hours(24);
 const REMOVED_AT_SCALE: &str =
     "Este ticket foi excluído na balança. Use \"Manter no sistema\" antes de alterá-lo.";
@@ -228,6 +230,7 @@ pub struct TicketCorrection {
     fields: Vec<String>,
     source: CorrectionSource,
     changes: Option<Vec<FieldChange>>,
+    scale_change_id: Option<Uuid>,
 }
 
 impl TicketCorrection {
@@ -250,6 +253,7 @@ impl TicketCorrection {
             fields,
             source: CorrectionSource::restore(None, user_id.is_some())?,
             changes: None,
+            scale_change_id: None,
         })
     }
 
@@ -257,10 +261,16 @@ impl TicketCorrection {
         mut self,
         source: Option<&str>,
         changes: Option<Vec<FieldChange>>,
+        scale_change_id: Option<Uuid>,
     ) -> Result<Self, DomainError> {
         self.source = CorrectionSource::restore(source, self.user_id.is_some())?;
         self.changes = changes;
+        self.scale_change_id = scale_change_id;
         Ok(self)
+    }
+
+    pub fn scale_change_id(&self) -> Option<Uuid> {
+        self.scale_change_id
     }
 
     pub fn source(&self) -> CorrectionSource {
@@ -910,14 +920,21 @@ impl Ticket {
         if edited.changes.is_empty() {
             return Ok(wrote);
         }
+        let second_weighing_at = self.second_weighing_at;
         let detected = DetectedChange {
             fingerprint,
             event_id,
             changes: edited.changes,
             date_harvest,
-            changed_at_scale_at,
+            changed_at_scale_at: changed_at_scale_at.filter(|at| *at >= second_weighing_at),
             at,
         };
+        let since = moment(at) - CHANGE_WINDOW;
+        let opened_today = self
+            .scale_changes
+            .iter()
+            .filter(|change| change.created_at() > since)
+            .count();
         match self
             .scale_changes
             .iter_mut()
@@ -928,6 +945,9 @@ impl Ticket {
                     || pending.fingerprint() == fingerprint => {}
             Some(pending) if pending.same_changes(&detected.changes) => {
                 wrote |= pending.refingerprint(fingerprint, event_id);
+            }
+            Some(pending) if opened_today >= MAX_CHANGES_PER_DAY => {
+                wrote |= pending.refresh(detected);
             }
             Some(pending) => {
                 pending.supersede();
@@ -942,11 +962,26 @@ impl Ticket {
         Ok(wrote)
     }
 
-    pub fn close_scale_change_by_import(&mut self, fingerprint: &str, at: DateTime<Utc>) -> bool {
-        self.scale_changes
+    fn close_scale_change_by_import(&mut self, fingerprint: &str, at: DateTime<Utc>) {
+        let mut applied = None;
+        if let Some(change) = self
+            .scale_changes
             .iter_mut()
             .find(|change| !change.is_resolved())
-            .is_some_and(|change| change.close_by_import(fingerprint, at))
+            && change.close_by_import(fingerprint, at)
+            && change.status() == ScaleChangeStatus::Applied
+        {
+            applied = Some(change.id());
+        }
+        if let Some(id) = applied {
+            self.tag_last_correction(id);
+        }
+    }
+
+    fn tag_last_correction(&mut self, scale_change_id: Uuid) {
+        if let Some(correction) = self.corrections.last_mut() {
+            correction.scale_change_id = Some(scale_change_id);
+        }
     }
 
     pub fn supersede_scale_change(&mut self) -> Option<ScaleChange> {
@@ -1067,7 +1102,12 @@ impl Ticket {
         } else {
             CorrectionSource::Scale
         };
-        self.amend(Amendment::Fixed(source), changes, IN_STOCK_RESEND)?;
+        if self
+            .amend(Amendment::Fixed(source), changes, IN_STOCK_RESEND)?
+            .is_some()
+        {
+            self.tag_last_correction(change.id());
+        }
         self.last_sent_fingerprint = Some(change.fingerprint().to_string());
         Ok(())
     }
@@ -1716,15 +1756,25 @@ impl Ticket {
         })
     }
 
+    #[cfg(test)]
     pub fn resend(
         &mut self,
         fingerprint: &str,
         changes: TicketChanges,
     ) -> Result<Option<bool>, DomainError> {
+        self.resend_at(fingerprint, changes, Utc::now())
+    }
+
+    pub fn resend_at(
+        &mut self,
+        fingerprint: &str,
+        changes: TicketChanges,
+        at: DateTime<Utc>,
+    ) -> Result<Option<bool>, DomainError> {
         let moves = self.amend(Amendment::Scale, changes, IN_STOCK_RESEND)?;
         if moves.is_some() {
             self.last_sent_fingerprint = Some(fingerprint.to_string());
-            self.close_scale_change_by_import(fingerprint, Utc::now());
+            self.close_scale_change_by_import(fingerprint, at);
         }
         Ok(moves)
     }
@@ -1948,6 +1998,7 @@ impl Ticket {
             fields: changes.iter().map(|change| change.field.clone()).collect(),
             source,
             changes: Some(changes),
+            scale_change_id: None,
         });
         *self = next;
         Ok(Some(moves))

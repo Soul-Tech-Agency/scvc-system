@@ -187,9 +187,11 @@ pub struct ScaleReviewSummary {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RedoView {
+    pub ticket_id: Uuid,
     pub redo: ScaleRedo,
     pub other_scale_code: String,
     pub difference_grams: i64,
+    pub other_removed_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -384,6 +386,14 @@ pub trait TicketRepository: Send + Sync {
         ticket_id: Uuid,
     ) -> Result<Vec<RedoView>, RepositoryError>;
 
+    /// The pairs not rejected of every ticket of a page, in one read; each
+    /// view names the ticket it was read for (`ticket_id`).
+    async fn find_open_redos(
+        &self,
+        company_id: Uuid,
+        ticket_ids: &[Uuid],
+    ) -> Result<Vec<RedoView>, RepositoryError>;
+
     async fn find_redo(
         &self,
         company_id: Uuid,
@@ -401,12 +411,14 @@ pub trait TicketRepository: Send + Sync {
     ) -> Result<Vec<RedoCandidate>, RepositoryError>;
 
     /// Tickets of every company, not removed, with a deletion episode not
-    /// returned detected after `since` and no pair as the old ticket.
+    /// returned detected after `since` and no pair as the old ticket; by
+    /// `(detected_at, episode id)` after `after`, at most `limit`.
     async fn redos_due(
         &self,
         since: DateTime<Utc>,
+        after: Option<DueRemoval>,
         limit: i64,
-    ) -> Result<Vec<TicketKey>, RepositoryError>;
+    ) -> Result<Vec<DueRemoval>, RepositoryError>;
 
     /// Writes the pairs (new ones inserted, known ones updated while still
     /// in the status they were read in) with their records, and the ticket's

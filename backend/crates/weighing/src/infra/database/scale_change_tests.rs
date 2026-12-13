@@ -185,6 +185,34 @@ async fn a_weight_changed_at_the_scale_is_redone_through_the_database(pool: PgPo
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_last_automatic_redo_under_the_cap_is_not_counted_against_itself(pool: PgPool) {
+    let bench = Bench::new(pool).await;
+    let other = bench.posted("9002").await;
+    sqlx::query(
+        "INSERT INTO weighing.ticket_scale_changes
+           (id, ticket_id, fingerprint, changes, detected_at, status, automatic,
+            reversal_requested_at, created_at)
+         SELECT gen_random_uuid(), $1, 'fp',
+                '[{\"field\":\"gross_weight_kg\",\"before\":\"1\",\"after\":\"2\"}]'::jsonb,
+                now(), 'superseded', true, now(), now()
+         FROM generate_series(1, 2)",
+    )
+    .bind(other.id())
+    .execute(&bench.pg.pool)
+    .await
+    .unwrap();
+    let ticket = bench.posted("9001").await;
+    in_stock(bench.send(weight("9001", 33_100, "e-2", &bench.pg)).await);
+
+    bench.run_jobs().await;
+
+    let stored = bench.pg.stored(ticket.id()).await;
+    let change = stored.pending_scale_change().unwrap();
+    assert_eq!(change.status(), ScaleChangeStatus::Reverting);
+    assert!(change.automatic());
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_change_in_review_is_listed_and_counted(pool: PgPool) {
     let bench = Bench::new(pool).await;
     let ticket = bench.posted("9001").await;
@@ -333,4 +361,175 @@ async fn the_change_episodes_are_exported_with_the_company(pool: PgPool) {
     let text = String::from_utf8_lossy(changes.bytes()).to_string();
     assert!(text.contains(&ticket.id().to_string()));
     assert!(text.contains("gross_weight_kg"));
+}
+
+async fn report_deleted(bench: &Bench, external_id: &str) {
+    ReportScalePresenceUseCase::new(bench.pg.tickets(), bench.pg.sources())
+        .handle(
+            &integration(bench.pg.company_id(), &["ticket:create"]),
+            ReportScalePresenceRequest {
+                scale_id: bench.pg.world.scale.id(),
+                external_id: external_id.to_string(),
+                present: Some(false),
+                observed_at: Some((Utc::now() - Duration::seconds(30)).to_rfc3339()),
+                removed_at_scale_at: None,
+                backlog: false,
+                source: None,
+            },
+        )
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn no_participant_name_is_copied_into_the_change_or_correction_history(pool: PgPool) {
+    let bench = Bench::new(pool).await;
+    bench.posted("9001").await;
+    let mut request = weight("9001", 33_100, "e-2", &bench.pg);
+    request.participants[0].external_id = "16".to_string();
+    request.participants[0].name = "Produtor Sigiloso".to_string();
+    request.participants[1].external_id = "8".to_string();
+    request.participants[1].name = "Motorista Sigiloso".to_string();
+    request.tractor_plate = Some("XYZ9A88".to_string());
+    in_stock(bench.send(request).await);
+
+    let stored: Vec<(String,)> = sqlx::query_as(
+        "SELECT changes::text FROM weighing.ticket_scale_changes
+         UNION ALL
+         SELECT changes::text FROM weighing.ticket_corrections WHERE changes IS NOT NULL",
+    )
+    .fetch_all(&bench.pg.pool)
+    .await
+    .unwrap();
+
+    assert!(stored.len() >= 2);
+    for (text,) in &stored {
+        assert!(!text.contains("Sigiloso"), "{text}");
+    }
+    assert!(stored.iter().any(|(text,)| text.contains("XYZ9A88")));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_deletion_or_a_new_ticket_beyond_48_hours_is_not_paired_through_the_database(
+    pool: PgPool,
+) {
+    let bench = Bench::new(pool).await;
+    let old = bench.posted("9001").await;
+    report_deleted(&bench, "9001").await;
+    let mut redo = bench.pg.request();
+    redo.external_id = "9002".to_string();
+    let new = bench.pg.import(redo).await;
+    sqlx::query("UPDATE weighing.tickets SET created_at = now() - interval '3 days' WHERE id = $1")
+        .bind(new.id())
+        .execute(&bench.pg.pool)
+        .await
+        .unwrap();
+
+    bench.run_jobs().await;
+    let none: Vec<(Uuid,)> = sqlx::query_as("SELECT id FROM weighing.ticket_scale_redos")
+        .fetch_all(&bench.pg.pool)
+        .await
+        .unwrap();
+    assert!(none.is_empty());
+
+    sqlx::query("UPDATE weighing.tickets SET created_at = now() WHERE id = $1")
+        .bind(new.id())
+        .execute(&bench.pg.pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE weighing.ticket_scale_removals SET detected_at = now() - interval '49 hours'
+         WHERE ticket_id = $1",
+    )
+    .bind(old.id())
+    .execute(&bench.pg.pool)
+    .await
+    .unwrap();
+
+    bench.run_jobs().await;
+    let none: Vec<(Uuid,)> = sqlx::query_as("SELECT id FROM weighing.ticket_scale_redos")
+        .fetch_all(&bench.pg.pool)
+        .await
+        .unwrap();
+    assert!(none.is_empty());
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_pair_of_another_company_is_not_found_and_a_rejected_one_is_not_paired_again(
+    pool: PgPool,
+) {
+    let bench = Bench::new(pool).await;
+    bench.posted("9001").await;
+    report_deleted(&bench, "9001").await;
+    let mut redo = bench.pg.request();
+    redo.external_id = "9002".to_string();
+    bench.pg.import(redo).await;
+    bench.run_jobs().await;
+    let (pair,): (Uuid,) = sqlx::query_as("SELECT id FROM weighing.ticket_scale_redos")
+        .fetch_one(&bench.pg.pool)
+        .await
+        .unwrap();
+    let repository = bench.pg.tickets();
+
+    assert!(
+        repository
+            .find_redo(Uuid::now_v7(), pair)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let before = repository
+        .find_redo(bench.pg.company_id(), pair)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(before.is_open());
+    crate::application::usecases::ticket::redo::RejectScaleRedoUseCase::new(
+        bench.pg.tickets(),
+        bench.pg.sources(),
+    )
+    .handle(
+        &owner(bench.pg.company_id()),
+        crate::application::usecases::ticket::redo::RejectScaleRedoRequest { id: pair },
+    )
+    .await
+    .unwrap();
+
+    bench.run_jobs().await;
+
+    let statuses: Vec<(String,)> = sqlx::query_as("SELECT status FROM weighing.ticket_scale_redos")
+        .fetch_all(&bench.pg.pool)
+        .await
+        .unwrap();
+    assert_eq!(statuses, [("rejected".to_string(),)]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_daily_cap_is_enforced_in_the_database_for_changes(pool: PgPool) {
+    let bench = Bench::new(pool).await;
+    for index in 0..4 {
+        let id = format!("90{index}");
+        bench.posted(&id).await;
+        in_stock(bench.send(weight(&id, 33_100, "e-2", &bench.pg)).await);
+    }
+
+    bench.run_jobs().await;
+    bench.run_jobs().await;
+
+    let changes: Vec<(String, Vec<String>)> = sqlx::query_as(
+        "SELECT status, reasons FROM weighing.ticket_scale_changes ORDER BY detected_at, id",
+    )
+    .fetch_all(&bench.pg.pool)
+    .await
+    .unwrap();
+    let reverting = changes
+        .iter()
+        .filter(|(status, _)| status == "reverting")
+        .count();
+    let capped = changes
+        .iter()
+        .filter(|(status, reasons)| status == "in_review" && reasons == &["daily_cap"])
+        .count();
+    assert_eq!(reverting, 3, "{changes:?}");
+    assert_eq!(capped, 1, "{changes:?}");
 }

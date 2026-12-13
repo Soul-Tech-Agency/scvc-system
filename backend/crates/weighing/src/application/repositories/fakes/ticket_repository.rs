@@ -947,13 +947,41 @@ impl TicketRepository for FakeStore {
             } else {
                 &old
             };
+            let other_removed_at = (redo.new_ticket_id() == ticket_id)
+                .then(|| {
+                    old.latest_scale_removal().map(|removal| {
+                        removal
+                            .removed_at_scale_at()
+                            .unwrap_or(removal.detected_at())
+                    })
+                })
+                .flatten();
             views.push(RedoView {
+                ticket_id,
                 other_scale_code: other.scale_code().to_string(),
                 difference_grams: new.final_weight_grams() - old.final_weight_grams(),
+                other_removed_at,
                 redo,
             });
         }
         views.sort_by_key(|view| (view.redo.suggested_at(), view.redo.id()));
+        Ok(views)
+    }
+
+    async fn find_open_redos(
+        &self,
+        company_id: Uuid,
+        ticket_ids: &[Uuid],
+    ) -> Result<Vec<RedoView>, RepositoryError> {
+        let mut views = Vec::new();
+        for ticket_id in ticket_ids {
+            views.extend(
+                TicketRepository::find_redos(self, company_id, *ticket_id)
+                    .await?
+                    .into_iter()
+                    .filter(|view| view.redo.is_open()),
+            );
+        }
         Ok(views)
     }
 
@@ -1040,29 +1068,41 @@ impl TicketRepository for FakeStore {
     async fn redos_due(
         &self,
         since: DateTime<Utc>,
+        after: Option<DueRemoval>,
         limit: i64,
-    ) -> Result<Vec<TicketKey>, RepositoryError> {
+    ) -> Result<Vec<DueRemoval>, RepositoryError> {
         let redos = self.redos();
-        Ok(self
+        let mut due: Vec<DueRemoval> = self
             .tickets()
             .into_iter()
             .filter(|ticket| !ticket.is_removed())
-            .filter(|ticket| {
-                ticket
-                    .pending_scale_removal()
-                    .is_some_and(|removal| removal.detected_at() >= since)
-            })
             .filter(|ticket| {
                 !redos
                     .iter()
                     .any(|redo| redo.old_ticket_id() == ticket.id() && redo.is_open())
             })
-            .take(usize::try_from(limit).unwrap_or_default())
-            .map(|ticket| TicketKey {
-                company_id: ticket.company_id(),
-                id: ticket.id(),
-                second_weighing_at: ticket.second_weighing_at(),
+            .filter_map(|ticket| {
+                let removal = ticket.pending_scale_removal()?;
+                (removal.detected_at() >= since).then(|| DueRemoval {
+                    key: TicketKey {
+                        company_id: ticket.company_id(),
+                        id: ticket.id(),
+                        second_weighing_at: ticket.second_weighing_at(),
+                    },
+                    detected_at: removal.detected_at(),
+                    episode_id: removal.id(),
+                })
             })
+            .filter(|due| {
+                after.is_none_or(|after| {
+                    (due.detected_at, due.episode_id) > (after.detected_at, after.episode_id)
+                })
+            })
+            .collect();
+        due.sort_by_key(|due| (due.detected_at, due.episode_id));
+        Ok(due
+            .into_iter()
+            .take(usize::try_from(limit).unwrap_or_default())
             .collect())
     }
 

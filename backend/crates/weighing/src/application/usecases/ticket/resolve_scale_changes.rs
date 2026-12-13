@@ -142,8 +142,11 @@ impl ResolveScaleChangesUseCase {
         let aliases = TicketAliasMap::load(&self.aliases, key.company_id, &[&ticket]).await?;
         let now = moment(Utc::now());
 
-        if let Some(removal) = ticket.pending_scale_removal() {
-            if removal.status() != ScaleRemovalStatus::Excluded {
+        if ticket.held_by_scale_removal() {
+            let excluded = ticket
+                .pending_scale_removal()
+                .is_some_and(|removal| removal.status() == ScaleRemovalStatus::Excluded);
+            if !excluded {
                 return Ok(None);
             }
             let Some(after) = ticket.supersede_scale_change() else {

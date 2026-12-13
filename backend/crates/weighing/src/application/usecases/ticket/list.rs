@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::{TicketLabels, TicketSources};
 use crate::application::repositories::traits::ticket_repository::{
-    PartnerFilter, TicketFilter, TicketRepository, TicketSearch,
+    PartnerFilter, RedoView, TicketFilter, TicketRepository, TicketSearch,
 };
 use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::value_objects::direction::Direction;
@@ -45,6 +45,7 @@ pub struct ListTicketsResponse {
     pub data: Vec<Ticket>,
     pub labels: TicketLabels,
     pub meta: PageMeta,
+    pub redos: Vec<RedoView>,
 }
 
 pub struct ListTicketsUseCase {
@@ -128,12 +129,21 @@ impl ListTicketsUseCase {
             .list(actor.company_id(), &filter, &page)
             .await?;
         let references: Vec<&Ticket> = tickets.items.iter().collect();
-        let labels = TicketLabels::load(&self.sources, actor.company_id(), &references).await?;
+        let mut labels = TicketLabels::load(&self.sources, actor.company_id(), &references).await?;
+        let ids: Vec<Uuid> = tickets.items.iter().map(Ticket::id).collect();
+        let redos = self
+            .ticket_repository
+            .find_open_redos(actor.company_id(), &ids)
+            .await?;
+        labels
+            .load_redo_users(&self.sources, actor.company_id(), &redos)
+            .await?;
 
         Ok(ListTicketsResponse {
             data: tickets.items,
             labels,
             meta: PageMeta::new(&page, tickets.total),
+            redos,
         })
     }
 }
