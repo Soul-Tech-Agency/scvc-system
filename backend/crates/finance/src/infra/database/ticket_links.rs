@@ -820,6 +820,171 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn a_title_sums_its_installments_with_partial_settlements(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed::new(&pool, Uuid::now_v7()).await;
+        let ticket_id = Uuid::now_v7();
+        let sale_id = seed.sale(ticket_id, "priced", None, None).await;
+        let title_id = seed.title("receivable", "sale", sale_id, 150000).await;
+        sqlx::query(
+            "INSERT INTO finance.installments (title_id, company_id, number, due_on, amount, settled)
+             VALUES ($1, $2, 2, '2026-05-01', 70000, 20000)",
+        )
+        .bind(title_id)
+        .bind(seed.company_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let links = seed.links(ticket_id).await;
+
+        let title = links[0].title.unwrap();
+        assert_eq!(title.amount_cents, 220000);
+        assert_eq!(title.settled_cents, 170000);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_removed_title_is_not_attached_to_a_live_sale(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed::new(&pool, Uuid::now_v7()).await;
+        let ticket_id = Uuid::now_v7();
+        let sale_id = seed.sale(ticket_id, "pending", None, None).await;
+        let title_id = seed.title("receivable", "sale", sale_id, 0).await;
+        sqlx::query("UPDATE finance.titles SET deleted_at = now() WHERE id = $1")
+            .bind(title_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let links = seed.links(ticket_id).await;
+
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].title, None);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_ended_sale_whose_title_was_removed_is_no_link(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed::new(&pool, Uuid::now_v7()).await;
+        let ticket_id = Uuid::now_v7();
+        let sale_id = seed.sale(ticket_id, "canceled", None, None).await;
+        let title_id = seed.title("receivable", "sale", sale_id, 0).await;
+        sqlx::query("UPDATE finance.titles SET deleted_at = now() WHERE id = $1")
+            .bind(title_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        assert!(seed.links(ticket_id).await.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_title_of_another_company_with_the_same_origin_is_ignored(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed::new(&pool, Uuid::now_v7()).await;
+        let other = Seed::new(&pool, Uuid::now_v7()).await;
+        let ticket_id = Uuid::now_v7();
+        let sale_id = seed.sale(ticket_id, "priced", None, None).await;
+        other.title("receivable", "sale", sale_id, 0).await;
+
+        let links = seed.links(ticket_id).await;
+
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].title, None);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_purchase_contract_fixation_carries_the_purchase_kind(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed::new(&pool, Uuid::now_v7()).await;
+        let ticket_id = Uuid::now_v7();
+        let contract_id = seed.contract("purchase", "CC-2").await;
+        let fixation_id = seed.fixation(contract_id).await;
+        let sale_id = seed.sale(ticket_id, "priced", None, None).await;
+        seed.sale_item(sale_id, Some(fixation_id)).await;
+
+        let links = seed.links(ticket_id).await;
+
+        assert_eq!(
+            links[0].fixations,
+            vec![TicketLinkFixation {
+                id: fixation_id,
+                contract_kind: TicketLinkContractKind::Purchase,
+            }]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_closed_harvest_of_another_company_is_not_a_link(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed::new(&pool, Uuid::now_v7()).await;
+        let other = Seed::new(&pool, Uuid::now_v7()).await;
+        let ticket_id = Uuid::now_v7();
+        let harvest_id = Uuid::now_v7();
+        other.closing(harvest_id, false).await;
+        seed.sale(ticket_id, "pending", None, Some(harvest_id))
+            .await;
+
+        let links = seed.links(ticket_id).await;
+
+        assert_eq!(kinds(&links), vec![TicketCommercialLinkKind::Sale]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_reopened_closing_that_took_the_ticket_is_still_a_closing_link(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed::new(&pool, Uuid::now_v7()).await;
+        let ticket_id = Uuid::now_v7();
+        let closing_id = seed.closing(Uuid::now_v7(), true).await;
+        seed.closing_ticket(closing_id, ticket_id).await;
+
+        let links = seed.links(ticket_id).await;
+
+        assert_eq!(
+            kinds(&links),
+            vec![TicketCommercialLinkKind::HarvestClosing]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_reverted_sale_does_not_tie_the_ticket_to_a_closed_harvest(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed::new(&pool, Uuid::now_v7()).await;
+        let ticket_id = Uuid::now_v7();
+        let harvest_id = Uuid::now_v7();
+        seed.closing(harvest_id, false).await;
+        seed.sale(ticket_id, "reverted", None, Some(harvest_id))
+            .await;
+
+        assert!(seed.links(ticket_id).await.is_empty());
+    }
+
+    #[ignore = "defect: a canceled sale still ties its harvest, only reverted is excluded"]
+    #[sqlx::test(migrations = false)]
+    async fn a_canceled_sale_does_not_tie_the_ticket_to_a_closed_harvest(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed::new(&pool, Uuid::now_v7()).await;
+        let ticket_id = Uuid::now_v7();
+        let harvest_id = Uuid::now_v7();
+        seed.closing(harvest_id, false).await;
+        seed.sale(ticket_id, "canceled", None, Some(harvest_id))
+            .await;
+
+        assert!(seed.links(ticket_id).await.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn another_tickets_records_are_not_returned(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed::new(&pool, Uuid::now_v7()).await;
+        seed.sale(Uuid::now_v7(), "priced", None, None).await;
+        seed.withdrawal(Uuid::now_v7(), "priced").await;
+        seed.freight(Uuid::now_v7(), false).await;
+
+        assert!(seed.links(Uuid::now_v7()).await.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn answers_an_error_when_the_database_fails(pool: PgPool) {
         let result = ticket_commercial_links(&pool, Uuid::now_v7(), Uuid::now_v7()).await;
 

@@ -305,6 +305,34 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn answers_empty_without_sales(pool: PgPool) {
+        migrate(&pool).await;
+
+        let notes = active_issued_invoices_for_sales(&pool, Uuid::now_v7(), &[])
+            .await
+            .unwrap();
+
+        assert!(notes.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_sale_keeps_its_active_note_beside_its_canceled_ones(pool: PgPool) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let rule_id = rule(&pool, company_id).await;
+        let sale_id = Uuid::now_v7();
+        issued(&pool, company_id, rule_id, sale_id, "1", "canceled").await;
+        let active = issued(&pool, company_id, rule_id, sale_id, "2", "authorized").await;
+
+        let notes = active_issued_invoices_for_sales(&pool, company_id, &[sale_id])
+            .await
+            .unwrap();
+
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].invoice_id, active);
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn answers_an_error_when_the_database_fails(pool: PgPool) {
         let result =
             active_issued_invoices_for_sales(&pool, Uuid::now_v7(), &[Uuid::now_v7()]).await;
