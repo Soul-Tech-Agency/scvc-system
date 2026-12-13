@@ -84,6 +84,7 @@ mod tests {
             summary,
             ScaleReviewSummary {
                 removals: 2,
+                changes: 0,
                 reasons_pending: 1
             }
         );

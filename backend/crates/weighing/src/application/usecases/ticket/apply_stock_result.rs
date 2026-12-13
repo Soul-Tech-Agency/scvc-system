@@ -6,8 +6,8 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    AliasReaders, SCALE_REMOVAL_PERSONAL_FIELDS, TicketAliasMap, review_notice, scale_removal_json,
-    stock_json, stock_requested,
+    AliasReaders, SCALE_REMOVAL_PERSONAL_FIELDS, TicketAliasMap, apply_scale_change, review_notice,
+    scale_change_action, scale_removal_json, stock_json, stock_requested,
 };
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
@@ -17,12 +17,18 @@ use crate::application::usecases::require_system;
 use crate::enterprise::entities::ticket::RemovalChange;
 use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::value_objects::negative_balance::NegativeBalance;
+use crate::enterprise::value_objects::scale_review::ScaleChangeStatus;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StockResult {
     Posted {
         movement_id: Uuid,
         negative_balance: Option<NegativeBalance>,
+    },
+    PostedIn {
+        movement_id: Uuid,
+        negative_balance: Option<NegativeBalance>,
+        harvest: Option<Option<Uuid>>,
     },
     Rejected {
         code: String,
@@ -83,6 +89,11 @@ impl ApplyStockResultUseCase {
                 movement_id,
                 negative_balance,
             } => ticket.record_posted(*movement_id, *negative_balance),
+            StockResult::PostedIn {
+                movement_id,
+                negative_balance,
+                harvest,
+            } => ticket.record_posted_in(*movement_id, *negative_balance, *harvest),
             StockResult::Rejected { code } => ticket.record_rejected(code),
             StockResult::Reversed => ticket.record_reversed(),
             StockResult::ReversalRejected { code } => ticket.record_reversal_rejected(code),
@@ -108,15 +119,50 @@ impl ApplyStockResultUseCase {
             StockResult::ReversalRejected { code } => ticket
                 .settle_scale_removal_reversal(Some(code), now)
                 .map(|change| (change, "weighing.ticket.scale_removal_to_review")),
-            StockResult::Posted { .. } | StockResult::Rejected { .. } => None,
+            StockResult::Posted { .. }
+            | StockResult::PostedIn { .. }
+            | StockResult::Rejected { .. } => None,
         };
-        let aliases = if removal.is_some() || request.result == StockResult::Reversed {
+        let reversal_answer = matches!(
+            request.result,
+            StockResult::Reversed | StockResult::ReversalRejected { .. }
+        );
+        let aliases = if removal.is_some() || reversal_answer {
             TicketAliasMap::load(&self.aliases, actor.company_id(), &[&ticket]).await?
         } else {
             TicketAliasMap::default()
         };
         let mut extra: Vec<Recorded> = Vec::new();
-        if removal.is_none() && request.result == StockResult::Reversed {
+        if removal.is_none() {
+            let before = ticket.pending_scale_change().cloned();
+            let settled = match &request.result {
+                StockResult::Reversed => ticket.finish_scale_change_reversal(now),
+                StockResult::ReversalRejected { code } => {
+                    ticket.refuse_scale_change_reversal(code, now)
+                }
+                _ => None,
+            };
+            if let Some(change) = settled {
+                let name = match change.status() {
+                    ScaleChangeStatus::Applied => "weighing.ticket.scale_change_applied",
+                    ScaleChangeStatus::InReview => "weighing.ticket.scale_change_to_review",
+                    _ => "weighing.ticket.scale_change_superseded",
+                };
+                if change.status() == ScaleChangeStatus::Applied {
+                    extra.push(apply_scale_change(actor, &mut ticket, &change, &aliases)?);
+                } else {
+                    extra.push(Recorded::action(scale_change_action(
+                        actor,
+                        name,
+                        &ticket,
+                        before.as_ref(),
+                        &change,
+                        &aliases,
+                    )));
+                }
+            }
+        }
+        if removal.is_none() && extra.is_empty() && request.result == StockResult::Reversed {
             let stock_before = stock_json(&ticket);
             if let Some(repost) = ticket.repost_after_reversal(&aliases.links(&ticket), now)? {
                 extra.push(Recorded {

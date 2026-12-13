@@ -1,8 +1,8 @@
 # weighing: tickets deleted at the scale
 
-What is built (slices B1 and B2 of ADR 0008 Delta 1 and Revisions 1 to 4, `docs/adr/0008-ticket-removed-at-scale.md` at the repository root). The decisions behind it are in `docs/scales-and-import.md`, Tickets deleted at the scale. Spec: `docs/product/features/scale-app.md`, AC-58 to AC-90.
+What is built (slices B1, B2 and B3 of ADR 0008 Delta 1 and Revisions 1 to 4, `docs/adr/0008-ticket-removed-at-scale.md` at the repository root). The decisions behind it are in `docs/scales-and-import.md`, Tickets deleted at the scale. Spec: `docs/product/features/scale-app.md`, AC-58 to AC-90, and `docs/product/features/ticket-correction.md`, AC-16 to AC-30.
 
-Not built yet: changed tickets, transport fill-in and the redo pairing, with the `redone` reason it fills (B3); the external-ids route for the app's reconciliation (B4). The automatic path (B2) runs only on a scale whose owner turned it on (`auto_resolve_since`); every scale starts off, so every deletion goes to review until then.
+Not built yet: the external-ids route for the app's reconciliation (B4); a WhatsApp for a change sent to review; the retry of an old inbound ticket refused with `insufficient_stock` once its redo is posted (ADR 0008 §R4); the drying/cleaning fee links of #98. The automatic path (B2, B3) runs only on a scale whose owner turned it on (`auto_resolve_since`); every scale starts off, so every deletion and every change goes to review until then.
 
 ## The presence report
 
@@ -57,13 +57,54 @@ When `TicketStockReversed` arrives the episode is `excluded` (`reversed_by_syste
 - `ScaleAutoReversalCapReached` when an episode goes to review for the cap, at most once per scale in 24 hours (`weighing.scales.auto_cap_notified_at`, a conditional update in the same transaction), for the owners;
 - `ScaleAutoReversalsSummarized` by the daily summary (`summarize_scale_auto_reversals(pool, request_id)`, scheduled by `app` at 07:00 America/Sao_Paulo): per scale, the count and the codes of the tickets reversed automatically (`reversed_at`) the previous calendar day; none when the scale had none that day; once per scale and day (`weighing.scale_auto_reversal_summaries`), record `weighing.scale.auto_reversals_summarized` (ticket ids, no names).
 
+## Tickets changed at the scale (B3)
+
+**Detection.** A scale resend (`POST /tickets`) that changes a field that moves the stock (see `docs/corrections.md`) while the ticket is `requested`, `posted` or `reversal_requested` still answers 409 `ticket_in_stock`, now with `Retry-After: 300`, and in the same transaction (`hold_scale_change`):
+- the fields that do not move the stock (scale code, first weighing, plates, driver, carrier, grain merchant, names, a discount's measured value or percentage with the same kilograms) are applied at once as a correction (AC-21, AC-23, AC-27);
+- the fields that move it open a **change episode** (`ScaleChange`, `weighing.ticket_scale_changes`) with `changes[]` (each `{ field, before, after }`) and the version's fingerprint; record `weighing.ticket.scale_change_detected` (the integration key). The same version again writes nothing; a newer one supersedes the episode not resolved (`superseded`), or only renews its fingerprint when its stock fields are the same; while the episode is `reverting` a newer version only applies its other fields and waits.
+- The import's optional body field `changed_at_scale_at` (the log mark's time) is kept on the episode.
+- A ticket not in the stock takes the version as before; an episode of that ticket is closed as `applied` (same version) or `superseded` (another one).
+
+**The episode.** One not resolved per ticket.
+
+| Status | Means |
+|---|---|
+| `open` | waiting for the resolver |
+| `in_review` | "Alteração para revisar" |
+| `reverting` | the stock reversal was asked (by `System` when `automatic`, else by a person) |
+| `applied` | the scale's version is on the ticket (`applied_at`) |
+| `declined` | "Manter versão do sistema" |
+| `superseded` | replaced by a newer version, or the ticket was excluded at the scale |
+
+At detection a change of the producer (`producer_change`), product (`product_change`), customer (`customer_change`), direction (`direction_change`) or pesagem avulsa (`third_party_change`) goes to `in_review` at once (AC-26). Weights, discounts and the second weighing wait `open` for the resolver.
+
+**The resolver** (`ResolveScaleChangesUseCase`, `System`, run by the same every-minute job as the removals, `resolve_scale_removals`). For an `open` episode whose stock is not in flight: a ticket held by a deletion waits, and one `excluded` supersedes the change; a ticket out of the stock waits for the scale's retry; a `posted` ticket goes to `in_review` with:
+1. `harvest_unknown`: the harvest of the posting is not recorded (`weighing.ticket_stock.posted_harvest_id`, from `TicketStockPosted.harvest_id` once `inventory` sends it, or the ticket's chosen harvest); or the new weighing date's harvest could not be told;
+2. `date_other_harvest`: the new date falls in another harvest (asked at detection through `HarvestCatalog::harvest_at`);
+3. `auto_off` (the switch off, or turned on after the change was detected) or `backlog` (the change happened at the scale, `changed_at_scale_at`, else the ticket's second weighing, before the switch was turned on);
+4. `linked` (the same blocking links as a deletion, kept on the episode);
+5. `daily_cap` (the cap is shared with the deletions: removals and changes count together);
+
+otherwise the usual revert by `System` (`cause: "scale_change"`), episode `reverting`, `automatic`. When `TicketStockReversed` arrives the stored `changes` are applied as a correction (`source` `scale_redo` when automatic, `scale` for a person's "Aplicar alteração"), the version becomes the scale's last sent version, and the ticket is sent to the stock again in its pinned harvest (record `weighing.ticket.scale_change_applied`, with `TicketStockRequested`); `TicketStockReversalRejected` sends it back to `in_review` (`insufficient_stock` or `stock_rejected`). Records: `scale_change_to_review`, `scale_change_reversal_requested`, `scale_change_superseded`.
+
+## Deleted and redone (B3)
+
+`weighing.ticket_scale_redos` pairs an old ticket (deleted at the scale) with its new one (`ScaleRedo`: `suggested`, `confirmed`, `rejected`; `matched_on`: `scale_code`, `tractor_plate`, `first_weighing_at`, `manual`). At most one pair not rejected per old ticket and per new ticket.
+- **Automatic** (`PairScaleRedosUseCase`, `System`, in the same job): for 48 hours after a deletion is detected, the candidates are the tickets of the same scale and direction, not removed and not "Excluído na balança", received within 48 hours of the deletion (`removed_at_scale_at`, else `detected_at`), with the same producer and product aliases, not paired and never rejected for that old ticket. One candidate with the same code or tractor plate is linked (`confirmed` by the system, record `scale_redo_linked`) and fills an empty deletion reason with `redone` (record `scale_removal_reason_set` by `System`); one other candidate is suggested (`scale_redo_suggested`); several are listed live on the old ticket (`scale_redo_candidates[]`).
+- **By hand**: `redo_ticket_id` on the reason, "Estornar" and "Manter" routes, only with `wrong_weight_redone` (else 422 `invalid` on `redo_ticket_id`). The new ticket must be of the same scale and not removed (404), not the same ticket nor "Excluído na balança" (422 `scale_redo_ticket_excluded`), and not paired with another old ticket (409 `scale_redo_in_use`). A pair of the old ticket with another ticket is rejected; the same pair is confirmed by the person (`scale_redo_confirmed`).
+- **Undo**: `POST /scale-redos/{id}/reject` → `rejected` (`scale_redo_rejected`); a rejected pair answers 422 `scale_redo_not_open`. The pair moves no stock and no link of the old ticket (AC-79).
+- A ticket with a pair is never purged (`ticket_has_scale_history`).
+
 ## Decisions (users only: owner or `ticket:update`; an integration key gets 403)
 
 | Route | From | Does |
 |---|---|---|
-| `PUT /tickets/{id}/scale-removal/reason` `{ reason, note? }` | any state but `returned` | sets or changes the deletion reason; the same reason again writes nothing |
-| `POST /tickets/{id}/scale-removal/revert` `{ reason?, note? }` ("Estornar do estoque") | `in_review` | needs a reason (sent or already set). `posted` → the usual revert (`TicketStockReversalRequested`, with its `weighing.ticket.revert` record) and `reverting`; `reversal_requested` → `reverting`; `requested` → 422 `ticket_not_posted`; `skipped`, `awaiting_links`, `rejected` → `excluded` (`not_in_stock`); `reverted` → `excluded` (`already_reversed`) |
-| `POST /tickets/{id}/scale-removal/keep` `{ reason?, note? }` ("Manter no sistema") | `in_review`, `excluded` | needs a reason; → `kept`. The stock stays as it is (an excluded ticket stays `reverted` for a person to repost) |
+| `PUT /tickets/{id}/scale-removal/reason` `{ reason, note?, redo_ticket_id? }` | any state but `returned` | sets or changes the deletion reason; the same reason again writes nothing; `redo_ticket_id` pairs by hand (Deleted and redone) |
+| `POST /tickets/{id}/scale-change/apply` ("Aplicar alteração") | change `in_review` | `posted` → the usual revert by the user, change `reverting` (applied and reposted when the stock answers); `reversal_requested` → `reverting`; `requested` → 422 `ticket_not_posted`; out of the stock → applied at once and sent to the stock again; a ticket "Excluído na balança" → 422 `ticket_removed_at_scale` |
+| `POST /tickets/{id}/scale-change/decline` ("Manter versão do sistema") | change `in_review` | → `declined`; the version becomes the scale's last sent version, so the import answers 200, unchanged, to it |
+| `POST /scale-redos/{id}/reject` | pair `suggested` or `confirmed` | → `rejected`; answers the old ticket |
+| `POST /tickets/{id}/scale-removal/revert` `{ reason?, note?, redo_ticket_id? }` ("Estornar do estoque") | `in_review` | needs a reason (sent or already set). `posted` → the usual revert (`TicketStockReversalRequested`, with its `weighing.ticket.revert` record) and `reverting`; `reversal_requested` → `reverting`; `requested` → 422 `ticket_not_posted`; `skipped`, `awaiting_links`, `rejected` → `excluded` (`not_in_stock`); `reverted` → `excluded` (`already_reversed`) |
+| `POST /tickets/{id}/scale-removal/keep` `{ reason?, note?, redo_ticket_id? }` ("Manter no sistema") | `in_review`, `excluded` | needs a reason; → `kept`. The stock stays as it is (an excluded ticket stays `reverted` for a person to repost) |
 
 The stock's answer moves a `reverting` episode (`apply_stock_result`, System): `TicketStockReversed` → `excluded` (`reversed_in_review`, `reversed_at`); `TicketStockReversalRejected` → back to `in_review` (the person's decision cleared) with the reason `insufficient_stock` (grão já consumido) or `stock_rejected` (any other code, in `stock_rejection`). A plain `POST /tickets/{id}/revert` is refused while the ticket is held (Maestro, 2026-12-03).
 
@@ -75,8 +116,11 @@ The stock's answer moves a `reverting` episode (`apply_stock_result`, System): `
 
 - Each ticket answers `scale_removal` (the latest episode, `returned` included, or `null`); `GET /tickets/{id}` and the decisions also answer `scale_removals` (every episode, oldest first, each with `events[]` ordered by time; an event's time never goes before the previous one), which the list leaves out.
 - An episode's `links[]` (ADR 0008 R14): the money values of a link's `detail` (`title_amount_cents`, `title_settled_cents`) go only to the owner and to a member with `title:read`; anyone else gets the link (`kind`, `reference`, `record_id`) without them (user decision 2026-12-13, AC-65).
-- `GET /tickets` filters: `removed_at_scale=true` (an episode not returned), `scale_review=removal` (`in_review`), `scale_review=reason_pending` (not returned, no reason), `scale_review=change` (nothing until B3), `scale_kept=true` (`kept`), `scale_redo_target=true` (not held). With `scale_review` the list is ordered by the detection, oldest first.
-- `GET /scale-reviews/summary` (`ticket:read`): `{ removals, changes, reasons_pending, can_decide }` (`changes` is 0 until B3); `can_decide` is `true` for a user who can decide (owner or `ticket:update`), and the shell shows the warning only then.
+- Each ticket answers `scale_change` (the latest change episode not `superseded`, or `null`: `id`, `status`, `detected_at`, `changed_at_scale_at`, `reasons[]`, `changes[]`, `links[]`, `automatic`, `reversed_at`, `applied_at`, `resolved_at`, `resolved_by`); `GET /tickets/{id}` and the decisions also answer `scale_changes` (every episode, oldest first). In `changes[]` weights are kg as text, times ISO 8601, a product or participant `{ alias_id, external_id, name }` (the name from the alias: no copy of a participant's name is stored), discounts `[{ alias_id, name, measured_value, discount_percentage, weight_kg }]`, plates text.
+- `GET /tickets/{id}` also answers `scale_redos[]` (the pairs not rejected: `id`, `role` `old`/`new`, `status`, `other_ticket_id`, `other_scale_code`, `difference_kg` new final weight minus old, `matched_on[]`, `paired_at`, `confirmed_by`) and `scale_redo_candidates[]` (for a ticket with a deletion not returned and no pair as the old one: `ticket_id`, `scale_code`, `difference_kg`).
+- Every correction answers `source` (`user`, `scale`, `scale_transport`, `scale_redo`) and `changes` (`[{ field, before, after }]`, `null` for corrections written before B3).
+- `GET /tickets` filters: `removed_at_scale=true` (an episode not returned), `scale_review=removal` (`in_review`), `scale_review=reason_pending` (not returned, no reason), `scale_review=change` (a change episode `in_review`), `scale_kept=true` (`kept`), `scale_redo_target=true` (not held). With `scale_review` the list is ordered by the detection (of the change for `change`), oldest first.
+- `GET /scale-reviews/summary` (`ticket:read`): `{ removals, changes, reasons_pending, can_decide }`; `can_decide` is `true` for a user who can decide (owner or `ticket:update`), and the shell shows the warning only then.
 
 ## Errors
 
@@ -89,7 +133,11 @@ The stock's answer moves a `reverting` episode (`apply_stock_result`, System): `
 | `scale_removal_not_in_review` | 422 | Este ticket não está em revisão de exclusão. | `revert` outside `in_review`, `keep` outside `in_review` or `excluded` |
 | `scale_removal_reason_required` | 422 | Informe o motivo da exclusão antes de confirmar. | `revert` or `keep` without a reason |
 | `ticket_removed_at_scale` | 422 | Este ticket foi excluído na balança. Use "Manter no sistema" antes de alterá-lo. | `repost`, the plain `revert`, or a correction of a held ticket |
-| `ticket_has_scale_history` | 422 | Este ticket tem histórico da balança e não pode ser apagado de vez. | purge of a ticket with an episode |
+| `ticket_has_scale_history` | 422 | Este ticket tem histórico da balança e não pode ser apagado de vez. | purge of a ticket with a deletion or change episode or a pair |
+| `scale_change_not_in_review` | 422 | Este ticket não tem alteração da balança para revisar. | apply or decline without a change `in_review` |
+| `scale_redo_ticket_excluded` | 422 | Este ticket também foi excluído na balança e não pode ser o novo ticket. | `redo_ticket_id` is the same ticket or one "Excluído na balança" |
+| `scale_redo_in_use` | 409 | Este ticket já está ligado a outro ticket excluído na balança. | `redo_ticket_id` already paired with another old ticket |
+| `scale_redo_not_open` | 422 | Esta ligação já foi desfeita. | reject of a rejected pair |
 
 A report for a ticket removed in the system answers 409 `ticket_conflict`, as the import.
 
@@ -105,4 +153,9 @@ A report for a ticket removed in the system answers 409 `ticket_conflict`, as th
 | `weighing.scales.auto_cap_notified_at` | when the owners were last told of the daily cap |
 | `weighing.scale_auto_reversal_summaries` | `(scale_id, day)` of each daily summary sent, `ON DELETE CASCADE` from the scale |
 
-Both tables are exported with the company (`balanca/exclusoes_na_balanca_dos_tickets.csv`, `balanca/historico_das_exclusoes_na_balanca.csv`).
+| `weighing.ticket_scale_changes` | the change episodes: `status`, `fingerprint`, `event_id`, `changes` (JSONB, no participant name), `reasons[]`, `automatic`, `links`, `date_harvest_id`/`date_harvest_known`, the times, `resolved_by_user_id` (no FK); `ON DELETE CASCADE` from the ticket; partial unique `(ticket_id)` while `open`, `in_review` or `reverting` |
+| `weighing.ticket_scale_redos` | the pairs: `old_ticket_id`, `new_ticket_id` (FK `ON DELETE CASCADE`), `status`, `matched_on[]`, `suggested_at`, `resolved_at`, `resolved_by_user_id` (no FK); partial unique on each ticket while not `rejected` |
+| `weighing.ticket_stock.posted_harvest_id`, `posted_harvest_known` | the harvest the last posting landed on (`known` false: not reported) |
+| `weighing.ticket_corrections.source`, `changes` | the correction's origin and its fields before and after (`null` for rows written before B3) |
+
+The two deletion tables are exported with the company (`balanca/exclusoes_na_balanca_dos_tickets.csv`, `balanca/historico_das_exclusoes_na_balanca.csv`).

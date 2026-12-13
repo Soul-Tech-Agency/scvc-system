@@ -11,6 +11,7 @@ use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
 use crate::enterprise::entities::scale::Scale;
+use crate::enterprise::entities::scale_redo::ScaleRedo;
 use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::value_objects::awaiting_alert::{AlertReason, AlertStatus};
 
@@ -43,10 +44,15 @@ pub struct FakeStore {
     pub(super) actions: Arc<Mutex<Vec<ActionPerformed>>>,
     pub(super) events: Arc<Mutex<Vec<EventEnvelope>>>,
     pub(super) auto_summaries: Mutex<HashSet<(Uuid, NaiveDate)>>,
+    pub(super) redos: Mutex<Vec<ScaleRedo>>,
     inbox: Mutex<HashSet<(Uuid, &'static str)>>,
 }
 
 impl FakeStore {
+    pub fn redos(&self) -> Vec<ScaleRedo> {
+        self.redos.lock().unwrap().clone()
+    }
+
     pub fn with_scale(self, scale: Scale) -> Self {
         self.scales.lock().unwrap().push(scale);
         self

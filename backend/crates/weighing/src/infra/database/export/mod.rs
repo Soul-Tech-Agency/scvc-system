@@ -21,6 +21,8 @@ const DISCOUNTS: &str = "balanca/descontos_dos_tickets.csv";
 const CORRECTIONS: &str = "balanca/correcoes_dos_tickets.csv";
 const REMOVALS: &str = "balanca/exclusoes_na_balanca_dos_tickets.csv";
 const REMOVAL_EVENTS: &str = "balanca/historico_das_exclusoes_na_balanca.csv";
+const CHANGES: &str = "balanca/alteracoes_na_balanca_dos_tickets.csv";
+const REDOS: &str = "balanca/tickets_refeitos_na_balanca.csv";
 const CODES: &str = "balanca/codigos_da_balanca.csv";
 const LIST_SEPARATOR: &str = ", ";
 const GRAMS: u8 = 3;
@@ -45,6 +47,8 @@ pub async fn export_company(
         corrections(&mut tx, company_id).await?,
         scale_removals(&mut tx, company_id).await?,
         scale_removal_events(&mut tx, company_id).await?,
+        scale_changes(&mut tx, company_id).await?,
+        scale_redos(&mut tx, company_id).await?,
         codes(&mut tx, company_id).await?,
     ];
     tx.commit().await?;
@@ -395,6 +399,135 @@ struct ScaleRemovalRow {
     reason: Option<String>,
     reason_note: Option<String>,
     reason_set_at: Option<DateTime<Utc>>,
+}
+
+#[derive(sqlx::FromRow)]
+struct ScaleChangeRow {
+    id: Uuid,
+    ticket_id: Uuid,
+    status: String,
+    fields: Vec<String>,
+    changes: String,
+    reasons: Vec<String>,
+    detected_at: DateTime<Utc>,
+    changed_at_scale_at: Option<DateTime<Utc>>,
+    automatic: bool,
+    reversed_at: Option<DateTime<Utc>>,
+    applied_at: Option<DateTime<Utc>>,
+    resolved_at: Option<DateTime<Utc>>,
+    resolved_by_user_id: Option<Uuid>,
+}
+
+fn optional_time(at: Option<DateTime<Utc>>) -> CsvField<'static> {
+    at.map_or_else(CsvField::empty, CsvField::date_time_seconds)
+}
+
+async fn scale_changes(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let rows: Vec<ScaleChangeRow> = sqlx::query_as(
+        "SELECT g.id, g.ticket_id, g.status,
+                ARRAY(SELECT c->>'field' FROM jsonb_array_elements(g.changes) AS c) AS fields,
+                g.changes::text AS changes, g.reasons, g.detected_at, g.changed_at_scale_at,
+                g.automatic, g.reversed_at, g.applied_at, g.resolved_at, g.resolved_by_user_id
+         FROM weighing.tickets t
+         JOIN weighing.ticket_scale_changes g ON g.ticket_id = t.id
+         WHERE t.company_id = $1
+         ORDER BY t.second_weighing_at, t.id, g.detected_at, g.id",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let mut csv = CsvWriter::new([
+        "Id da alteração",
+        "Id do ticket",
+        "Situação",
+        "Campos alterados",
+        "Antes e depois",
+        "Motivos da revisão",
+        "Detectado em",
+        "Alterado na balança em",
+        "Automático",
+        "Estornado em",
+        "Aplicado em",
+        "Decidido em",
+        "Id do usuário que decidiu",
+    ]);
+    for row in rows {
+        csv.row([
+            CsvField::uuid(row.id),
+            CsvField::uuid(row.ticket_id),
+            CsvField::text(row.status),
+            CsvField::text(row.fields.join(LIST_SEPARATOR)),
+            CsvField::text(row.changes),
+            CsvField::text(row.reasons.join(LIST_SEPARATOR)),
+            CsvField::date_time_seconds(row.detected_at),
+            optional_time(row.changed_at_scale_at),
+            CsvField::text(if row.automatic { "Sim" } else { "Não" }),
+            optional_time(row.reversed_at),
+            optional_time(row.applied_at),
+            optional_time(row.resolved_at),
+            row.resolved_by_user_id
+                .map_or_else(CsvField::empty, CsvField::uuid),
+        ]);
+    }
+    csv.finish(CHANGES).map_err(corrupt)
+}
+
+#[derive(sqlx::FromRow)]
+struct ScaleRedoRow {
+    id: Uuid,
+    old_ticket_id: Uuid,
+    new_ticket_id: Uuid,
+    status: String,
+    matched_on: Vec<String>,
+    suggested_at: DateTime<Utc>,
+    resolved_at: Option<DateTime<Utc>>,
+    resolved_by_user_id: Option<Uuid>,
+}
+
+async fn scale_redos(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let rows: Vec<ScaleRedoRow> = sqlx::query_as(
+        "SELECT d.id, d.old_ticket_id, d.new_ticket_id, d.status, d.matched_on, d.suggested_at,
+                d.resolved_at, d.resolved_by_user_id
+         FROM weighing.ticket_scale_redos d
+         JOIN weighing.tickets t ON t.id = d.old_ticket_id
+         WHERE t.company_id = $1
+         ORDER BY d.suggested_at, d.id",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let mut csv = CsvWriter::new([
+        "Id da ligação",
+        "Id do ticket excluído",
+        "Id do novo ticket",
+        "Situação",
+        "Critérios",
+        "Sugerido em",
+        "Decidido em",
+        "Id do usuário que decidiu",
+    ]);
+    for row in rows {
+        csv.row([
+            CsvField::uuid(row.id),
+            CsvField::uuid(row.old_ticket_id),
+            CsvField::uuid(row.new_ticket_id),
+            CsvField::text(row.status),
+            CsvField::text(row.matched_on.join(LIST_SEPARATOR)),
+            CsvField::date_time_seconds(row.suggested_at),
+            optional_time(row.resolved_at),
+            row.resolved_by_user_id
+                .map_or_else(CsvField::empty, CsvField::uuid),
+        ]);
+    }
+    csv.finish(REDOS).map_err(corrupt)
 }
 
 async fn scale_removals(
@@ -1319,7 +1452,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn exports_the_eight_files_of_the_scale_folder_in_order(pool: PgPool) {
+    async fn exports_the_ten_files_of_the_scale_folder_in_order(pool: PgPool) {
         let s = scenario(&pool).await;
 
         let files = export_company(&pool, s.company).await.unwrap();
@@ -1334,6 +1467,8 @@ mod tests {
                 "balanca/correcoes_dos_tickets.csv",
                 "balanca/exclusoes_na_balanca_dos_tickets.csv",
                 "balanca/historico_das_exclusoes_na_balanca.csv",
+                "balanca/alteracoes_na_balanca_dos_tickets.csv",
+                "balanca/tickets_refeitos_na_balanca.csv",
                 "balanca/codigos_da_balanca.csv",
             ]
         );
@@ -1599,7 +1734,7 @@ mod tests {
 
         let files = export_company(&pool, company).await.unwrap();
 
-        assert_eq!(files.len(), 8);
+        assert_eq!(files.len(), 10);
         assert_eq!(
             first_column(&file(&files, "balanca/balancas.csv")),
             [scale.to_string()]

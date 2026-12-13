@@ -41,10 +41,14 @@ use crate::application::usecases::scale::remove::RemoveScaleUseCase;
 use crate::application::usecases::scale::set_auto_reversal::SetScaleAutoReversalUseCase;
 use crate::application::usecases::scale::update::UpdateScaleUseCase;
 use crate::application::usecases::scale_program::get::GetScaleProgramUseCase;
+use crate::application::usecases::ticket::decide_scale_change::{
+    DecideScaleChangeUseCase, ScaleChangeDecision,
+};
 use crate::application::usecases::ticket::get::GetTicketUseCase;
 use crate::application::usecases::ticket::keep_scale_removal::KeepScaleRemovalUseCase;
 use crate::application::usecases::ticket::list::ListTicketsUseCase;
 use crate::application::usecases::ticket::purge::PurgeTicketUseCase;
+use crate::application::usecases::ticket::redo::RejectScaleRedoUseCase;
 use crate::application::usecases::ticket::register::RegisterTicketUseCase;
 use crate::application::usecases::ticket::remove::RemoveTicketUseCase;
 use crate::application::usecases::ticket::report_presence::ReportScalePresenceUseCase;
@@ -82,6 +86,9 @@ struct UseCases {
     report_presence: ReportScalePresenceUseCase,
     keep_scale_removal: KeepScaleRemovalUseCase,
     revert_scale_removal: RevertScaleRemovalUseCase,
+    apply_scale_change: DecideScaleChangeUseCase,
+    decline_scale_change: DecideScaleChangeUseCase,
+    reject_scale_redo: RejectScaleRedoUseCase,
     set_scale_removal_reason: SetScaleRemovalReasonUseCase,
     scale_review_summary: ScaleReviewSummaryUseCase,
     list_participant_aliases: ListParticipantAliasesUseCase,
@@ -151,6 +158,17 @@ pub fn router(
         report_presence: ReportScalePresenceUseCase::new(tickets.clone(), sources.clone()),
         keep_scale_removal: KeepScaleRemovalUseCase::new(tickets.clone(), sources.clone()),
         revert_scale_removal: RevertScaleRemovalUseCase::new(tickets.clone(), sources.clone()),
+        apply_scale_change: DecideScaleChangeUseCase::new(
+            tickets.clone(),
+            sources.clone(),
+            ScaleChangeDecision::Apply,
+        ),
+        decline_scale_change: DecideScaleChangeUseCase::new(
+            tickets.clone(),
+            sources.clone(),
+            ScaleChangeDecision::Decline,
+        ),
+        reject_scale_redo: RejectScaleRedoUseCase::new(tickets.clone(), sources.clone()),
         set_scale_removal_reason: SetScaleRemovalReasonUseCase::new(tickets.clone(), sources),
         scale_review_summary: ScaleReviewSummaryUseCase::new(tickets),
         list_participant_aliases: ListParticipantAliasesUseCase::new(
@@ -223,6 +241,15 @@ pub fn router(
             put(ticket::set_scale_removal_reason),
         )
         .route(
+            "/tickets/{id}/scale-change/apply",
+            post(ticket::apply_scale_change),
+        )
+        .route(
+            "/tickets/{id}/scale-change/decline",
+            post(ticket::decline_scale_change),
+        )
+        .route("/scale-redos/{id}/reject", post(ticket::reject_scale_redo))
+        .route(
             "/scales/{scale_id}/tickets/{external_id}/presence",
             put(ticket::report_presence),
         )
@@ -268,6 +295,9 @@ pub fn router(
         ticket::set_scale_removal_reason,
         ticket::keep_scale_removal,
         ticket::revert_scale_removal,
+        ticket::apply_scale_change,
+        ticket::decline_scale_change,
+        ticket::reject_scale_redo,
         ticket::scale_review_summary,
         participant_alias::list,
         participant_alias::get,
@@ -305,6 +335,15 @@ pub fn router(
         ticket::TicketParticipantData,
         ticket::TicketDiscountData,
         ticket::TicketCorrectionData,
+        ticket::CorrectionSourceData,
+        ticket::FieldChangeData,
+        ticket::ScaleChangeStatusData,
+        ticket::ScaleChangeData,
+        ticket::RedoStatusData,
+        ticket::RedoMatchData,
+        ticket::RedoRoleData,
+        ticket::ScaleRedoData,
+        ticket::ScaleRedoCandidateData,
         ticket::ScaleRemovalStatusData,
         ticket::ScaleReviewReasonData,
         ticket::RemovalOriginData,
@@ -1693,7 +1732,7 @@ mod tests {
                 assert!(operation["responses"]["500"].is_object(), "{method} {path}");
             }
         }
-        assert_eq!(ids.len(), 30);
+        assert_eq!(ids.len(), 33);
     }
 
     #[test]

@@ -13,11 +13,15 @@ use crate::application::usecases::ticket::alert_awaiting::{
 use crate::application::usecases::ticket::dispatch_awaiting_alerts::{
     DispatchAwaitingAlertsRequest, DispatchAwaitingAlertsUseCase,
 };
+use crate::application::usecases::ticket::redo::{PairScaleRedosRequest, PairScaleRedosUseCase};
 use crate::application::usecases::ticket::repost_due::{
     RepostDueTicketsRequest, RepostDueTicketsUseCase,
 };
 use crate::application::usecases::ticket::request_stock::{
     RequestTicketStockRequest, RequestTicketStockUseCase,
+};
+use crate::application::usecases::ticket::resolve_scale_changes::{
+    ResolveScaleChangesRequest, ResolveScaleChangesUseCase,
 };
 use crate::application::usecases::ticket::resolve_scale_removals::{
     ResolveScaleRemovalsRequest, ResolveScaleRemovalsUseCase,
@@ -34,16 +38,25 @@ pub async fn resolve_scale_removals(
     links: Arc<dyn TicketLinkDirectory>,
     request_id: Option<Uuid>,
 ) -> Result<usize, UseCaseError> {
-    let usecase = ResolveScaleRemovalsUseCase::new(
-        Arc::new(PgTicketRepository::new(pool.clone())),
-        Arc::new(PgScaleRepository::new(pool.clone())),
+    let tickets = Arc::new(PgTicketRepository::new(pool.clone()));
+    let scales = Arc::new(PgScaleRepository::new(pool.clone()));
+    let caller = Caller::system(request_id);
+    let removals = ResolveScaleRemovalsUseCase::new(
+        tickets.clone(),
+        scales.clone(),
         alias_readers(&pool),
-        links,
-    );
-    let response = usecase
-        .handle(&Caller::system(request_id), ResolveScaleRemovalsRequest)
+        links.clone(),
+    )
+    .handle(&caller, ResolveScaleRemovalsRequest)
+    .await?;
+    let changes =
+        ResolveScaleChangesUseCase::new(tickets.clone(), scales, alias_readers(&pool), links)
+            .handle(&caller, ResolveScaleChangesRequest)
+            .await?;
+    let paired = PairScaleRedosUseCase::new(tickets, alias_readers(&pool))
+        .handle(&caller, PairScaleRedosRequest)
         .await?;
-    Ok(response.data.len())
+    Ok(removals.data.len() + changes.data.len() + paired.data.len())
 }
 
 pub async fn summarize_scale_auto_reversals(
