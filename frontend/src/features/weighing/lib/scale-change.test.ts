@@ -8,6 +8,7 @@ import {
   differenceText,
   historyEntries,
   lastTransportFill,
+  redoNoticeParts,
   redoNoticeText,
 } from "./scale-change";
 
@@ -29,14 +30,14 @@ describe("changeLines", () => {
         before: { alias_id: "a1", external_id: "15", name: "Beltrano Exemplo" },
         after: { alias_id: "a2", external_id: "16", name: null },
       },
-      { field: "gross_weight_kg", before: "34300", after: "34180" },
+      { field: "gross_weight_kg", before: "34300", after: 34180.5 },
       { field: "tractor_plate", before: null, after: "ABC1D23" },
       { field: "direction", before: "inbound", after: "outbound" },
       { field: "trailer_plates", before: ["DEF2G34"], after: ["DEF2G34", "HIJ3K45"] },
     ]);
     expect(lines.map((line) => [line.label, line.before && clean(line.before), line.after && clean(line.after)])).toEqual([
       ["Produtor", "Beltrano Exemplo", "Código 16"],
-      ["Peso bruto", "34.300 kg", "34.180 kg"],
+      ["Peso bruto", "34.300 kg", "34.180,5 kg"],
       ["Placa do cavalo", null, "ABC1D23"],
       ["Sentido", "Entrada", "Saída"],
       ["Placas da carreta", "DEF2G34", "DEF2G34, HIJ3K45"],
@@ -52,7 +53,7 @@ describe("changeLines", () => {
           { alias_id: "d2", name: "Impureza", measured_value: "1", discount_percentage: "1", weight_kg: "10" },
         ],
         after: [
-          { alias_id: "d1", name: "Umidade", measured_value: "16.5", discount_percentage: "2", weight_kg: "935.2" },
+          { alias_id: "d1", name: "Umidade", measured_value: "16.50", discount_percentage: "2", weight_kg: "935.2" },
           { alias_id: "d2", name: "Impureza", measured_value: "1", discount_percentage: "1", weight_kg: "10" },
         ],
       },
@@ -66,11 +67,19 @@ describe("changeLines", () => {
 
 describe("the redo and change texts", () => {
   it("says the pair from each side", () => {
-    expect(clean(redoNoticeText(aScaleRedo(), null))).toBe("Possível substituto: ticket 48214 (+120 kg). Confirmar?");
-    expect(clean(redoNoticeText(aScaleRedo({ status: "confirmed" }), null))).toMatch(
+    expect(clean(redoNoticeText(aScaleRedo()))).toBe("Possível substituto: ticket 48214 (+120 kg). Confirmar?");
+    expect(clean(redoNoticeText(aScaleRedo({ status: "confirmed" })))).toMatch(
       /^Substituído pelo ticket 48214 em .* Diferença no peso final: \+120 kg\.$/,
     );
-    expect(redoNoticeText(aScaleRedo({ role: "new", other_scale_code: "48213" }), null)).toBe(
+    expect(
+      clean(
+        redoNoticeText(
+          aScaleRedo({ role: "new", status: "confirmed", other_scale_code: "4", other_removed_at: "2026-12-03T13:47:00Z" }),
+        ),
+      ),
+    ).toBe("Substitui o ticket 4 (excluído na balança em 03/12/2026 10:47). Diferença no peso final: +120 kg.");
+    expect(redoNoticeParts(aScaleRedo({ status: "confirmed", other_scale_code: "1" })).before).toBe("Substituído pelo ticket ");
+    expect(redoNoticeText(aScaleRedo({ role: "new", other_scale_code: "48213" }))).toBe(
       "Possível substituto: este ticket pode ser a nova pesagem do ticket 48213, excluído na balança. Confirmar?",
     );
   });
@@ -162,26 +171,78 @@ describe("historyEntries", () => {
     expect(lastTransportFill(ticket)).toBe("2026-12-02T10:00:00Z");
   });
 
-  it("closes a person's applied change with the review outcome", () => {
+  it("joins a correction to the change it applied, by scale_change_id", () => {
     const ticket = aB3Ticket({
       corrections: [
         {
-          corrected_at: "2026-12-03T18:00:01Z",
+          corrected_at: "2026-12-03T19:00:00Z",
           fields: ["participants.producer"],
           reason: "Corrigido pela balança",
           user_id: null,
           user_name: null,
           source: "scale",
+          scale_change_id: "ep-person",
           changes: [],
         },
       ],
       scale_changes: [
-        aScaleChange({ status: "applied", applied_at: "2026-12-03T18:00:00Z", resolved_by: { user_id: "u1", name: "Ana Souza" } }),
+        aScaleChange({ id: "ep-person", status: "applied", applied_at: "2026-12-03T18:00:00Z", resolved_by: { user_id: "u1", name: "Ana Souza" } }),
       ],
     });
-    expect(historyEntries(ticket)[0]?.outcomes).toEqual([
-      "Enviado para revisão: Troca de produtor.",
-      "Aplicado na revisão por Ana Souza.",
+    const entries = historyEntries(ticket);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.header).toBe("Alterado na balança em 03/12/2026 14:20");
+    expect(entries[0]?.outcomes).toEqual(["Enviado para revisão: Troca de produtor.", "Aplicado na revisão por Ana Souza."]);
+  });
+
+  it("draws an applied change with no correction, and names nobody when resolved_by is null", () => {
+    const ticket = aB3Ticket({
+      scale_changes: [
+        aScaleChange({ id: "ep-a", status: "applied", reasons: [], applied_at: "2026-12-03T18:00:00Z", resolved_by: null }),
+        aScaleChange({ id: "ep-b", status: "declined", reasons: [], detected_at: "2026-12-04T10:00:00Z", resolved_by: null }),
+      ],
+    });
+    const entries = historyEntries(ticket);
+    expect(entries.map((entry) => entry.key)).toEqual(["change-ep-b", "change-ep-a"]);
+    expect(entries[0]?.outcomes).toEqual([]);
+    expect(entries[1]?.reason).toBe("Motivo: Corrigido pela balança");
+    expect(entries[1]?.outcomes).toBeUndefined();
+  });
+
+  it("orders by the server's time, not the scale's clock", () => {
+    const ticket = aB3Ticket({
+      corrections: [
+        {
+          corrected_at: "2026-12-03T17:22:00Z",
+          fields: ["scale_code"],
+          reason: "x",
+          user_id: "u1",
+          user_name: "Ana Souza",
+          source: "user",
+          changes: [],
+        },
+      ],
+      scale_changes: [aScaleChange({ changed_at_scale_at: "2026-12-09T00:00:00Z", detected_at: "2026-12-03T17:21:00Z" })],
+    });
+    expect(historyEntries(ticket).map((entry) => entry.icon)).toEqual(["pencil", "scale"]);
+  });
+
+  it("shows a rejected pair and a reversal by its event's actor", () => {
+    const ticket = aB3Ticket({
+      scale_redos: [
+        aScaleRedo({ status: "rejected", rejected_at: "2026-12-03T15:00:00Z", rejected_by: { user_id: "u2", name: "Luan Dias" } }),
+      ],
+      scale_removals: [
+        aScaleRemoval({
+          automatic: false,
+          resolved_by: { user_id: "u9", name: "Outra Pessoa" },
+          events: [{ at: "2026-12-03T14:00:00Z", kind: "reversed", actor: { kind: "user", user_id: "u1", name: "Ana Souza" } }],
+        }),
+      ],
+    });
+    expect(historyEntries(ticket).map((entry) => entry.header)).toEqual([
+      "Ligação com o ticket 48214 desfeita por Luan Dias.",
+      "Estoque estornado na revisão por Ana Souza em 03/12/2026 11:00.",
     ]);
   });
 });

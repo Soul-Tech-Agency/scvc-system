@@ -206,5 +206,35 @@ describe("TicketPage, the scale's change and the redo", () => {
     expect(within(dialog).getByText("Ligado ao ticket 48214.")).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Desfazer ligação" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Ligação desfeita."));
+    expect(within(dialog).queryByText("Ligado ao ticket 48214.")).not.toBeInTheDocument();
+  });
+
+  it("on the new ticket, says when the old one was deleted at the scale", async () => {
+    show(
+      aB3Ticket({
+        scale_redos: [
+          aScaleRedo({ role: "new", status: "confirmed", other_scale_code: "4", other_removed_at: "2026-12-03T13:47:00Z" }),
+        ],
+      }),
+    );
+    const notice = await screen.findByText(
+      (_, element) => element?.tagName === "P" && /^Substitui o ticket 4 \(/.test(element.textContent ?? ""),
+    );
+    expect(notice).toHaveTextContent(/^Substitui o ticket 4 \(excluído na balança em 03\/12\/2026 10:47\)\. Diferença no peso final: \+120\skg\.$/);
+    expect(within(notice).getByRole("link", { name: "4" })).toBeInTheDocument();
+  });
+
+  it("does not call a transport fill-in a correction in the header", async () => {
+    show(
+      aB3Ticket({
+        corrected: true,
+        corrections: [
+          { corrected_at: "2026-12-01T13:00:00Z", fields: ["scale_code"], reason: "x", user_id: "u1", user_name: "Ana Souza", source: "user", changes: [] },
+          { corrected_at: "2026-12-02T13:00:00Z", fields: ["participants.driver"], reason: "Transporte completado pela balança", user_id: null, user_name: null, source: "scale_transport", changes: [] },
+        ],
+      }),
+    );
+    expect(await screen.findByText(/Corrigido em 01\/12\/2026 10:00 por Ana Souza\./)).toBeInTheDocument();
+    expect(screen.queryByText(/Corrigido pela balança em/)).not.toBeInTheDocument();
   });
 });

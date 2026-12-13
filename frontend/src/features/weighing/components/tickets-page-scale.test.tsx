@@ -6,6 +6,7 @@ import { resetNavigation } from "@/test/navigation";
 
 import { aScale, aScaleRemoval, aTicket, aTicketParticipant } from "../test/factories";
 import { lastQuery, renderPage, serveScales, serveTickets } from "../test/helpers";
+import { aB3Ticket, aScaleChange, aScaleRedo } from "../test/scale-b3";
 import { TicketsPage } from "./tickets-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -46,6 +47,27 @@ describe("TicketsPage, what the scale did", () => {
     expect(screen.getByRole("menuitem", { name: /Marcar como avulsa/ })).toHaveTextContent(
       "Use «Manter no sistema» antes de alterar o ticket.",
     );
+  });
+
+  it("marks a change in review and the confirmed redo pairs that the list carries", async () => {
+    serveScales([aScale()]);
+    serveTickets(() => [
+      aB3Ticket({
+        scale_change: aScaleChange(),
+        scale_redos: [
+          aScaleRedo({ status: "confirmed", role: "new", other_scale_code: "48100" }),
+          aScaleRedo({ id: "p2", status: "suggested", other_scale_code: "48300" }),
+        ],
+      }),
+    ]);
+    renderPage(<TicketsPage />);
+
+    const table = await screen.findByRole("table");
+    const row = (await within(table).findByRole("link", { name: "48213" })).closest("tr");
+    if (!row) throw new Error("No row");
+    expect(within(row).getByText("Alteração para revisar")).toBeInTheDocument();
+    expect(within(row).getByText("Substitui 48100")).toBeInTheDocument();
+    expect(within(row).queryByText(/48300/)).not.toBeInTheDocument();
   });
 
   it("sends each Na balança choice as its API filter", async () => {

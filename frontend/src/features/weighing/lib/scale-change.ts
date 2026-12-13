@@ -1,8 +1,8 @@
 import { MINUS_SIGN, formatDateTime } from "@/lib/formatters";
 import { formatQuantity, formatWeightKg, kgDecimalToGrams } from "@/lib/units";
 
-import type { FieldChange, ScaleChange, ScaleCorrection, ScaleRedo } from "../api/scale-changes";
-import { changesOf, correctionsOf, redosOf, sourceOf } from "../api/scale-changes";
+import type { CorrectionSource, FieldChange, ScaleChange, ScaleCorrection, ScaleRedo } from "../api/scale-changes";
+import { allRedosOf, changesOf, correctionsOf, sourceOf } from "../api/scale-changes";
 import type { DeletionReason, ScaleRemoval, ScaleRemovalEvent } from "../api/scale-removals";
 import type { Ticket } from "../api/tickets";
 import { DIRECTION_LABELS } from "./labels";
@@ -25,8 +25,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function textOf(value: unknown): string | null {
   if (typeof value === "string") return value;
-  if (typeof value === "number") return String(value);
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
   return null;
+}
+
+export function decimalText(value: string): string {
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(value.trim());
+  if (!match) return value;
+  const [, sign, whole, fraction = ""] = match;
+  const digits = fraction.replace(/0+$/, "");
+  const integer = Number(whole).toLocaleString("pt-BR");
+  return `${sign}${integer}${digits ? `,${digits}` : ""}`;
 }
 
 export function differenceText(kg: string): string {
@@ -54,7 +63,10 @@ function valueText(field: string, value: unknown): string | null {
     return items.length > 0 ? items.join(", ") : null;
   }
   if (isRecord(value)) return aliasText(value);
-  if (field.endsWith("_kg")) return formatWeightKg(typeof value === "number" ? value : String(value));
+  if (field.endsWith("_kg")) {
+    const text = textOf(value);
+    return text === null ? null : formatWeightKg(text);
+  }
   if (field.endsWith("_at") && typeof value === "string") return formatDateTime(value);
   return textOf(value);
 }
@@ -65,7 +77,7 @@ function discountText(value: Record<string, unknown> | undefined): string | null
   const weight = textOf(value.weight_kg);
   const kg = weight === null ? null : formatWeightKg(weight);
   if (measured === null) return kg;
-  const percent = `${measured.replace(".", ",")}%`;
+  const percent = `${decimalText(measured)}%`;
   return kg === null ? percent : `${percent} (${kg})`;
 }
 
@@ -119,16 +131,35 @@ function personName(person: { name: string | null } | null | undefined): string 
   return person?.name ?? EX_MEMBER_NAME;
 }
 
-export function redoNoticeText(redo: ScaleRedo, removedAtText: string | null): string {
+export type RedoNoticeParts = { before: string; code: string; after: string };
+
+export function redoNoticeParts(redo: ScaleRedo): RedoNoticeParts {
   const diff = differenceText(redo.difference_kg);
+  const code = redo.other_scale_code;
   if (redo.role === "new") {
-    return redo.status === "confirmed"
-      ? `Substitui o ticket ${redo.other_scale_code}${removedAtText ? ` (excluído na balança em ${removedAtText})` : ""}. Diferença no peso final: ${diff}.`
-      : `Possível substituto: este ticket pode ser a nova pesagem do ticket ${redo.other_scale_code}, excluído na balança. Confirmar?`;
+    if (redo.status === "confirmed") {
+      const removed = redo.other_removed_at ? ` (excluído na balança em ${formatDateTime(redo.other_removed_at)})` : "";
+      return { before: "Substitui o ticket ", code, after: `${removed}. Diferença no peso final: ${diff}.` };
+    }
+    return {
+      before: "Possível substituto: este ticket pode ser a nova pesagem do ticket ",
+      code,
+      after: ", excluído na balança. Confirmar?",
+    };
   }
-  return redo.status === "confirmed"
-    ? `Substituído pelo ticket ${redo.other_scale_code} em ${formatDateTime(redo.paired_at)}. Diferença no peso final: ${diff}.`
-    : `Possível substituto: ticket ${redo.other_scale_code} (${diff}). Confirmar?`;
+  if (redo.status === "confirmed") {
+    return {
+      before: "Substituído pelo ticket ",
+      code,
+      after: ` em ${formatDateTime(redo.paired_at)}. Diferença no peso final: ${diff}.`,
+    };
+  }
+  return { before: "Possível substituto: ticket ", code, after: ` (${diff}). Confirmar?` };
+}
+
+export function redoNoticeText(redo: ScaleRedo): string {
+  const parts = redoNoticeParts(redo);
+  return `${parts.before}${parts.code}${parts.after}`;
 }
 
 export function linksStayText(oldCode: string): string {
@@ -152,14 +183,22 @@ export type HistoryEntry = {
   outcomes?: string[];
 };
 
-const NEAR_MS = 5_000;
+const AUTOMATIC_OUTCOME = "Estoque estornado e relançado automaticamente.";
 
-function near(a: string | null, b: string): boolean {
-  if (!a) return false;
-  return Math.abs(new Date(a).getTime() - new Date(b).getTime()) <= NEAR_MS;
+function appliedOutcomes(episode: ScaleChange | null, source: CorrectionSource): string[] | undefined {
+  if (source === "scale_redo" || episode?.automatic) return [AUTOMATIC_OUTCOME];
+  if (!episode) return undefined;
+  const outcomes: string[] = [];
+  if (episode.reasons.length > 0) outcomes.push(`Enviado para revisão: ${reasonsShort(episode.reasons)}.`);
+  if (episode.resolved_by) outcomes.push(`Aplicado na revisão por ${personName(episode.resolved_by)}.`);
+  return outcomes.length > 0 ? outcomes : undefined;
 }
 
-function correctionEntry(correction: ScaleCorrection, index: number, episodes: readonly ScaleChange[]): HistoryEntry {
+function correctionEntry(
+  correction: ScaleCorrection,
+  index: number,
+  episodes: readonly ScaleChange[],
+): HistoryEntry {
   const source = sourceOf(correction);
   const at = correction.corrected_at;
   const when = formatDateTime(at);
@@ -176,38 +215,41 @@ function correctionEntry(correction: ScaleCorrection, index: number, episodes: r
     entry.header = `Transporte completado pela balança em ${when}`;
     return entry;
   }
-  entry.header = `Alterado na balança em ${when}`;
+  const episode = episodes.find((each) => each.id === correction.scale_change_id) ?? null;
+  entry.header = `Alterado na balança em ${formatDateTime(episode?.changed_at_scale_at ?? at)}`;
   const transportOnly = correction.fields.length > 0 && correction.fields.every((field) => TRANSPORT_FIELDS.has(field));
-  if (transportOnly && source === "scale") return entry;
+  if (transportOnly && source === "scale" && !episode) return entry;
   entry.reason = "Motivo: Corrigido pela balança";
-  if (source === "scale_redo") {
-    entry.outcomes = ["Estoque estornado e relançado automaticamente."];
-    return entry;
-  }
-  const episode = episodes.find((each) => each.status === "applied" && !each.automatic && near(each.applied_at, at));
-  if (episode) {
-    entry.outcomes = [
-      ...(episode.reasons.length > 0 ? [`Enviado para revisão: ${reasonsShort(episode.reasons)}.`] : []),
-      `Aplicado na revisão por ${personName(episode.resolved_by)}.`,
-    ];
-  }
+  entry.outcomes = appliedOutcomes(episode, source);
   return entry;
 }
 
-function episodeEntry(episode: ScaleChange): HistoryEntry | null {
-  if (episode.status !== "in_review" && episode.status !== "declined" && episode.status !== "reverting") return null;
-  const at = episode.changed_at_scale_at ?? episode.detected_at;
+function episodeEntry(episode: ScaleChange, joined: ReadonlySet<string>): HistoryEntry | null {
+  const applied = episode.status === "applied";
+  if (applied && joined.has(episode.id)) return null;
+  if (!applied && episode.status !== "in_review" && episode.status !== "declined" && episode.status !== "reverting") {
+    return null;
+  }
+  const shown = episode.changed_at_scale_at ?? episode.detected_at;
+  const entry: HistoryEntry = {
+    key: `change-${episode.id}`,
+    at: applied ? (episode.applied_at ?? episode.detected_at) : episode.detected_at,
+    icon: "scale",
+    header: `Alterado na balança em ${formatDateTime(shown)}`,
+    lines: changeLines(episode.changes),
+  };
+  if (applied) {
+    entry.reason = "Motivo: Corrigido pela balança";
+    entry.outcomes = appliedOutcomes(episode, "scale");
+    return entry;
+  }
   const outcomes: string[] = [];
   if (episode.reasons.length > 0) outcomes.push(`Enviado para revisão: ${reasonsShort(episode.reasons)}.`);
-  if (episode.status === "declined") outcomes.push(`Mantida a versão do sistema por ${personName(episode.resolved_by)}.`);
-  return {
-    key: `change-${episode.id}`,
-    at,
-    icon: "scale",
-    header: `Alterado na balança em ${formatDateTime(at)}`,
-    lines: changeLines(episode.changes),
-    outcomes,
-  };
+  if (episode.status === "declined" && episode.resolved_by) {
+    outcomes.push(`Mantida a versão do sistema por ${personName(episode.resolved_by)}.`);
+  }
+  entry.outcomes = outcomes;
+  return entry;
 }
 
 function actorName(event: ScaleRemovalEvent): string {
@@ -257,7 +299,7 @@ function eventEntry(
             key,
             at,
             icon: "undo",
-            header: `Estoque estornado na revisão por ${removal.resolved_by?.name ?? EX_MEMBER_NAME} em ${when}.`,
+            header: `Estoque estornado na revisão por ${actorName(event)} em ${when}.`,
           };
     case "kept":
       return { key, at, icon: "pin", header: `Mantido no sistema por ${actorName(event)} em ${when}.` };
@@ -298,29 +340,45 @@ function eventEntry(
   }
 }
 
-function redoEntry(redo: ScaleRedo): HistoryEntry | null {
-  if (redo.status !== "confirmed") return null;
-  const sentence =
-    redo.role === "old"
-      ? `Ligado ao ticket ${redo.other_scale_code}: substitui este ticket.`
-      : `Substitui o ticket ${redo.other_scale_code}.`;
-  const by = redo.confirmed_by?.kind === "user" ? `Por ${redo.confirmed_by.name ?? EX_MEMBER_NAME}.` : "Pelo sistema.";
-  return { key: `redo-${redo.id}`, at: redo.paired_at, icon: "replace", header: `${sentence} ${by}` };
+function redoEntries(redo: ScaleRedo): HistoryEntry[] {
+  const entries: HistoryEntry[] = [];
+  if (redo.status === "confirmed") {
+    const sentence =
+      redo.role === "old"
+        ? `Ligado ao ticket ${redo.other_scale_code}: substitui este ticket.`
+        : `Substitui o ticket ${redo.other_scale_code}.`;
+    const by = redo.confirmed_by?.kind === "user" ? `Por ${redo.confirmed_by.name ?? EX_MEMBER_NAME}.` : "Pelo sistema.";
+    entries.push({ key: `redo-${redo.id}`, at: redo.paired_at, icon: "replace", header: `${sentence} ${by}` });
+  }
+  if (redo.status === "rejected") {
+    entries.push({
+      key: `redo-rejected-${redo.id}`,
+      at: redo.rejected_at ?? redo.paired_at,
+      icon: "replace",
+      header: `Ligação com o ticket ${redo.other_scale_code} desfeita por ${personName(redo.rejected_by)}.`,
+    });
+  }
+  return entries;
 }
 
 export function historyEntries(ticket: Ticket): HistoryEntry[] {
   const episodes = changesOf(ticket);
-  const redos = redosOf(ticket);
-  const redoCode = redos.find((redo) => redo.role === "old")?.other_scale_code ?? null;
+  const corrections = correctionsOf(ticket);
+  const redos = allRedosOf(ticket);
+  const redoCode =
+    redos.find((redo) => redo.role === "old" && redo.status !== "rejected")?.other_scale_code ?? null;
+  const joined = new Set(
+    corrections.map((correction) => correction.scale_change_id).filter((id): id is string => Boolean(id)),
+  );
   const entries: HistoryEntry[] = [
-    ...correctionsOf(ticket).map((correction, index) => correctionEntry(correction, index, episodes)),
-    ...episodes.map(episodeEntry).filter((entry): entry is HistoryEntry => entry !== null),
+    ...corrections.map((correction, index) => correctionEntry(correction, index, episodes)),
+    ...episodes.map((episode) => episodeEntry(episode, joined)).filter((entry): entry is HistoryEntry => entry !== null),
     ...(ticket.scale_removals ?? []).flatMap((removal) =>
       (removal.events ?? [])
         .map((event, index) => eventEntry(removal, event, index, redoCode))
         .filter((entry): entry is HistoryEntry => entry !== null),
     ),
-    ...redos.map(redoEntry).filter((entry): entry is HistoryEntry => entry !== null),
+    ...redos.flatMap(redoEntries),
   ];
   return entries
     .map((entry, order) => ({ entry, order }))

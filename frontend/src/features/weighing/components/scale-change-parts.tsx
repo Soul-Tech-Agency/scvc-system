@@ -31,7 +31,7 @@ import {
   lineSummary,
   linksStayText,
   redoMarkText,
-  redoNoticeText,
+  redoNoticeParts,
 } from "../lib/scale-change";
 import { stayingText } from "../lib/scale-removal";
 import { INBOUND_REVIEW_FINANCE, NfeWarning, OUTBOUND_REVIEW_FINANCE } from "./scale-removal-dialogs";
@@ -76,8 +76,7 @@ function RedoNotice({
   canUpdate: boolean;
 }) {
   const code = redo.other_scale_code;
-  const text = redoNoticeText(redo, null);
-  const [before, after] = text.split(code, 2);
+  const { before, after } = redoNoticeParts(redo);
   const suggested = redo.status === "suggested";
   const stays = redo.role === "old" && redo.status === "confirmed" && linksOf(ticket).length > 0;
   return (

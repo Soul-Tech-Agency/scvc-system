@@ -3,12 +3,13 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { seriousAxeViolations } from "@/test/axe";
+import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
 
 import { TICKET_ID, aScale, aScaleRemoval } from "../test/factories";
 import { renderPage, serveScales, serveTicket, serveTickets } from "../test/helpers";
-import { aB3Ticket, aScaleChange, aScaleRedo, b3Http } from "../test/scale-b3";
+import { aB3Ticket, aScaleChange, aScaleRedo } from "../test/scale-b3";
 import { ScaleReviewPage } from "./scale-review-page";
 import { TicketPage } from "./ticket-page";
 
@@ -19,7 +20,7 @@ configure({ asyncUtilTimeout: 8_000 });
 
 function serveSummary() {
   server.use(
-    b3Http.get("/scale-reviews/summary", ({ response }) =>
+    http.get("/scale-reviews/summary", ({ response }) =>
       response(200).json({ data: { removals: 1, changes: 1, reasons_pending: 0, can_decide: true } }),
     ),
   );

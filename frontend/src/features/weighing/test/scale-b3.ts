@@ -48,6 +48,9 @@ export function aScaleRedo(overrides: Partial<ScaleRedo> = {}): ScaleRedo {
     matched_on: ["tractor_plate"],
     paired_at: "2026-12-03T14:00:00Z",
     confirmed_by: null,
+    other_removed_at: null,
+    rejected_at: null,
+    rejected_by: null,
     ...overrides,
   };
 }

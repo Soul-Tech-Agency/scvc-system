@@ -407,14 +407,16 @@ export function ScaleRemovalReasonDialog({
   const [seen, setSeen] = useState<string | null>(null);
   const pending = save.isPending || reject.isPending;
   const key = open ? ticket.id : null;
+  const [unlinked, setUnlinked] = useState<string | null>(null);
   const pair = oldRedoOf(ticket);
-  const linked = pair?.status === "confirmed" ? pair : null;
+  const linked = pair?.status === "confirmed" && pair.id !== unlinked ? pair : null;
 
   const unlink = async (redoId: string) => {
     setProblem(null);
     try {
       await reject.mutateAsync(redoId);
       notify.success("Ligação desfeita.");
+      setUnlinked(redoId);
       form.setValue("redo_ticket_id", "");
     } catch (error) {
       if (isApiError(error) && error.status === 403) {

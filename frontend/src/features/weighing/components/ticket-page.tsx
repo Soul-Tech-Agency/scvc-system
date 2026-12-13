@@ -42,6 +42,7 @@ import {
   WeightsSection,
 } from "./ticket-sections";
 import { TicketStatusBlock } from "./ticket-status-block";
+import { correctionsOf, sourceOf } from "../api/scale-changes";
 import { isHeldAtScale } from "../api/scale-removals";
 import { DECIDE_FIRST, KEEP_FIRST, scaleBadgeLook } from "../lib/scale-removal";
 import { SCALE_HEADING_ID, ScaleRemovalBlock } from "./scale-removal-block";
@@ -115,7 +116,9 @@ function TicketSkeleton() {
 }
 
 function CorrectedLine({ ticket }: { ticket: Ticket }) {
-  const last = ticket.corrections.at(-1);
+  const last = correctionsOf(ticket)
+    .filter((correction) => sourceOf(correction) !== "scale_transport")
+    .at(-1);
   if (!ticket.corrected || !last) return null;
   return (
     <>
@@ -242,7 +245,7 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
       <WeightsSection ticket={ticket} />
       <DiscountsSection ticket={ticket} />
       <ParticipantsSection ticket={ticket} onLink={link} />
-      <HistorySection ticket={ticket} />
+      <HistorySection key={ticket.id} ticket={ticket} />
       <TicketDialogs
         ticket={ticket}
         dialog={dialog}

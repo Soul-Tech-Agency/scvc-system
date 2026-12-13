@@ -46,6 +46,9 @@ export type ScaleRedo = {
   matched_on: readonly string[];
   paired_at: string;
   confirmed_by: ScaleRedoActor | null;
+  other_removed_at?: string | null;
+  rejected_at?: string | null;
+  rejected_by?: ScalePerson | null;
 };
 
 export type ScaleRedoCandidate = { ticket_id: string; scale_code: string; difference_kg: string };
@@ -55,6 +58,7 @@ export type CorrectionSource = "user" | "scale" | "scale_transport" | "scale_red
 export type ScaleCorrection = TicketCorrection & {
   source?: CorrectionSource | null;
   changes?: readonly FieldChange[] | null;
+  scale_change_id?: string | null;
 };
 
 export type ScaleTicket = Omit<Ticket, "corrections"> & {
@@ -109,8 +113,12 @@ export function changesOf(ticket: Pick<Ticket, "corrections">): readonly ScaleCh
   return scaleTicket(ticket).scale_changes ?? [];
 }
 
+export function allRedosOf(ticket: Pick<Ticket, "corrections">): readonly ScaleRedo[] {
+  return scaleTicket(ticket).scale_redos ?? [];
+}
+
 export function redosOf(ticket: Pick<Ticket, "corrections">): readonly ScaleRedo[] {
-  return (scaleTicket(ticket).scale_redos ?? []).filter((redo) => redo.status !== "rejected");
+  return allRedosOf(ticket).filter((redo) => redo.status !== "rejected");
 }
 
 export function candidatesOf(ticket: Pick<Ticket, "corrections">): readonly ScaleRedoCandidate[] {
