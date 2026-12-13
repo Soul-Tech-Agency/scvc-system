@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use super::corrupt;
 use super::payment_account_repository::AccountRow;
+use crate::enterprise::value_objects::logo_media_type::LogoMediaType;
 use crate::enterprise::value_objects::member::role::Role;
 
 const COMPANY: &str = "companhia/companhia.csv";
@@ -16,6 +17,7 @@ const MEMBERS: &str = "companhia/membros.csv";
 const PARTNERS: &str = "companhia/parceiros.csv";
 const PAYMENT_ACCOUNTS: &str = "companhia/contas_de_pagamento_dos_parceiros.csv";
 const COMPANY_LINKS: &str = "companhia/vinculos_entre_companhias.csv";
+const LOGO: &str = "companhia/logotipo";
 
 pub async fn export_company(
     pool: &PgPool,
@@ -25,15 +27,44 @@ pub async fn export_company(
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
         .await?;
-    let files = vec![
+    let mut files = vec![
         company(&mut tx, company_id).await?,
         members(&mut tx, company_id).await?,
         partners(&mut tx, company_id).await?,
         payment_accounts(&mut tx, company_id).await?,
         company_links(&mut tx, company_id).await?,
     ];
+    files.extend(logo(&mut tx, company_id).await?);
     tx.commit().await?;
     Ok(files)
+}
+
+async fn logo(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<Option<ExportEntry>, RepositoryError> {
+    let row: Option<(Uuid, String, i32, Vec<u8>)> = sqlx::query_as(
+        "SELECT file_id, media_type, size_bytes, sha256 FROM party.company_logos
+         WHERE company_id = $1",
+    )
+    .bind(company_id)
+    .fetch_optional(conn)
+    .await?;
+
+    row.map(|(file_id, media_type, size_bytes, sha256)| {
+        let media_type = media_type.parse::<LogoMediaType>().map_err(corrupt)?;
+        let size_bytes = u64::try_from(size_bytes)
+            .map_err(|error| RepositoryError::Unexpected(Box::new(error)))?;
+        let sha256: String = sha256.iter().map(|byte| format!("{byte:02x}")).collect();
+        ExportEntry::stored_checked(
+            format!("{LOGO}.{}", media_type.extension()),
+            format!("party/{company_id}/{file_id}"),
+            size_bytes,
+            sha256,
+        )
+        .map_err(corrupt)
+    })
+    .transpose()
 }
 
 #[derive(sqlx::FromRow)]
@@ -1269,5 +1300,61 @@ mod tests {
         assert_eq!(exported.matches("\r\n").count() as i64, stored + 1);
         assert!(exported.contains(&s.joao.to_string()));
         assert!(exported.contains(&s.formula.to_string()));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_company_logo_is_exported_as_its_stored_file_with_size_and_digest(pool: PgPool) {
+        let s = scenario(&pool).await;
+        let file_id = crate::infra::database::company_logo_repository::testing::insert_logo(
+            &pool,
+            s.company,
+            "image/jpeg",
+            1234,
+        )
+        .await;
+
+        let files = export_company(&pool, s.company).await.unwrap();
+        let other = export_company(&pool, s.other_company).await.unwrap();
+
+        let logo = files
+            .iter()
+            .find(|entry| entry.path() == "companhia/logotipo.jpg")
+            .unwrap();
+        let expected_key = format!("party/{}/{file_id}", s.company);
+        assert!(matches!(
+            logo.content(),
+            shared_kernel::export::ExportContent::Stored { key } if *key == expected_key
+        ));
+        let check = logo.stored_check().unwrap();
+        assert_eq!(check.size_bytes, 1234);
+        assert_eq!(check.sha256, "07".repeat(32));
+        assert!(
+            other
+                .iter()
+                .all(|entry| !entry.path().starts_with("companhia/logotipo"))
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_png_logo_is_exported_with_the_png_extension(pool: PgPool) {
+        let s = scenario(&pool).await;
+        crate::infra::database::company_logo_repository::testing::insert_logo(
+            &pool,
+            s.other_company,
+            "image/png",
+            10,
+        )
+        .await;
+
+        let files = export_company(&pool, s.other_company).await.unwrap();
+
+        assert_eq!(
+            files
+                .iter()
+                .filter(|entry| entry.path().starts_with("companhia/logotipo"))
+                .map(|entry| entry.path().to_string())
+                .collect::<Vec<_>>(),
+            ["companhia/logotipo.png"]
+        );
     }
 }

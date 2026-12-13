@@ -599,6 +599,10 @@ impl CompanyRepository for PgCompanyRepository {
             .bind(company.id())
             .execute(&mut *tx)
             .await?;
+        sqlx::query("DELETE FROM party.company_logos WHERE company_id = $1")
+            .bind(company.id())
+            .execute(&mut *tx)
+            .await?;
         sqlx::query("DELETE FROM party.companies WHERE id = $1")
             .bind(company.id())
             .execute(&mut *tx)
@@ -1213,6 +1217,13 @@ mod tests {
             .await
             .unwrap();
         let exporting = repository.find_any(company.id()).await.unwrap().unwrap();
+        crate::infra::database::company_logo_repository::testing::insert_logo(
+            &pool,
+            company.id(),
+            "image/png",
+            1000,
+        )
+        .await;
         let entry = inbox_entry();
         let event = EventEnvelope::new(
             &anonymous(),
@@ -1259,6 +1270,7 @@ mod tests {
             "party.partners WHERE company_id = $1",
             "party.partner_phones WHERE company_id = $1",
             "party.company_purge_requests WHERE company_id = $1",
+            "party.company_logos WHERE company_id = $1",
         ] {
             let left: i64 =
                 sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
@@ -1878,6 +1890,15 @@ mod tests {
             .await
             .unwrap();
         let loaded = repository.find_any(purged.id()).await.unwrap().unwrap();
+        for company_id in [purged.id(), kept.id()] {
+            crate::infra::database::company_logo_repository::testing::insert_logo(
+                &pool,
+                company_id,
+                "image/jpeg",
+                1000,
+            )
+            .await;
+        }
 
         repository
             .purge(&loaded, &action(purged.id()), &[], &inbox_entry())
@@ -1901,6 +1922,22 @@ mod tests {
             )
             .await,
             0
+        );
+        assert_eq!(
+            count(
+                "SELECT count(*) FROM party.company_logos WHERE company_id = $1",
+                purged.id()
+            )
+            .await,
+            0
+        );
+        assert_eq!(
+            count(
+                "SELECT count(*) FROM party.company_logos WHERE company_id = $1",
+                kept.id()
+            )
+            .await,
+            1
         );
         assert_eq!(
             count(

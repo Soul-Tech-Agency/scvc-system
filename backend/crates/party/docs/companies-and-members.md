@@ -49,9 +49,35 @@ The link between a user and a company. Exists only inside a `Company`. Every mem
 | register | any authenticated user | document unique in the system; the request carries the `kind`; creates the company and the creator as an `Owner` member in the same transaction |
 | get | any member of the company | with its purge request `Scheduled`, if any (`purge_at`, `requested_by`, and `requested_by_name`, the name of that user, `null` if the user was removed), for the frontend's banner |
 | list | any authenticated user | lists only the companies the user is a member of; with `removed=true`, the removed companies the user is an owner of, newest removal first (`deleted_at DESC, id DESC`), so they can ask for their purge (see `docs/company-purge.md`) |
-| update | owner or `company:update` | only the name can change; the document and the kind are immutable |
+| update | owner or `company:update` | the name and the logo can change (the logo through its own usecases, below; decided by the user, ADR 0035 Q-A3 (a), spec #87 D-27); the document and the kind are immutable |
 | remove | owner only | publishes `CompanyRemoved` |
 | update_assistant | owner only (`require_owner`; an integration key gets 403, `company:update` doesn't grant it) | `UpdateCompanyAssistantUseCase`: sets `assistant_enabled` on the active company. The same value as stored answers the company and writes nothing. A change records `party.company.update_assistant` (entity `company`, before and after `{ "assistant_enabled": bool }`, no personal fields); turning it off also publishes `CompanyAssistantDisabled` in the same transaction, and `auth` revokes every assistant connection of the company. A removed company answers 404. See `docs/adr/0001-mcp-server.md` (Decision 2) |
+
+### Company logo ("Logotipo da companhia")
+
+The company's default logo, printed on its forms (ADR 0035 D14, spec `docs/product/features/printable-forms.md` AC-46, AC-47). Not part of the `Company` aggregate: its own table, `party.company_logos`, and its own folder in the file storage, `party/<company_id>/`.
+
+| Field | Type | Rules |
+|---|---|---|
+| company_id | `Uuid` | one logo per company at most |
+| file_id | `Uuid` | the stored object `party/<company_id>/<file_id>` |
+| media_type | `LogoMediaType` | `image/png` or `image/jpeg`, read from the file's bytes, never from its name |
+| width_px, height_px | `u32` | above 0, at most 4096 each, read from the image's header |
+| size_bytes | `u32` | of the stored (cleaned) file, at most 1 MB |
+| sha256 | 32 bytes | of the stored (cleaned) file |
+| updated_by, updated_at | `Uuid`, `DateTime<Utc>` | who sent it and when |
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| get_logo | any member (`GET /company/logo`) | the stored image, `inline`, its type, `nosniff`, `ETag` = its sha256; 404 `not_found` when the company has none |
+| set_logo | owner or `company:update` (`PUT /company/logo`, multipart, one file) | sets or replaces the logo. PNG or JPEG only ("Envie uma imagem PNG ou JPEG."), up to 1 MB ("A imagem deve ter no máximo 1 MB."), up to 4096 × 4096 px, checked on the header before decoding ("A imagem deve ter no máximo 4096 × 4096 pixels."), decoded once at upload with a 96 MiB allocation limit; a file that doesn't decode is refused ("Não foi possível ler esta imagem."). Hidden metadata is stripped before hashing, without re-encoding (LGPD, ADR 0035 D10: JPEG drops `APP1`, `APP3`–`APP13`, `APP15`, `COM`; PNG keeps only `IHDR`, `PLTE`, `IDAT`, `IEND`, `tRNS`, `gAMA`, `cHRM`, `sRGB`, `iCCP`, `sBIT`, `pHYs`, `bKGD`); the cleaned file is the one stored, hashed, served, and exported. Replacing stores the new object first, updates the row in one transaction, and deletes the old object after the commit (a failure leaves an orphan in the company's folder, removed by the purge). Audited `party.company.update_logo` (entity `company`; before and after `{ sha256, media_type, width_px, height_px }`, no file content) |
+| remove_logo | owner or `company:update` (`DELETE /company/logo`, 204) | deletes the row, then the object; audited `party.company.remove_logo` |
+
+- All three call `require_user()` and refuse an assistant (403): an integration key and the AI assistant get 403 (ADR 0035 D12). `printable_form_template:manage` doesn't allow the writes.
+- Both upload routes (this one and the template logos of `printable_forms`) are under `app`'s upload limiter and a per-user budget of 20 logos per hour (429 `too_many_requests`).
+- `GET /company` and each item of `GET /companies` carry `logo: { media_type, width_px, height_px, updated_at }`, or `null` when the company has none. The company writes (`POST /companies`, `PATCH /company`, `PUT /company/assistant`, `DELETE /company`) answer the company without the `logo` field.
+- The export holds the file (`companhia/logotipo.png` or `.jpg`, see `docs/integration.md`), and the purge deletes the folder `party/<company_id>/` before the rows (see `docs/company-purge.md`).
+- **Built so far:** the table, the `logo` on `GET /company` and `GET /companies`, `find_company_logo`, the export, and the row's deletion in the purge. **Not built yet:** `get_logo`, `set_logo`, `remove_logo`, their routes, and the folder's deletion in the purge: they wait for `party`'s file storage and the shared logo policy (`LOGO_POLICY`, ADR 0035 D6).
 
 ### Member
 
@@ -104,3 +130,4 @@ All tables live in the `party` schema (see Migrations in `backend/docs/database.
 | `party.companies` | companies; `kind` restricted by a `CHECK` constraint to the `CompanyKind` values |
 | `party.members` | links between users and companies |
 | `party.member_permissions` | permissions of each `Restricted` member |
+| `party.company_logos` | the company's logo, at most one row per company (primary key `company_id`, foreign key to `party.companies`); `media_type` restricted by a `CHECK` to `image/png` and `image/jpeg`, sizes above 0, `sha256` of 32 bytes |

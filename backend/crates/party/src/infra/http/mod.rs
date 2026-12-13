@@ -15,6 +15,7 @@ use utoipa::openapi::{Ref, RefOr};
 use utoipa::{Modify, OpenApi};
 
 use crate::application::repositories::traits::company_link_repository::CompanyLinkRepository;
+use crate::application::repositories::traits::company_logo_repository::CompanyLogoRepository;
 use crate::application::repositories::traits::company_repository::CompanyRepository;
 use crate::application::repositories::traits::contact_change_repository::ContactChangeRepository;
 use crate::application::repositories::traits::member_repository::MemberRepository;
@@ -57,6 +58,7 @@ use crate::application::usecases::user::remove::RemoveUserUseCase;
 use crate::application::usecases::user::request_contact_change::RequestContactChangeUseCase;
 use crate::application::usecases::user::update::UpdateUserUseCase;
 use crate::infra::database::company_link_repository::PgCompanyLinkRepository;
+use crate::infra::database::company_logo_repository::PgCompanyLogoRepository;
 use crate::infra::database::company_repository::PgCompanyRepository;
 use crate::infra::database::contact_change_repository::PgContactChangeRepository;
 use crate::infra::database::member_repository::PgMemberRepository;
@@ -107,6 +109,8 @@ type PartyState = axum::extract::State<Arc<UseCases>>;
 pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
     let users: Arc<dyn UserRepository> = Arc::new(PgUserRepository::new(pool.clone()));
     let companies: Arc<dyn CompanyRepository> = Arc::new(PgCompanyRepository::new(pool.clone()));
+    let company_logos: Arc<dyn CompanyLogoRepository> =
+        Arc::new(PgCompanyLogoRepository::new(pool.clone()));
     let contact_changes: Arc<dyn ContactChangeRepository> =
         Arc::new(PgContactChangeRepository::new(pool.clone()));
     let members: Arc<dyn MemberRepository> = Arc::new(PgMemberRepository::new(pool.clone()));
@@ -124,8 +128,8 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         purge_user: PurgeUserUseCase::new(users.clone(), companies.clone()),
         request_contact_change: RequestContactChangeUseCase::new(users.clone(), contact_changes),
         register_company: RegisterCompanyUseCase::new(users.clone(), companies.clone()),
-        list_companies: ListCompaniesUseCase::new(companies.clone()),
-        get_company: GetCompanyUseCase::new(companies.clone()),
+        list_companies: ListCompaniesUseCase::new(companies.clone(), company_logos.clone()),
+        get_company: GetCompanyUseCase::new(companies.clone(), company_logos),
         update_company: UpdateCompanyUseCase::new(companies.clone()),
         update_company_assistant: UpdateCompanyAssistantUseCase::new(companies.clone()),
         remove_company: RemoveCompanyUseCase::new(companies.clone()),
@@ -297,6 +301,7 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         company::UpdateCompanyAssistantBody,
         company::MembershipData,
         company::CompanyData,
+        company::CompanyLogoData,
         company::CompanyBody,
         company::CompanyListBody,
         company::CompanyPurgeStatus,

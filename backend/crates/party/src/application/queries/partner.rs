@@ -38,3 +38,9 @@ pub struct PartnerRef {
     pub document: Document,
     pub removed: bool,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartnerName {
+    pub id: Uuid,
+    pub name: String,
+}

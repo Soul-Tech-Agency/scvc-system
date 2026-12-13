@@ -24,6 +24,7 @@ use crate::application::usecases::company::request_purge::{
 use crate::application::usecases::company::update::UpdateCompanyRequest;
 use crate::application::usecases::company::update_assistant::UpdateCompanyAssistantRequest;
 use crate::enterprise::entities::company::Company;
+use crate::enterprise::entities::company_logo::CompanyLogo;
 use crate::enterprise::entities::company_purge_request::CompanyPurgeRequest;
 use crate::enterprise::value_objects::company_purge_request::status::CompanyPurgeStatus as PurgeStatus;
 
@@ -168,9 +169,39 @@ pub struct CompanyData {
     membership: Option<MembershipData>,
     #[schema(required = true)]
     purge: Option<CompanyPurgeData>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<CompanyLogoData>, required = false)]
+    logo: Option<Option<CompanyLogoData>>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CompanyLogoData {
+    #[schema(example = "image/png")]
+    media_type: String,
+    #[schema(example = 600)]
+    width_px: u32,
+    #[schema(example = 200)]
+    height_px: u32,
+    updated_at: DateTime<Utc>,
+}
+
+impl From<&CompanyLogo> for CompanyLogoData {
+    fn from(logo: &CompanyLogo) -> Self {
+        Self {
+            media_type: logo.media_type().as_str().to_string(),
+            width_px: logo.width_px(),
+            height_px: logo.height_px(),
+            updated_at: logo.updated_at(),
+        }
+    }
 }
 
 impl CompanyData {
+    fn with_logo(mut self, logo: Option<&CompanyLogo>) -> Self {
+        self.logo = Some(logo.map(CompanyLogoData::from));
+        self
+    }
+
     fn new(company: &Company, user_id: Option<Uuid>) -> Self {
         let membership = user_id
             .and_then(|user_id| company.active_member_of(user_id))
@@ -195,6 +226,7 @@ impl CompanyData {
             deleted_at: company.deleted_at(),
             membership,
             purge: company.purge_request().and_then(CompanyPurgeData::new),
+            logo: None,
         }
     }
 }
@@ -262,7 +294,7 @@ pub async fn register(
     security(("session" = [])),
     params(CompanyListQuery),
     responses(
-        (status = 200, description = "The active companies the user is a member of, newest first, each with the user's membership and its scheduled purge (`purge`, or `null`). With `removed=true`, the removed companies the user is an owner of instead, newest removal first, each with its purge scheduled or being exported", body = CompanyListBody),
+        (status = 200, description = "The active companies the user is a member of, newest first, each with the user's membership, its scheduled purge (`purge`, or `null`), and its logo (`logo`: `media_type`, `width_px`, `height_px`, `updated_at`, or `null` when it has none). With `removed=true`, the removed companies the user is an owner of instead, newest removal first, each with its purge scheduled or being exported", body = CompanyListBody),
         (status = 400, description = "Malformed query (`bad_request`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "The caller is not a user (`forbidden`)", body = ErrorBody),
@@ -291,7 +323,13 @@ pub async fn list(
         data: response
             .data
             .iter()
-            .map(|company| CompanyData::new(company, caller.user_id()))
+            .map(|company| {
+                let logo = response
+                    .logos
+                    .iter()
+                    .find(|logo| logo.company_id() == company.id());
+                CompanyData::new(company, caller.user_id()).with_logo(logo)
+            })
             .collect(),
         meta: response.meta,
     }))
@@ -304,7 +342,7 @@ pub async fn list(
     tag = "party",
     security(("session" = []), ("integration_key" = [])),
     responses(
-        (status = 200, description = "The active company, with the caller's membership (`null` for an integration key) and its scheduled purge (`purge`: `purge_at`, `requested_by`, and `requested_by_name`, `null` when that user was removed; `purge` is `null` when none is scheduled)", body = CompanyBody),
+        (status = 200, description = "The active company, with the caller's membership (`null` for an integration key) and its scheduled purge (`purge`: `purge_at`, `requested_by`, and `requested_by_name`, `null` when that user was removed; `purge` is `null` when none is scheduled), and its logo (`logo`: `media_type`, `width_px`, `height_px`, `updated_at`, or `null` when it has none)", body = CompanyBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not a member of the company (`forbidden`)", body = ErrorBody),
@@ -320,7 +358,10 @@ pub async fn get(
         .get_company
         .handle(&actor, GetCompanyRequest)
         .await?;
-    Ok(body(&response.data, actor.caller()))
+    Ok(Json(CompanyBody {
+        data: CompanyData::new(&response.data, actor.caller().user_id())
+            .with_logo(response.logo.as_ref()),
+    }))
 }
 
 #[utoipa::path(
@@ -624,6 +665,32 @@ mod tests {
                 .unwrap()
                 .contains_key("requested_by_name")
         );
+    }
+
+    #[test]
+    fn the_company_read_carries_its_logo_or_null_and_the_writes_omit_it() {
+        let owner_id = Uuid::now_v7();
+        let company = crate::application::usecases::fixtures::company_owned_by(owner_id);
+        let logo = crate::application::usecases::fixtures::logo_of(company.id());
+
+        let with_logo =
+            serde_json::to_value(CompanyData::new(&company, None).with_logo(Some(&logo))).unwrap();
+        let without_logo =
+            serde_json::to_value(CompanyData::new(&company, None).with_logo(None)).unwrap();
+        let written = serde_json::to_value(CompanyData::new(&company, None)).unwrap();
+
+        assert_eq!(
+            with_logo["logo"],
+            serde_json::json!({
+                "media_type": "image/png",
+                "width_px": 600,
+                "height_px": 200,
+                "updated_at": logo.updated_at(),
+            })
+        );
+        assert!(without_logo["logo"].is_null());
+        assert!(without_logo.as_object().unwrap().contains_key("logo"));
+        assert!(!written.as_object().unwrap().contains_key("logo"));
     }
 
     #[test]

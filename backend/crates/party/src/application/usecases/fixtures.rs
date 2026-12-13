@@ -9,11 +9,14 @@ use shared_kernel::value_objects::{
 use shared_kernel::{Actor, Caller, CallerKind};
 use uuid::Uuid;
 
+use crate::application::repositories::fakes::company_logo_repository::FakeCompanyLogoRepository;
 use crate::enterprise::entities::company::Company;
+use crate::enterprise::entities::company_logo::{CompanyLogo, CompanyLogoRecord};
 use crate::enterprise::entities::partner::Partner;
 use crate::enterprise::entities::partner_payment_account::PartnerPaymentAccount;
 use crate::enterprise::entities::user::User;
 use crate::enterprise::value_objects::contact::Contact;
+use crate::enterprise::value_objects::logo_media_type::LogoMediaType;
 use crate::enterprise::value_objects::partner::phones::PartnerPhones;
 use crate::enterprise::value_objects::payment_account::bank_account::{
     BankAccount, BankAccountKind,
@@ -102,6 +105,21 @@ pub fn company_owned_by(user_id: Uuid) -> Company {
         CompanyKind::GrainMerchant,
         user_id,
     )
+    .unwrap()
+}
+
+pub fn no_logos() -> Arc<FakeCompanyLogoRepository> {
+    Arc::new(FakeCompanyLogoRepository::default())
+}
+
+pub fn logo_of(company_id: Uuid) -> CompanyLogo {
+    CompanyLogo::restore(CompanyLogoRecord {
+        company_id,
+        media_type: LogoMediaType::Png,
+        width_px: 600,
+        height_px: 200,
+        updated_at: Utc::now(),
+    })
     .unwrap()
 }
 

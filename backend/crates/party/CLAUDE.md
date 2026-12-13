@@ -14,7 +14,7 @@ This file is the module's index: the rules every task here needs are below, and 
 | File | What it covers | Read it when |
 |---|---|---|
 | `docs/users.md` | `User` and `ContactChange`, unconfirmed users, the user usecases and routes (`/users`, `/me`), the contact change flow, their errors and tables | sign-up, the user's own profile, removing or purging a user, or changing an e-mail or phone |
-| `docs/companies-and-members.md` | `Company` and `Member`, `Role`, `Contact`, the company and member usecases and routes, privilege escalation in practice, their errors and tables | creating, listing, or changing companies, or adding, changing, or removing members |
+| `docs/companies-and-members.md` | `Company` and `Member`, `Role`, `Contact`, the company logo, the company and member usecases and routes, privilege escalation in practice, their errors and tables | creating, listing, or changing companies or their logo, or adding, changing, or removing members |
 | `docs/company-purge.md` | `CompanyPurgeRequest`, the purge usecases and routes, the purge flow (request, code, 24 hours, start, purge, a removed company), their errors and table | anything about purging a company |
 | `docs/partners.md` | `Partner`, `PartnerType`, the partners' personal data, the partner usecases and the `search` filter, their error and tables | registering, listing, changing, or purging partners |
 | `docs/payment-accounts.md` | `PartnerPaymentAccount`: a partner's ways to be paid (PIX, bank account, boleto, cheque, cash), the primary one, their personal data, the owners' notice, usecases, routes, errors, and table | a partner's payment accounts, or purging a partner |
@@ -45,6 +45,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Documento (CPF ou CNPJ) | `Document` (shared_kernel) |
 | Troca de e-mail ou telefone | `ContactChange` |
 | Pedido para apagar a companhia | `CompanyPurgeRequest` |
+| Logotipo da companhia | `CompanyLogo` |
 
 ## Text fields
 

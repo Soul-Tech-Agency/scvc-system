@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use shared_kernel::RepositoryError;
+use shared_kernel::text::normalize_for_search;
 use shared_kernel::value_objects::{Channel, CompanyKind, Document, Phone};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -8,14 +9,17 @@ use uuid::Uuid;
 use super::partner_repository::{AddressRow, partner_types};
 use super::payment_account_repository::AccountRow;
 use super::{corrupt, stored_email};
-use crate::application::queries::company::{AssistantCompany, CompanyLinkSummary, CompanySummary};
+use crate::application::queries::company::{
+    AssistantCompany, CompanyLinkSummary, CompanyLogo, CompanySummary,
+};
 use crate::application::queries::member::{MemberContact, MembershipSummary};
 use crate::application::queries::partner::{
-    EmployeePartner, PartnerDetails, PartnerDocument, PartnerRef, PartnerSummary,
+    EmployeePartner, PartnerDetails, PartnerDocument, PartnerName, PartnerRef, PartnerSummary,
 };
 use crate::application::queries::payment_account::PaymentAccountSummary;
 use crate::application::queries::user::{UserContact, UserSummary};
 use crate::enterprise::value_objects::contact::Contact;
+use crate::enterprise::value_objects::logo_media_type::LogoMediaType;
 use crate::enterprise::value_objects::member::role::Role;
 
 #[derive(sqlx::FromRow)]
@@ -392,6 +396,67 @@ pub async fn find_company_document(
     document
         .map(|value| Document::new(&value).map_err(corrupt))
         .transpose()
+}
+
+pub async fn find_company_logo(
+    pool: &PgPool,
+    company_id: Uuid,
+) -> Result<Option<CompanyLogo>, RepositoryError> {
+    let row: Option<(Uuid, String, i32, i32, Vec<u8>)> = sqlx::query_as(
+        "SELECT l.file_id, l.media_type, l.width_px, l.height_px, l.sha256
+         FROM party.company_logos l
+         JOIN party.companies c ON c.id = l.company_id
+         WHERE l.company_id = $1 AND c.deleted_at IS NULL",
+    )
+    .bind(company_id)
+    .fetch_optional(pool)
+    .await?;
+
+    row.map(|(file_id, media_type, width_px, height_px, sha256)| {
+        Ok(CompanyLogo {
+            file_key: format!("party/{company_id}/{file_id}"),
+            media_type: media_type
+                .parse::<LogoMediaType>()
+                .map_err(corrupt)?
+                .as_str()
+                .to_string(),
+            width_px: u32::try_from(width_px).map_err(unexpected)?,
+            height_px: u32::try_from(height_px).map_err(unexpected)?,
+            sha256: <[u8; 32]>::try_from(sha256.as_slice()).map_err(unexpected)?,
+        })
+    })
+    .transpose()
+}
+
+fn unexpected(error: impl std::error::Error + Send + Sync + 'static) -> RepositoryError {
+    RepositoryError::Unexpected(Box::new(error))
+}
+
+pub async fn search_partner_names(
+    pool: &PgPool,
+    company_id: Uuid,
+    partner_ids: &[Uuid],
+    search: &str,
+    limit: u32,
+) -> Result<Vec<PartnerName>, RepositoryError> {
+    let rows: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, name FROM party.partners
+         WHERE company_id = $1 AND id = ANY($2) AND deleted_at IS NULL
+           AND ($3 = '' OR strpos(normalized_name, $3) > 0)
+         ORDER BY normalized_name, id
+         LIMIT $4",
+    )
+    .bind(company_id)
+    .bind(partner_ids)
+    .bind(normalize_for_search(search))
+    .bind(i64::from(limit))
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|(id, name)| PartnerName { id, name })
+        .collect())
 }
 
 type UserContactRow = (

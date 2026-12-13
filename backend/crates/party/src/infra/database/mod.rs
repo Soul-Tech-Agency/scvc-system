@@ -1,4 +1,5 @@
 pub mod company_link_repository;
+pub mod company_logo_repository;
 pub mod company_repository;
 pub mod contact_change_repository;
 pub mod export;
@@ -8,6 +9,10 @@ pub mod payment_account_repository;
 pub mod queries;
 pub mod user_repository;
 
+#[cfg(test)]
+mod company_logo_migration_tests;
+#[cfg(test)]
+mod company_logo_queries_tests;
 #[cfg(test)]
 mod migration_tests;
 #[cfg(test)]

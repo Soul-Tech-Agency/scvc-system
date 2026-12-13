@@ -63,7 +63,8 @@ fn merged_binary() -> Migrator {
 async fn applied(pool: &PgPool) -> Vec<(i64, bool)> {
     sqlx::query_as(
         "SELECT version, success FROM party._sqlx_migrations
-         WHERE version >= 20261110000000 ORDER BY installed_on, version",
+         WHERE version BETWEEN 20261110000000 AND 20261112100000
+         ORDER BY installed_on, version",
     )
     .fetch_all(pool)
     .await
