@@ -28,9 +28,23 @@ pub async fn employee_partner_ids(
     party::find_employee_partners(pool, company_id, &former_ids).await
 }
 
+fn ids_in(value: &Value, ids: &mut Vec<Uuid>) {
+    match value {
+        Value::String(text) => ids.extend(Uuid::parse_str(text).ok()),
+        Value::Array(items) => items.iter().for_each(|item| ids_in(item, ids)),
+        Value::Object(fields) => fields.values().for_each(|field| ids_in(field, ids)),
+        _ => {}
+    }
+}
+
+/// A write the assistant never runs (#111, AC-8c), in every scope: one that makes an employee or
+/// names one anywhere in its path or body, one on a payroll title or its settlements, or that
+/// links a document to one, one that sets a category's `is_payroll`, or a title in a payroll
+/// category; and one on a title made elsewhere when the scope doesn't follow the member.
 async fn refused(
     pool: &PgPool,
     actor: &Actor,
+    scope: Scope,
     path: &str,
     body: &Value,
 ) -> Result<bool, RepositoryError> {
@@ -40,32 +54,74 @@ async fn refused(
     {
         return Ok(true);
     }
+    let company_id = actor.company_id();
     let segments: Vec<&str> = path.split('/').skip(1).collect();
-    let body_partner = body["partner_id"]
-        .as_str()
-        .and_then(|id| Uuid::parse_str(id).ok());
-    let mut targets: Vec<Uuid> = Vec::new();
+    let id_of = |value: &Value| value.as_str().and_then(|id| Uuid::parse_str(id).ok());
+    let mut ids: Vec<Uuid> = segments
+        .iter()
+        .filter_map(|segment| Uuid::parse_str(segment).ok())
+        .collect();
+    ids_in(body, &mut ids);
     match segments.as_slice() {
-        ["titles"] => targets.extend(body_partner),
-        ["titles", id] => {
-            targets.extend(body_partner);
+        ["categories", ..] if body.get("is_payroll").is_some() => return Ok(true),
+        ["titles", ..] => {
+            if let Some(category_id) = id_of(&body["category_id"])
+                && finance::find_payroll_category_ids(pool, company_id)
+                    .await?
+                    .contains(&category_id)
+            {
+                return Ok(true);
+            }
+        }
+        _ => {}
+    }
+    if ids.is_empty() {
+        return Ok(false);
+    }
+    let payroll = finance::find_payroll_record_ids(pool, company_id).await?;
+    if ids.iter().any(|id| payroll.contains(id)) {
+        return Ok(true);
+    }
+    let mut title_ids: Vec<Uuid> = Vec::new();
+    match segments.as_slice() {
+        ["titles", id] => title_ids.extend(Uuid::parse_str(id).ok()),
+        ["settlements"] => title_ids.extend(id_of(&body["title_id"])),
+        ["settlements", id] => {
             if let Ok(id) = Uuid::parse_str(id) {
-                match finance::find_title_partner_id(pool, actor.company_id(), id).await? {
-                    Some((_, origin)) if origin != "manual" => return Ok(true),
-                    title => targets.extend(title.and_then(|(partner_id, _)| partner_id)),
+                title_ids.extend(finance::find_settlement_title_id(pool, company_id, id).await?);
+            }
+        }
+        ["documents", _, "links"] => {
+            for link in body["links"].as_array().into_iter().flatten() {
+                let Some(id) = id_of(&link["id"]) else {
+                    continue;
+                };
+                if link["target"] == "settlement" {
+                    title_ids
+                        .extend(finance::find_settlement_title_id(pool, company_id, id).await?);
+                } else {
+                    title_ids.push(id);
                 }
             }
         }
-        ["partners", id] => targets.extend(Uuid::parse_str(id).ok()),
         _ => {}
     }
-    if targets.is_empty() {
-        return Ok(false);
+    let edits_a_title = matches!(segments.as_slice(), ["titles", _]);
+    for title_id in title_ids {
+        match finance::find_title_partner_id(pool, company_id, title_id).await? {
+            Some((_, origin)) if origin == "employee_payment" => return Ok(true),
+            Some((_, origin))
+                if edits_a_title && origin != "manual" && !scope.follows_the_member() =>
+            {
+                return Ok(true);
+            }
+            title => ids.extend(title.and_then(|(partner_id, _)| partner_id)),
+        }
     }
-    let employees = employee_partner_ids(pool, actor.company_id()).await?;
-    Ok(targets
+    let employees = employee_partner_ids(pool, company_id).await?;
+    Ok(ids
         .iter()
-        .any(|target| employees.iter().any(|partner| partner.id == *target)))
+        .any(|id| employees.iter().any(|partner| partner.id == *id)))
 }
 
 #[derive(Clone)]
@@ -265,12 +321,10 @@ pub async fn gate(State(gate): State<ConfirmationGate>, request: Request, next: 
         Ok(true) => return Refusal::EmployeeSalary.into_response(),
         Err(error) => return UseCaseError::Repository(error).into_response(),
     }
-    if !call.scope.follows_the_member() {
-        match refused(&gate.pool, &actor, parts.uri.path(), &json).await {
-            Ok(false) => {}
-            Ok(true) => return UseCaseError::Forbidden("assistant").into_response(),
-            Err(error) => return UseCaseError::Repository(error).into_response(),
-        }
+    match refused(&gate.pool, &actor, call.scope, parts.uri.path(), &json).await {
+        Ok(false) => {}
+        Ok(true) => return UseCaseError::Forbidden("assistant").into_response(),
+        Err(error) => return UseCaseError::Repository(error).into_response(),
     }
     let pool = &gate.pool;
     let header = parts

@@ -1,10 +1,13 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use axum::body::Body;
 use axum::extract::{MatchedPath, Request, State};
+use axum::http::header::CONTENT_LENGTH;
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use serde_json::Value;
 use shared_kernel::http::{ActorUse, CompanyRejection, error_response};
 use shared_kernel::value_objects::{CompanyKind, IMPLIED_PERMISSIONS, effective_codes};
 use shared_kernel::{Actor, Caller, CallerKind, RepositoryError, UseCaseError};
@@ -23,6 +26,10 @@ use crate::middleware::request_id::RequestId;
 const COMPANY_HEADER: &str = "x-company-id";
 pub const COMPANY_LIST: &str = "app_assistant_company_list";
 const COMPANY_REQUIRED_MESSAGE: &str = "Informe a empresa desta solicitação.";
+const GENERIC_FORBIDDEN_MESSAGE: &str = "Você não tem permissão para esta ação.";
+const ASSISTANT_FORBIDDEN_MESSAGE: &str =
+    "Você não tem permissão para esta operação. Peça acesso ao administrador da empresa.";
+const DENIAL_BODY_LIMIT: usize = 64 * 1024;
 
 #[derive(Clone)]
 pub struct Identify {
@@ -224,9 +231,10 @@ pub async fn identify(State(state): State<Identify>, mut request: Request, next:
             ever_multi_company,
             companies,
         };
-        return assistant
+        let response = assistant
             .identify(&state, request, next, caller.clone(), record)
             .await;
+        return assistant_denial(response).await;
     }
 
     if let Identity::User { session_id, .. } = identity {
@@ -269,6 +277,42 @@ pub async fn identify(State(state): State<Identify>, mut request: Request, next:
     };
 
     run(next, request, caller, actor).await
+}
+
+/// AC-3 (user, 2026-12-12): the assistant gets the same 403 `forbidden`, but the generic denial
+/// tells the member whom to ask. Specific refusals (employees' data, purges, …) keep their text.
+async fn assistant_denial(response: Response) -> Response {
+    if response.status() != StatusCode::FORBIDDEN {
+        return response;
+    }
+    let (mut parts, body) = response.into_parts();
+    let Ok(bytes) = axum::body::to_bytes(body, DENIAL_BODY_LIMIT).await else {
+        let mut denial = error_response(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            ASSISTANT_FORBIDDEN_MESSAGE,
+        );
+        *denial.extensions_mut() = parts.extensions;
+        return denial;
+    };
+    let mut answer: Value = match serde_json::from_slice(&bytes) {
+        Ok(answer) => answer,
+        Err(_) => return Response::from_parts(parts, Body::from(bytes)),
+    };
+    let Some(error) = answer.get_mut("error").and_then(Value::as_object_mut) else {
+        return Response::from_parts(parts, Body::from(bytes));
+    };
+    if error.get("code").and_then(Value::as_str) != Some("forbidden")
+        || error.get("message").and_then(Value::as_str) != Some(GENERIC_FORBIDDEN_MESSAGE)
+    {
+        return Response::from_parts(parts, Body::from(bytes));
+    }
+    error.insert(
+        "message".to_string(),
+        Value::from(ASSISTANT_FORBIDDEN_MESSAGE),
+    );
+    parts.headers.remove(CONTENT_LENGTH);
+    Response::from_parts(parts, Body::from(answer.to_string()))
 }
 
 async fn run(
@@ -742,6 +786,63 @@ mod tests {
             body(CompanyRefusal::Outside).await,
             body_of_unknown_record().await
         );
+    }
+
+    async fn denial_of(response: Response) -> (StatusCode, Value, Option<Caller>) {
+        let response = assistant_denial(response).await;
+        let status = response.status();
+        let caller = response.extensions().get::<Caller>().cloned();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap(), caller)
+    }
+
+    #[tokio::test]
+    async fn the_generic_denial_the_assistant_gets_tells_it_whom_to_ask() {
+        let caller = Caller::new(None, CallerKind::Anonymous);
+        let mut response = UseCaseError::Forbidden("transaction:read").into_response();
+        response.extensions_mut().insert(caller.clone());
+
+        let (status, answer, kept) = denial_of(response).await;
+
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(answer["error"]["code"], "forbidden");
+        assert_eq!(
+            answer["error"]["message"],
+            "Você não tem permissão para esta operação. Peça acesso ao administrador da empresa."
+        );
+        assert_eq!(kept, Some(caller));
+    }
+
+    #[tokio::test]
+    async fn the_generic_denial_copy_is_the_shared_kernel_s_text() {
+        let response = UseCaseError::Forbidden("x").into_response();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let answer: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(answer["error"]["message"], GENERIC_FORBIDDEN_MESSAGE);
+    }
+
+    #[tokio::test]
+    async fn the_assistant_s_specific_refusals_keep_their_text() {
+        for refusal in [
+            assistant_gate::Refusal::EmployeeData,
+            assistant_gate::Refusal::Purge,
+        ] {
+            let expected = denial_of(refusal.into_response()).await.1;
+            let response = refusal.into_response();
+            let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            let original: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(expected, original, "{refusal:?}");
+        }
+        let (status, answer, _) =
+            denial_of(UseCaseError::NotFound("partner").into_response()).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(answer["error"]["code"], "not_found");
     }
 
     async fn body_of_unknown_record() -> (StatusCode, String) {

@@ -2205,7 +2205,7 @@
         "operationId": "app_assistant_employee_list",
         "responses": {
           "200": {
-            "description": "The MCP server's internal list of the connection's company's partners who are or ever were employees, removed ones included; only for an assistant token with the MCP secret, and mounted only when the assistant is on",
+            "description": "The MCP server's internal list of the connection's company's partners who are or ever were employees, removed ones included, with the ids of the company's payroll titles, their settlements and its payroll categories; only for an assistant token with the MCP secret, and mounted only when the assistant is on",
             "content": {
               "application/json": {
                 "schema": {
@@ -59953,7 +59953,9 @@
       "AssistantEmployeesBody": {
         "type": "object",
         "required": [
-          "data"
+          "data",
+          "payroll_record_ids",
+          "payroll_category_ids"
         ],
         "properties": {
           "data": {
@@ -59961,6 +59963,22 @@
             "items": {
               "$ref": "#/components/schemas/AssistantEmployee"
             }
+          },
+          "payroll_category_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The company's payroll categories, removed ones included (#111, AC-8c)"
+          },
+          "payroll_record_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The company's payroll titles (an employee's pay or a payroll category) and their\nsettlements, removed ones included (#111, AC-8c)"
           }
         }
       },
@@ -87024,6 +87042,48 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          },
+          "period_balances": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/TransactionPeriodBalanceData"
+            },
+            "description": "Only for the assistant (#111 AC-8c, F-5), which never gets `balance_after`: one per account\nnot removed (only `account_id`'s when given), by name; `direction`, `category_id` and\n`planting_id` don't change them; absent unless `from` is a month's first day and `to` a\nmonth's last day before today, São Paulo date (whole calendar months, L-1)"
+          }
+        }
+      },
+      "TransactionPeriodBalanceData": {
+        "type": "object",
+        "description": "An account's balance at the start and at the end of the listed period, in cents",
+        "required": [
+          "account_id",
+          "account_name",
+          "opening",
+          "closing"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "account_name": {
+            "type": "string",
+            "example": "Caixa"
+          },
+          "closing": {
+            "type": "integer",
+            "format": "int64",
+            "description": "After every lançamento dated up to `to` (without `to`, all of them)",
+            "example": 137000
+          },
+          "opening": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Before every lançamento dated `from` (without `from`, the account's opening balance)",
+            "example": 150000
           }
         }
       },

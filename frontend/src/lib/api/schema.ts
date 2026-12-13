@@ -5946,6 +5946,13 @@ export interface components {
         };
         AssistantEmployeesBody: {
             data: components["schemas"]["AssistantEmployee"][];
+            /** @description The company's payroll categories, removed ones included (#111, AC-8c) */
+            payroll_category_ids: string[];
+            /**
+             * @description The company's payroll titles (an employee's pay or a payroll category) and their
+             *     settlements, removed ones included (#111, AC-8c)
+             */
+            payroll_record_ids: string[];
         };
         AttachDocumentForm: {
             /**
@@ -14787,6 +14794,32 @@ export interface components {
         TransactionListBody: {
             data: components["schemas"]["TransactionData"][];
             meta: components["schemas"]["PageMeta"];
+            /**
+             * @description Only for the assistant (#111 AC-8c, F-5), which never gets `balance_after`: one per account
+             *     not removed (only `account_id`'s when given), by name; `direction`, `category_id` and
+             *     `planting_id` don't change them; absent unless `from` is a month's first day and `to` a
+             *     month's last day before today, São Paulo date (whole calendar months, L-1)
+             */
+            period_balances?: components["schemas"]["TransactionPeriodBalanceData"][] | null;
+        };
+        /** @description An account's balance at the start and at the end of the listed period, in cents */
+        TransactionPeriodBalanceData: {
+            /** Format: uuid */
+            account_id: string;
+            /** @example Caixa */
+            account_name: string;
+            /**
+             * Format: int64
+             * @description After every lançamento dated up to `to` (without `to`, all of them)
+             * @example 137000
+             */
+            closing: number;
+            /**
+             * Format: int64
+             * @description Before every lançamento dated `from` (without `from`, the account's opening balance)
+             * @example 150000
+             */
+            opening: number;
         };
         TransferBody: {
             /**
@@ -17613,7 +17646,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The MCP server's internal list of the connection's company's partners who are or ever were employees, removed ones included; only for an assistant token with the MCP secret, and mounted only when the assistant is on */
+            /** @description The MCP server's internal list of the connection's company's partners who are or ever were employees, removed ones included, with the ids of the company's payroll titles, their settlements and its payroll categories; only for an assistant token with the MCP secret, and mounted only when the assistant is on */
             200: {
                 headers: {
                     [name: string]: unknown;

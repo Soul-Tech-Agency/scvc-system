@@ -136,15 +136,6 @@ procurement_quote_register quote:create
 procurement_quote_remove quote:delete
 procurement_quote_update quote:update
 procurement_settings_update owner
-staff_employee_register employee:create
-staff_employee_remove employee:delete
-staff_employee_terminate employee:update
-staff_employee_update employee:update
-staff_time_punch_add time_punch:update
-staff_time_punch_change time_punch:update
-staff_time_punch_disregard time_punch:update
-staff_time_sheet_close time_punch:update
-staff_time_sheet_reopen time_punch:update
 tasks_area_register sector:create
 tasks_area_remove sector:delete
 tasks_area_update sector:update
