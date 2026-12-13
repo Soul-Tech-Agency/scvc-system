@@ -167,4 +167,7 @@ weighing_ticket_register ticket:create
 weighing_ticket_remove ticket:delete
 weighing_ticket_repost ticket:update
 weighing_ticket_revert ticket:update
+weighing_ticket_scale_removal_keep ticket:update
+weighing_ticket_scale_removal_reason_set ticket:update
+weighing_ticket_scale_removal_revert ticket:update
 weighing_ticket_update ticket:update
