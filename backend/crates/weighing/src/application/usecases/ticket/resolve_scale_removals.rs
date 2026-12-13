@@ -742,6 +742,71 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_second_run_changes_nothing_while_the_reversal_is_in_flight() {
+        let bench = Bench::new();
+        let ticket = bench.deleted_in(StockStatus::Posted).await;
+
+        assert_eq!(bench.run().await.len(), 1);
+        let actions = bench.actions().len();
+        let events = bench.world.store.events().len();
+
+        assert!(bench.run().await.is_empty());
+
+        assert_eq!(bench.actions().len(), actions);
+        assert_eq!(bench.world.store.events().len(), events);
+        assert_eq!(
+            bench
+                .stored(&ticket)
+                .pending_scale_removal()
+                .unwrap()
+                .status(),
+            ScaleRemovalStatus::Reverting
+        );
+    }
+
+    #[tokio::test]
+    async fn exclusions_without_a_reversal_do_not_use_the_daily_cap() {
+        let bench = Bench::new();
+        let mut rejected = Vec::new();
+        for index in 0..5 {
+            let mut request = bench.world.request();
+            request.external_id = format!("90{index}");
+            let ticket = bench.world.import_request(request).await;
+            bench.world.store.update_ticket(ticket.id(), |ticket| {
+                if index < 4 {
+                    ticket.record_rejected("insufficient_stock");
+                } else {
+                    ticket.record_posted(Uuid::now_v7(), None);
+                }
+            });
+            bench.world.detect_open_removal(ticket.id());
+            rejected.push(ticket);
+        }
+        let posted = rejected.pop().unwrap();
+
+        bench.run().await;
+
+        for ticket in &rejected {
+            assert_eq!(
+                bench
+                    .stored(ticket)
+                    .pending_scale_removal()
+                    .unwrap()
+                    .status(),
+                ScaleRemovalStatus::Excluded
+            );
+        }
+        assert_eq!(
+            bench
+                .stored(&posted)
+                .pending_scale_removal()
+                .unwrap()
+                .status(),
+            ScaleRemovalStatus::Reverting
+        );
+    }
+
+    #[tokio::test]
     async fn an_episode_in_review_is_never_resolved_by_the_system() {
         let bench = Bench::new();
         let ticket = bench.world.ticket_in(StockStatus::Posted).await;
