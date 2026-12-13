@@ -4,6 +4,18 @@ use uuid::Uuid;
 use crate::enterprise::value_objects::presence::SettledReport;
 
 pub const FIRST_DAY: Duration = Duration::hours(24);
+pub const AUTO_REVERSAL_WINDOW: Duration = Duration::hours(24);
+pub const NOTICE_WINDOW: Duration = Duration::hours(24);
+const CAP_FLOOR: i64 = 3;
+const CAP_CEILING: i64 = 20;
+
+pub fn daily_cap(tickets: i64, days_with_tickets: i64) -> i64 {
+    if days_with_tickets <= 0 || tickets <= 0 {
+        return CAP_FLOOR;
+    }
+    let tenth_of_average = (tickets + 10 * days_with_tickets - 1) / (10 * days_with_tickets);
+    tenth_of_average.clamp(CAP_FLOOR, CAP_CEILING)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ScaleRemovalStatus {
@@ -42,6 +54,9 @@ pub enum ReviewReason {
     Backlog,
     InsufficientStock,
     StockRejected,
+    Linked,
+    DailyCap,
+    LinkedAfterReversal,
 }
 
 text_enum!(ReviewReason, "reasons", "Motivo de revisão inválido.", {
@@ -49,6 +64,9 @@ text_enum!(ReviewReason, "reasons", "Motivo de revisão inválido.", {
     Backlog => "backlog",
     InsufficientStock => "insufficient_stock",
     StockRejected => "stock_rejected",
+    Linked => "linked",
+    DailyCap => "daily_cap",
+    LinkedAfterReversal => "linked_after_reversal",
 });
 
 impl ReviewReason {
@@ -400,6 +418,16 @@ mod tests {
             reasons(on_since("2026-11-30T00:00:00Z"), &report),
             [ReviewReason::Backlog]
         );
+    }
+
+    #[test]
+    fn the_daily_cap_is_a_tenth_of_the_daily_average_between_3_and_20() {
+        assert_eq!(daily_cap(0, 0), 3);
+        assert_eq!(daily_cap(80, 20), 3);
+        assert_eq!(daily_cap(800, 20), 4);
+        assert_eq!(daily_cap(801, 20), 5);
+        assert_eq!(daily_cap(1_200, 30), 4);
+        assert_eq!(daily_cap(30_000, 30), 20);
     }
 
     #[test]

@@ -2,8 +2,9 @@ use chrono::{DateTime, Utc};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
-use crate::enterprise::value_objects::scale_review::ReviewGates;
+use crate::enterprise::value_objects::scale_review::{AUTO_REVERSAL_WINDOW, ReviewGates};
 use crate::enterprise::value_objects::text::NAME;
+use crate::enterprise::value_objects::weights::moment;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Scale {
@@ -12,6 +13,8 @@ pub struct Scale {
     name: String,
     responsible_user_id: Uuid,
     auto_resolve_since: Option<DateTime<Utc>>,
+    auto_resolve_enabled_by_user_id: Option<Uuid>,
+    auto_cap_notified_at: Option<DateTime<Utc>>,
     presence_first_accepted_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
@@ -23,6 +26,8 @@ pub struct ScaleRecord {
     pub name: String,
     pub responsible_user_id: Uuid,
     pub auto_resolve_since: Option<DateTime<Utc>>,
+    pub auto_resolve_enabled_by_user_id: Option<Uuid>,
+    pub auto_cap_notified_at: Option<DateTime<Utc>>,
     pub presence_first_accepted_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
@@ -40,6 +45,8 @@ impl Scale {
             name: NAME.required(name)?,
             responsible_user_id,
             auto_resolve_since: None,
+            auto_resolve_enabled_by_user_id: None,
+            auto_cap_notified_at: None,
             presence_first_accepted_at: None,
             created_at: Utc::now(),
             deleted_at: None,
@@ -47,12 +54,20 @@ impl Scale {
     }
 
     pub fn restore(record: ScaleRecord) -> Result<Self, DomainError> {
+        if record.auto_resolve_since.is_some() != record.auto_resolve_enabled_by_user_id.is_some() {
+            return Err(DomainError::Invalid {
+                field: "auto_resolve_enabled_by_user_id",
+                message: "Estorno automático sem quem o ligou.".to_string(),
+            });
+        }
         Ok(Self {
             id: record.id,
             company_id: record.company_id,
             name: NAME.required(&record.name)?,
             responsible_user_id: record.responsible_user_id,
             auto_resolve_since: record.auto_resolve_since,
+            auto_resolve_enabled_by_user_id: record.auto_resolve_enabled_by_user_id,
+            auto_cap_notified_at: record.auto_cap_notified_at,
             presence_first_accepted_at: record.presence_first_accepted_at,
             created_at: record.created_at,
             deleted_at: record.deleted_at,
@@ -82,6 +97,35 @@ impl Scale {
         }
     }
 
+    pub fn auto_resolve_since(&self) -> Option<DateTime<Utc>> {
+        self.auto_resolve_since
+    }
+
+    pub fn auto_resolve_enabled_by_user_id(&self) -> Option<Uuid> {
+        self.auto_resolve_enabled_by_user_id
+    }
+
+    pub fn turn_auto_reversal(&mut self, enabled: bool, user_id: Uuid, now: DateTime<Utc>) -> bool {
+        match (enabled, self.auto_resolve_since.is_some()) {
+            (true, false) => {
+                self.auto_resolve_since = Some(moment(now));
+                self.auto_resolve_enabled_by_user_id = Some(user_id);
+                true
+            }
+            (false, true) => {
+                self.auto_resolve_since = None;
+                self.auto_resolve_enabled_by_user_id = None;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn cap_notice_due(&self, now: DateTime<Utc>) -> bool {
+        self.auto_cap_notified_at
+            .is_none_or(|at| at <= now - AUTO_REVERSAL_WINDOW)
+    }
+
     #[cfg(test)]
     pub fn presence_first_accepted_at(&self) -> Option<DateTime<Utc>> {
         self.presence_first_accepted_at
@@ -95,6 +139,12 @@ impl Scale {
     #[cfg(test)]
     pub fn turn_auto_resolve_on_for_test(&mut self, since: DateTime<Utc>) {
         self.auto_resolve_since = Some(since);
+        self.auto_resolve_enabled_by_user_id = Some(Uuid::now_v7());
+    }
+
+    #[cfg(test)]
+    pub fn notice_cap_for_test(&mut self, at: DateTime<Utc>) {
+        self.auto_cap_notified_at = Some(at);
     }
 
     pub fn created_at(&self) -> DateTime<Utc> {
@@ -144,6 +194,36 @@ mod tests {
             Scale::new(Uuid::now_v7(), " ", Uuid::now_v7()),
             Err(DomainError::Invalid { field: "name", .. })
         ));
+    }
+
+    #[test]
+    fn turning_automatic_reversal_on_starts_now_by_the_user_and_off_clears_both() {
+        let mut scale = Scale::new(Uuid::now_v7(), "Balança", Uuid::now_v7()).unwrap();
+        let owner = Uuid::now_v7();
+        let now = Utc::now();
+
+        assert!(scale.turn_auto_reversal(true, owner, now));
+        assert_eq!(scale.auto_resolve_since(), Some(moment(now)));
+        assert_eq!(scale.auto_resolve_enabled_by_user_id(), Some(owner));
+        assert!(!scale.turn_auto_reversal(true, Uuid::now_v7(), now + chrono::Duration::hours(1)));
+        assert_eq!(scale.auto_resolve_since(), Some(moment(now)));
+
+        assert!(scale.turn_auto_reversal(false, owner, now));
+        assert_eq!(scale.auto_resolve_since(), None);
+        assert_eq!(scale.auto_resolve_enabled_by_user_id(), None);
+        assert!(!scale.turn_auto_reversal(false, owner, now));
+    }
+
+    #[test]
+    fn the_owners_are_told_of_the_cap_at_most_once_in_24_hours() {
+        let mut scale = Scale::new(Uuid::now_v7(), "Balança", Uuid::now_v7()).unwrap();
+        let now = Utc::now();
+        assert!(scale.cap_notice_due(now));
+
+        scale.notice_cap_for_test(now - chrono::Duration::hours(23));
+        assert!(!scale.cap_notice_due(now));
+        scale.notice_cap_for_test(now - chrono::Duration::hours(24));
+        assert!(scale.cap_notice_due(now));
     }
 
     #[test]

@@ -8,8 +8,13 @@ use uuid::Uuid;
 
 use super::paginate;
 use super::store::FakeStore;
-use crate::application::repositories::traits::scale_repository::ScaleRepository;
+use crate::application::repositories::traits::scale_repository::{
+    AutoReversalVolume, ScaleRepository,
+};
 use crate::enterprise::entities::scale::Scale;
+use crate::enterprise::value_objects::scale_review::{
+    AUTO_REVERSAL_WINDOW, EventActorKind, RemovalEventKind,
+};
 
 fn conflict() -> RepositoryError {
     RepositoryError::Conflict("weighing.scales".to_string())
@@ -122,6 +127,72 @@ impl ScaleRepository for FakeStore {
         drop(scales);
         self.record(action, &[]);
         Ok(())
+    }
+
+    async fn auto_reversal_volumes(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+        now: DateTime<Utc>,
+    ) -> Result<HashMap<Uuid, AutoReversalVolume>, RepositoryError> {
+        let tickets = self.tickets.lock().unwrap().clone();
+        Ok(ids
+            .iter()
+            .filter(|id| {
+                self.scale(**id)
+                    .is_some_and(|scale| scale.company_id() == company_id)
+            })
+            .map(|id| {
+                let of_scale: Vec<_> = tickets
+                    .iter()
+                    .filter(|ticket| ticket.company_id() == company_id && ticket.scale_id() == *id)
+                    .collect();
+                let recent: Vec<_> = of_scale
+                    .iter()
+                    .filter(|ticket| {
+                        ticket.second_weighing_at() > now - chrono::Duration::days(30)
+                            && ticket.second_weighing_at() <= now
+                    })
+                    .collect();
+                let mut days: Vec<_> = recent
+                    .iter()
+                    .map(|ticket| {
+                        ticket
+                            .second_weighing_at()
+                            .with_timezone(&chrono_tz::America::Sao_Paulo)
+                            .date_naive()
+                    })
+                    .collect();
+                days.sort();
+                days.dedup();
+                let used = of_scale
+                    .iter()
+                    .flat_map(|ticket| ticket.scale_removals())
+                    .flat_map(|removal| removal.events())
+                    .filter(|event| {
+                        event.kind() == RemovalEventKind::ReversalRequested
+                            && event.actor().kind == EventActorKind::System
+                            && event.at() > now - AUTO_REVERSAL_WINDOW
+                    })
+                    .count();
+                (
+                    *id,
+                    AutoReversalVolume {
+                        tickets: recent.len() as i64,
+                        days_with_tickets: days.len() as i64,
+                        used_last_24h: used as i64,
+                    },
+                )
+            })
+            .collect())
+    }
+
+    async fn set_auto_reversal(
+        &self,
+        scale: &Scale,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        ScaleRepository::save(self, scale, action).await
     }
 
     async fn save(&self, scale: &Scale, action: &ActionPerformed) -> Result<(), RepositoryError> {

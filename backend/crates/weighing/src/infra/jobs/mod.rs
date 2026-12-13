@@ -1,8 +1,11 @@
 use std::sync::Arc;
 
+use chrono::Utc;
 use shared_kernel::{Caller, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
+
+use crate::application::ports::ticket_link_directory::TicketLinkDirectory;
 
 use crate::application::usecases::ticket::alert_awaiting::{
     AlertAwaitingTicketsRequest, AlertAwaitingTicketsUseCase,
@@ -16,8 +19,48 @@ use crate::application::usecases::ticket::repost_due::{
 use crate::application::usecases::ticket::request_stock::{
     RequestTicketStockRequest, RequestTicketStockUseCase,
 };
+use crate::application::usecases::ticket::resolve_scale_removals::{
+    ResolveScaleRemovalsRequest, ResolveScaleRemovalsUseCase,
+};
+use crate::application::usecases::ticket::summarize_auto_reversals::{
+    SummarizeAutoReversalsRequest, SummarizeAutoReversalsUseCase, previous_day,
+};
 use crate::infra::alias_readers;
+use crate::infra::database::scale_repository::PgScaleRepository;
 use crate::infra::database::ticket_repository::PgTicketRepository;
+
+pub async fn resolve_scale_removals(
+    pool: PgPool,
+    links: Arc<dyn TicketLinkDirectory>,
+    request_id: Option<Uuid>,
+) -> Result<usize, UseCaseError> {
+    let usecase = ResolveScaleRemovalsUseCase::new(
+        Arc::new(PgTicketRepository::new(pool.clone())),
+        Arc::new(PgScaleRepository::new(pool.clone())),
+        alias_readers(&pool),
+        links,
+    );
+    let response = usecase
+        .handle(&Caller::system(request_id), ResolveScaleRemovalsRequest)
+        .await?;
+    Ok(response.data.len())
+}
+
+pub async fn summarize_scale_auto_reversals(
+    pool: PgPool,
+    request_id: Option<Uuid>,
+) -> Result<usize, UseCaseError> {
+    let usecase = SummarizeAutoReversalsUseCase::new(Arc::new(PgTicketRepository::new(pool)));
+    let response = usecase
+        .handle(
+            &Caller::system(request_id),
+            SummarizeAutoReversalsRequest {
+                day: previous_day(Utc::now()),
+            },
+        )
+        .await?;
+    Ok(response.data.len())
+}
 
 pub async fn request_ticket_stock(
     pool: PgPool,

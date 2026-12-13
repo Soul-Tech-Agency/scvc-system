@@ -268,7 +268,12 @@ async fn a_unique_violation_on_the_episodes_rereads_and_evaluates_again_instead_
         } else {
             opened_at(Utc::now())
         };
-        Ok(PresenceVerdict { step, action: None })
+        Ok(PresenceVerdict {
+            step,
+            action: None,
+            events: Vec::new(),
+            repost: None,
+        })
     };
 
     let verdict = pg
@@ -295,6 +300,8 @@ async fn a_race_that_never_clears_answers_a_conflict_and_writes_nothing(pool: Pg
         Ok(PresenceVerdict {
             step: opened_at(existing),
             action: None,
+            events: Vec::new(),
+            repost: None,
         })
     };
 

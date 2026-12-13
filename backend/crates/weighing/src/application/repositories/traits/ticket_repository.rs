@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::{
     ActionPerformed, EventEnvelope, InboxEntry, MissingProducer, MissingProduct,
 };
@@ -133,9 +133,32 @@ impl Recorded {
     }
 }
 
+pub struct PresenceRepost {
+    pub ticket: Ticket,
+    pub removal: ScaleRemoval,
+    pub records: Vec<Recorded>,
+}
+
 pub struct PresenceVerdict {
     pub step: PresenceStep,
     pub action: Option<ActionPerformed>,
+    pub events: Vec<EventEnvelope>,
+    pub repost: Option<PresenceRepost>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CapNotice {
+    pub scale_id: Uuid,
+    pub at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AutoReversalDigest {
+    pub company_id: Uuid,
+    pub scale_id: Uuid,
+    pub scale_name: String,
+    pub responsible_user_id: Uuid,
+    pub tickets: Vec<(Uuid, String)>,
 }
 
 pub type Decide<'a> = dyn Fn(&Ticket) -> Result<PresenceVerdict, UseCaseError> + Send + Sync + 'a;
@@ -215,11 +238,13 @@ pub struct AwaitingScale {
 pub struct RemovalAnswer<'a> {
     pub removal: &'a ScaleRemoval,
     pub action: &'a ActionPerformed,
+    pub events: &'a [EventEnvelope],
 }
 
 pub struct StockAnswer<'a> {
     pub ticket: &'a Ticket,
     pub action: &'a ActionPerformed,
+    pub extra: &'a [Recorded],
     pub scale_removal: Option<RemovalAnswer<'a>>,
 }
 
@@ -294,6 +319,40 @@ pub trait TicketRepository: Send + Sync {
         removal: &ScaleRemoval,
         records: &[Recorded],
     ) -> Result<(), RepositoryError>;
+
+    async fn save_scale_resolution(
+        &self,
+        ticket: &Ticket,
+        removal: &ScaleRemoval,
+        records: &[Recorded],
+        cap_notice: Option<CapNotice>,
+    ) -> Result<(), RepositoryError>;
+
+    /// Tickets of every company, not removed, whose deletion episode waits
+    /// for the resolver: `open` with the stock not in flight, or reversed by
+    /// the system and not yet checked for links after the reversal; oldest
+    /// detection first, at most `limit`.
+    async fn scale_removals_due(&self, limit: i64) -> Result<Vec<TicketKey>, RepositoryError>;
+
+    /// Per scale, the tickets the system reversed automatically with
+    /// `reversed_at` in `[from, to)`, skipping the scales already summarized
+    /// for `day`.
+    async fn auto_reversals_between(
+        &self,
+        day: NaiveDate,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> Result<Vec<AutoReversalDigest>, RepositoryError>;
+
+    /// Records the summary of `day` for the scale with its audit and event;
+    /// `false` when it was already recorded (nothing written).
+    async fn record_auto_reversal_summary(
+        &self,
+        scale_id: Uuid,
+        day: NaiveDate,
+        action: &ActionPerformed,
+        event: &EventEnvelope,
+    ) -> Result<bool, RepositoryError>;
 
     async fn scale_review_summary(
         &self,

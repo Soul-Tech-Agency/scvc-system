@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
 use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError};
@@ -11,9 +11,9 @@ use uuid::Uuid;
 use super::paginate;
 use super::store::{FakeAlert, FakeStore};
 use crate::application::repositories::traits::ticket_repository::{
-    Admission, Admit, AlertBatch, AlertRequest, AlertSettlement, AwaitingScale, Decide, DueAlert,
-    DueScale, PresenceVerdict, Recorded, ScaleEvent, ScaleReviewSummary, StockAnswer,
-    TicketAliases, TicketFilter, TicketKey, TicketRepository,
+    Admission, Admit, AlertBatch, AlertRequest, AlertSettlement, AutoReversalDigest, AwaitingScale,
+    CapNotice, Decide, DueAlert, DueScale, PresenceVerdict, Recorded, ScaleEvent,
+    ScaleReviewSummary, StockAnswer, TicketAliases, TicketFilter, TicketKey, TicketRepository,
 };
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
@@ -626,11 +626,20 @@ impl TicketRepository for FakeStore {
                 *stored = stored.with_next_version();
             }
         });
+        if let Some(repost) = &verdict.repost {
+            let mut reposted = repost.ticket.clone();
+            reposted.apply_presence(&verdict.step);
+            reposted.replace_scale_removal_for_test(repost.removal.clone());
+            self.store_ticket(&reposted)?;
+        }
         self.update_scale(scale_id, |scale| {
             scale.accept_first_presence_for_test(Utc::now())
         });
         if let Some(action) = &verdict.action {
-            self.record(action, &[]);
+            self.record(action, &verdict.events);
+        }
+        for recorded in verdict.repost.iter().flat_map(|repost| &repost.records) {
+            self.record(&recorded.action, &recorded.events);
         }
         Ok(Some(verdict))
     }
@@ -654,6 +663,121 @@ impl TicketRepository for FakeStore {
             self.record(&recorded.action, &recorded.events);
         }
         Ok(())
+    }
+
+    async fn save_scale_resolution(
+        &self,
+        ticket: &Ticket,
+        removal: &ScaleRemoval,
+        records: &[Recorded],
+        cap_notice: Option<CapNotice>,
+    ) -> Result<(), RepositoryError> {
+        if let Some(notice) = cap_notice {
+            let due = self
+                .scale(notice.scale_id)
+                .is_some_and(|scale| scale.cap_notice_due(notice.at));
+            if !due {
+                return Err(RepositoryError::Conflict("weighing.scales".to_string()));
+            }
+        }
+        TicketRepository::save_scale_removal(self, ticket, removal, records).await?;
+        if let Some(notice) = cap_notice {
+            self.update_scale(notice.scale_id, |scale| {
+                scale.notice_cap_for_test(notice.at)
+            });
+        }
+        Ok(())
+    }
+
+    async fn scale_removals_due(&self, limit: i64) -> Result<Vec<TicketKey>, RepositoryError> {
+        let mut due: Vec<(DateTime<Utc>, TicketKey)> = self
+            .tickets()
+            .iter()
+            .filter(|ticket| !ticket.is_removed())
+            .filter_map(|ticket| {
+                let removal = ticket.pending_scale_removal()?;
+                let open =
+                    removal.status() == ScaleRemovalStatus::Open && !ticket.stock_in_flight();
+                (open || removal.owes_links_recheck()).then(|| {
+                    (
+                        removal.detected_at(),
+                        TicketKey {
+                            company_id: ticket.company_id(),
+                            id: ticket.id(),
+                            second_weighing_at: ticket.second_weighing_at(),
+                        },
+                    )
+                })
+            })
+            .collect();
+        due.sort_by_key(|(detected_at, key)| (*detected_at, key.id));
+        Ok(due
+            .into_iter()
+            .take(usize::try_from(limit).unwrap_or_default())
+            .map(|(_, key)| key)
+            .collect())
+    }
+
+    async fn auto_reversals_between(
+        &self,
+        day: NaiveDate,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> Result<Vec<AutoReversalDigest>, RepositoryError> {
+        let summarized = self.auto_summaries.lock().unwrap().clone();
+        let mut digests: Vec<AutoReversalDigest> = Vec::new();
+        let mut reversed: Vec<(Uuid, DateTime<Utc>, Ticket)> = self
+            .tickets()
+            .into_iter()
+            .flat_map(|ticket| {
+                ticket
+                    .scale_removals()
+                    .iter()
+                    .filter(|removal| removal.automatic())
+                    .filter_map(|removal| removal.reversed_at())
+                    .filter(|at| *at >= from && *at < to)
+                    .map(|at| (ticket.scale_id(), at, ticket.clone()))
+                    .collect::<Vec<_>>()
+            })
+            .filter(|(scale_id, ..)| !summarized.contains(&(*scale_id, day)))
+            .collect();
+        reversed.sort_by_key(|(scale_id, at, ticket)| (*scale_id, *at, ticket.id()));
+        for (scale_id, _, ticket) in reversed {
+            let entry = (ticket.id(), ticket.scale_code().to_string());
+            match digests
+                .iter_mut()
+                .find(|digest| digest.scale_id == scale_id)
+            {
+                Some(digest) => digest.tickets.push(entry),
+                None => {
+                    let Some(scale) = self.scale(scale_id) else {
+                        continue;
+                    };
+                    digests.push(AutoReversalDigest {
+                        company_id: scale.company_id(),
+                        scale_id,
+                        scale_name: scale.name().to_string(),
+                        responsible_user_id: scale.responsible_user_id(),
+                        tickets: vec![entry],
+                    });
+                }
+            }
+        }
+        Ok(digests)
+    }
+
+    async fn record_auto_reversal_summary(
+        &self,
+        scale_id: Uuid,
+        day: NaiveDate,
+        action: &ActionPerformed,
+        event: &EventEnvelope,
+    ) -> Result<bool, RepositoryError> {
+        if !self.auto_summaries.lock().unwrap().insert((scale_id, day)) {
+            return Ok(false);
+        }
+        self.record(action, std::slice::from_ref(event));
+        Ok(true)
     }
 
     async fn scale_review_summary(
@@ -692,8 +816,11 @@ impl TicketRepository for FakeStore {
                 return Err(error);
             }
             self.record(change.action, &[]);
+            for recorded in change.extra {
+                self.record(&recorded.action, &recorded.events);
+            }
             if let Some(removal) = change.scale_removal {
-                self.record(removal.action, &[]);
+                self.record(removal.action, removal.events);
             }
         }
         Ok(true)

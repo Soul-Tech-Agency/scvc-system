@@ -38,6 +38,7 @@ use crate::application::usecases::scale::list::ListScalesUseCase;
 use crate::application::usecases::scale::purge::PurgeScaleUseCase;
 use crate::application::usecases::scale::register::RegisterScaleUseCase;
 use crate::application::usecases::scale::remove::RemoveScaleUseCase;
+use crate::application::usecases::scale::set_auto_reversal::SetScaleAutoReversalUseCase;
 use crate::application::usecases::scale::update::UpdateScaleUseCase;
 use crate::application::usecases::scale_program::get::GetScaleProgramUseCase;
 use crate::application::usecases::ticket::get::GetTicketUseCase;
@@ -68,6 +69,7 @@ struct UseCases {
     update_scale: UpdateScaleUseCase,
     remove_scale: RemoveScaleUseCase,
     purge_scale: PurgeScaleUseCase,
+    set_scale_auto_reversal: SetScaleAutoReversalUseCase,
     get_scale_program: GetScaleProgramUseCase,
     register_ticket: RegisterTicketUseCase,
     list_tickets: ListTicketsUseCase,
@@ -134,7 +136,8 @@ pub fn router(
         get_scale: GetScaleUseCase::new(scales.clone(), memberships.clone()),
         update_scale: UpdateScaleUseCase::new(scales.clone(), memberships.clone()),
         remove_scale: RemoveScaleUseCase::new(scales.clone(), memberships.clone()),
-        purge_scale: PurgeScaleUseCase::new(scales.clone(), memberships),
+        purge_scale: PurgeScaleUseCase::new(scales.clone(), memberships.clone()),
+        set_scale_auto_reversal: SetScaleAutoReversalUseCase::new(scales.clone(), memberships),
         get_scale_program: GetScaleProgramUseCase::new(scale_program),
         register_ticket: RegisterTicketUseCase::new(tickets.clone(), sources.clone())
             .with_alert_mode(alert_mode),
@@ -195,6 +198,7 @@ pub fn router(
             get(scale::get).patch(scale::update).delete(scale::remove),
         )
         .route("/scales/{id}/purge", post(scale::purge))
+        .route("/scales/{id}/auto-reversal", put(scale::set_auto_reversal))
         .route("/scale-program", get(scale_program::get))
         .route("/tickets", post(ticket::register).get(ticket::list))
         .route(
@@ -250,6 +254,7 @@ pub fn router(
         scale::update,
         scale::remove,
         scale::purge,
+        scale::set_auto_reversal,
         scale_program::get,
         ticket::register,
         ticket::list,
@@ -278,6 +283,8 @@ pub fn router(
         shared_kernel::value_objects::PartnerType,
         scale::RegisterScaleBody,
         scale::UpdateScaleBody,
+        scale::AutoReversalBody,
+        scale::AutoReversalData,
         scale::ScaleData,
         scale::ScaleBody,
         scale::ScaleListBody,
@@ -309,6 +316,9 @@ pub fn router(
         ticket::ScaleRemovalEventData,
         ticket::DeletionReasonData,
         ticket::ScaleRemovalData,
+        ticket::TicketLinkKindData,
+        ticket::TicketLinkDetailData,
+        ticket::TicketLinkData,
         ticket::PresenceBody,
         ticket::ScaleRemovalReasonBody,
         ticket::ScaleReviewSummaryData,
@@ -1607,6 +1617,61 @@ mod tests {
         assert_eq!(closed, StatusCode::NOT_FOUND);
     }
 
+    #[sqlx::test(migrations = false)]
+    async fn only_an_owner_switches_the_automatic_reversal_and_every_scale_answers_it(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let id = scale["id"].as_str().unwrap();
+        let uri = format!("/scales/{id}/auto-reversal");
+
+        let (member, _) = api
+            .call(
+                As::Member(&["scale:update", "ticket:update"]),
+                Method::PUT,
+                &uri,
+                Some(json!({ "enabled": true })),
+            )
+            .await;
+        let (key, _) = api
+            .call(
+                As::Key(&["scale:update"]),
+                Method::PUT,
+                &uri,
+                Some(json!({ "enabled": true })),
+            )
+            .await;
+        let (unknown, _) = api
+            .owner(
+                Method::PUT,
+                &uri,
+                Some(json!({ "enabled": true, "since": "2026-01-01T00:00:00Z" })),
+            )
+            .await;
+        let (on, body) = api
+            .owner(Method::PUT, &uri, Some(json!({ "enabled": true })))
+            .await;
+        let (_, read) = api.owner(Method::GET, &format!("/scales/{id}"), None).await;
+        let (off, off_body) = api
+            .owner(Method::PUT, &uri, Some(json!({ "enabled": false })))
+            .await;
+
+        assert_eq!(scale["auto_reversal"]["enabled"], false);
+        assert_eq!(scale["auto_reversal"]["daily_cap"], 3);
+        assert_eq!(member, StatusCode::FORBIDDEN);
+        assert_eq!(key, StatusCode::FORBIDDEN);
+        assert_eq!(unknown, StatusCode::BAD_REQUEST);
+        assert_eq!(on, StatusCode::OK);
+        assert_eq!(body["data"]["auto_reversal"]["enabled"], true);
+        assert!(body["data"]["auto_reversal"]["since"].is_string());
+        assert_eq!(read["data"]["auto_reversal"], body["data"]["auto_reversal"]);
+        assert_eq!(read["data"]["auto_reversal"]["used_last_24h"], 0);
+        assert_eq!(off, StatusCode::OK);
+        assert_eq!(off_body["data"]["auto_reversal"]["enabled"], false);
+        assert!(off_body["data"]["auto_reversal"]["since"].is_null());
+    }
+
     fn spec() -> Value {
         serde_json::to_value(ApiDoc::openapi()).unwrap()
     }
@@ -1627,7 +1692,7 @@ mod tests {
                 assert!(operation["responses"]["500"].is_object(), "{method} {path}");
             }
         }
-        assert_eq!(ids.len(), 29);
+        assert_eq!(ids.len(), 30);
     }
 
     #[test]

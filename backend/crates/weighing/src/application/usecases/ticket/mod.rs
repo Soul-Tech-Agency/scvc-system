@@ -13,10 +13,12 @@ pub mod repost;
 pub mod repost_due;
 pub mod repost_surplus;
 pub mod request_stock;
+pub mod resolve_scale_removals;
 pub mod revert;
 pub mod revert_scale_removal;
 pub mod scale_review_summary;
 pub mod set_scale_removal_reason;
+pub mod summarize_auto_reversals;
 pub mod update;
 
 use std::collections::HashMap;
@@ -30,6 +32,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::unique;
+use crate::application::notices::TicketScaleRemovalToReview;
 use crate::application::ports::harvest_catalog::HarvestCatalog;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
@@ -407,11 +410,31 @@ pub fn scale_removal_json(removal: &ScaleRemoval) -> Value {
         "reason_note": removal.reason().and_then(DeletionReason::note),
         "reason_set_at": removal.reason_set_at(),
         "reason_set_by_user_id": removal.reason_set_by_user_id(),
+        "reposted_at": removal.reposted_at(),
+        "links": removal
+            .links()
+            .iter()
+            .map(|link| json!({ "kind": link.kind.as_str(), "record_id": link.record_id }))
+            .collect::<Vec<_>>(),
         "created_at": removal.created_at(),
     })
 }
 
 pub const SCALE_REMOVAL_PERSONAL_FIELDS: [&str; 1] = ["/reason_note"];
+
+pub fn review_notice(actor: &Actor, scale: &Scale, ticket: &Ticket) -> EventEnvelope {
+    EventEnvelope::new(
+        actor,
+        &TicketScaleRemovalToReview {
+            company_id: ticket.company_id(),
+            scale_id: scale.id(),
+            scale_name: scale.name().to_string(),
+            responsible_user_id: scale.responsible_user_id(),
+            ticket_id: ticket.id(),
+            scale_code: ticket.scale_code().to_string(),
+        },
+    )
+}
 
 pub fn scale_removal_action(
     actor: &Actor,

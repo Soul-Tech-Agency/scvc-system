@@ -47,6 +47,7 @@ use crate::enterprise::value_objects::scale_review::{
     ScaleRemovalStatus,
 };
 use crate::enterprise::value_objects::stock_status::StockStatus;
+use crate::enterprise::value_objects::ticket_link::{TicketLink, TicketLinkKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -371,9 +372,76 @@ data_enum!(ScaleReviewReasonData, ReviewReason, {
     Backlog,
     InsufficientStock,
     StockRejected,
+    Linked,
+    DailyCap,
+    LinkedAfterReversal,
 });
 
 data_enum!(RemovalOriginData, RemovalOrigin, { AppReport, Reconciliation });
+
+data_enum!(TicketLinkKindData, TicketLinkKind, {
+    Nfe,
+    Sale,
+    Withdrawal,
+    Freight,
+    ServiceContract,
+    HarvestClosing,
+    ClosedHarvest,
+    Title,
+});
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TicketLinkDetailData {
+    #[schema(required = true)]
+    contract_id: Option<Uuid>,
+    #[schema(required = true, example = "CT-7")]
+    contract_number: Option<String>,
+    fixation_ids: Vec<Uuid>,
+    #[schema(required = true)]
+    title_id: Option<Uuid>,
+    #[schema(required = true)]
+    title_amount_cents: Option<i64>,
+    #[schema(required = true)]
+    title_settled_cents: Option<i64>,
+    #[schema(required = true, example = "1520")]
+    number: Option<String>,
+    #[schema(required = true, example = "1")]
+    series: Option<String>,
+    #[schema(required = true, example = "authorized")]
+    status: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TicketLinkData {
+    kind: TicketLinkKindData,
+    #[schema(required = true, example = "CT-7")]
+    reference: Option<String>,
+    #[schema(required = true)]
+    record_id: Option<Uuid>,
+    #[schema(required = true)]
+    detail: Option<TicketLinkDetailData>,
+}
+
+impl TicketLinkData {
+    fn new(link: &TicketLink) -> Self {
+        Self {
+            kind: link.kind.into(),
+            reference: link.reference.clone(),
+            record_id: link.record_id,
+            detail: link.detail.as_ref().map(|detail| TicketLinkDetailData {
+                contract_id: detail.contract_id,
+                contract_number: detail.contract_number.clone(),
+                fixation_ids: detail.fixation_ids.clone(),
+                title_id: detail.title_id,
+                title_amount_cents: detail.title_amount_cents,
+                title_settled_cents: detail.title_settled_cents,
+                number: detail.number.clone(),
+                series: detail.series.clone(),
+                status: detail.status.clone(),
+            }),
+        }
+    }
+}
 
 data_enum!(RemovalOutcomeData, RemovalOutcome, {
     Pending,
@@ -488,6 +556,7 @@ pub struct ScaleRemovalData {
     #[schema(required = true)]
     removed_by_scale_user: Option<String>,
     reasons: Vec<ScaleReviewReasonData>,
+    links: Vec<TicketLinkData>,
     #[schema(required = true)]
     reason: Option<DeletionReasonData>,
     #[schema(required = true, example = "Pesagem de calibração da balança")]
@@ -532,6 +601,7 @@ impl ScaleRemovalData {
                 .iter()
                 .map(|&reason| reason.into())
                 .collect(),
+            links: removal.links().iter().map(TicketLinkData::new).collect(),
             reason: removal.reason().map(|reason| reason.code().into()),
             reason_note: removal
                 .reason()
@@ -1297,7 +1367,7 @@ pub struct PresenceBody {
         description = "What the scale automation saw. `present` and `observed_at` (ISO 8601 with an offset, by the scale PC's clock) are required. `removed_at_scale_at` (ISO 8601 with an offset) is optional and only with `present: false`. `source` (optional: `log`, `absence` or `reconciliation`) tells how the app found it; `reconciliation` gives the episode the origin `reconciliation`, anything else `app_report`. `backlog: true` marks a notice of the app's first reconciliation (it goes to review). Reports are ordered by `observed_at`: one not after the last accepted report changes nothing. A report up to 5 minutes ahead of the server is clamped to the server's clock; more is `clock_skew`; before the ticket's arrival minus 5 minutes is `invalid`"
     ),
     responses(
-        (status = 204, description = "Accepted, including a repeat and a report that changed nothing. A `present: false` opens a deletion episode (at most one not returned per ticket), which goes to review (`in_review`) with its reasons (`auto_off`, `backlog`); a `present: true` closes it (`returned`). Nothing else of the ticket changes"),
+        (status = 204, description = "Accepted, including a repeat and a report that changed nothing. A `present: false` opens a deletion episode (at most one not returned per ticket): to review (`in_review`) with its reasons (`auto_off`, `backlog`), or `open` for the automatic reversal when the scale's switch is on and no reason applies; a `present: true` closes it (`returned`), and a ticket the system reversed automatically is reposted to the stock. Nothing else of the ticket changes"),
         (status = 400, description = "Malformed request or path (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `ticket:create` (`forbidden`)", body = ErrorBody),

@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::RepositoryError;
 use shared_kernel::events::{ActionPerformed, Event, EventEnvelope, InboxEntry};
 use uuid::Uuid;
@@ -42,6 +42,7 @@ pub struct FakeStore {
     pub(super) alerts: Arc<Mutex<Vec<FakeAlert>>>,
     pub(super) actions: Arc<Mutex<Vec<ActionPerformed>>>,
     pub(super) events: Arc<Mutex<Vec<EventEnvelope>>>,
+    pub(super) auto_summaries: Mutex<HashSet<(Uuid, NaiveDate)>>,
     inbox: Mutex<HashSet<(Uuid, &'static str)>>,
 }
 

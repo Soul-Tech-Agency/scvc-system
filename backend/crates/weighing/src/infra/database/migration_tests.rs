@@ -1365,7 +1365,7 @@ async fn the_scale_removals_go_up_down_and_up_again_and_leave_every_ticket_and_s
     let tickets = "SELECT (to_jsonb(t) - 'last_presence_observed_at')::text
                    FROM weighing.tickets t ORDER BY id";
     let scales = "SELECT (to_jsonb(s) - 'auto_resolve_since' - 'auto_resolve_enabled_by_user_id'
-                          - 'presence_first_accepted_at')::text
+                          - 'presence_first_accepted_at' - 'auto_cap_notified_at')::text
                   FROM weighing.scales s ORDER BY id";
     let before = (rows(&pool, tickets).await, rows(&pool, scales).await);
     episode(&pool, ticket, Episode::default()).await.unwrap();
@@ -1640,4 +1640,85 @@ async fn automatic_mode_is_stored_with_who_turned_it_on_or_not_at_all(pool: PgPo
             .is_ok()
     );
     assert!(set(None, None).await.is_ok());
+}
+
+const AUTO_REVERSAL_VERSION: i64 = 20261213120000;
+
+async fn auto_reversal_objects(pool: &PgPool) -> (i64, i64, i64) {
+    sqlx::query_as(
+        "SELECT
+           (SELECT count(*) FROM information_schema.tables
+            WHERE table_schema = 'weighing' AND table_name = 'scale_auto_reversal_summaries'),
+           (SELECT count(*) FROM information_schema.columns
+            WHERE table_schema = 'weighing' AND table_name = 'ticket_scale_removals'
+              AND column_name IN ('links', 'links_checked_at', 'notified_at')),
+           (SELECT count(*) FROM information_schema.columns
+            WHERE table_schema = 'weighing' AND table_name = 'scales'
+              AND column_name = 'auto_cap_notified_at')",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_automatic_reversal_columns_are_additive_and_leave_every_episode_and_scale_as_it_was(
+    pool: PgPool,
+) {
+    let (pg, ticket) = ticket_for_removals(pool.clone()).await;
+    sqlx::migrate!()
+        .undo(&pool, AUTO_REVERSAL_VERSION - 1)
+        .await
+        .unwrap();
+    assert_eq!(auto_reversal_objects(&pool).await, (0, 0, 0));
+    episode(&pool, ticket, Episode::default()).await.unwrap();
+    let episodes = "SELECT (to_jsonb(r) - 'links' - 'links_checked_at' - 'notified_at')::text
+                    FROM weighing.ticket_scale_removals r ORDER BY id";
+    let scales = "SELECT (to_jsonb(s) - 'auto_cap_notified_at')::text
+                  FROM weighing.scales s ORDER BY id";
+    let tickets = "SELECT to_jsonb(t)::text FROM weighing.tickets t ORDER BY id";
+    let before = (
+        rows(&pool, episodes).await,
+        rows(&pool, scales).await,
+        rows(&pool, tickets).await,
+    );
+
+    crate::migrate(&pool).await.unwrap();
+
+    assert_eq!(auto_reversal_objects(&pool).await, (1, 3, 1));
+    assert_eq!(
+        (
+            rows(&pool, episodes).await,
+            rows(&pool, scales).await,
+            rows(&pool, tickets).await,
+        ),
+        before
+    );
+    let added: (
+        String,
+        Option<chrono::DateTime<chrono::Utc>>,
+        Option<chrono::DateTime<chrono::Utc>>,
+    ) = sqlx::query_as(
+        "SELECT links::text, links_checked_at, notified_at FROM weighing.ticket_scale_removals",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(added, ("[]".to_string(), None, None));
+    let stored = pg.stored(ticket).await;
+    assert!(stored.pending_scale_removal().unwrap().links().is_empty());
+
+    sqlx::migrate!()
+        .undo(&pool, AUTO_REVERSAL_VERSION - 1)
+        .await
+        .unwrap();
+    assert_eq!(auto_reversal_objects(&pool).await, (0, 0, 0));
+    assert_eq!(
+        (
+            rows(&pool, episodes).await,
+            rows(&pool, scales).await,
+            rows(&pool, tickets).await,
+        ),
+        before
+    );
 }

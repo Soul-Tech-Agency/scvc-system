@@ -5,6 +5,8 @@ macro_rules! normalized_code {
     };
 }
 
+#[cfg(test)]
+mod auto_reversal_tests;
 pub mod company_data_repository;
 pub mod discount_alias_repository;
 pub mod export;
@@ -17,6 +19,7 @@ pub mod product_alias_repository;
 pub mod queries;
 pub mod scale_repository;
 pub mod ticket_alerts;
+mod ticket_links;
 pub mod ticket_repository;
 
 use shared_kernel::{DomainError, RepositoryError};
@@ -55,7 +58,7 @@ pub(crate) mod testing {
     use std::sync::{Arc, Mutex};
 
     use async_trait::async_trait;
-    use chrono::{DateTime, Utc};
+    use chrono::{DateTime, NaiveDate, Utc};
     use shared_kernel::events::{ActionPerformed, Event, EventEnvelope, InboxEntry};
     use shared_kernel::{Caller, Page, PageRequest, RepositoryError, UseCaseError};
     use sqlx::PgPool;
@@ -63,8 +66,9 @@ pub(crate) mod testing {
 
     use crate::application::repositories::traits::scale_repository::ScaleRepository;
     use crate::application::repositories::traits::ticket_repository::{
-        Admission, Admit, AlertBatch, AwaitingScale, Decide, PresenceVerdict, Recorded, ScaleEvent,
-        ScaleReviewSummary, StockAnswer, TicketAliases, TicketFilter, TicketKey, TicketRepository,
+        Admission, Admit, AlertBatch, AutoReversalDigest, AwaitingScale, CapNotice, Decide,
+        PresenceVerdict, Recorded, ScaleEvent, ScaleReviewSummary, StockAnswer, TicketAliases,
+        TicketFilter, TicketKey, TicketRepository,
     };
     use crate::application::usecases::fixtures::{World, integration};
     use crate::application::usecases::ticket::TicketSources;
@@ -339,6 +343,44 @@ pub(crate) mod testing {
             self.rival_writes_first().await;
             self.inner
                 .save_scale_removal(ticket, removal, records)
+                .await
+        }
+
+        async fn save_scale_resolution(
+            &self,
+            ticket: &Ticket,
+            removal: &ScaleRemoval,
+            records: &[Recorded],
+            cap_notice: Option<CapNotice>,
+        ) -> Result<(), RepositoryError> {
+            self.rival_writes_first().await;
+            self.inner
+                .save_scale_resolution(ticket, removal, records, cap_notice)
+                .await
+        }
+
+        async fn scale_removals_due(&self, limit: i64) -> Result<Vec<TicketKey>, RepositoryError> {
+            self.inner.scale_removals_due(limit).await
+        }
+
+        async fn auto_reversals_between(
+            &self,
+            day: NaiveDate,
+            from: DateTime<Utc>,
+            to: DateTime<Utc>,
+        ) -> Result<Vec<AutoReversalDigest>, RepositoryError> {
+            self.inner.auto_reversals_between(day, from, to).await
+        }
+
+        async fn record_auto_reversal_summary(
+            &self,
+            scale_id: Uuid,
+            day: NaiveDate,
+            action: &ActionPerformed,
+            event: &EventEnvelope,
+        ) -> Result<bool, RepositoryError> {
+            self.inner
+                .record_auto_reversal_summary(scale_id, day, action, event)
                 .await
         }
 
