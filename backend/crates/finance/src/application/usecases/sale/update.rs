@@ -978,6 +978,134 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_lock_is_checked_before_the_confirmation_and_the_version() {
+        let kit = Kit::new();
+        let contract = fixed_contract(&kit);
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let split = split(&kit, &sale, &[(&contract, sacks(40))]).await;
+        let receivable = kit.store.live_titles().remove(0);
+        kit.pay(&receivable, 1_000);
+
+        let result = patch(
+            &kit,
+            UpdateSaleRequest {
+                price_per_sack: Some(6_500),
+                ..request(split.id())
+            },
+        )
+        .await;
+
+        assert_eq!(locked(result).1, Some(contract.id()));
+    }
+
+    #[tokio::test]
+    async fn the_lock_names_the_first_locked_part_by_position() {
+        let kit = Kit::new();
+        let first = fixed_contract(&kit);
+        let second = fixed_contract(&kit);
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let split = split(&kit, &sale, &[(&first, sacks(30)), (&second, sacks(30))]).await;
+        for title in kit.store.live_titles() {
+            kit.pay(&title, 1_000);
+        }
+
+        let result = patch(&kit, end_by_price(&split)).await;
+
+        assert_eq!(locked(result).1, Some(first.id()));
+    }
+
+    #[tokio::test]
+    async fn a_stale_version_is_a_conflict_even_when_the_patch_ends_nothing() {
+        let kit = Kit::new();
+        let contract = fixed_contract(&kit);
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let split = split(&kit, &sale, &[(&contract, sacks(40))]).await;
+
+        let result = patch(
+            &kit,
+            UpdateSaleRequest {
+                buyer_id: Some(kit.buyer),
+                version: Some(split.version() + 1),
+                ..request(split.id())
+            },
+        )
+        .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Repository(
+                shared_kernel::RepositoryError::Conflict(_)
+            ))
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_priced_sale_is_refused_as_not_pending_before_the_version_is_compared() {
+        let kit = Kit::new();
+        let mut sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        sale.price_typed(6_500, None).unwrap();
+        kit.store_sale(&sale);
+
+        let result = patch(
+            &kit,
+            UpdateSaleRequest {
+                price_per_sack: Some(1),
+                version: Some(sale.version() + 5),
+                ..request(sale.id())
+            },
+        )
+        .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "sale_not_pending",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_price_and_a_contract_together_are_refused_on_the_contract() {
+        let kit = Kit::new();
+        let contract = fixed_contract(&kit);
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+
+        let result = patch(
+            &kit,
+            UpdateSaleRequest {
+                price_per_sack: Some(6_500),
+                contract_id: Some(contract.id()),
+                ..request(sale.id())
+            },
+        )
+        .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "contract_id",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn another_companys_sale_is_not_found_by_the_patch() {
+        let kit = Kit::new();
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+
+        let result = UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &crate::application::usecases::fixtures::owner(Uuid::now_v7()),
+                request(sale.id()),
+            )
+            .await;
+
+        assert!(matches!(result, Err(UseCaseError::NotFound("sale"))));
+    }
+
+    #[tokio::test]
     async fn a_payment_posted_on_a_fed_fixation_receivable_after_the_check_refuses_the_commit() {
         use crate::enterprise::entities::settlement::{Settlement, SettlementDraft};
 
