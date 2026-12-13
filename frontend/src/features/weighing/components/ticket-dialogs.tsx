@@ -15,6 +15,7 @@ import {
 import type { MenuEntry } from "@/components/shared/actions-menu";
 import { RepostTicketDialog } from "./repost-ticket-dialog";
 import { RemoveTicketDialog, RevertTicketDialog } from "./stock-dialogs";
+import { KEEP_FIRST } from "../lib/scale-removal";
 import { ScaleRemovalReasonDialog } from "./scale-removal-dialogs";
 import { ThirdPartyDialog } from "./third-party-dialog";
 
@@ -37,12 +38,12 @@ export function useTicketListEntries() {
       { kind: "link", label: "Ver ticket", href: ticketHref(ticket.id) },
       ...(canUpdate
         ? ([
-            { kind: "link", label: "Corrigir", href: correctionHref(ticket.id) },
+            ...(held ? [] : [{ kind: "link", label: "Corrigir", href: correctionHref(ticket.id) } as const]),
             {
               kind: "action",
               label: thirdPartyLabel(ticket),
               onSelect: () => open("third-party"),
-              disabledReason: inStock,
+              disabledReason: held ? KEEP_FIRST : inStock,
             },
           ] as const)
         : []),

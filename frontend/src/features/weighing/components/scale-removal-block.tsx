@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
 import { formatDateTime } from "@/lib/formatters";
 
-import type { ScaleRemoval } from "../api/scale-removals";
+import { removalOf, type ScaleRemoval } from "../api/scale-removals";
 import type { Ticket } from "../api/tickets";
 import { EX_MEMBER } from "../lib/labels";
 import { ASK_TO_DECIDE, REMOVED_AT_SCALE, REVIEW_PATH, canDecide, removedAt } from "../lib/scale-removal";
@@ -86,7 +86,7 @@ export function ScaleRemovalBlock({
   extra?: ReactNode;
 }) {
   const canUpdate = useCan("ticket:update");
-  const removal = ticket.scale_removal as ScaleRemoval | null;
+  const removal = removalOf(ticket);
   if (!removal) return null;
   const look = lookOf(removal);
   const Icon = look.icon;
@@ -108,7 +108,10 @@ export function ScaleRemovalBlock({
       <AlertDescription className="flex flex-col gap-2 max-sm:text-base [&_p:not(:last-child)]:mb-0">
         <p>{sentence(removal)}</p>
         {reviewing ? (
-          <ReviewReasons removal={removal} stockRejection={ticket.stock_rejection} scaleId={ticket.scale_id} />
+          <div className="flex flex-col gap-1.5">
+            <span>Por que está aqui:</span>
+            <ReviewReasons removal={removal} stockRejection={ticket.stock_rejection} scaleId={ticket.scale_id} />
+          </div>
         ) : null}
         <RemovalReasonLine removal={removal} ticketCode={code} onOpen={onReason} />
         {decisions && canUpdate ? (

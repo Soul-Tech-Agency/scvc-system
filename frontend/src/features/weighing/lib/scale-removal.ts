@@ -13,7 +13,6 @@ export const REVIEW_PATH = "/balanca/revisao";
 export const REMOVED_AT_SCALE = "Excluído na balança";
 export const REASON_PENDING = "Motivo pendente";
 export const KEPT_LABEL = "Mantido no sistema";
-export const REASON_REQUIRED_TEXT = "Informe o motivo da exclusão para continuar.";
 export const KEEP_FIRST = "Use «Manter no sistema» antes de alterar o ticket.";
 export const DECIDE_FIRST = "Decida a exclusão acima antes de mexer no estoque.";
 export const ASK_TO_DECIDE = "Peça a quem corrige tickets para decidir.";
@@ -136,7 +135,7 @@ export function linkChips(link: TicketLink): string[] {
     case "title":
       return [`Título ${link.reference ?? ""}`.trim()];
     case "closed_harvest":
-      return [`Safra ${link.reference ?? ""} fechada`.replace("  ", " ")];
+      return [link.reference ? `Safra ${link.reference} fechada` : "Safra fechada"];
     default:
       return [link.reference ? `${link.kind} ${link.reference}` : link.kind];
   }
@@ -148,7 +147,7 @@ const LINK_ROUTES: Readonly<Record<string, { path: string; permission: string }>
   withdrawal: { path: "/comercial/retiradas", permission: "withdrawal:read" },
   freight: { path: "/financeiro/fretes", permission: "freight:read" },
   service_contract: { path: "/comercial/contratos/servico", permission: "service_contract:read" },
-  harvest_closing: { path: "/comercial/fechamentos-de-safra", permission: "harvest:read" },
+  harvest_closing: { path: "/comercial/fechamentos-de-safra", permission: "finance_report:read" },
 };
 
 export function linkTarget(link: TicketLink): { href: string; permission: string } | null {

@@ -51,6 +51,14 @@ export type ScaleRemovalReasonInput = { reason: DeletionReason; note?: string };
 
 export const HELD_STATUSES: readonly ScaleRemovalStatus[] = ["open", "reverting", "in_review", "excluded"];
 
+export function removalOf(ticket: Pick<Ticket, "scale_removal">): ScaleRemoval | null {
+  return ticket.scale_removal;
+}
+
+export function linksOf(ticket: Pick<Ticket, "scale_removal">): readonly TicketLink[] {
+  return removalOf(ticket)?.links ?? [];
+}
+
 export function isHeldAtScale(ticket: Pick<Ticket, "scale_removal">): boolean {
   const removal = ticket.scale_removal;
   return removal !== null && HELD_STATUSES.includes(removal.status);

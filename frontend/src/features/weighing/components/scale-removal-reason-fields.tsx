@@ -30,7 +30,7 @@ export type ScaleRemovalReasonForm = UseFormReturn<
 export function reasonDefaults(removal: ScaleRemoval | null): ScaleRemovalReasonFormInput {
   const reason = removal?.reason;
   return {
-    reason: reason && reason !== "redone" ? reason : "",
+    reason: reason ?? "",
     note: removal?.reason === "other" ? (removal.reason_note ?? "") : "",
   };
 }

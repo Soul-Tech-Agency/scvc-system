@@ -373,7 +373,7 @@ function TicketsList() {
     helper.display({
       id: "plate",
       header: "Placa",
-      meta: { className: "tabular-nums max-xl:hidden" },
+      meta: { className: "tabular-nums max-lg:hidden" },
       cell: (info) => <PlateText ticket={info.row.original} />,
     }),
     helper.display({

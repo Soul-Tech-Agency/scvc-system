@@ -114,6 +114,11 @@ describe("ScaleReviewPage", () => {
         });
       }),
     );
+    server.use(
+      http.get("/scale-reviews/summary", ({ response }) =>
+        response(200).json({ data: { removals: removed ? 1 : 2, changes: 0, reasons_pending: 1, can_decide: true } }),
+      ),
+    );
     const success = vi.spyOn(notify, "success");
     renderPage(<ScaleReviewPage />);
 

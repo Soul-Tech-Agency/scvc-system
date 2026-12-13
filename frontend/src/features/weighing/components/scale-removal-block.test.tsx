@@ -43,6 +43,7 @@ describe("TicketPage, the scale block", () => {
 
     const block = await scaleBlock();
     expect(block).toHaveTextContent(/Este ticket foi excluído na balança em .*, por Operador Teste\. Nada foi estornado\./);
+    expect(within(block).getByText("Por que está aqui:")).toBeInTheDocument();
     expect(within(block).getByText("Estorno automático desligado nesta balança.")).toBeInTheDocument();
     expect(within(block).getByRole("link", { name: "Ligar em Balanças" })).toBeInTheDocument();
     expect(within(block).getByRole("button", { name: "Estornar do estoque: ticket 48213" })).toBeInTheDocument();
@@ -54,6 +55,45 @@ describe("TicketPage, the scale block", () => {
     expect(screen.getByText("Decida a exclusão acima antes de mexer no estoque.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Corrigir" })).toBeDisabled();
     expect(screen.getByText("Use «Manter no sistema» antes de alterar o ticket.")).toBeInTheDocument();
+  });
+
+  it("shows a reason set by the pairing as the current, disabled choice", async () => {
+    serveTicket(
+      aTicket({
+        scale_removal: aScaleRemoval({
+          status: "excluded",
+          outcome: "not_in_stock",
+          reason: "redone",
+          reason_set_at: "2026-12-03T14:00:00Z",
+          reason_set_by: { kind: "system", user_id: null, name: null },
+        }),
+      }),
+    );
+    renderPage(<TicketPage id={aTicket().id} />);
+
+    const block = await scaleBlock();
+    await userEvent.click(within(block).getByRole("button", { name: "Alterar motivo: ticket 48213" }));
+    const dialog = await screen.findByRole("dialog", { name: "Motivo da exclusão" });
+    expect(within(dialog).getByRole("combobox", { name: "Motivo" })).toHaveTextContent("Refeito em outro ticket");
+    expect(within(dialog).getByText(/^Definido pelo sistema em /)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Motivo" }));
+    expect(await screen.findByRole("option", { name: "Refeito em outro ticket" })).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("says the history stays when removing a ticket excluded at the scale", async () => {
+    serveTicket(
+      aTicket({
+        stock_status: "reverted",
+        scale_removal: aScaleRemoval({ status: "excluded", outcome: "already_reversed" }),
+      }),
+    );
+    renderPage(<TicketPage id={aTicket().id} />);
+
+    await scaleBlock();
+    await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Remover" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Remover o ticket 48213?" });
+    expect(dialog).toHaveTextContent("O histórico e a auditoria ficam guardados.");
   });
 
   it("only reads for a member without ticket:update", async () => {

@@ -1,10 +1,18 @@
 "use client";
 
-import { CheckCircle2, FileDiff, Info, SearchX } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { CheckCircle2, FileDiff, Info, MoreHorizontal, SearchX } from "lucide-react";
+import Link from "next/link";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
+import type { MenuEntry } from "@/components/shared/actions-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { DataTablePagination } from "@/components/shared/data-table-pagination";
 import { DocumentTitle } from "@/components/shared/document-title";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -26,7 +34,8 @@ import { focusPageHeading } from "@/lib/focus-page-heading";
 import { searchParser, usePaginationParams } from "@/lib/list-params";
 import { cn } from "@/lib/utils";
 
-import { useScaleReviewSummary, type ScaleRemoval } from "../api/scale-removals";
+import { scaleReviewKeys } from "../api/keys";
+import { removalOf, useScaleReviewSummary, type ScaleReviewSummary } from "../api/scale-removals";
 import { useScales } from "../api/scales";
 import { useTickets, type Ticket, type TicketListParams } from "../api/tickets";
 import { ticketHref } from "../lib/labels";
@@ -89,6 +98,37 @@ function ContextLine({ ticket }: { ticket: Ticket }) {
   );
 }
 
+function ReviewMoreMenu({ code, entries }: { code: string; entries: readonly MenuEntry[] }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          aria-label={`Mais ações: ticket ${code}`}
+          className="max-md:h-11 max-md:w-full md:size-9 md:px-0"
+        >
+          <MoreHorizontal aria-hidden="true" />
+          <span className="md:sr-only">Mais ações</span>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-auto min-w-52">
+        {entries.map((entry) =>
+          entry.kind === "link" ? (
+            <DropdownMenuItem key={entry.label} asChild className="max-md:min-h-11">
+              <Link href={entry.href}>{entry.label}</Link>
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem key={entry.label} className="max-md:min-h-11" onSelect={entry.onSelect}>
+              {entry.label}
+            </DropdownMenuItem>
+          ),
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 function ReviewItem({
   ticket,
   tab,
@@ -104,7 +144,7 @@ function ReviewItem({
   onDecide: (ticket: Ticket, mode: DecisionMode) => void;
   onReason: (ticket: Ticket) => void;
 }) {
-  const removal = ticket.scale_removal as ScaleRemoval | null;
+  const removal = removalOf(ticket);
   const headingId = itemHeadingId(ticket.id);
   const code = ticket.scale_code;
   const grain = ticket.product?.product_category === "grain";
@@ -207,7 +247,7 @@ function ReviewItem({
             Manter no sistema
           </Button>
         ) : null}
-        <ActionsMenu label={`Mais ações: ticket ${code}`} entries={entries} />
+        <ReviewMoreMenu code={code} entries={entries} />
       </div>
     </section>
   );
@@ -234,6 +274,7 @@ function ReviewQueue() {
   const [filters, setFilters] = useQueryStates(reviewFilters);
   const pagination = usePaginationParams();
   const summary = useScaleReviewSummary();
+  const queryClient = useQueryClient();
   const scales = useScales(1, { enabled: canReadScales });
   const tabsRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState("");
@@ -299,8 +340,8 @@ function ReviewQueue() {
 
   const afterDecision = (ticket: Ticket, message: string) => {
     const index = items.findIndex((item) => item.id === ticket.id);
-    const left = Math.max(0, (counts?.removals ?? 1) - 1);
-    setStatus(`${message} ${exclusionsLeftText(left)}`.trim());
+    const fresh = queryClient.getQueryData<ScaleReviewSummary>(scaleReviewKeys.summary());
+    setStatus(fresh ? `${message} ${exclusionsLeftText(fresh.removals)}`.trim() : message);
     pendingFocus.current = Math.max(0, index);
     skipReturn.current = true;
     setFocusRequest((count) => count + 1);
@@ -342,7 +383,9 @@ function ReviewQueue() {
       <EmptyState
         icon={CheckCircle2}
         title="Nenhuma alteração da balança para revisar."
-        description="Quando a balança alterar um ticket que já está no estoque e o sistema não resolve sozinho, ele aparece aqui."
+        description={
+          "Quando a balança alterar um ticket que já está no estoque e o sistema não resolve sozinho, ele aparece aqui."
+        }
       />
     );
   } else if (show === "sem-motivo") {
@@ -399,80 +442,80 @@ function ReviewQueue() {
             {tabName("Alterações", counts?.changes)}
           </TabsTrigger>
         </TabsList>
-      <TabsContent value={tab} className="flex flex-col gap-4">
-        <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-end">
-          <SearchInput
-            value={filters.busca}
-            onSearch={(busca) => change({ busca: busca || null })}
-            label="Buscar tickets para revisar"
-            placeholder="Buscar por código, produtor ou produto"
-            className="md:w-80"
-          />
-          {showScaleFilter ? (
-            <FilterSelect
-              label="Balança"
-              allLabel="Todas"
-              allOptionLabel="Todas as balanças"
-              options={scaleList.map((scale) => ({ value: scale.id, label: scale.name }))}
-              value={filters.balanca}
-              onChange={(balanca) => change({ balanca })}
+        <TabsContent value={tab} className="flex flex-col gap-4">
+          <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-end">
+            <SearchInput
+              value={filters.busca}
+              onSearch={(busca) => change({ busca: busca || null })}
+              label="Buscar tickets para revisar"
+              placeholder="Buscar por código, produtor ou produto"
+              className="md:w-80"
             />
-          ) : null}
-        </div>
-        {tab === "exclusoes" ? (
-          <div role="group" aria-label="Mostrar" className="flex flex-wrap items-center gap-2">
-            <span className="text-sm" aria-hidden="true">
-              Mostrar:
-            </span>
-            {SHOW.map((value) => (
-              <Button
-                key={value}
-                type="button"
-                variant={show === value ? "secondary" : "outline"}
-                aria-pressed={show === value}
-                className="max-md:h-11"
-                onClick={() => change({ mostrar: value })}
-              >
-                {value === "revisar"
-                  ? tabName("Para revisar", counts?.removals)
-                  : tabName("Sem motivo", counts?.reasons_pending)}
-              </Button>
-            ))}
-          </div>
-        ) : null}
-        {tickets.isPending ? (
-          <ItemsSkeleton />
-        ) : tickets.error && !tickets.data ? (
-          <ErrorAlert message={errorMessage(tickets.error)} onRetry={() => void tickets.refetch()} />
-        ) : items.length === 0 ? (
-          empty
-        ) : (
-          <div
-            aria-busy={tickets.isFetching || undefined}
-            className={cn("flex flex-col gap-4", tickets.isFetching && "opacity-60")}
-          >
-            {items.map((ticket) => (
-              <ReviewItem
-                key={ticket.id}
-                ticket={ticket}
-                tab={tab}
-                showScale={scaleList.length >= 2 || !canReadScales}
-                canUpdate={canUpdate}
-                onDecide={decide}
-                onReason={openReason}
+            {showScaleFilter ? (
+              <FilterSelect
+                label="Balança"
+                allLabel="Todas"
+                allOptionLabel="Todas as balanças"
+                options={scaleList.map((scale) => ({ value: scale.id, label: scale.name }))}
+                value={filters.balanca}
+                onChange={(balanca) => change({ balanca })}
               />
-            ))}
-            <DataTablePagination
-              page={pagination.page}
-              perPage={PER_PAGE}
-              total={total}
-              pageSizes={[PER_PAGE]}
-              onPageChange={pagination.setPage}
-              onPerPageChange={() => undefined}
-            />
+            ) : null}
           </div>
-        )}
-      </TabsContent>
+          {tab === "exclusoes" ? (
+            <div role="group" aria-label="Mostrar" className="flex flex-wrap items-center gap-2">
+              <span className="text-sm" aria-hidden="true">
+                Mostrar:
+              </span>
+              {SHOW.map((value) => (
+                <Button
+                  key={value}
+                  type="button"
+                  variant={show === value ? "secondary" : "outline"}
+                  aria-pressed={show === value}
+                  className="max-md:h-11"
+                  onClick={() => change({ mostrar: value })}
+                >
+                  {value === "revisar"
+                    ? tabName("Para revisar", counts?.removals)
+                    : tabName("Sem motivo", counts?.reasons_pending)}
+                </Button>
+              ))}
+            </div>
+          ) : null}
+          {tickets.isPending ? (
+            <ItemsSkeleton />
+          ) : tickets.error && !tickets.data ? (
+            <ErrorAlert message={errorMessage(tickets.error)} onRetry={() => void tickets.refetch()} />
+          ) : items.length === 0 ? (
+            empty
+          ) : (
+            <div
+              aria-busy={tickets.isFetching || undefined}
+              className={cn("flex flex-col gap-4", tickets.isFetching && "opacity-60")}
+            >
+              {items.map((ticket) => (
+                <ReviewItem
+                  key={ticket.id}
+                  ticket={ticket}
+                  tab={tab}
+                  showScale={scaleList.length >= 2 || !canReadScales}
+                  canUpdate={canUpdate}
+                  onDecide={decide}
+                  onReason={openReason}
+                />
+              ))}
+              <DataTablePagination
+                page={pagination.page}
+                perPage={PER_PAGE}
+                total={total}
+                pageSizes={[PER_PAGE]}
+                onPageChange={pagination.setPage}
+                onPerPageChange={() => undefined}
+              />
+            </div>
+          )}
+        </TabsContent>
       </Tabs>
       {decision ? (
         <ScaleRemovalDecisionDialog

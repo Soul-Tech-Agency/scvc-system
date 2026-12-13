@@ -292,13 +292,15 @@ function TicketDetail({ id, renderExtra }: { id: string; renderExtra?: (ticket: 
   const [announcement, setAnnouncement] = useState("");
   const data = ticket.data;
 
-  if (data && data.stock_status !== seen) {
-    if (seen !== null) setAnnouncement(settledText(data.stock_status));
-    setSeen(data.stock_status);
-  }
   const scaleLabel = data ? (scaleBadgeLook(data.scale_removal)?.label ?? null) : undefined;
-  if (data && scaleLabel !== seenScale) {
-    if (seenScale !== undefined && scaleLabel) setAnnouncement(`Situação na balança: ${scaleLabel}.`);
+  if (data && (data.stock_status !== seen || scaleLabel !== seenScale)) {
+    const parts: string[] = [];
+    if (data.stock_status !== seen && seen !== null) parts.push(settledText(data.stock_status));
+    if (scaleLabel !== seenScale && seenScale !== undefined && scaleLabel) {
+      parts.push(`Situação na balança: ${scaleLabel}.`);
+    }
+    if (parts.length > 0) setAnnouncement(parts.join(" "));
+    setSeen(data.stock_status);
     setSeenScale(scaleLabel);
   }
 

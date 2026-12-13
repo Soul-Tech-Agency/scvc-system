@@ -41,6 +41,11 @@ describe("TicketsPage, what the scale did", () => {
     await userEvent.click(within(row).getByRole("button", { name: "Ações do ticket 48213" }));
     expect(await screen.findByRole("menuitem", { name: "Informar motivo da exclusão" })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Desfazer lançamento" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Corrigir" })).not.toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /Marcar como avulsa/ })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("menuitem", { name: /Marcar como avulsa/ })).toHaveTextContent(
+      "Use «Manter no sistema» antes de alterar o ticket.",
+    );
   });
 
   it("sends each Na balança choice as its API filter", async () => {

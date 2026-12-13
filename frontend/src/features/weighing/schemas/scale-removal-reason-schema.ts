@@ -21,8 +21,6 @@ const REASON_VALUES = [
   "other",
 ] as const;
 
-export type ChosenReason = (typeof REASON_VALUES)[number];
-
 export const scaleRemovalReasonSchema = z
   .object({ reason: z.string(), note: z.string() })
   .transform((values, context) => {

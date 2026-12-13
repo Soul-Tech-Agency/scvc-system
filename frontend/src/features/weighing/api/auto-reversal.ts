@@ -34,8 +34,12 @@ type AutoReversalPaths = {
 
 const client = createApiClient<AutoReversalPaths>(API_BASE_URL);
 
+function hasAutoReversal(scale: Scale): scale is ScaleWithAutoReversal {
+  return "auto_reversal" in scale;
+}
+
 export function autoReversalOf(scale: Scale): AutoReversal | null {
-  return (scale as ScaleWithAutoReversal).auto_reversal ?? null;
+  return hasAutoReversal(scale) ? (scale.auto_reversal ?? null) : null;
 }
 
 export async function setScaleAutoReversal(id: string, enabled: boolean): Promise<ScaleWithAutoReversal> {

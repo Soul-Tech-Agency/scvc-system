@@ -23,6 +23,8 @@ import { notify } from "@/lib/notify";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
 import {
+  linksOf,
+  removalOf,
   useKeepScaleRemoval,
   useRevertScaleRemoval,
   useSetScaleRemovalReason,
@@ -67,10 +69,6 @@ export const INBOUND_REVIEW_FINANCE =
   "O estoque estorna a entrada; o financeiro não cria nem cancela cobrança por ela.";
 export const ALREADY_REVERSED_STOCK =
   "O estoque já foi estornado: o ticket fica como «Lançamento desfeito» e alguém precisa relançá-lo no estoque.";
-
-function linksOf(ticket: Ticket) {
-  return ticket.scale_removal ? ((ticket.scale_removal as ScaleRemoval).links ?? []) : [];
-}
 
 function problemOf(error: unknown): Problem | null {
   if (!isApiError(error)) {
@@ -216,7 +214,7 @@ export function ScaleRemovalDecisionDialog({
   onCloseAutoFocus?: (event: Event) => void;
 }) {
   const router = useRouter();
-  const removal = ticket.scale_removal as ScaleRemoval | null;
+  const removal = removalOf(ticket);
   const revert = useRevertScaleRemoval();
   const keep = useKeepScaleRemoval();
   const form = useScaleRemovalReasonForm(removal);
@@ -384,7 +382,7 @@ export function ScaleRemovalReasonDialog({
   onRefresh: () => void;
   onCloseAutoFocus?: (event: Event) => void;
 }) {
-  const removal = ticket.scale_removal as ScaleRemoval | null;
+  const removal = removalOf(ticket);
   const save = useSetScaleRemovalReason();
   const form = useScaleRemovalReasonForm(removal);
   const returnFocus = useReturnFocus(onCloseAutoFocus);
