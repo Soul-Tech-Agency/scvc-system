@@ -31,7 +31,7 @@ impl DatePeriod {
     pub fn covers_whole_months(&self, today: NaiveDate) -> bool {
         match (self.from, self.to) {
             (Some(from), Some(to)) => {
-                from.day() == 1 && to.succ_opt().is_some_and(|next| next.day() == 1) && to <= today
+                from.day() == 1 && to.succ_opt().is_some_and(|next| next.day() == 1) && to < today
             }
             _ => false,
         }
@@ -106,9 +106,16 @@ mod tests {
     }
 
     #[test]
-    fn a_month_ending_today_covers_whole_months() {
+    fn a_month_ending_today_does_not_cover_whole_months() {
         assert!(
-            period(Some("2026-11-01"), Some("2026-11-30")).covers_whole_months(date("2026-11-30"))
+            !period(Some("2026-11-01"), Some("2026-11-30")).covers_whole_months(date("2026-11-30"))
+        );
+    }
+
+    #[test]
+    fn a_month_ended_yesterday_covers_whole_months() {
+        assert!(
+            period(Some("2026-11-01"), Some("2026-11-30")).covers_whole_months(date("2026-12-01"))
         );
     }
 

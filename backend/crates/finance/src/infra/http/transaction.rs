@@ -233,7 +233,7 @@ pub struct TransactionListBody {
     /// Only for the assistant (#111 AC-8c, F-5), which never gets `balance_after`: one per account
     /// not removed (only `account_id`'s when given), by name; `direction`, `category_id` and
     /// `planting_id` don't change them; absent unless `from` is a month's first day and `to` a
-    /// month's last day not after today (whole calendar months, L-1)
+    /// month's last day before today, São Paulo date (whole calendar months, L-1)
     #[serde(skip_serializing_if = "Option::is_none")]
     period_balances: Option<Vec<TransactionPeriodBalanceData>>,
 }
