@@ -30,7 +30,9 @@ import {
   useSetScaleRemovalReason,
   type ScaleRemoval,
   type ScaleRemovalReasonInput,
+  type TicketLink,
 } from "../api/scale-removals";
+import { oldRedoOf, useRejectScaleRedo } from "../api/scale-changes";
 import type { Ticket } from "../api/tickets";
 import { NETWORK_TEXT, REFRESH_LABEL, correctionHref } from "../lib/labels";
 import {
@@ -48,6 +50,7 @@ import {
   applyReasonError,
   reasonDefaults,
   useScaleRemovalReasonForm,
+  type ReasonPreset,
 } from "./scale-removal-reason-fields";
 import { kilos, movementWord } from "./stock-dialogs";
 
@@ -61,6 +64,7 @@ const REFRESH_CODES = new Set([
   "scale_removal_not_in_review",
   "scale_removal_not_open",
   "ticket_not_posted",
+  "scale_redo_not_open",
 ]);
 
 export const OUTBOUND_REVIEW_FINANCE =
@@ -117,10 +121,27 @@ export function revertLabel(ticket: Ticket): string {
   return isNotInStockForRevert(ticket) ? "Confirmar exclusão" : "Estornar do estoque";
 }
 
-function RevertBody({ ticket }: { ticket: Ticket }) {
+export function NfeWarning({ links }: { links: readonly TicketLink[] }) {
   const canOpenInvoice = useCan("invoice:read");
-  const links = linksOf(ticket);
   const nfe = hasNfe(links);
+  if (!nfe) return null;
+  return (
+    <Alert variant="warning">
+      <TriangleAlert aria-hidden="true" />
+      <AlertDescription className="flex flex-col items-start gap-2">
+        <p>
+          {`A NF-e ${nfe.detail?.number ?? nfe.reference ?? ""} continua emitida. Cancele ou emita a nota de devolução no módulo fiscal.`}
+        </p>
+        {canOpenInvoice && nfe.record_id ? (
+          <TextLink href={`/fiscal/notas/${nfe.record_id}`}>Abrir a NF-e</TextLink>
+        ) : null}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function RevertBody({ ticket }: { ticket: Ticket }) {
+  const links = linksOf(ticket);
   if (isNotInStockForRevert(ticket)) {
     return (
       <p>
@@ -139,19 +160,7 @@ function RevertBody({ ticket }: { ticket: Ticket }) {
       </p>
       <p>{ticket.direction === "outbound" ? OUTBOUND_REVIEW_FINANCE : INBOUND_REVIEW_FINANCE}</p>
       {staying ? <p>{staying}</p> : null}
-      {nfe ? (
-        <Alert variant="warning">
-          <TriangleAlert aria-hidden="true" />
-          <AlertDescription className="flex flex-col items-start gap-2">
-            <p>
-              {`A NF-e ${nfe.detail?.number ?? nfe.reference ?? ""} continua emitida. Cancele ou emita a nota de devolução no módulo fiscal.`}
-            </p>
-            {canOpenInvoice && nfe.record_id ? (
-              <TextLink href={`/fiscal/notas/${nfe.record_id}`}>Abrir a NF-e</TextLink>
-            ) : null}
-          </AlertDescription>
-        </Alert>
-      ) : null}
+      <NfeWarning links={links} />
     </>
   );
 }
@@ -217,7 +226,7 @@ export function ScaleRemovalDecisionDialog({
   const removal = removalOf(ticket);
   const revert = useRevertScaleRemoval();
   const keep = useKeepScaleRemoval();
-  const form = useScaleRemovalReasonForm(removal);
+  const form = useScaleRemovalReasonForm(removal, ticket);
   const returnFocus = useReturnFocus(onCloseAutoFocus);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [editing, setEditing] = useState(removal?.reason == null);
@@ -230,7 +239,7 @@ export function ScaleRemovalDecisionDialog({
     if (open) {
       setProblem(null);
       setEditing(removal?.reason == null);
-      form.reset(reasonDefaults(removal));
+      form.reset(reasonDefaults(removal, ticket));
     }
   }
 
@@ -327,7 +336,12 @@ export function ScaleRemovalDecisionDialog({
           {problem ? <ProblemAlert problem={problem} onRefresh={refresh} /> : null}
           <fieldset disabled={pending} className="flex flex-col gap-2">
             {editing ? (
-              <ScaleRemovalReasonFields form={form} label="Motivo da exclusão" current={removal?.reason ?? null} />
+              <ScaleRemovalReasonFields
+                form={form}
+                label="Motivo da exclusão"
+                current={removal?.reason ?? null}
+                ticket={ticket}
+              />
             ) : (
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <span>{`Motivo da exclusão: ${removal?.reason ? deletionReasonLabel(removal.reason) : ""}`}</span>
@@ -373,9 +387,11 @@ export function ScaleRemovalReasonDialog({
   onNext,
   onRefresh,
   onCloseAutoFocus,
+  preset,
 }: {
   ticket: Ticket;
   open: boolean;
+  preset?: ReasonPreset;
   onOpenChange: (open: boolean) => void;
   onSaved?: (ticket: Ticket) => void;
   onNext?: (ticket: Ticket) => void;
@@ -384,18 +400,37 @@ export function ScaleRemovalReasonDialog({
 }) {
   const removal = removalOf(ticket);
   const save = useSetScaleRemovalReason();
-  const form = useScaleRemovalReasonForm(removal);
+  const reject = useRejectScaleRedo();
+  const form = useScaleRemovalReasonForm(removal, ticket);
   const returnFocus = useReturnFocus(onCloseAutoFocus);
   const [problem, setProblem] = useState<Problem | null>(null);
-  const [seen, setSeen] = useState<string | null>(open ? ticket.id : null);
-  const pending = save.isPending;
+  const [seen, setSeen] = useState<string | null>(null);
+  const pending = save.isPending || reject.isPending;
   const key = open ? ticket.id : null;
+  const pair = oldRedoOf(ticket);
+  const linked = pair?.status === "confirmed" ? pair : null;
+
+  const unlink = async (redoId: string) => {
+    setProblem(null);
+    try {
+      await reject.mutateAsync(redoId);
+      notify.success("Ligação desfeita.");
+      form.setValue("redo_ticket_id", "");
+    } catch (error) {
+      if (isApiError(error) && error.status === 403) {
+        notify.error(error.message);
+        onOpenChange(false);
+        return;
+      }
+      setProblem(problemOf(error));
+    }
+  };
 
   if (key !== seen) {
     setSeen(key);
     if (key) {
       setProblem(null);
-      form.reset(reasonDefaults(removal));
+      form.reset(reasonDefaults(removal, ticket, preset));
     }
   }
 
@@ -466,7 +501,22 @@ export function ScaleRemovalReasonDialog({
               label="Motivo"
               current={removal?.reason ?? null}
               author={removal ? authorText(removal) : null}
+              ticket={ticket}
             />
+            {linked ? (
+              <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                <span>{`Ligado ao ticket ${linked.other_scale_code}.`}</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="max-md:h-11"
+                  onClick={() => void unlink(linked.id)}
+                >
+                  Desfazer ligação
+                </Button>
+              </div>
+            ) : null}
           </fieldset>
           <DialogFooter className="max-sm:flex-col-reverse">
             <Button type="button" variant="outline" disabled={pending} onClick={() => onOpenChange(false)} className="max-sm:h-11">

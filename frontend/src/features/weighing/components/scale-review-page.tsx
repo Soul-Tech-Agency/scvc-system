@@ -35,13 +35,18 @@ import { searchParser, usePaginationParams } from "@/lib/list-params";
 import { cn } from "@/lib/utils";
 
 import { scaleReviewKeys } from "../api/keys";
+import { changeOf } from "../api/scale-changes";
 import { removalOf, useScaleReviewSummary, type ScaleReviewSummary } from "../api/scale-removals";
 import { useScales } from "../api/scales";
 import { useTickets, type Ticket, type TicketListParams } from "../api/tickets";
 import { ticketHref } from "../lib/labels";
+import { changeLines, changedLine } from "../lib/scale-change";
 import { exclusionsLeftText, originText, removedLine } from "../lib/scale-removal";
 import { participantOf } from "../lib/ticket-view";
 import { isForbidden } from "../lib/page-errors";
+import { ChangeLines } from "./change-history";
+import { RedoSection } from "./redo-section";
+import { ScaleChangeDialog, type ChangeMode } from "./scale-change-parts";
 import { DirectionBadge } from "./ticket-badges";
 import {
   ScaleRemovalDecisionDialog,
@@ -136,6 +141,8 @@ function ReviewItem({
   canUpdate,
   onDecide,
   onReason,
+  onChange,
+  onRefresh,
 }: {
   ticket: Ticket;
   tab: Tab;
@@ -143,8 +150,11 @@ function ReviewItem({
   canUpdate: boolean;
   onDecide: (ticket: Ticket, mode: DecisionMode) => void;
   onReason: (ticket: Ticket) => void;
+  onChange: (ticket: Ticket, mode: ChangeMode) => void;
+  onRefresh: () => void;
 }) {
   const removal = removalOf(ticket);
+  const change = changeOf(ticket);
   const headingId = itemHeadingId(ticket.id);
   const code = ticket.scale_code;
   const grain = ticket.product?.product_category === "grain";
@@ -162,6 +172,9 @@ function ReviewItem({
         onSelect: () => onReason(ticket),
       });
     }
+  }
+  if (tab === "alteracoes" && change && canUpdate) {
+    entries.push({ kind: "action", label: "Corrigir ticket", onSelect: () => onChange(ticket, "decline-correct") });
   }
   entries.push({ kind: "link", label: "Ver ticket", href: ticketHref(ticket.id) });
 
@@ -205,7 +218,8 @@ function ReviewItem({
               ) : null}
             </span>
           </p>
-          {removal ? (
+          {tab === "alteracoes" && change ? <p className="text-sm">{changedLine(change)}</p> : null}
+          {tab === "exclusoes" && removal ? (
             <p className="text-sm" title={originText(removal)}>
               {removedLine(removal)}
               <span className="sr-only">{` · ${originText(removal)}`}</span>
@@ -221,6 +235,19 @@ function ReviewItem({
               </>
             ) : null}
             <RemovalReasonLine removal={removal} ticketCode={code} onOpen={() => onReason(ticket)} />
+            <RedoSection ticket={ticket} onRefresh={onRefresh} roles="old" />
+          </div>
+        ) : null}
+        {tab === "alteracoes" && change ? (
+          <div className="flex flex-col gap-2">
+            <h3 className="text-sm font-semibold">O que mudou</h3>
+            <ChangeLines lines={changeLines(change.changes)} label={`O que mudou no ticket ${code}`} />
+            {change.reasons.length > 0 ? (
+              <>
+                <h3 className="text-sm font-semibold">Por que está aqui</h3>
+                <ReviewReasons removal={change} stockRejection={ticket.stock_rejection} scaleId={ticket.scale_id} />
+              </>
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -246,6 +273,28 @@ function ReviewItem({
           >
             Manter no sistema
           </Button>
+        ) : null}
+        {tab === "alteracoes" && canUpdate && change?.status === "in_review" ? (
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              className="max-md:h-11 max-md:w-full"
+              aria-label={`Aplicar alteração: ticket ${code}`}
+              onClick={() => onChange(ticket, "apply")}
+            >
+              Aplicar alteração
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="max-md:h-11 max-md:w-full"
+              aria-label={`Manter versão do sistema: ticket ${code}`}
+              onClick={() => onChange(ticket, "decline")}
+            >
+              Manter versão do sistema
+            </Button>
+          </>
         ) : null}
         <ReviewMoreMenu code={code} entries={entries} />
       </div>
@@ -285,6 +334,8 @@ function ReviewQueue() {
   const [decisionOpen, setDecisionOpen] = useState(false);
   const [reasonTicket, setReasonTicket] = useState<Ticket | null>(null);
   const [reasonOpen, setReasonOpen] = useState(false);
+  const [changeDecision, setChangeDecision] = useState<{ ticket: Ticket; mode: ChangeMode } | null>(null);
+  const [changeOpen, setChangeOpen] = useState(false);
 
   const tab = filters.aba;
   const show = filters.mostrar;
@@ -333,6 +384,10 @@ function ReviewQueue() {
     setDecision({ ticket, mode });
     setDecisionOpen(true);
   };
+  const decideChange = (ticket: Ticket, mode: ChangeMode) => {
+    setChangeDecision({ ticket, mode });
+    setChangeOpen(true);
+  };
   const openReason = (ticket: Ticket) => {
     setReasonTicket(ticket);
     setReasonOpen(true);
@@ -341,7 +396,7 @@ function ReviewQueue() {
   const afterDecision = (ticket: Ticket, message: string) => {
     const index = items.findIndex((item) => item.id === ticket.id);
     const fresh = queryClient.getQueryData<ScaleReviewSummary>(scaleReviewKeys.summary());
-    setStatus(fresh ? `${message} ${exclusionsLeftText(fresh.removals)}`.trim() : message);
+    setStatus(fresh && tab === "exclusoes" ? `${message} ${exclusionsLeftText(fresh.removals)}`.trim() : message);
     pendingFocus.current = Math.max(0, index);
     skipReturn.current = true;
     setFocusRequest((count) => count + 1);
@@ -503,6 +558,8 @@ function ReviewQueue() {
                   canUpdate={canUpdate}
                   onDecide={decide}
                   onReason={openReason}
+                  onChange={decideChange}
+                  onRefresh={() => void tickets.refetch()}
                 />
               ))}
               <DataTablePagination
@@ -523,6 +580,24 @@ function ReviewQueue() {
           mode={decision.mode}
           open={decisionOpen}
           onOpenChange={setDecisionOpen}
+          onDone={afterDecision}
+          onRefresh={() => {
+            void tickets.refetch();
+            void summary.refetch();
+          }}
+          onCloseAutoFocus={(event) => {
+            if (!skipReturn.current) return;
+            skipReturn.current = false;
+            event.preventDefault();
+          }}
+        />
+      ) : null}
+      {changeDecision ? (
+        <ScaleChangeDialog
+          ticket={changeDecision.ticket}
+          mode={changeDecision.mode}
+          open={changeOpen}
+          onOpenChange={setChangeOpen}
           onDone={afterDecision}
           onRefresh={() => {
             void tickets.refetch();

@@ -16,6 +16,7 @@ import { StatusBadge, type StatusBadgeVariant } from "@/components/shared/status
 
 import type { Direction, StockStatus, Ticket } from "../api/tickets";
 import { DIRECTION_LABELS, NOT_LINKED, STOCK_STATUS_LABELS } from "../lib/labels";
+import { RedoMarks, ScaleChangeBadge } from "./scale-change-parts";
 import { ScaleRemovalMarks } from "./scale-removal-parts";
 
 export const STATUS_LOOK: Readonly<Record<StockStatus, { variant: StatusBadgeVariant; icon: LucideIcon }>> = {
@@ -55,13 +56,15 @@ export function TicketMarks({ ticket }: { ticket: Pick<Ticket, "corrected" | "th
 export function SituationWithMarks({
   ticket,
 }: {
-  ticket: Pick<Ticket, "stock_status" | "corrected" | "third_party"> & Partial<Pick<Ticket, "scale_removal">>;
+  ticket: Pick<Ticket, "stock_status" | "corrected" | "third_party" | "corrections"> & Partial<Pick<Ticket, "scale_removal">>;
 }) {
   return (
     <span className="flex flex-wrap items-center gap-1.5">
       <SituationBadge status={ticket.stock_status} />
       <TicketMarks ticket={ticket} />
       <ScaleRemovalMarks removal={ticket.scale_removal ?? null} short />
+      <ScaleChangeBadge ticket={ticket} />
+      <RedoMarks ticket={ticket} />
     </span>
   );
 }

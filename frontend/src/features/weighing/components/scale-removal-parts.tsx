@@ -100,7 +100,7 @@ export function ReviewReasons({
   stockRejection,
   scaleId,
 }: {
-  removal: ScaleRemoval;
+  removal: { reasons: readonly string[]; links?: readonly TicketLink[] };
   stockRejection: string | null;
   scaleId: string;
 }) {

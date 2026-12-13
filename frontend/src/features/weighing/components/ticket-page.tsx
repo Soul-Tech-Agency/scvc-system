@@ -31,11 +31,14 @@ import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { LinkAliasDialog, type LinkCode } from "./link-alias-dialog";
 import { DirectionBadge, SituationBadge, TicketMarks } from "./ticket-badges";
 import { TicketDialogs, thirdPartyLabel, type TicketDialog } from "./ticket-dialogs";
+import { HISTORY_ID, HistorySection } from "./change-history";
+import { RedoSection } from "./redo-section";
+import { ScaleChangeBadge } from "./scale-change-parts";
 import {
-  CorrectionsSection,
   DiscountsSection,
   ParticipantsSection,
   TicketFacts,
+  TransportSection,
   WeightsSection,
 } from "./ticket-sections";
 import { TicketStatusBlock } from "./ticket-status-block";
@@ -119,7 +122,7 @@ function CorrectedLine({ ticket }: { ticket: Ticket }) {
       {last.user_id === null
         ? `Corrigido pela balança em ${formatDateTime(last.corrected_at)}. `
         : `Corrigido em ${formatDateTime(last.corrected_at)} por ${last.user_name ?? EX_MEMBER}. `}
-      <TextLink href="#correcoes">Ver correções</TextLink>
+      <TextLink href={`#${HISTORY_ID}`}>Ver correções</TextLink>
     </>
   );
 }
@@ -192,6 +195,7 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
             <SituationBadge status={ticket.stock_status} />
             <TicketMarks ticket={ticket} />
             <ScaleRemovalMarks removal={ticket.scale_removal} />
+            <ScaleChangeBadge ticket={ticket} />
           </>
         }
         description={ticket.corrected ? <CorrectedLine ticket={ticket} /> : undefined}
@@ -216,6 +220,7 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
         }
       />
       <ScaleRemovalBlock ticket={ticket} onDecide={decide} onReason={openReason} />
+      <RedoSection ticket={ticket} onRefresh={onRefresh} />
       <TicketStatusBlock
         ticket={ticket}
         held={held}
@@ -233,10 +238,11 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
         }}
       />
       <TicketFacts ticket={ticket} />
+      <TransportSection ticket={ticket} onLink={link} />
       <WeightsSection ticket={ticket} />
       <DiscountsSection ticket={ticket} />
       <ParticipantsSection ticket={ticket} onLink={link} />
-      <CorrectionsSection ticket={ticket} />
+      <HistorySection ticket={ticket} />
       <TicketDialogs
         ticket={ticket}
         dialog={dialog}

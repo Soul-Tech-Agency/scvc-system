@@ -10,9 +10,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { isApiError } from "@/lib/api/api-error";
 
+import { oldRedoOf, redosOf } from "../api/scale-changes";
 import type { ScaleRemoval } from "../api/scale-removals";
+import type { Ticket } from "../api/tickets";
 import { DELETION_REASONS, deletionReasonLabel } from "../lib/scale-removal";
 import { reasonLength } from "../schemas/reason-schema";
+import { TicketCombobox } from "./ticket-combobox";
 import {
   NOTE_MAX_LENGTH,
   SCALE_REMOVAL_REASON_MESSAGES,
@@ -27,26 +30,40 @@ export type ScaleRemovalReasonForm = UseFormReturn<
   ScaleRemovalReasonFormValues
 >;
 
-export function reasonDefaults(removal: ScaleRemoval | null): ScaleRemovalReasonFormInput {
-  const reason = removal?.reason;
+export type ReasonPreset = { reason?: ScaleRemoval["reason"]; redoTicketId?: string | null };
+
+export function reasonDefaults(
+  removal: ScaleRemoval | null,
+  ticket?: Ticket | null,
+  preset?: ReasonPreset,
+): ScaleRemovalReasonFormInput {
+  const reason = preset?.reason ?? removal?.reason;
+  const pair = ticket ? oldRedoOf(ticket) : null;
   return {
     reason: reason ?? "",
-    note: removal?.reason === "other" ? (removal.reason_note ?? "") : "",
+    note: reason === "other" ? (removal?.reason_note ?? "") : "",
+    redo_ticket_id: preset?.redoTicketId ?? pair?.other_ticket_id ?? "",
   };
 }
 
-export function useScaleRemovalReasonForm(removal: ScaleRemoval | null): ScaleRemovalReasonForm {
+export function useScaleRemovalReasonForm(removal: ScaleRemoval | null, ticket?: Ticket | null): ScaleRemovalReasonForm {
   return useForm<ScaleRemovalReasonFormInput, unknown, ScaleRemovalReasonFormValues>({
     resolver: zodResolver(scaleRemovalReasonSchema),
     mode: "onSubmit",
-    defaultValues: reasonDefaults(removal),
+    defaultValues: reasonDefaults(removal, ticket),
   });
 }
+
+const REDO_ERRORS = new Set(["scale_redo_in_use", "scale_redo_ticket_excluded"]);
 
 export function applyReasonError(form: ScaleRemovalReasonForm, error: unknown): boolean {
   if (!isApiError(error)) return false;
   if (error.code === "scale_removal_reason_required") {
     form.setError("reason", { type: error.code, message: SCALE_REMOVAL_REASON_MESSAGES.required }, { shouldFocus: true });
+    return true;
+  }
+  if (REDO_ERRORS.has(error.code) || (error.code === "invalid" && error.field === "redo_ticket_id")) {
+    form.setError("redo_ticket_id", { type: error.code, message: error.message }, { shouldFocus: true });
     return true;
   }
   if (error.code === "invalid" && (error.field === "reason" || error.field === "note")) {
@@ -61,11 +78,13 @@ export function ScaleRemovalReasonFields({
   label,
   current,
   author,
+  ticket,
 }: {
   form: ScaleRemovalReasonForm;
   label: string;
   current: ScaleRemoval["reason"] | null;
   author?: string | null;
+  ticket?: Ticket;
 }) {
   const id = useId();
   const reasonId = `${id}-reason`;
@@ -74,7 +93,14 @@ export function ScaleRemovalReasonFields({
   const note = useWatch({ control: form.control, name: "note" }) ?? "";
   const reasonError = form.formState.errors.reason?.message;
   const noteError = form.formState.errors.note?.message;
+  const redoError = form.formState.errors.redo_ticket_id?.message;
+  const redoId = `${id}-redo`;
   const other = reason === "other";
+  const redone = reason === "wrong_weight_redone" && ticket !== undefined;
+  const chosen = useWatch({ control: form.control, name: "redo_ticket_id" });
+  const suggested =
+    ticket !== undefined &&
+    redosOf(ticket).some((redo) => redo.role === "old" && redo.status === "suggested" && redo.other_ticket_id === chosen);
   const noteLength = reasonLength(note);
 
   return (
@@ -123,8 +149,39 @@ export function ScaleRemovalReasonFields({
         ) : null}
       </Field>
       <p aria-live="polite" className="sr-only">
-        {other ? "Campo Explique o motivo, obrigatório" : ""}
+        {other ? "Campo Explique o motivo, obrigatório" : redone ? "Campo Novo ticket, opcional" : ""}
       </p>
+      {redone && ticket ? (
+        <Field data-invalid={redoError ? true : undefined}>
+          <FieldLabel htmlFor={redoId}>Novo ticket (opcional)</FieldLabel>
+          <Controller
+            control={form.control}
+            name="redo_ticket_id"
+            render={({ field }) => (
+              <TicketCombobox
+                id={redoId}
+                ref={field.ref}
+                ticket={ticket}
+                value={field.value ? field.value : null}
+                onChange={(next) => {
+                  field.onChange(next ?? "");
+                  form.clearErrors("redo_ticket_id");
+                }}
+                onBlur={field.onBlur}
+                aria-invalid={redoError ? true : undefined}
+                aria-describedby={redoError ? `${redoId}-error` : `${redoId}-help`}
+              />
+            )}
+          />
+          {redoError ? (
+            <FieldErrorMessage id={`${redoId}-error`} message={redoError} />
+          ) : (
+            <FieldDescription id={`${redoId}-help`}>
+              {suggested ? "Sugerido pelo sistema. Os dois tickets ficam ligados." : "Os dois tickets ficam ligados."}
+            </FieldDescription>
+          )}
+        </Field>
+      ) : null}
       {other ? (
         <Field data-invalid={noteError ? true : undefined}>
           <FieldLabel htmlFor={noteId}>Explique o motivo</FieldLabel>

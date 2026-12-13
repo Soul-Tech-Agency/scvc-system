@@ -1,9 +1,10 @@
-import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
-import { scaleReviewKeys, ticketKeys } from "./keys";
+import { scaleReviewKeys } from "./keys";
+import { scaleB3Client, settleTicket, type ScaleRemovalBody } from "./scale-changes";
 import type { Ticket } from "./tickets";
 
 export type ScaleRemovalData = components["schemas"]["ScaleRemovalData"];
@@ -47,7 +48,7 @@ export type ScaleRemoval = Omit<ScaleRemovalData, "reasons"> & {
   links?: TicketLink[];
 };
 
-export type ScaleRemovalReasonInput = { reason: DeletionReason; note?: string };
+export type ScaleRemovalReasonInput = { reason: DeletionReason; note?: string; redo_ticket_id?: string };
 
 export const HELD_STATUSES: readonly ScaleRemovalStatus[] = ["open", "reverting", "in_review", "excluded"];
 
@@ -64,9 +65,13 @@ export function isHeldAtScale(ticket: Pick<Ticket, "scale_removal">): boolean {
   return removal !== null && HELD_STATUSES.includes(removal.status);
 }
 
-function bodyOf(input: ScaleRemovalReasonInput | undefined) {
+export function bodyOf(input: ScaleRemovalReasonInput | undefined): ScaleRemovalBody {
   if (!input) return {};
-  return input.reason === "other" ? { reason: input.reason, note: input.note ?? null } : { reason: input.reason };
+  if (input.reason === "other") return { reason: input.reason, note: input.note ?? null };
+  if (input.reason === "wrong_weight_redone" && input.redo_ticket_id) {
+    return { reason: input.reason, redo_ticket_id: input.redo_ticket_id };
+  }
+  return { reason: input.reason };
 }
 
 export async function fetchScaleReviewSummary(signal?: AbortSignal): Promise<ScaleReviewSummary> {
@@ -75,19 +80,19 @@ export async function fetchScaleReviewSummary(signal?: AbortSignal): Promise<Sca
 
 export async function setScaleRemovalReason(id: string, input: ScaleRemovalReasonInput): Promise<Ticket> {
   return dataOf(
-    await api.PUT("/tickets/{id}/scale-removal/reason", { params: { path: { id } }, body: bodyOf(input) }),
+    await scaleB3Client.PUT("/tickets/{id}/scale-removal/reason", { params: { path: { id } }, body: bodyOf(input) }),
   ).data;
 }
 
 export async function keepScaleRemoval(id: string, input?: ScaleRemovalReasonInput): Promise<Ticket> {
   return dataOf(
-    await api.POST("/tickets/{id}/scale-removal/keep", { params: { path: { id } }, body: bodyOf(input) }),
+    await scaleB3Client.POST("/tickets/{id}/scale-removal/keep", { params: { path: { id } }, body: bodyOf(input) }),
   ).data;
 }
 
 export async function revertScaleRemoval(id: string, input?: ScaleRemovalReasonInput): Promise<Ticket> {
   return dataOf(
-    await api.POST("/tickets/{id}/scale-removal/revert", { params: { path: { id } }, body: bodyOf(input) }),
+    await scaleB3Client.POST("/tickets/{id}/scale-removal/revert", { params: { path: { id } }, body: bodyOf(input) }),
   ).data;
 }
 
@@ -104,22 +109,13 @@ export function useScaleReviewSummary() {
   return useQuery({ ...scaleReviewSummaryQueryOptions(), refetchInterval: SUMMARY_REFRESH_MS });
 }
 
-function settle(queryClient: QueryClient, ticket: Ticket) {
-  queryClient.setQueryData(ticketKeys.detail(ticket.id), ticket);
-  return Promise.all([
-    queryClient.invalidateQueries({ queryKey: ticketKeys.lists() }),
-    queryClient.invalidateQueries({ queryKey: ticketKeys.counts() }),
-    queryClient.invalidateQueries({ queryKey: scaleReviewKeys.all }),
-  ]);
-}
-
 type DecisionVariables = { id: string; input?: ScaleRemovalReasonInput };
 
 export function useSetScaleRemovalReason() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: ScaleRemovalReasonInput }) => setScaleRemovalReason(id, input),
-    onSuccess: (ticket) => settle(queryClient, ticket),
+    onSuccess: (ticket) => settleTicket(queryClient, ticket),
   });
 }
 
@@ -127,7 +123,7 @@ export function useKeepScaleRemoval() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, input }: DecisionVariables) => keepScaleRemoval(id, input),
-    onSuccess: (ticket) => settle(queryClient, ticket),
+    onSuccess: (ticket) => settleTicket(queryClient, ticket),
   });
 }
 
@@ -135,6 +131,6 @@ export function useRevertScaleRemoval() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, input }: DecisionVariables) => revertScaleRemoval(id, input),
-    onSuccess: (ticket) => settle(queryClient, ticket),
+    onSuccess: (ticket) => settleTicket(queryClient, ticket),
   });
 }

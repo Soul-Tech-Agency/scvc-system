@@ -1,6 +1,6 @@
 "use client";
 
-import { Scale, Warehouse } from "lucide-react";
+import { Warehouse } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { DateTime, EmptyValue, SACA_TITLE } from "@/components/shared/formatted-values";
@@ -16,7 +16,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useCan } from "@/lib/account/active-company-context";
-import { TOO_LARGE_VALUE_TEXT } from "@/lib/formatters";
+import { TOO_LARGE_VALUE_TEXT, formatDateTime } from "@/lib/formatters";
 import { GRAMS_PER_KG, formatQuantity, kgDecimalToGrams } from "@/lib/units";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
@@ -24,15 +24,13 @@ import { cn } from "@/lib/utils";
 import type { Ticket, TicketParticipant } from "../api/tickets";
 import {
   DIRECTION_LABELS,
-  EX_MEMBER,
   OWN_STOCK_LABEL,
   PARTNER_TYPE_LABELS,
   REMOVED_PARTNER,
   REMOVED_PRODUCT,
   TICKET_ROLE_ORDER,
-  auditHref,
 } from "../lib/labels";
-import { ticketFieldWord } from "../lib/ticket-fields";
+import { NOT_SENT_BY_SCALE, lastTransportFill } from "../lib/scale-change";
 import { SENT_BEFORE_RULE, decimalWithComma, discountsTotal, isGrainTicket, participantOf, sentBeforeRule } from "../lib/ticket-view";
 import { CodeName } from "./code-text";
 import type { LinkCode } from "./link-alias-dialog";
@@ -43,6 +41,7 @@ import { TextLink } from "@/components/shared/text-link";
 const DESKTOP = "(min-width: 768px)";
 const HEAD = "bg-muted px-3";
 const CELL = "px-3 py-2 whitespace-normal";
+const TRANSPORT_ROLES: readonly string[] = ["driver", "carrier"];
 export const ROUNDED_SACAS = "Sacas arredondadas na tela.";
 
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
@@ -66,8 +65,6 @@ export function TicketFacts({ ticket }: { ticket: Ticket }) {
         <LabeledValue label="Sentido" value={DIRECTION_LABELS[ticket.direction]} />
         <LabeledValue label="1ª pesagem" value={<DateTime value={ticket.first_weighing_at} />} />
         <LabeledValue label="2ª pesagem" value={<DateTime value={ticket.second_weighing_at} />} />
-        <LabeledValue label="Placa do cavalo" value={ticket.tractor_plate} />
-        <LabeledValue label="Placas da carreta" value={ticket.trailer_plates.join(", ")} />
         <LabeledValue label="Pesagem avulsa" value={ticket.third_party ? "Sim" : "Não"} />
       </LabeledValueList>
     </Section>
@@ -334,6 +331,7 @@ function useParticipantRows(ticket: Ticket): ParticipantRow[] {
     },
   ];
   for (const role of TICKET_ROLE_ORDER) {
+    if (TRANSPORT_ROLES.includes(role)) continue;
     const participant = participantOf(ticket, role);
     if (!participant) {
       if (role === "producer") {
@@ -442,100 +440,98 @@ export function ParticipantsSection({ ticket, onLink }: { ticket: Ticket; onLink
   );
 }
 
-function FieldsText({ fields }: { fields: readonly string[] }) {
-  return (
-    <>
-      {fields.map((field, index) => {
-        const word = ticketFieldWord(field);
-        return (
-          <span key={field}>
-            {index > 0 ? ", " : null}
-            <span className={word.known ? undefined : "text-muted-foreground"}>{word.text}</span>
-          </span>
-        );
-      })}
-    </>
-  );
-}
-
-function CorrectionAuthor({
-  correction,
+function TransportPerson({
+  participant,
+  label,
+  onLink,
 }: {
-  correction: Ticket["corrections"][number];
+  participant: TicketParticipant;
+  label: string;
+  onLink: () => void;
 }) {
-  if (correction.user_id !== null)
-    return <>{correction.user_name ?? EX_MEMBER}</>;
+  const canOpen = useCan("partner:read");
+  const canLink = useCan("participant_alias:update");
+  const name = participant.name;
+  const linked = participant.partner_id !== null || participant.own_stock;
+  const shown =
+    name === null ? (
+      <CodeName name={null} code={participant.external_id} />
+    ) : participant.partner_id !== null && canOpen ? (
+      <TextLink href={`/parceiros/${participant.partner_id}`}>{name}</TextLink>
+    ) : (
+      <span>{name}</span>
+    );
+  const action = linked ? "Trocar vínculo" : "Vincular";
   return (
-    <span className="inline-flex items-center gap-1">
-      <Scale aria-hidden className="size-4" />
-      Balança
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      {shown}
+      {name !== null && participant.external_id ? (
+        <span className="text-sm text-muted-foreground">{`código na balança ${participant.external_id}`}</span>
+      ) : null}
+      {linked ? null : <NotLinkedBadge blocking={false} />}
+      {canLink ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="max-md:h-11"
+          aria-label={`${action}: ${label}`}
+          onClick={onLink}
+        >
+          {`${action}: ${label}`}
+        </Button>
+      ) : null}
     </span>
   );
 }
 
-export function CorrectionsSection({ ticket }: { ticket: Ticket }) {
-  const isDesktop = useMediaQuery(DESKTOP, true);
-  const canSeeHistory = useCan("change_record:read");
-  if (ticket.corrections.length === 0) return null;
+function NotSent() {
+  return <>{NOT_SENT_BY_SCALE}</>;
+}
+
+export function TransportSection({ ticket, onLink }: { ticket: Ticket; onLink: (code: LinkCode) => void }) {
+  const driver = participantOf(ticket, "driver");
+  const carrier = participantOf(ticket, "carrier");
+  const filled = lastTransportFill(ticket);
   return (
-    <Section id="correcoes" title="Correções">
-      {isDesktop ? (
-        <div className="rounded-lg border">
-          <Table>
-            <caption className="sr-only">Correções do ticket</caption>
-            <TableHeader>
-              <TableRow className="hover:bg-transparent">
-                <TableHead scope="col" className={HEAD}>
-                  Quando
-                </TableHead>
-                <TableHead scope="col" className={HEAD}>
-                  Quem
-                </TableHead>
-                <TableHead scope="col" className={HEAD}>
-                  O que mudou
-                </TableHead>
-                <TableHead scope="col" className={HEAD}>
-                  Motivo
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {ticket.corrections.map((correction, index) => (
-                <TableRow key={`${correction.corrected_at}-${index}`}>
-                  <TableCell className={cn(CELL, "whitespace-nowrap")}>
-                    <DateTime value={correction.corrected_at} />
-                  </TableCell>
-                  <TableCell className={CELL}>
-                    <CorrectionAuthor correction={correction} />
-                  </TableCell>
-                  <TableCell className={CELL}>
-                    <FieldsText fields={correction.fields} />
-                  </TableCell>
-                  <TableCell className={CELL}>{correction.reason}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      ) : (
-        <ul aria-label="Correções do ticket" className="flex flex-col gap-2">
-          {ticket.corrections.map((correction, index) => (
-            <li key={`${correction.corrected_at}-${index}`} className="rounded-lg border p-3">
-              <LabeledValueList>
-                <LabeledValue label="Quando" value={<DateTime value={correction.corrected_at} />} />
-                <LabeledValue label="Quem" value={<CorrectionAuthor correction={correction} />} />
-                <LabeledValue label="O que mudou" value={<FieldsText fields={correction.fields} />} />
-                <LabeledValue label="Motivo" value={correction.reason} />
-              </LabeledValueList>
-            </li>
-          ))}
-        </ul>
-      )}
-      <p className="text-sm text-muted-foreground">Os valores de antes e depois ficam no registro de alterações.</p>
-      {canSeeHistory ? (
-        <TextLink href={auditHref("ticket", ticket.id)} className="self-start max-md:py-3">
-          Ver o histórico deste ticket
-        </TextLink>
+    <Section id="transporte" title="Transporte">
+      <div className="max-w-3xl">
+        <LabeledValueList>
+          <LabeledValue
+            label="Motorista"
+            value={
+              driver ? (
+                <TransportPerson
+                  participant={driver}
+                  label="Motorista"
+                  onLink={() => onLink(participantCode(ticket, driver))}
+                />
+              ) : (
+                <NotSent />
+              )
+            }
+          />
+          <LabeledValue label="Placa do cavalo" value={ticket.tractor_plate ?? <NotSent />} />
+          <LabeledValue
+            label="Placas da carreta"
+            value={ticket.trailer_plates.length > 0 ? ticket.trailer_plates.join(", ") : <NotSent />}
+          />
+          {carrier ? (
+            <LabeledValue
+              label="Transportadora"
+              value={
+                <TransportPerson
+                  participant={carrier}
+                  label="Transportadora"
+                  onLink={() => onLink(participantCode(ticket, carrier))}
+                />
+              }
+            />
+          ) : null}
+        </LabeledValueList>
+      </div>
+      {filled ? (
+        <p className="text-sm text-muted-foreground">{`Completado pela balança em ${formatDateTime(filled)}.`}</p>
       ) : null}
     </Section>
   );
