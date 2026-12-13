@@ -46,7 +46,9 @@ use crate::application::repositories::traits::discount_alias_repository::Discoun
 use crate::application::repositories::traits::participant_alias_repository::ParticipantAliasRepository;
 use crate::application::repositories::traits::product_alias_repository::ProductAliasRepository;
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
-use crate::application::repositories::traits::ticket_repository::{Recorded, TicketAliases};
+use crate::application::repositories::traits::ticket_repository::{
+    Recorded, RedoView, TicketAliases,
+};
 use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
@@ -350,6 +352,25 @@ impl TicketLabels {
             labels.users = sources.memberships.names(company_id, &user_ids).await?;
         }
         Ok(labels)
+    }
+
+    pub async fn load_redo_users(
+        &mut self,
+        sources: &TicketSources,
+        company_id: Uuid,
+        redos: &[RedoView],
+    ) -> Result<(), UseCaseError> {
+        let ids: Vec<Uuid> = unique(
+            redos
+                .iter()
+                .filter_map(|view| view.redo.resolved_by_user_id())
+                .filter(|id| !self.users.contains_key(id)),
+        );
+        if !ids.is_empty() {
+            self.users
+                .extend(sources.memberships.names(company_id, &ids).await?);
+        }
+        Ok(())
     }
 
     pub fn aliases(&self) -> &TicketAliasMap {

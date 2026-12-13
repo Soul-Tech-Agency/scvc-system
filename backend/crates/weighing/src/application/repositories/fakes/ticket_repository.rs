@@ -947,13 +947,41 @@ impl TicketRepository for FakeStore {
             } else {
                 &old
             };
+            let other_removed_at = (redo.new_ticket_id() == ticket_id)
+                .then(|| {
+                    old.latest_scale_removal().map(|removal| {
+                        removal
+                            .removed_at_scale_at()
+                            .unwrap_or(removal.detected_at())
+                    })
+                })
+                .flatten();
             views.push(RedoView {
+                ticket_id,
                 other_scale_code: other.scale_code().to_string(),
                 difference_grams: new.final_weight_grams() - old.final_weight_grams(),
+                other_removed_at,
                 redo,
             });
         }
         views.sort_by_key(|view| (view.redo.suggested_at(), view.redo.id()));
+        Ok(views)
+    }
+
+    async fn find_open_redos(
+        &self,
+        company_id: Uuid,
+        ticket_ids: &[Uuid],
+    ) -> Result<Vec<RedoView>, RepositoryError> {
+        let mut views = Vec::new();
+        for ticket_id in ticket_ids {
+            views.extend(
+                TicketRepository::find_redos(self, company_id, *ticket_id)
+                    .await?
+                    .into_iter()
+                    .filter(|view| view.redo.is_open()),
+            );
+        }
         Ok(views)
     }
 

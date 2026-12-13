@@ -737,7 +737,7 @@ async fn the_scale_events_are_additive_and_the_down_file_leaves_every_ticket_as_
     pg.import(resend).await;
     let tickets = "SELECT (to_jsonb(t) - 'discount_weight_kg' - 'last_presence_observed_at')::text
                    FROM weighing.tickets t ORDER BY id";
-    let corrections = "SELECT (to_jsonb(c) - 'source' - 'changes')::text
+    let corrections = "SELECT (to_jsonb(c) - 'source' - 'changes' - 'scale_change_id')::text
                        FROM weighing.ticket_corrections c ORDER BY corrected_at";
     let before = (rows(&pool, tickets).await, rows(&pool, corrections).await);
     pg.import(RegisterTicketRequest {
@@ -1735,7 +1735,7 @@ async fn scale_change_objects(pool: &PgPool) -> (i64, i64, i64) {
               AND table_name IN ('ticket_scale_changes', 'ticket_scale_redos')),
            (SELECT count(*) FROM information_schema.columns
             WHERE table_schema = 'weighing' AND table_name = 'ticket_corrections'
-              AND column_name IN ('source', 'changes')),
+              AND column_name IN ('source', 'changes', 'scale_change_id')),
            (SELECT count(*) FROM information_schema.columns
             WHERE table_schema = 'weighing' AND table_name = 'ticket_stock'
               AND column_name IN ('posted_harvest_id', 'posted_harvest_known'))",
@@ -1767,7 +1767,7 @@ async fn the_scale_changes_columns_are_additive_and_leave_every_ticket_and_corre
     .execute(&pool)
     .await
     .unwrap();
-    let corrections = "SELECT (to_jsonb(c) - 'source' - 'changes')::text
+    let corrections = "SELECT (to_jsonb(c) - 'source' - 'changes' - 'scale_change_id')::text
                        FROM weighing.ticket_corrections c ORDER BY corrected_at";
     let stock = "SELECT (to_jsonb(k) - 'posted_harvest_id' - 'posted_harvest_known')::text
                  FROM weighing.ticket_stock k ORDER BY ticket_id";
@@ -1780,7 +1780,7 @@ async fn the_scale_changes_columns_are_additive_and_leave_every_ticket_and_corre
 
     crate::migrate(&pool).await.unwrap();
 
-    assert_eq!(scale_change_objects(&pool).await, (2, 2, 2));
+    assert_eq!(scale_change_objects(&pool).await, (2, 3, 2));
     assert_eq!(
         (
             rows(&pool, corrections).await,
@@ -1791,7 +1791,7 @@ async fn the_scale_changes_columns_are_additive_and_leave_every_ticket_and_corre
     );
     let added: (i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM weighing.ticket_corrections
-                 WHERE source IS NULL AND changes IS NULL),
+                 WHERE source IS NULL AND changes IS NULL AND scale_change_id IS NULL),
                 (SELECT count(*) FROM weighing.ticket_stock
                  WHERE posted_harvest_id IS NULL AND NOT posted_harvest_known)",
     )

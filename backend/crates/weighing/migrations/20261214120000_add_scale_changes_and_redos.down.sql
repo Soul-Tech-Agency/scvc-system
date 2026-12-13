@@ -15,5 +15,6 @@ ALTER TABLE weighing.ticket_stock
 
 ALTER TABLE weighing.ticket_corrections
   DROP CONSTRAINT ticket_corrections_source_check,
+  DROP COLUMN scale_change_id,
   DROP COLUMN changes,
   DROP COLUMN source;

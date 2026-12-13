@@ -347,6 +347,8 @@ pub struct TicketCorrectionData {
     source: CorrectionSourceData,
     #[schema(required = true)]
     changes: Option<Vec<FieldChangeData>>,
+    #[schema(required = true)]
+    scale_change_id: Option<Uuid>,
 }
 
 data_enum!(CorrectionSourceData, CorrectionSource, {
@@ -502,6 +504,12 @@ pub struct ScaleRedoData {
     paired_at: DateTime<Utc>,
     #[schema(required = true)]
     confirmed_by: Option<RemovalActorData>,
+    #[schema(required = true)]
+    other_removed_at: Option<DateTime<Utc>>,
+    #[schema(required = true)]
+    rejected_at: Option<DateTime<Utc>>,
+    #[schema(required = true)]
+    rejected_by: Option<RemovalPersonData>,
 }
 
 impl ScaleRedoData {
@@ -528,7 +536,10 @@ impl ScaleRedoData {
                 .iter()
                 .map(|&matched| matched.into())
                 .collect(),
-            paired_at: redo.resolved_at().unwrap_or(redo.suggested_at()),
+            paired_at: match redo.status() {
+                RedoStatus::Confirmed => redo.resolved_at().unwrap_or(redo.suggested_at()),
+                RedoStatus::Suggested | RedoStatus::Rejected => redo.suggested_at(),
+            },
             confirmed_by: (redo.status() == RedoStatus::Confirmed).then(|| {
                 RemovalActorData::new(
                     match redo.resolved_by_user_id() {
@@ -538,6 +549,17 @@ impl ScaleRedoData {
                     labels,
                 )
             }),
+            other_removed_at: view.other_removed_at,
+            rejected_at: (redo.status() == RedoStatus::Rejected)
+                .then(|| redo.resolved_at())
+                .flatten(),
+            rejected_by: (redo.status() == RedoStatus::Rejected)
+                .then(|| redo.resolved_by_user_id())
+                .flatten()
+                .map(|user_id| RemovalPersonData {
+                    user_id,
+                    name: user_name(Some(user_id), labels),
+                }),
         }
     }
 }
@@ -1077,6 +1099,7 @@ impl TicketData {
                     changes: correction
                         .changes()
                         .map(|changes| field_changes(changes, labels)),
+                    scale_change_id: correction.scale_change_id(),
                 })
                 .collect(),
             stock_status: stock.status().into(),
@@ -1142,7 +1165,6 @@ impl TicketBody {
         self.data.scale_redos = Some(
             redos
                 .iter()
-                .filter(|view| view.redo.is_open())
                 .map(|view| ScaleRedoData::new(ticket.id(), view, labels))
                 .collect(),
         );
@@ -1416,13 +1438,22 @@ pub async fn list(
             .data
             .iter()
             .map(|ticket| {
-                TicketData::new(
+                let mut data = TicketData::new(
                     ticket,
                     &response.labels,
                     quantity_visible,
                     amounts_visible,
                     false,
-                )
+                );
+                data.scale_redos = Some(
+                    response
+                        .redos
+                        .iter()
+                        .filter(|view| view.ticket_id == ticket.id())
+                        .map(|view| ScaleRedoData::new(ticket.id(), view, &response.labels))
+                        .collect(),
+                );
+                data
             })
             .collect(),
         meta: response.meta,

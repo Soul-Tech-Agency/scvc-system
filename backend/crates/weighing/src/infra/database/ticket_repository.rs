@@ -401,6 +401,7 @@ struct CorrectionRow {
     fields: Vec<String>,
     source: Option<String>,
     changes: Option<Value>,
+    scale_change_id: Option<Uuid>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -659,7 +660,8 @@ async fn hydrate(
     }
 
     let corrections: Vec<CorrectionRow> = sqlx::query_as(
-        "SELECT ticket_id, corrected_at, user_id, reason, fields, source, changes
+        "SELECT ticket_id, corrected_at, user_id, reason, fields, source, changes,
+                scale_change_id
          FROM weighing.ticket_corrections WHERE ticket_id = ANY($1)
          ORDER BY ticket_id, corrected_at",
     )
@@ -675,7 +677,9 @@ async fn hydrate(
             .map_err(corrupt)?;
         children.corrections.entry(row.ticket_id).or_default().push(
             TicketCorrection::restore(row.corrected_at, row.user_id, &row.reason, row.fields)
-                .and_then(|correction| correction.with_history(row.source.as_deref(), changes))
+                .and_then(|correction| {
+                    correction.with_history(row.source.as_deref(), changes, row.scale_change_id)
+                })
                 .map_err(corrupt)?,
         );
     }
@@ -911,6 +915,59 @@ struct RedoViewRow {
     resolved_by_user_id: Option<Uuid>,
     other_scale_code: String,
     difference_grams: i64,
+    viewer_id: Uuid,
+    other_removed_at: Option<DateTime<Utc>>,
+}
+
+async fn redo_views(
+    pool: &PgPool,
+    company_id: Uuid,
+    ticket_ids: &[Uuid],
+    with_rejected: bool,
+) -> Result<Vec<RedoView>, RepositoryError> {
+    let rows: Vec<RedoViewRow> = sqlx::query_as(
+        "SELECT d.id, d.old_ticket_id, d.new_ticket_id, d.status, d.matched_on,
+                d.suggested_at, d.resolved_at, d.resolved_by_user_id,
+                CASE WHEN d.old_ticket_id = v.id THEN n.scale_code ELSE o.scale_code END
+                  AS other_scale_code,
+                ((n.gross_weight_kg - n.tare_weight_kg)::bigint * 1000 - n.discount_weight_grams)
+                - ((o.gross_weight_kg - o.tare_weight_kg)::bigint * 1000 - o.discount_weight_grams)
+                  AS difference_grams,
+                v.id AS viewer_id,
+                CASE WHEN d.new_ticket_id = v.id THEN (
+                  SELECT COALESCE(r.removed_at_scale_at, r.detected_at)
+                  FROM weighing.ticket_scale_removals r
+                  WHERE r.ticket_id = d.old_ticket_id
+                  ORDER BY r.detected_at DESC LIMIT 1) END AS other_removed_at
+         FROM UNNEST($2::uuid[]) AS v (id)
+         JOIN weighing.ticket_scale_redos d
+           ON d.old_ticket_id = v.id OR d.new_ticket_id = v.id
+         JOIN weighing.tickets o ON o.id = d.old_ticket_id
+         JOIN weighing.tickets n ON n.id = d.new_ticket_id
+         WHERE o.company_id = $1 AND n.company_id = $1
+           AND ($3 OR d.status <> 'rejected')
+         ORDER BY v.id, d.suggested_at, d.id",
+    )
+    .bind(company_id)
+    .bind(ticket_ids)
+    .bind(with_rejected)
+    .fetch_all(pool)
+    .await?;
+    rows.into_iter()
+        .map(|row| {
+            let other_scale_code = row.other_scale_code.clone();
+            let difference_grams = row.difference_grams;
+            let ticket_id = row.viewer_id;
+            let other_removed_at = row.other_removed_at;
+            Ok(RedoView {
+                ticket_id,
+                redo: row.into_redo().map_err(corrupt)?,
+                other_scale_code,
+                difference_grams,
+                other_removed_at,
+            })
+        })
+        .collect()
 }
 
 impl RedoViewRow {
@@ -1173,12 +1230,14 @@ async fn write_children(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), 
     if !corrections.is_empty() {
         sqlx::query(
             "INSERT INTO weighing.ticket_corrections
-               (ticket_id, corrected_at, user_id, reason, fields, source, changes)
+               (ticket_id, corrected_at, user_id, reason, fields, source, changes,
+                scale_change_id)
              SELECT $1, c.corrected_at, c.user_id, c.reason,
-                    ARRAY(SELECT jsonb_array_elements_text(c.fields)), c.source, c.changes
+                    ARRAY(SELECT jsonb_array_elements_text(c.fields)), c.source, c.changes,
+                    c.scale_change_id
              FROM UNNEST($2::timestamptz[], $3::uuid[], $4::text[], $5::jsonb[], $6::text[],
-                         $7::jsonb[])
-               AS c (corrected_at, user_id, reason, fields, source, changes)
+                         $7::jsonb[], $8::uuid[])
+               AS c (corrected_at, user_id, reason, fields, source, changes, scale_change_id)
              ON CONFLICT (ticket_id, corrected_at) DO NOTHING",
         )
         .bind(ticket.id())
@@ -1216,6 +1275,12 @@ async fn write_children(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), 
             corrections
                 .iter()
                 .map(|correction| correction.changes().map(changes_json))
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            corrections
+                .iter()
+                .map(TicketCorrection::scale_change_id)
                 .collect::<Vec<_>>(),
         )
         .execute(&mut *conn)
@@ -1951,38 +2016,18 @@ impl TicketRepository for PgTicketRepository {
         company_id: Uuid,
         ticket_id: Uuid,
     ) -> Result<Vec<RedoView>, RepositoryError> {
-        let rows: Vec<RedoViewRow> = sqlx::query_as(
-            "SELECT d.id, d.old_ticket_id, d.new_ticket_id, d.status, d.matched_on,
-                    d.suggested_at, d.resolved_at, d.resolved_by_user_id,
-                    other.scale_code AS other_scale_code,
-                    ((n.gross_weight_kg - n.tare_weight_kg)::bigint * 1000 - n.discount_weight_grams)
-                    - ((o.gross_weight_kg - o.tare_weight_kg)::bigint * 1000 - o.discount_weight_grams)
-                      AS difference_grams
-             FROM weighing.ticket_scale_redos d
-             JOIN weighing.tickets o ON o.id = d.old_ticket_id
-             JOIN weighing.tickets n ON n.id = d.new_ticket_id
-             JOIN weighing.tickets other
-               ON other.id = CASE WHEN d.old_ticket_id = $2 THEN d.new_ticket_id
-                                  ELSE d.old_ticket_id END
-             WHERE o.company_id = $1 AND n.company_id = $1
-               AND (d.old_ticket_id = $2 OR d.new_ticket_id = $2)
-             ORDER BY d.suggested_at, d.id",
-        )
-        .bind(company_id)
-        .bind(ticket_id)
-        .fetch_all(&self.pool)
-        .await?;
-        rows.into_iter()
-            .map(|row| {
-                let other_scale_code = row.other_scale_code.clone();
-                let difference_grams = row.difference_grams;
-                Ok(RedoView {
-                    redo: row.into_redo().map_err(corrupt)?,
-                    other_scale_code,
-                    difference_grams,
-                })
-            })
-            .collect()
+        redo_views(&self.pool, company_id, &[ticket_id], true).await
+    }
+
+    async fn find_open_redos(
+        &self,
+        company_id: Uuid,
+        ticket_ids: &[Uuid],
+    ) -> Result<Vec<RedoView>, RepositoryError> {
+        if ticket_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        redo_views(&self.pool, company_id, ticket_ids, false).await
     }
 
     async fn find_redo(
@@ -1993,7 +2038,8 @@ impl TicketRepository for PgTicketRepository {
         let row: Option<RedoViewRow> = sqlx::query_as(
             "SELECT d.id, d.old_ticket_id, d.new_ticket_id, d.status, d.matched_on,
                     d.suggested_at, d.resolved_at, d.resolved_by_user_id,
-                    o.scale_code AS other_scale_code, 0::bigint AS difference_grams
+                    o.scale_code AS other_scale_code, 0::bigint AS difference_grams,
+                    d.old_ticket_id AS viewer_id, NULL::timestamptz AS other_removed_at
              FROM weighing.ticket_scale_redos d
              JOIN weighing.tickets o ON o.id = d.old_ticket_id
              WHERE d.id = $2 AND o.company_id = $1",

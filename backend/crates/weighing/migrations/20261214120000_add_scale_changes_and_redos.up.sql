@@ -10,6 +10,7 @@ SET LOCAL lock_timeout = '5s';
 ALTER TABLE weighing.ticket_corrections
   ADD COLUMN source TEXT,
   ADD COLUMN changes JSONB,
+  ADD COLUMN scale_change_id UUID,
   ADD CONSTRAINT ticket_corrections_source_check
     CHECK (source IS NULL OR source IN ('user', 'scale', 'scale_transport', 'scale_redo'))
     NOT VALID;
