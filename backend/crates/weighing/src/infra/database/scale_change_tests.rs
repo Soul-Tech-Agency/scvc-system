@@ -533,3 +533,68 @@ async fn the_daily_cap_is_enforced_in_the_database_for_changes(pool: PgPool) {
     assert_eq!(reverting, 3, "{changes:?}");
     assert_eq!(capped, 1, "{changes:?}");
 }
+
+#[sqlx::test(migrations = false)]
+async fn the_batched_open_pairs_leave_out_rejected_ones_and_other_companies(pool: PgPool) {
+    let bench = Bench::new(pool).await;
+    let old = bench.posted("9001").await;
+    report_deleted(&bench, "9001").await;
+    let mut redo = bench.pg.request();
+    redo.external_id = "9002".to_string();
+    let new = bench.pg.import(redo).await;
+    bench.run_jobs().await;
+    let repository = bench.pg.tickets();
+    let ids = [old.id(), new.id()];
+
+    let open = repository
+        .find_open_redos(bench.pg.company_id(), &ids)
+        .await
+        .unwrap();
+
+    assert_eq!(open.len(), 2);
+    let of_new = open.iter().find(|view| view.ticket_id == new.id()).unwrap();
+    assert!(of_new.other_removed_at.is_some());
+    let of_old = open.iter().find(|view| view.ticket_id == old.id()).unwrap();
+    assert!(of_old.other_removed_at.is_none());
+    assert!(
+        repository
+            .find_open_redos(Uuid::now_v7(), &ids)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        repository
+            .find_open_redos(bench.pg.company_id(), &[])
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    crate::application::usecases::ticket::redo::RejectScaleRedoUseCase::new(
+        bench.pg.tickets(),
+        bench.pg.sources(),
+    )
+    .handle(
+        &owner(bench.pg.company_id()),
+        crate::application::usecases::ticket::redo::RejectScaleRedoRequest {
+            id: open[0].redo.id(),
+        },
+    )
+    .await
+    .unwrap();
+
+    assert!(
+        repository
+            .find_open_redos(bench.pg.company_id(), &ids)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let all = repository
+        .find_redos(bench.pg.company_id(), old.id())
+        .await
+        .unwrap();
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].redo.status(), RedoStatus::Rejected);
+}
