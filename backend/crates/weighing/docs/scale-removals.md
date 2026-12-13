@@ -13,7 +13,7 @@ Not built yet: changed tickets, transport fill-in and the redo pairing, with the
 - `present: false` with no episode not returned opens one: `in_review` with the review reasons below, or `open` (for the resolver) when there is none:
   - `auto_off`: the scale's automatic reversal is off (`weighing.scales.auto_resolve_since` null; see Automatic reversal);
   - `backlog` (first load, AC-76): the report arrived in the 24 hours after the scale's first accepted report (`presence_first_accepted_at`, set once by that report); or the app marked it `backlog: true`; or, with automatic mode on, it was observed, or deleted at the scale (`removed_at_scale_at`, else the ticket's second weighing), before `auto_resolve_since`.
-- `present: true` closes the episode not returned, in any state: `returned`. An episode `excluded` after an automatic reversal (`reversed_by_system`) is reposted by `System` in the same transaction, in the ticket's harvest (`returned_reposted`, `reposted_at`, history `reposted`, records `weighing.ticket.repost` and `weighing.ticket.scale_removal_reposted`); one returned while its automatic reversal is `reverting` is reposted when `TicketStockReversed` arrives (`apply_stock_result`). A reversal by a person is never reposted: the ticket stays `reverted` for a person (AC-72).
+- `present: true` closes the episode not returned, in any state: `returned`. An episode `excluded` after an automatic reversal (`reversed_by_system`), or `in_review` with `linked_after_reversal` (its stock reversed by `System`; Maestro decision 2026-12-13, reversible, AC-72: its review closes), is reposted by `System` in the same transaction, in the ticket's harvest (`returned_reposted`, `reposted_at`, history `reposted`, records `weighing.ticket.repost` and `weighing.ticket.scale_removal_reposted`); one returned while its automatic reversal is `reverting` is reposted when `TicketStockReversed` arrives (`apply_stock_result`). A reversal by a person is never reposted: the ticket stays `reverted` for a person (AC-72).
 - The rate limit of 60 reports a minute per key is `app`'s (`app/docs/middleware.md`).
 
 ## The episode
@@ -40,9 +40,9 @@ Not built yet: changed tickets, transport fill-in and the redo pairing, with the
 **The resolver** (`ResolveScaleRemovalsUseCase`, `System`, every minute: `resolve_scale_removals(pool, links, request_id)`, scheduled by `app`). It takes up to 100 tickets not removed, oldest detection first, whose episode is `open` with the stock not `requested` or `reversal_requested`, or `excluded` by an automatic reversal and not yet checked for links after it. Each ticket is saved alone with the ticket's `version` check; a conflict, or a failing link read, leaves it for the next minute (never read as "no links"). For an `open` episode, in this order:
 
 1. stock in flight (`requested`, `reversal_requested`): waits (the link directory is not called);
-2. the scale's switch turned off since the episode opened → `in_review`, reason `auto_off` (turning it off stops new automatic reversals, AC-75);
+2. the scale's switch turned off since the episode opened → `in_review`, reason `auto_off` (turning it off stops new automatic reversals, AC-75); this holds even when the switch was turned on again before the run (user rule, 2026-12-13);
 3. the blocking links of the ticket (`TicketLinkDirectory`, see `docs/integration.md`) → `in_review`, reason `linked`, the links kept on the episode as a snapshot (`links`);
-4. the daily cap reached → `in_review`, reason `daily_cap`;
+4. the daily cap reached → `in_review`, reason `daily_cap` (whatever the stock status: it also gates the tickets of step 6; user rule, 2026-12-13);
 5. `posted` → the usual revert by `System` (`TicketStockReversalRequested`, record `weighing.ticket.revert` with `cause: "scale_removal"`), episode `reverting`, `automatic`;
 6. `skipped`, `awaiting_links`, `rejected` → `excluded` (`not_in_stock`); `reverted` → `excluded` (`already_reversed`); nothing is reversed.
 
@@ -50,12 +50,12 @@ When `TicketStockReversed` arrives the episode is `excluded` (`reversed_by_syste
 
 **Blocking links** (Delta 1 §3, R10 item 8, R14): an NF-e, a freight, a service contract, a harvest closing, a closed safra (`closed_harvest`) and a title always block; a sale blocks only with a contract, a fixation or a title; a withdrawal only with its fee title. A sale or withdrawal without them is not a link. Quality, the fee table, drying and transfers are never returned as links; an inbound ticket whose grain was consumed is caught by `inventory`'s refusal (`insufficient_stock`).
 
-**Daily cap** (R3, AC-77): `min(20, max(3, ceil(10 % × A)))`, `A` the scale's tickets (removed ones included) per day with tickets, by `second_weighing_at` in America/Sao_Paulo, over the 30 days before now; with no ticket, 3. The used count is the automatic reversals asked by `System` (`reversal_requested` events) for the scale's tickets in the last 24 hours.
+**Daily cap** (R3, AC-77): `min(20, max(3, ceil(10 % × A)))`, `A` the scale's tickets (removed ones included) per day with tickets, by `second_weighing_at` in America/Sao_Paulo, over the 30 days before now; with no ticket, 3. The used count is the automatic reversals asked by `System` (`reversal_requested` events) for the scale's tickets in the last 24 hours; a ticket closed as `not_in_stock` or `already_reversed` never counts (user rule, 2026-12-13).
 
 **Messages** (R10 item 10, AC-67). The events are published through the outbox with the change:
 - `TicketScaleRemovalToReview` each time an episode goes to `in_review` (detection, resolver, refused reversal, link after the reversal), at most once per ticket in 24 hours (`notified_at` on the episode), for the scale's responsible;
 - `ScaleAutoReversalCapReached` when an episode goes to review for the cap, at most once per scale in 24 hours (`weighing.scales.auto_cap_notified_at`, a conditional update in the same transaction), for the owners;
-- `ScaleAutoReversalsSummarized` by the daily summary (`summarize_scale_auto_reversals(pool, request_id)`, scheduled by `app` at 07:00 America/Sao_Paulo): per scale, the count and the codes of the tickets reversed automatically (`reversed_at`) the previous day; once per scale and day (`weighing.scale_auto_reversal_summaries`), record `weighing.scale.auto_reversals_summarized` (ticket ids, no names).
+- `ScaleAutoReversalsSummarized` by the daily summary (`summarize_scale_auto_reversals(pool, request_id)`, scheduled by `app` at 07:00 America/Sao_Paulo): per scale, the count and the codes of the tickets reversed automatically (`reversed_at`) the previous calendar day; none when the scale had none that day; once per scale and day (`weighing.scale_auto_reversal_summaries`), record `weighing.scale.auto_reversals_summarized` (ticket ids, no names).
 
 ## Decisions (users only: owner or `ticket:update`; an integration key gets 403)
 
@@ -74,6 +74,7 @@ The stock's answer moves a `reverting` episode (`apply_stock_result`, System): `
 ## Reads
 
 - Each ticket answers `scale_removal` (the latest episode, `returned` included, or `null`); `GET /tickets/{id}` and the decisions also answer `scale_removals` (every episode, oldest first, each with `events[]` ordered by time; an event's time never goes before the previous one), which the list leaves out.
+- An episode's `links[]` (ADR 0008 R14): the money values of a link's `detail` (`title_amount_cents`, `title_settled_cents`) go only to the owner and to a member with `title:read`; anyone else gets the link (`kind`, `reference`, `record_id`) without them (user decision 2026-12-13, AC-65).
 - `GET /tickets` filters: `removed_at_scale=true` (an episode not returned), `scale_review=removal` (`in_review`), `scale_review=reason_pending` (not returned, no reason), `scale_review=change` (nothing until B3), `scale_kept=true` (`kept`), `scale_redo_target=true` (not held). With `scale_review` the list is ordered by the detection, oldest first.
 - `GET /scale-reviews/summary` (`ticket:read`): `{ removals, changes, reasons_pending, can_decide }` (`changes` is 0 until B3); `can_decide` is `true` for a user who can decide (owner or `ticket:update`), and the shell shows the warning only then.
 
