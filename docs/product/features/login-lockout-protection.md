@@ -57,8 +57,8 @@ Rules: [auth, Constant time and Lock-out protection](../../../backend/crates/aut
 | Q-R3 notice | e-mail at most once per 24 h, the proposed text |
 | Q-R4 no proven e-mail | WhatsApp to the proven phone |
 | Q-R5 cap of codes | 20 codes/24 h per IP or device, not per user |
-| #89 (a), 2026-12-03 | the logged-in confirmations keep their different answers (AC-2a) |
-| #89 (b), 2026-12-03 | a Phase 2 item analyses the contact-change request's uniqueness check (#125) |
+| #89 (a), 2026-12-03 | the logged-in confirmations keep their different answers (AC-2a); confirmed again 2026-12-14 |
+| #89 (b), 2026-12-03 | a Phase 2 item analyses the contact-change request's uniqueness check (#125); confirmed again 2026-12-14 |
 
 ## Note for the Architect
 
