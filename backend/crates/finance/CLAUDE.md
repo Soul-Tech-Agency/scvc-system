@@ -120,13 +120,8 @@ Each topic file lists its own tables; `finance.inbox` is in `docs/integration.md
 1. **Funrural not withheld (accountant A1, open):** whether a producer "na folha" still has the SENAR withheld, whether a CNPJ producer never has withholding, other cases. PO recommendation if SENAR stays due: a second tax in the registry. Nothing changes until the answer (`docs/withholdings.md`).
 2. **PIS/COFINS on service revenue (accountant A4, open):** on the service contracts' revenue (#84) and the drying fee; asked with the NFS-e (fiscal Pending 5). Revenue only, no tax (S18), until then.
 3. **"Não cobrar" (#140, spec `waive-charges.md`; decided rules in `docs/titles-and-settlements.md`, Waiving a charge or debt):** open:
-   - W-2: closing the debtor's payable without payment ("Dívida perdoada pelo credor");
-   - W-3: who acts between companies (owner of both, owner of the creditor, or a permission);
-   - W-4: quirera when the company's own residue stock is empty;
-   - W-5: the assistant;
-   - W-7: how the user's items are applied;
-   - W-8: a fully waived title's status;
-   - W-9: the reason's maximum length;
-   - W-10: how the "pago pela Cerealista" payables are converted.
+   - W-4: quirera when the company's own residue stock is empty (blocks the quirera slice only);
+   - W-10: how the "pago pela Cerealista" payables are converted (blocks their conversion only);
+   - W-12: whether a waiver's reversal restores a commission reversed with it (blocks the commission choice only).
 
-   Nothing of it is built until the user answers; the Cerealista ↔ Fazenda data waits for "pode aplicar".
+   The single-company and between-companies waivers are decided. The Cerealista ↔ Fazenda data waits for "pode aplicar".
