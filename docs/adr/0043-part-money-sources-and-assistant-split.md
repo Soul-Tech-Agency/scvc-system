@@ -324,7 +324,7 @@ All writes go through the generic `preview_write` → `apply_confirmed` (ADR 000
 
 | # | Slice | Owner | Size | Depends on | Tests (INV) |
 |---|---|---|---|---|---|
-| 1-0a | R2 B4-item9 step 1 = ADR 0042 M1-schema (D9.R) | finance lane | 1 d | B3, B4 integrated on the integration branch | R2 §14 |
+| 1-0a | R2 B4-item9 step 1, **shrunk** (ADR 0042 amendment #140 A11): only `add_offsets_reversal_purpose` + validation and `OffsetPurpose::Reversal`; `generalize_offsets`/`validate_offsets`, the domain field, the decodes and the barter filters are #140's N1a, already on `main` | finance lane | ½ d | B3, B4 integrated on the integration branch | R2 §14 |
 | 1-0b1 | R2 step 2a: titles pointer, triggers (R2 §14.1, §14.3) | finance lane | 1 d | 1-0a | R2 §14.1 |
 | 1-0b2 | R2 step 2b: readers' filters (R2 §14.2) | finance lane | ½ d | 1-0b1 | R2 §14.2 test |
 | 1-0c1 | R2 step 3: commission reversals, broker debit, §13.1/§13.2 option 1 | finance lane | 1 d | 1-0b2 | R2 §14.4 |
@@ -355,15 +355,16 @@ All writes go through the generic `preview_write` → `apply_confirmed` (ADR 000
 All are based on `13ec207d`; each gets a merge of `main` first (conflicts back to the owner).
 
 1. **Now, independent of every decision:** I-0 (`agent/i0-shared`), IN-1 (`agent/in1-inventory`), W-1/W-2 (`agent/w2-weighing`), FX1 (`agent/fx1-fiscal`), B2 (`agent/b2-finance`). They can go to `main` and production as they are.
-2. **The R2 release (revision 2, CR F-5).** The user's rules of 2026-12-12/13: R2 ships **only with B3**, and a release carrying R2 is applied in production **only after "pode aplicar" on a named run of `docs/ops/checks/r2-dry-run.sql`** (`agent/prodchecks`). D-1 adds: B4 never ships without its reversals. So **B3, B4 + b4qa and 1-0a..1-0e** are built on one integration branch and reach `main` in **one PR**; that PR is merged only when DevOps has the user's "pode aplicar" on the named r2 dry run of the production data. B3 never reaches `main` or production apart from R2.
-3. 2-C and 2-A can be built on the integration branch while 1-0 is in progress (they don't touch the retire path).
-4. **2-D (B5a + FX3) and 2-B** on top of the R2 release; 2-B goes last because it regenerates `openapi.json` with every route of the train. Consequence the user should know (section 13, U-5): the assistant's split (D-19's first delivery) reaches production with the R2 release, not before.
-5. **Held:** `agent/fe-split` until 1-E's design (its purchase screens call routes that don't exist yet); B6 is replaced by 2-B/1-F.
-6. Then Part 1 (1-A1 → 1-A2 → 1-B1 → 1-B2 → 1-C → 1-F; 1-H0 any time after 1-0d2), then 1-H after "pode aplicar". Part 3 (ADR 0044) runs on the `party`, `fiscal`, `weighing` lanes in parallel; its `finance` slice (3-C) queues on the finance lane after 1-C, or between Part 1 slices if the Maestro prefers (it touches different files except `contract.rs`).
+2. **Before it (ADR 0042 amendment #140):** B2 merges to `main` first (step 1 of the urgent path), then #140 N1 and N2 on the finance lane; the R2 integration branch then merges `main` and rebases its 1-0a.
+3. **The R2 release (revision 2, CR F-5).** The user's rules of 2026-12-12/13: R2 ships **only with B3**, and a release carrying R2 is applied in production **only after "pode aplicar" on a named run of `docs/ops/checks/r2-dry-run.sql`** (`agent/prodchecks`). D-1 adds: B4 never ships without its reversals. So **B3, B4 + b4qa and 1-0a..1-0e** are built on one integration branch and reach `main` in **one PR**; that PR is merged only when DevOps has the user's "pode aplicar" on the named r2 dry run of the production data. B3 never reaches `main` or production apart from R2.
+4. 2-C and 2-A can be built on the integration branch while 1-0 is in progress (they don't touch the retire path).
+5. **2-D (B5a + FX3) and 2-B** on top of the R2 release; 2-B goes last because it regenerates `openapi.json` with every route of the train. Consequence the user should know (section 13, U-5): the assistant's split (D-19's first delivery) reaches production with the R2 release, not before.
+6. **Held:** `agent/fe-split` until 1-E's design (its purchase screens call routes that don't exist yet); B6 is replaced by 2-B/1-F.
+7. Then Part 1 (1-A1 → 1-A2 → 1-B1 → 1-B2 → 1-C → 1-F; 1-H0 any time after 1-0d2), then 1-H after "pode aplicar". Part 3 (ADR 0044) runs on the `party`, `fiscal`, `weighing` lanes in parallel; its `finance` slice (3-C) queues on the finance lane after 1-C, or between Part 1 slices if the Maestro prefers (it touches different files except `contract.rs`).
 
 ### 9.3 `finance` migration order (extends R2 §14.6)
 
-B1 → main's later → S0 (if first) → B2 → B3 → M1-schema (1-0a) → R2 step 2 (1-0b1; 1-0b2 has no migration) → R2 step 3 (1-0c1; 1-0c2 has no migration) → R2 step 5 (S) (1-0d1 table and guard, 1-0d2 links and view) → `transactions_id_company_idx` concurrently, then `add_part_money_links`, `validate_part_money_links`, the link guards (1-A1) → `add_transaction_uses`, `add_offsets_transaction_link_purpose`, `validate_offsets_transaction_link_purpose`, `add_money_link_guards` (1-B1) → `add_purchase_money_source` (1-G1) → `add_offsets_contract_changed_reason` (1-G2) → ADR 0044's finance columns (3-C). ADR 0042 S-P's widening may land anywhere after M1-schema: both content guards accept the other's values (tests in both orders).
+B1 → main's later → S0 → B2 → **#140 N1a** (`generalize_offsets`, `validate_offsets`, `add_offsets_not_charged_reason`, the shared guard function) → #140 N2a (`add_intercompany_settlements`) → B3 → R2's `add_offsets_reversal_purpose` (1-0a) → R2 step 2 (1-0b1; 1-0b2 has no migration) → R2 step 3 (1-0c1; 1-0c2 has no migration) → R2 step 5 (S) (1-0d1 table and guard, 1-0d2 links and view) → `transactions_id_company_idx` concurrently, then `add_part_money_links`, `validate_part_money_links`, the link guards (1-A1) → `add_transaction_uses`, `add_offsets_transaction_link_purpose`, `validate_offsets_transaction_link_purpose`, `add_money_link_guards` (1-B1) → `add_purchase_money_source` (1-G1) → `add_offsets_contract_changed_reason` (1-G2) → ADR 0044's finance columns (3-C). ADR 0042 S-P's widening may land anywhere after M1-schema: both content guards accept the other's values (tests in both orders).
 
 ## 10. What changes in other ADRs (each owner folds it; listed so nothing contradicts)
 
