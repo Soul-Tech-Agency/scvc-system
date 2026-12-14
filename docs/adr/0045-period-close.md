@@ -1,6 +1,6 @@
 # ADR 0045: Bank reconciliation and period close (#129, slices 1, 2 and 2b)
 
-**Status:** **proposed, Revision 2 (2026-12-15)** after round 1 (DBA, QA [Security], Code Reviewer); Revision 1 2026-12-14. Software Architect (arch-close). Track **Full** (money, locks across five modules, an upload of personal data, owner-only actions). Reviews next: Database Architect (D4, D12), Code Reviewer, QA [Security] (D5, D9, D10).
+**Status:** **proposed, Revision 3 (2026-12-15)**: round 2 approved (QA [Security]) and approved with changes (DBA, Code Reviewer), text items folded; Revision 2 and Revision 1 kept as record. Software Architect (arch-close). Track **Full** (money, locks across five modules, an upload of personal data, owner-only actions). Reviews next: Database Architect (D4, D12), Code Reviewer, QA [Security] (D5, D9, D10).
 **Spec:** `docs/product/features/period-close.md` (decisions 1 to 6 of 2026-12-10, Q-1..Q-20 of 2026-12-14, AC-1..AC-41). **Rules:** `backend/crates/finance/docs/period-close.md`; `crates/{fiscal,inventory,payroll}/docs/period-close.md`; `crates/weighing/docs/stock.md` ("A closed month"); `crates/farming/docs/applications.md`; `crates/finance/docs/withholdings.md` (`held_period_closed`); `crates/finance/docs/intercompany-payments.md`.
 **Screens:** `frontend/docs/design/screens/finance/{reconciliation,period-close-months,period-close-month,period-close-dialogs,period-lock}.md`.
 **Contract fragment:** `docs/adr/0045-period-close.openapi.yaml`.
@@ -523,7 +523,7 @@ No step deletes a row that a kept match still references. A repository test repl
 
 ### R2.4 The purge bypass (DBA-4, Security F3)
 
-- It **reuses the payroll pattern** (`backend/docs/production-data.md`): a single function, `finance::infra::database::purge_repository::authorize_purge`, in the company purge only. Inside the purge's transaction it runs `set_config('finance.purging_company', '<company_id>:' || txid_current(), true)`.
+- It **reuses the payroll pattern** (`backend/docs/production-data.md`): a single function, `authorize_purge` in `crates/finance/src/infra/database/company_data_repository.rs` (next to `PURGE_ORDER`), shared with ADR 0042 R2 and ADR 0043 (R3.4), in the company purge only. Inside the purge's transaction it runs `set_config('finance.purging_company', '<company_id>:' || txid_current(), true)`.
 - Every guard trigger checks that value first (company **and** current transaction id), so it cannot leak to another transaction or company.
 - `finance.period_lock_bypass` (D3) is dropped.
 - **The retention job and a partner's LGPD purge use no bypass.**
@@ -533,13 +533,13 @@ No step deletes a row that a kept match still references. A repository test repl
   - `statement_auto_exclusions`, `statement_match_transactions`, `statement_match_lines`, `statement_matches`, `bank_statement_lines`, `bank_statements`, `bank_statement_files`;
   - `month_close_marks`, `month_closes`, `account_period_closes`, `account_close_settings`.
   - A test asserts the order and that a purge of a company with closes succeeds.
-- **Grep test (F3).** Only `purge_repository.rs` may contain `finance.purging_company`. No finance file may contain `set_config('finance.`, `DISABLE TRIGGER` or `session_replication_role`.
+- **Grep test (F3), an allowlist scoped to `crates/finance/src/`** (R3.4): `set_config('finance.` appears only in `company_data_repository.rs` (`finance.purging_company`) and in ADR 0043's merge handler (`finance.merging_partners`). `DISABLE TRIGGER` and `session_replication_role` appear nowhere.
 - **Trigger functions** are `SECURITY INVOKER`, `VOLATILE`, `SET search_path = pg_catalog, finance`. The runtime role is not a superuser (already true; restated in `production-data.md`).
 - **Stated limit.** The triggers guard against **forgotten application code**, not against hostile SQL run by the database role itself.
 
 ### R2.5 Closes are append-only in the database (DBA-5)
 
-Guard triggers on `account_period_closes`, `month_closes` and `month_close_marks`:
+Guard triggers on `account_period_closes`, `month_closes` and `month_close_marks` (the marks refuse **every** `UPDATE`, R3.5):
 
 - `BEFORE UPDATE`: allowed only when every column except the four reopen fields is unchanged, and those go from all NULL to all set, once.
 - `BEFORE DELETE`: allowed only under `finance.purging_company` for the row's company.
@@ -562,7 +562,7 @@ The D6.2 invalidation runs inside a transaction write, which is already guarded.
 
 ### R2.7 Trigger mechanics (DBA-7, CR-6, CR-10)
 
-- **`finance.period_key(company_id uuid, month date) RETURNS text`**, `IMMUTABLE`, `SQL`: `'period:' || company_id::text || ':' || to_char(month, 'YYYY-MM')`. A test checks that it equals the kernel's Rust `period_key` for sample values, including the turn of a year.
+- **`finance.period_key(company_id uuid, month date) RETURNS text`**, `STABLE` (R3.5: `to_char` and the `uuid` cast are not immutable), `SQL`: `'period:' || company_id::text || ':' || to_char(month, 'YYYY-MM')`. A test checks that it equals the kernel's Rust `period_key` for sample values, including the turn of a year.
 - **Trigger names** are deterministic and distinct from ADR 0043's freeze triggers on `transactions`:
   - `transactions_period_guard` (`BEFORE INSERT OR UPDATE OF … OR DELETE`);
   - `transactions_period_guard_truncate` (`BEFORE TRUNCATE`, refuses);
@@ -580,12 +580,12 @@ The D6.2 invalidation runs inside a transaction write, which is already guarded.
 |---|---|
 | 8 reopen race | The account reopen reads the set, locks it, re-reads it. If the re-read set differs, it answers 409 `conflict` and writes nothing. CR-11 also bounds the set: the keys locked are **every month from M to the current month** of the company (at most ~60), sorted, so no later close can slip in |
 | 9 settings race | `PATCH /accounts/{id}/close-settings` locks the account row `FOR NO KEY UPDATE`, then checks for live closes and statements |
-| 10 keys | Composite foreign keys `(company_id, id)` on every new child table: lines→statements, statements→files, matches→statements, junctions→matches/lines, closes→accounts, marks→month_closes. Parents get unique `(company_id, id)` |
+| 10 keys | Composite foreign keys `(company_id, id)` on every new child table: lines→statements, statements→files, matches→statements, junctions→matches/lines, closes→accounts, marks→month_closes. Only the **new** parent tables get unique `(company_id, id)`; `finance.accounts` already has `UNIQUE (id, company_id)` and gets no second key (R3.5). Plus index `statement_auto_exclusions (statement_id)` |
 | 11 checks | `octet_length(sha256) = 32`; `month = date_trunc('month', month)::date` on every `month`/`first_close_month`; `period_start <= period_end`; `size_bytes BETWEEN 1 AND 2097152`; `char_length(fitid) <= 255`, `char_length(memo) <= 255`; reasons `char_length BETWEEN 10 AND 200`; every money column `BIGINT` |
 | 12 indexes | `bank_statements (retain_until)`; unique `bank_statements (file_id)`; `statement_matches (statement_id)`; `statement_match_lines (match_id)`, `statement_match_transactions (match_id)`; `statement_auto_exclusions (transaction_id)`; **non-partial** `month_closes (company_id, month)` for the history, plus the partial unique; partial `account_period_closes (account_id, month) WHERE reopened_at IS NULL` (already unique) serves the horizon probe |
 | 13 purge order | explicit in R2.4, with a test |
 | 14 `held_period_closed` | the `CHECK` widening is `ADD CONSTRAINT … NOT VALID`, then `VALIDATE CONSTRAINT` in a separate migration |
-| 15 weighing | `crates/weighing/docs/stock.md`: cancel the drop of `repost_due`, add the new writer (the `MonthReopened` subscriber) and the audit cause `month_reopened` (R2.12); a partial index `ticket_stock (ticket_id) WHERE stock_status = 'rejected' AND stock_rejection = 'period_closed'` built `CONCURRENTLY` in its own no-transaction migration, with the `indisvalid` check note |
+| 15 weighing | `crates/weighing/docs/stock.md`: cancel the drop of `repost_due`, add the new writer (the `MonthReopened` subscriber) and the audit cause `period_reopened` (R2.12, R3.3); a partial index `ticket_stock (ticket_id) WHERE stock_status = 'rejected' AND stock_rejection = 'period_closed'` built `CONCURRENTLY` in its own no-transaction migration, with the `indisvalid` check note |
 | 16 notes | `lock_timeout` (R2.7). `bank_statement_files.content` is TOASTed. Set `toast_tuple_target` default and `autovacuum_vacuum_scale_factor = 0.05` on `bank_statement_files` and `bank_statement_lines`, because replaces and retention leave dead tuples |
 
 ### R2.9 Security F1, F2, F5 to F13
@@ -596,9 +596,9 @@ The D6.2 invalidation runs inside a transaction write, which is already guarded.
 | F2 | Matching buckets the lines and transactions by signed amount, then by date, and compares only within ±3 days. Each line lists at most 10 suggestions (`suggestions_truncated: true` beyond). If the candidate pairs exceed 50 000, the answer is 422 `reconciliation_too_large`. The month detail runs the same function in count-only mode (counts and difference, no lists). A per-company semaphore of 2 covers both GETs (reconciliation, month detail); a third concurrent request waits up to 5 s, then answers 503 |
 | F5 | After normalization an empty `BANKID`, `BRANCHID` or `ACCTID` is refused (`statement_invalid`). Identity is tried as an **exact** digit match first; a check-digit variant is accepted only if **exactly one** live account of the company matches it. `with_statement` is allowed only for accounts with bank details (`bank`); `cash` and `card` are always `without_statement` |
 | F6 | `retain_until` uses the kernel's `retention::COUNTING` (`FromNextJanuaryFirst`, CTN art. 173 I): 1 January of the year after M, plus 5 years. This is **Q-25** again, now with that recommendation. The retention job deletes batches of 100 in a loop, within a 60 s budget per run |
-| F7 | The reopen reason is validated: trimmed, 10 to 200 characters. Control characters, line breaks and the `Cf`/`Zl`/`Zp` categories are refused (422 `invalid`, "O motivo tem caracteres inválidos."). When rendered, the e-mail is HTML-escaped and the WhatsApp text uses the scale texts' cleaning. `weighing` never reads the reason. The WhatsApp carries the reason, as Q-14 decided. **S1-N bumps `lettre` to ≥ 0.11.26** (main has 0.11.23), which is a `Cargo.lock` change in S1-I |
+| F7 | The reopen reason is validated: trimmed, 10 to 200 characters. Control characters, line breaks and the `Cf`/`Zl`/`Zp` categories are refused (422 `invalid`, "O motivo tem caracteres inválidos."). When rendered, the e-mail is HTML-escaped and the WhatsApp text uses the scale texts' cleaning. `weighing` never reads the reason. The WhatsApp carries the reason, as Q-14 decided. `origin/main` already has `lettre` 0.11.26 and `serde_json` 1.0.157: no bump; every S1 branch merges current `origin/main` before S1-N (R3.4) |
 | F8 | An intercompany write maps **every** `PeriodClosed` (account horizon, month, either company) to `scope = intercompany` with `month` only. Both sides return the same body. Residual risk, recorded: from the refusal, a user of company A learns that some period of a linked company in that month is closed. Both companies have the same owner (ADR 0025), so this is accepted |
-| F9 | `auth`: `KEY_FORBIDDEN_PERMISSION_PREFIXES` gains `bank_statement:`. Owner-only usecases call `actor.require_user()?` **and** `actor.require_owner()?`, since `System` passes `is_owner`. Whether only an owner may grant `bank_statement:*` is **Q-32** (recommended: yes, through `OWNER_GRANTED_PERMISSIONS`) |
+| F9 | `auth`: `KEY_FORBIDDEN_PERMISSION_PREFIXES` gains `bank_statement:`. Owner-only usecases call `actor.caller().require_user()?` **and** `actor.require_owner()?`, since `System` passes `is_owner`. Whether only an owner may grant `bank_statement:*` is **Q-32** (recommended: yes, through `OWNER_GRANTED_PERMISSIONS`) |
 | F10 | The upload route joins `app`'s "Uploads at once" limiter (`app/docs/middleware.md` item 11, with `POST /invoices` and the payroll uploads). The parse runs in `tokio::task::spawn_blocking` |
 | F11 | Every `line_id` resolves through `bank_statement_lines` joined to the statement, filtered by `company_id`, `account_id` and `month`. `transaction_ids` resolve in one query, filtered by company, account, `occurred_on` in M and live. A foreign id and a missing id answer the same 422 `invalid` ("Lançamento ou linha não encontrado neste mês."). A cross-company test covers it |
 | F12 | `history[].reason` is omitted for the assistant **and** for integration keys |
@@ -629,8 +629,8 @@ Each module's `docs/period-close.md` gets a **writer catalog**: every usecase, s
 | S1-C1 | finance: the lock: `PeriodTouch`, horizon, transaction and account triggers, `period_key` SQL, `authorize_purge`, purge order, writer catalog with refusal tests | S1-A2, S1-K |
 | S1-C2 | finance: close settings, account close and reopen (account row lock, bounded keys, re-read 409) | S1-B, S1-C1 |
 | S1-E | finance: `export_statements_page`, export CSVs, the retention usecase | S1-A2 |
-| S1-N | notification: reopen notice, `lettre` bump request | S1-K |
-| S1-I | `[I]` app: router, body limit, uploads limiter, retention job, dedicated port pool (prepared), `openapi.json`, `assistant-operations.txt`, `Cargo.lock` (lettre) | S1-A1..S1-N approved |
+| S1-N | notification: reopen notice (after merging current `origin/main`) | S1-K |
+| S1-I | `[I]` app: router, body limit, uploads limiter, retention job, dedicated port pool (prepared), `openapi.json`, `assistant-operations.txt` | S1-A1..S1-N approved |
 | S2-A1 | finance: month close, "Fechar mês", month reopen, required accounts (R2.13), `find_closed_months`, month reads | S1-I |
 | S2-A2 | finance: Funrural guards and `held_period_closed` (NOT VALID, VALIDATE) | S2-A1 |
 | S2-A3 | finance: intercompany B side (F8), SEFAZ mark subscriber | S2-A1 |
@@ -645,7 +645,7 @@ Frontend slices are unchanged, plus the field names in R2.14.
 
 - **`Rejected` with `period_closed` plus a tickets filter is a temporary stand-in** for AC-24's "scale review", until ADR 0008 Delta 1's queue exists. Then the review lists these tickets under their reason. This is **Q-35** for the user and PO.
 - **The flag.** The `MonthReopened` subscriber sets `repost_due` with a new column, `repost_cause = 'period_reopened'`: text, nullable, `CHECK` in (`negative_balance_rollout`, `period_reopened`).
-- **The job** reposts with `ActionPerformed` `weighing.ticket.repost`, `after.cause = month_reopened`.
+- **The job** reposts with `ActionPerformed` `weighing.ticket.repost`, `after.cause = period_reopened` (one name for the column and the audit, R3.3).
 - **Before reposting, the job reads `ClosedPeriods`.** If the month is closed again, it clears the flag and leaves the ticket `Rejected`/`period_closed`, so it waits for the next reopen and never loops.
 - `crates/weighing/docs/stock.md` is updated in S2b-B.
 
@@ -706,6 +706,70 @@ required(A, M) :=
 | CR-12, CR-13, CR-14, CR-18 | R2.14, fragment |
 
 The fragment `0045-period-close.openapi.yaml` is updated for F1, F2, F5, F12, CR-12 and CR-13.
+
+## Revision 3 (2026-12-15): round 2 text items
+
+**Inputs:** round 2 on 243aec07. DBA approved with changes (A to E), QA [Security] approved (R-1 to R-3), Code Reviewer approved with changes (R-A to R-D). There is no further review round. The fixes that fit a line were made inline in Revision 2: R2.4, R2.5, R2.7, R2.8 items 10 and 15, R2.9 F7 and F9, R2.11 S1-N and S1-I, and R2.12. The rest follows.
+
+### R3.1 Finance slices run in sequence (CR R-A)
+
+**One finance instance** builds the finance slices one at a time, in this order:
+
+```
+S1-A1 → S1-A2 → S1-B → S1-C1 → S1-C2 → S1-E → S2-A1 → S2-A2 → S2-A3 → S2-A4
+```
+
+- S2-A4 also waits for #126 on `main`.
+- A slice of another module runs in parallel when its own predecessors allow it: S1-K, S1-N, S2-B, S2-C, S2b-A and S2b-B.
+- **S2-K and S2-N carry over unchanged from D12.** S2-K holds the events `MonthClosed`, `MonthReopened` and `MonthChangedAfterClose`, and `FiscalNoteChanged.number`. S2-N holds the month reopen and mark notices.
+
+### R3.2 Restatement of D1's deadlock paragraph (CR R-B)
+
+D1 said that a closer takes no row lock a writer holds. Since R2.1 that is no longer true: close and reopen take the account row `FOR NO KEY UPDATE` **after** the period key, and a writer holds that account row `FOR SHARE`.
+
+A cycle is now possible. A writer holds the account row and waits for a late period key, while the closer holds that key and waits for the row. Postgres detects it, or `lock_timeout` ends it.
+
+- On a close, a reopen or "Fechar mês", a deadlock (`40P01`) or a lock timeout (`55P03`) answers **409 `conflict`**. Nothing is written, and the owner tries again. The screen shows the generic conflict message and refetches.
+- **The D13.2 race test gains case (iii).** A writer holds the account row `FOR SHARE` and asks for the period key late, while a close holds the key and asks for the row. Exactly one of the two gets 409 or `40P01`, the other commits, and the decision-6 invariant still holds.
+
+### R3.3 Weighing repost cause (CR R-C, DBA D)
+
+- **One name: `period_reopened`**, the same in the column and in the audit `after.cause`.
+- **The column `weighing.ticket_stock.repost_cause`.**
+  - It is added nullable, with no default.
+  - Its `CHECK (repost_cause IN ('negative_balance_rollout', 'period_reopened'))` is added `NOT VALID`. A separate migration runs `VALIDATE CONSTRAINT`, because `ticket_stock` is large.
+- **Rows already flagged.** A row with `repost_due` and a NULL `repost_cause` is read as `negative_balance_rollout`. `awaits_rollout_repost` (the rollout check) is updated to `repost_due AND coalesce(repost_cause, 'negative_balance_rollout') = 'negative_balance_rollout'`.
+- **The job** clears `repost_cause` together with `repost_due`, in the same `UPDATE`.
+- **Deriving the cause from `stock_rejection` instead of a column was considered and not taken.** A ticket reposted after a reopen can be refused again for another reason, and the audit must still name why it was flagged.
+
+### R3.4 Purge setting and dependencies (Security R-1 to R-3, DBA A)
+
+- **R-1.** The owner checks are written `actor.caller().require_user()?` and `actor.require_owner()?`; `require_user` is on `Caller`.
+- **R-2 and DBA A: one place for the purge setting.**
+  - The setting is made only by `authorize_purge` in `crates/finance/src/infra/database/company_data_repository.rs`, which ADR 0042 R2, ADR 0043 and this ADR all call.
+  - The first of them to be built creates the function; the others reuse it.
+  - The grep test is an allowlist scoped to `crates/finance/src/`, as written in R2.4.
+- **R-3.** No `lettre` or `serde_json` bump. Every S1 branch merges current `origin/main` before S1-N.
+
+### R3.5 Database items (DBA B, C, E)
+
+- **B.** No second unique key on `finance.accounts`, since `UNIQUE (id, company_id)` exists. Unique `(company_id, id)` goes only on the new parent tables. A new index `statement_auto_exclusions (statement_id)` is added.
+- **C.** `month_close_marks`' `BEFORE UPDATE` refuses every update: a mark has no reopen fields.
+- **E.**
+  - `finance.period_key` is declared `STABLE`.
+  - In `accounts_period_guard`, the key is taken after the row's tuple lock. This order is accepted because the account usecases always take the key first, through `Changes.periods`, so the trigger's call is a re-entrant no-op.
+
+### R3.6 Changes for the designer's screen specs (CR R-D)
+
+These go to the designer, who owns `frontend/docs/design/`:
+
+| File | Change |
+|---|---|
+| `period-close-month.md`, `period-close-months.md`, `reconciliation.md`, `period-close-dialogs.md` | the field names of R2.14: `difference` becomes `difference_cents`, `first_month` becomes `first_close_month`, `statement_balance_cents` becomes `balance_cents` (`PUT …/balance`); `accounts[].statement.uploaded_at` |
+| `period-close-months.md` | no pager: the months list holds at most 12 rows per year (the year filter is enough) |
+| `period-close-dialogs.md:110` | under Q-31 (a), the hint "Os meses antes deste ficam abertos e sem trava." is wrong. With (a), those months lock while the account has a closed month. Proposed text: "Os meses antes deste também ficam travados enquanto a conta tiver mês fechado. Feche os seguintes em ordem." (S). Under (b), the current text stays |
+| `reconciliation.md` | the full page needs `transaction:read` and `account:read` besides the statement permissions (R2.9 F1); `suggestions_truncated` ("Mais de 10 sugestões") |
+| `period-close-month.md` | a close or reopen may answer 409 `conflict` (R3.2): refetch and show the generic message |
 
 ## Questions for the user (pt-BR, Revision 2: one list)
 
