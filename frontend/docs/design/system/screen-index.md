@@ -120,6 +120,11 @@ Money (group Financeiro). `{tipo}` is `contas-a-pagar` or `contas-a-receber`:
 | Contas entre companhias (vínculo e contas oferecidas, #78) | `/financeiro/contas/entre-companhias` | `screens/finance/shared-accounts.md` |
 | Pagar com a conta de outra companhia (picker, aviso, rótulos, estorno nos dois lados, permissão; #78) | none (changes the settlement dialog, the conta, the lists and the extrato) | `screens/finance/intercompany-payment.md` |
 | Lançamentos | `/financeiro/lancamentos` | `screens/finance/transactions.md` |
+| Fechamento: lista dos meses (#129) | `/financeiro/fechamento` | `screens/finance/period-close-months.md` |
+| Fechamento de um mês (contas, trava, histórico) | `/financeiro/fechamento/{aaaa-mm}` | `screens/finance/period-close-month.md` |
+| Conciliação de uma conta num mês (extrato OFX, listas, fechar) | `/financeiro/fechamento/{aaaa-mm}/{conta_id}` | `screens/finance/reconciliation.md` |
+| Fechamento: diálogos (enviar extrato, fechar e reabrir conta e mês, configurar) | none | `screens/finance/period-close-dialogs.md` |
+| Travas do fechamento nas outras telas | none | `screens/finance/period-lock.md` |
 | Novo lançamento (entrada, saída, transferência) | `/financeiro/lancamentos/novo` | `screens/finance/transaction-form.md` |
 | Editar lançamento (manual or transfer) | `/financeiro/lancamentos/{id}/editar` | `screens/finance/transaction-edit.md` |
 | Compras de insumos | `/financeiro/compras-de-insumos` | `screens/finance/input-purchases.md` |

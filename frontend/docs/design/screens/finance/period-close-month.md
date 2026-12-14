@@ -1,0 +1,153 @@
+# Fechamento de um mês
+
+**Route:** `/financeiro/fechamento/{aaaa-mm}` (e.g. `/financeiro/fechamento/2026-11`) · **Layout:** App · **Users:** the owner (closes and reopens), the finance clerk, anyone who reads accounts · **Permission to open:** as `period-close-months.md`; the actions: upload and reconcile need `bank_statement:create` / `bank_statement:reconcile`; close, reopen, "Fechar mês", "Reabrir mês", "sem extrato", and first month are owner only · **Company kinds:** farm and grain merchant
+
+Rules: `backend/crates/finance/docs/period-close.md` (Close per account, Required accounts and the month, Month lock, Reopen, A SEFAZ cancellation). Feature: `docs/product/features/period-close.md`, slices 1 and 2. Patterns: 6.4, 6.5, 6.9, 6.27 (`ChangeHistory`), 6.28, 7.5, 8. Dialogs of this page: `period-close-dialogs.md`.
+
+## Purpose
+
+One month, all accounts. The owner sees what is still open, goes to each account's reconciliation, closes the month's accounts, and, once the month is closed, sees what it locks and reopens it with a reason. The clerk sees where to work.
+
+## Layout
+
+```
++------------------------------------------------------------------------------+
+| Fechamento > novembro de 2026                                                |
+| Novembro de 2026  [Aberto]                     [ Reabrir mês ] / [ Fechar mês ]|
+| 2 de 4 contas fechadas. O mês fecha sozinho quando a última conta fechar.    |
+|                                                                              |
+| (i) Neste mês o estoque ainda não fica travado.        (optional, Q-21)      |
+| (!) Uma nota deste mês foi cancelada na SEFAZ depois do fechamento. ...      |
+|                                                                              |
+| Contas                                                                       |
+| +--------------------------------------------------------------------------+ |
+| | Conta             Extrato           Diferença      Estado          [..]  | |
+| |--------------------------------------------------------------------------| |
+| | Sicredi Principal Enviado 03/12     R$ 0,00        [Conciliada]  [Fechar]| |
+| | Sicredi - M. Filho [Sem extrato]    —              [Aberta]   [Conferir] | |
+| | Caixa da balança  [Sem extrato]     —              [Fechada]     [Ver]   | |
+| | Cartão Fazenda    [Sem extrato]     —              [Fechada]     [Ver]   | |
+| +--------------------------------------------------------------------------+ |
+|                                                                              |
+| O que este mês trava                                                         |
+|  Dinheiro das contas · Notas fiscais recebidas · Funrural · Folha de pagamento|
+|  · Encontros de contas e pagamentos entre companhias                         |
+|                                                                              |
+| Histórico do fechamento                                                      |
+|  14/12/2026 10:32  Marco reabriu a conta Caixa em 10/2026 · "Nota de ..."    |
++------------------------------------------------------------------------------+
+```
+
+Regions, top to bottom: breadcrumb (Fechamento > month); header with the month's name, its badge and mark, and the month action; the description; the notices; "Contas"; "O que este mês trava"; "Histórico do fechamento". At 1280 px the first three share the width; no side column.
+
+**Header action (owner only).**
+
+| Month state | Button | Behavior |
+|---|---|---|
+| Aberto | none; the description says "O mês fecha sozinho quando a última conta fechar." (P, AC-20) | the month closes with the last account's close |
+| Fechado no financeiro | "Reabrir mês" (`outline`, `LockOpen`) | opens `ReopenMonthDialog` |
+| Reaberto, every required account closed | "Fechar mês" (`default`, `Lock`) | opens `CloseMonthDialog` |
+| Reaberto, some required account open | "Fechar mês" disabled; under it the visible line "Falta fechar: {conta}, {conta}." with each name a link to its reconciliation (P, AC-38) | none |
+
+A non-owner sees no button. For a month that is Aberto and whose accounts are all conciliated, nothing more is shown here: the close of the accounts is in the table.
+
+## Notices
+
+| Notice | When | Component and text |
+|---|---|---|
+| Stock (Q-21, optional) | month Fechado or about to close, and `locks.stock` false | `Alert` info: "Neste mês o estoque ainda não fica travado." (S, Q-21). Disappears when `locks.stock` is true (6.28) |
+| After the close | `changed_after_close` true | `Alert` warning, `TriangleAlert`, title "Alterado após o fechamento" (P), text "Depois do fechamento de {mm/aaaa}, uma nota deste mês foi cancelada na SEFAZ. O mês continua fechado. Avise o contador se a apuração dele precisa mudar." (S), and under it the list of what changed, each with a link: "{dd/mm/aaaa} · Nota {número} cancelada na SEFAZ" → the note |
+| Reopened | state Reaberto | `Alert` warning, `LockOpen`: "Este mês está reaberto: notas, Funrural e folha voltam a aceitar alterações." (S; "Funrural" only for a grain merchant) |
+| Why it is not closed | none: each account's state says it |
+
+How the mark clears (Q-26) is the API's: the page shows the mark when `changed_after_close` is true, and every past mark stays in "Histórico do fechamento" as an event entry. Either answer fits: with (a) a new close starts without the mark and the old one is in the history; with (b) the mark stays and the list under the `Alert` keeps growing.
+
+## Components
+
+`PageHeader` (with `Breadcrumb`), `Badge`, `Button`, `Alert`, `DataTable` (the accounts), `Money`, `ChangeHistory` (event entries, 6.27), `Dialog` and `ConfirmDialog` (`period-close-dialogs.md`), `DropdownMenu`, `Empty`, `Skeleton`, `RequirePermission`, `PeriodLockNotice`.
+
+## "Contas" table
+
+| Column | Content | Alignment | API field |
+|---|---|---|---|
+| Conta | name as a link to `/financeiro/fechamento/{aaaa-mm}/{conta_id}` and the type badge (Banco, Caixa, Cartão) under it on phones | left | `account.name`, `account.kind` |
+| Extrato | "Enviado em {dd/mm}" (with `FileText`), or "Falta enviar" (`warning`, `Clock`), or the badge "Sem extrato" for an account without a statement | left | `statement.uploaded_at`, `statement_mode` |
+| Diferença | `Money`, "—" when no statement or no balance yet; "R$ 0,00" with `CheckCircle2` when equal | right, `tabular-nums` | `difference` |
+| Estado | the account badge (6.28); for an account not required in this month: "Ainda não exigida" and, in the next line, "Entra no fechamento a partir de {mm/aaaa}." (S; only under Q-23 (a)) | left | `state`, `required`, `first_month` |
+| (Ação) | one `outline` `sm` button by state | right | none |
+
+The button by state: Aberta with statement: "Conciliar"; Aberta without statement ("com extrato"): "Enviar extrato" (needs `bank_statement:create`); Aberta "sem extrato": "Conferir saldo"; Conciliada: "Fechar" (owner) or the line "Falta o dono fechar." (others, S); Fechada: "Ver"; Reaberta: "Conciliar" or "Conferir saldo". A removed account that is required (it had movement) shows its name with "(removida)" (S) and the same buttons. The row menu (`MoreHorizontal`, "Ações da conta {nome}") has: "Ver lançamentos do mês" (`transaction:read`, to `/financeiro/lancamentos?conta={id}&periodo=...` of that month), "Configurar fechamento" (owner), and, for a Fechada account, "Reabrir" (owner; `ReopenAccountDialog`).
+
+"Fechar" in the row opens `CloseAccountDialog` with the checks done there; the row's button is disabled with the reason on a second line when the pre-check fails (6.28): "Feche {mm/aaaa} desta conta antes." (P, AC-13) with the link to that month; "Escolha o primeiro mês a fechar desta conta." (S) with "Configurar fechamento"; "Ainda há {n} diferenças." / "O saldo do sistema difere do extrato em {valor}." (P, AC-11).
+
+Phone: each account is a list item: name and state badge on the first line; "Extrato enviado em 03/12" or "Sem extrato" and "Diferença R$ 0,00" below; the button full width at 44 px.
+
+## "O que este mês trava"
+
+A short list, in plain words, that says what a closed month locks, with the state in front of it:
+
+| Line | Shown for | When the month is Fechado | When it is open or Reaberto |
+|---|---|---|---|
+| Dinheiro das contas | both | "Travado: lançamentos, baixas e transferências de cada conta fechada" | "Trava conta por conta, quando a conta fecha" |
+| Notas fiscais recebidas | both | "Travado: anexar, importar, alterar e remover notas deste mês" | "Trava quando o mês fecha" |
+| Funrural | grain merchant | "Travado: a competência deste mês" | idem |
+| Folha de pagamento | both | "Travado: lançar ou corrigir a folha desta competência" | idem |
+| Encontros de contas e pagamentos entre companhias | both | "Travado: com data neste mês" | idem |
+| Estoque | both, only when `locks.stock` is true | "Travado: movimentos, tickets e aplicações deste mês" | idem |
+
+Each line has `Lock` or `LockOpen` and the word "Travado" / "Aberto" (state never by icon alone). Texts S. The stock notice replaces the Estoque line while `locks.stock` is false (6.28). Q-22 (what titles, contracts, and fixations do) adds no line: those are not locked by this list; if the user answers otherwise, a line is added here and in `period-lock.md`.
+
+## "Histórico do fechamento"
+
+`ChangeHistory` with event entries, newest first: "Conta {conta} fechada", "Conta {conta} reaberta", "Mês fechado", "Mês reaberto", "Alterado após o fechamento: nota {n} cancelada na SEFAZ", each with who, `DateTime`, and, for a reopen, the reason ("Motivo: …", a personal field: shown here and nowhere else, 6.28). Empty: "Nada foi fechado nem reaberto neste mês ainda." (S). Visible to the owner and `account:read`.
+
+## Fields
+
+None on the page. The month comes from the route; an invalid `{aaaa-mm}` shows "Registro não encontrado" (6.7); a future month shows the same.
+
+## Actions
+
+| Action | What it does | Call |
+|---|---|---|
+| Open the page | month state with accounts, locks, history | `GET /period-closes/months/{yyyy-MM}` (`finance_period_month`; proposed) |
+| Conciliar / Conferir saldo / Enviar extrato | goes to the reconciliation (`reconciliation.md`) or opens `StatementUploadDialog` | none |
+| Fechar (account) | `CloseAccountDialog` | `POST /accounts/{id}/period-closes` `{ month }` |
+| Reabrir (account) | `ReopenAccountDialog` | `POST /accounts/{id}/period-closes/{yyyy-MM}/reopen` `{ reason }` |
+| Fechar mês | `CloseMonthDialog` | `POST /period-closes/months/{yyyy-MM}/close` |
+| Reabrir mês | `ReopenMonthDialog` | `POST /period-closes/months/{yyyy-MM}/reopen` `{ reason }` |
+| Configurar fechamento | `AccountCloseSettingsDialog` | `PATCH /accounts/{id}/close-settings` |
+
+(Routes proposed; names are the Architect's. After any write the page reads the month again; focus goes to the page heading.)
+
+## States and texts
+
+| State | What the user sees |
+|---|---|
+| Loading | header skeleton, 4 skeleton rows, two skeleton lines |
+| Error | `Alert` destructive with the API's message, "Tentar de novo" |
+| No permission | `ForbiddenState` |
+| Not found / future month | "Registro não encontrado", button "Voltar para Fechamento" |
+| No accounts required | `Empty` "Nenhuma conta exigida neste mês" (S), text "Nenhuma conta estava ativa em {mês por extenso}. Não há o que fechar." (S) |
+| Success | toasts of 6.28; the page shows the new state |
+| 422 `period_not_reconciled`, `period_close_order` | `Alert` destructive in the dialog with the API's message |
+
+## Responsive
+
+Header: the month name wraps; the month button goes under it, full width, 44 px. The accounts table becomes list items below 768 px. "O que este mês trava" is a plain list at every width.
+
+## Accessibility
+
+- Heading order: `h1` the month, `h2` for Contas, O que este mês trava, Histórico.
+- The table has a `caption` "Contas exigidas em {mês por extenso}" (S); the buttons' names include the account ("Fechar Sicredi Principal em 11/2026").
+- State changes after an action are announced in a polite status: "Conta Sicredi Principal fechada." / "Mês fechado." (S).
+- The disabled "Fechar mês" keeps its reason as visible text tied by `aria-describedby`.
+- `Alert`s for the mark and the reopened state are `role="status"`; color is never the only signal (icon and title).
+
+## Acceptance criteria covered
+
+AC-11 and AC-12 and AC-13 (pre-checks and texts, with the dialogs), AC-18, AC-20 (month closes with the last account), AC-26 (reopen through an account), AC-29 (states), AC-36 (the dialog says who is told), AC-37, AC-38, AC-39 (the mark), AC-14 (owner only).
+
+## Open points
+
+- Q-21: the stock notice (optional element, 6.28). Q-23: "Ainda não exigida" appears only under (a). Q-26: see Notices.
+- Whether the history also shows the clerk's uploads and matches: the audit has them (AC-32), but they would bury the closes; designed out. Option: a second filter "Mostrar também envios e conciliações". Recommended: leave out.
