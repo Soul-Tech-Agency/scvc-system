@@ -1,8 +1,8 @@
 -- Title partner check: is a payable or receivable registered to the right partner? For one title,
 -- what it is, where it came from (for an input purchase: the purchase, its supplier and its nota
--- fiscal), which partners of the company match its description or its nota's issuer, and a
--- preview of what a correction would move. Nothing is applied: the correction itself is a later,
--- separate step that needs the user's "pode aplicar".
+-- fiscal), which partners of the company match its description or its nota's issuer, and what
+-- needs to be corrected and how. Nothing is applied. No UPDATE is ever derived from this output;
+-- production data changes only through the application's use cases.
 --
 -- How to run (psql 12 or later), with a read-only role that can read the party, finance and
 -- fiscal schemas (and, for the last section, the tables that name partners). Do not run it during
@@ -13,8 +13,9 @@
 --     -v title_id=<uuid of the title in finance.titles> \
 --     [-v novo_parceiro_id=<uuid of the partner the title should name>] \
 --     -f docs/ops/checks/title-partner-check.sql "service=<name>"
---   Without novo_parceiro_id, the preview uses the only partner whose document equals the nota's
---   issuer document, when there is exactly one; otherwise it asks for novo_parceiro_id.
+--   Without novo_parceiro_id, section 5 uses the only partner whose document equals the nota's
+--   issuer document, when there is exactly one; otherwise it asks for novo_parceiro_id. A
+--   novo_parceiro_id that is not a uuid stops the script before anything is read.
 --
 -- The output lists ids, amounts, descriptions, partner names and documents: it is for the user's
 -- eyes only. Send it in the conversation, never into the repository.
@@ -24,8 +25,9 @@
 -- statement_timeout = '60s', lock_timeout = '2s', TimeZone = 'UTC' and DateStyle = 'ISO, YMD'.
 -- Dates are ISO; created_at is read as its UTC date. Amounts are in reais (centavos / 100).
 -- Every read is filtered by company_id. Section 6 counts rows per table with query_to_xml over a
--- fixed list of (schema, table, column) that name a partner, only those that exist and that the
--- role may read (format with %I and %L; no text from the data goes into the SQL).
+-- fixed list of (schema, table, column) that name a partner, read from pg_catalog: a column that
+-- does not exist, or a schema or table the role may not use or read, is listed with the reason and
+-- not counted (format with %I and %L; no text from the data goes into the SQL).
 --
 -- Sections, in order:
 --   1  O título: kind, origin, amount, open amount, status, description, partner, created date.
@@ -37,12 +39,16 @@
 --      number, series, issuer name and document, date, total, access key.
 --   4  Parceiros candidatos: partners of the company whose document equals a nota's issuer
 --      document, or whose name contains a word (4 letters or more, common words left out) of the
---      title's description or of a nota's issuer name; the current partner is marked.
---   5  PRÉVIA DA CORREÇÃO: the target partner, then each row that would change (the title's
---      partner_id; for an input purchase, its supplier_id) with the current and the new value, and
---      the rows that follow the title unchanged (installments, settlements).
+--      title's description or of a nota's issuer name; the current partner is marked. The document
+--      of a candidate that does not match by document shows only its last 4 digits.
+--   5  O QUE PRECISA SER CORRIGIDO (informativo; a correção é feita pelo sistema): the correct
+--      partner, then each record naming the wrong one (the title's partner_id; for an input
+--      purchase, its supplier_id) with the current and the correct partner and how to correct it in
+--      the application, by origin; then the title's installments and settlements (existing
+--      settlements must be reversed first).
 --   6  O que mais usa o parceiro atual: per table and column, rows of the company that name the
---      current partner, so the user sees whether the record is used elsewhere.
+--      current partner, so the user sees whether the record is used elsewhere. References kept
+--      in history or audit are not counted.
 
 \set QUIET on
 \pset footer off
@@ -70,6 +76,16 @@ SET LOCAL lock_timeout = '2s';
 SET LOCAL TimeZone = 'UTC';
 SET LOCAL DateStyle = 'ISO, YMD';
 SET LOCAL idle_in_transaction_session_timeout = '600s';
+
+SELECT :'novo_parceiro_id' = ''
+       OR :'novo_parceiro_id' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' AS novo_ok \gset
+
+\if :novo_ok
+\else
+\echo 'novo_parceiro_id precisa ser um uuid (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx). Nada foi lido.'
+ROLLBACK;
+\quit
+\endif
 
 SELECT count(*) = 1 AS title_ok,
        coalesce(max(t.partner_id::text), '') AS parceiro_atual,
@@ -216,7 +232,11 @@ words AS (
 )
 SELECT p.id AS parceiro_id,
        p.name AS nome,
-       p.document AS documento,
+       CASE WHEN p.document IS NULL THEN NULL
+            WHEN EXISTS (SELECT 1 FROM issuers i
+                         WHERE i.doc <> ''
+                           AND regexp_replace(p.document, '\D', '', 'g') = i.doc) THEN p.document
+            ELSE '…' || right(regexp_replace(p.document, '\D', '', 'g'), 4) END AS documento,
        array_to_string(p.types, ', ') AS tipos,
        p.deleted_at IS NOT NULL AS removido,
        p.id = t.partner_id AS atual,
@@ -278,10 +298,10 @@ SELECT CASE WHEN :'novo_parceiro_id' <> '' THEN :'novo_parceiro_id'
 SELECT :'alvo_id' <> '' AS tem_alvo \gset
 
 \echo
-\echo '=== 5. PRÉVIA DA CORREÇÃO (nada é aplicado) ==='
+\echo '=== 5. O QUE PRECISA SER CORRIGIDO (informativo; a correção é feita pelo sistema) ==='
 \if :tem_alvo
-SELECT p.id AS novo_parceiro_id,
-       p.name AS novo_parceiro,
+SELECT p.id AS parceiro_correto_id,
+       p.name AS parceiro_correto,
        p.document AS documento,
        array_to_string(p.types, ', ') AS tipos,
        :'alvo_motivo' AS escolhido_por,
@@ -299,15 +319,21 @@ WHERE p.id = :'alvo_id'::uuid
   AND p.deleted_at IS NULL \gset
 
 \if :alvo_ok
-\echo '--- 5a. Linhas que mudariam ---'
+\echo '--- 5a. Registros com o parceiro errado e como corrigir ---'
 SELECT 'finance.titles' AS tabela, t.id, 'partner_id' AS coluna,
-       t.partner_id AS valor_atual, :'alvo_id'::uuid AS valor_novo
+       t.partner_id AS parceiro_atual, :'alvo_id'::uuid AS parceiro_correto,
+       CASE WHEN t.origin = 'input_purchase'
+            THEN 'estornar a entrada no estoque, cancelar a compra de insumos e relançar com o fornecedor certo (pelo sistema)'
+            WHEN t.origin = 'manual'
+            THEN 'editar a conta na tela e trocar o parceiro (sem baixas)'
+            ELSE 'corrigir na operação de origem' END AS como_corrigir
 FROM finance.titles t
 WHERE t.id = :'title_id'::uuid
   AND t.company_id = :'company_id'::uuid
   AND t.partner_id IS DISTINCT FROM :'alvo_id'::uuid
 UNION ALL
-SELECT 'finance.input_purchases', ip.id, 'supplier_id', ip.supplier_id, :'alvo_id'::uuid
+SELECT 'finance.input_purchases', ip.id, 'supplier_id', ip.supplier_id, :'alvo_id'::uuid,
+       'estornar a entrada no estoque, cancelar a compra de insumos e relançar com o fornecedor certo (pelo sistema)'
 FROM finance.titles t
 JOIN finance.input_purchases ip ON ip.id = t.origin_id AND ip.company_id = t.company_id
 WHERE t.id = :'title_id'::uuid
@@ -316,7 +342,7 @@ WHERE t.id = :'title_id'::uuid
   AND ip.supplier_id IS DISTINCT FROM :'alvo_id'::uuid
 ORDER BY 1, 2;
 
-\echo '--- 5b. Seguem o título sem mudar (parcelas e baixas não têm parceiro) ---'
+\echo '--- 5b. Parcelas e baixas do título (baixas existentes precisam ser estornadas antes) ---'
 SELECT 'parcela' AS linha,
        i.number::text AS numero_ou_id,
        i.due_on AS data,
@@ -335,7 +361,7 @@ WHERE s.title_id = :'title_id'::uuid
   AND s.deleted_at IS NULL
 ORDER BY 1 DESC, 3, 2;
 \else
-\echo 'O novo parceiro precisa ser um parceiro desta companhia, não removido. Nenhuma prévia.'
+\echo 'O parceiro correto precisa ser um parceiro desta companhia, não removido.'
 \endif
 \else
 \echo 'Nenhum parceiro escolhido: rode de novo com -v novo_parceiro_id=<uuid de um candidato da seção 4>.'
@@ -376,36 +402,58 @@ WITH refs(schema_name, table_name, column_name) AS (
          ('payroll', 'run_employees', 'partner_id'),
          ('tasks', 'sector_caretakers', 'partner_id'),
          ('tasks', 'task_responsibles', 'partner_id'),
-         ('weighing', 'participant_aliases', 'partner_id')
+         ('weighing', 'participant_aliases', 'partner_id'),
+         ('inventory', 'movements', 'counterparty_id')
+),
+catalog AS (
+  SELECT r.schema_name, r.table_name, r.column_name,
+         n.oid IS NOT NULL AS schema_exists,
+         c.oid IS NOT NULL AS table_exists,
+         a.attnum IS NOT NULL AS column_exists,
+         coalesce(has_schema_privilege(n.oid, 'USAGE'), false) AS can_use,
+         coalesce(has_table_privilege(c.oid, 'SELECT'), false) AS can_select,
+         EXISTS (SELECT 1 FROM pg_catalog.pg_attribute k
+                 WHERE k.attrelid = c.oid
+                   AND k.attname = 'company_id'
+                   AND k.attnum > 0
+                   AND NOT k.attisdropped) AS has_company
+  FROM refs r
+  LEFT JOIN pg_catalog.pg_namespace n ON n.nspname = r.schema_name
+  LEFT JOIN pg_catalog.pg_class c
+    ON c.relnamespace = n.oid
+   AND c.relname = r.table_name
+   AND c.relkind IN ('r', 'p')
+  LEFT JOIN pg_catalog.pg_attribute a
+    ON a.attrelid = c.oid
+   AND a.attname = r.column_name
+   AND a.attnum > 0
+   AND NOT a.attisdropped
 ),
 present AS (
-  SELECT r.schema_name, r.table_name, r.column_name,
-         EXISTS (SELECT 1 FROM information_schema.columns k
-                 WHERE k.table_schema = r.schema_name
-                   AND k.table_name = r.table_name
-                   AND k.column_name = 'company_id') AS has_company,
-         has_table_privilege(format('%I.%I', r.schema_name, r.table_name), 'SELECT') AS can_read
-  FROM refs r
-  JOIN information_schema.columns c
-    ON c.table_schema = r.schema_name
-   AND c.table_name = r.table_name
-   AND c.column_name = r.column_name
+  SELECT k.*,
+         k.column_exists AND k.can_use AND k.can_select AS countable
+  FROM catalog k
 )
 SELECT schema_name || '.' || table_name AS tabela,
        column_name AS coluna,
-       CASE WHEN NOT can_read THEN NULL
-            ELSE (xpath('/row/n/text()',
+       CASE WHEN countable
+            THEN (xpath('/row/n/text()',
                         query_to_xml(format('SELECT count(*) AS n FROM %I.%I WHERE %I = %L::uuid%s',
                                             schema_name, table_name, column_name, :'parceiro_atual',
                                             CASE WHEN has_company
                                                  THEN format(' AND company_id = %L::uuid', :'company_id')
                                                  ELSE '' END),
                                      false, true, '')))[1]::text::bigint END AS linhas,
-       CASE WHEN NOT can_read THEN 'sem permissão de leitura'
+       CASE WHEN NOT schema_exists THEN 'esquema não existe neste banco'
+            WHEN NOT table_exists THEN 'tabela não existe neste banco'
+            WHEN NOT column_exists THEN 'coluna não existe neste banco'
+            WHEN NOT can_use THEN 'sem permissão de uso do esquema'
+            WHEN NOT can_select THEN 'sem permissão de leitura'
             WHEN NOT has_company THEN 'tabela sem company_id: pelo id do parceiro, que é desta companhia'
             ELSE '' END AS observacao
 FROM present
 ORDER BY linhas DESC NULLS LAST, tabela, coluna;
+\echo 'Referências em histórico/auditoria (por exemplo, audit e eventos) não são contadas.'
 \else
 \echo 'O título não tem parceiro.'
 \endif
