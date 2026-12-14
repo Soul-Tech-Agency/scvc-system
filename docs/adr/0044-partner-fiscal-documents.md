@@ -1,6 +1,6 @@
 # ADR 0044: Partner fiscal documents (several CPF/CNPJ/IE per partner, none principal), one partner per contract, and merging partners with undo (revises ADR 0040)
 
-**Status:** **proposed (2026-12-14, America/Sao_Paulo)**, Software Architect. Track **Full** (fiscal, money references, merge of production rows). Reviews needed: Database Architect (sections 2, 5), Code Reviewer, QA [Security] (merge, company isolation, assistant exposure).
+**Status:** **proposed (2026-12-14, America/Sao_Paulo)**, Software Architect. **Revision 2** (same day, review round 1 on `7afbfca7`): the section "Revision 2" at the end wins over every earlier section where they differ. Track **Full** (fiscal, money references, merge of production rows). Reviews needed: Database Architect (sections 2, 5), Code Reviewer, QA [Security] (merge, company isolation, assistant exposure).
 **Revises ADR 0040** (`agent/arch124` @ `8dda683d`, proposed 2026-12-02, never accepted): its inventory of readers (§1), its fiscal profile order (§2.5), its event plumbing (§2.6), its dry run (§3.0) and its merge mechanics (§3.3) are **reused as written** unless a section below replaces them. Replaced: every "default"/"Principal" establishment rule (§2.1 `is_default`, §2.2 "exactly one default", §2.7 fallbacks, §3.1 backfill name "Principal", §3.2 "NULL means the default"), "a partner without a document has one establishment without document", the merge's deletion of `inventory.stock_balances` rows and its "no undo when used" window, and the merge's refusal to the assistant is narrowed to "preview only". ADR 0040's economic group (§2.8) and Phase D (§3.5) are out of scope (spec, Out of scope). `agent/po124`'s spec does not merge as is (spec C-5).
 **Companion:** [ADR 0043](0043-part-money-sources-and-assistant-split.md). Route contracts: [0044-partner-fiscal-documents.openapi.yaml](0044-partner-fiscal-documents.openapi.yaml).
 **Spec:** `docs/product/features/contract-reconciliation.md` on `agent/po-alloc` @ `0005628b`, Part 3 (AC-34..AC-47), Decisions D-10..D-17; module rules: party `partners.md` "#139", finance `contracts.md`, fiscal `issuing.md`.
@@ -9,7 +9,7 @@
 
 ### D1. Names
 
-`party.partner_documents` (API "documents", screen "Documentos fiscais"). Replaces ADR 0040's "establishment". A document is a CPF or a CNPJ, an IE (or `ISENTO`, or none), an address, a unit name ("Unidade Cambará", "Fazenda Santa Rita"), and its fiscal data (UF from the address, contribuinte from the IE).
+`party.partner_documents` (API "documents", screen "Documentos fiscais"). Replaces ADR 0040's "establishment". A document is a CPF or a CNPJ, an IE (or `ISENTO`, or none), an address, a unit name ("Unidade Norte", "Fazenda A"), and its fiscal data (UF from the address, contribuinte from the IE).
 
 ### D2. Rules (party)
 
@@ -56,8 +56,16 @@ CREATE TABLE party.partner_documents (
   CONSTRAINT partner_documents_document_check CHECK (document <> ''),
   CONSTRAINT partner_documents_unit_name_check CHECK (unit_name IS NULL OR length(unit_name) BETWEEN 1 AND 200)
 );
-CREATE UNIQUE INDEX partner_documents_fiscal_key ON party.partner_documents (company_id, document, COALESCE(state_registration, ''))
-  WHERE removed_at IS NULL;
+-- revision 2 (DBA F12, CR F-12): the IE is stored normalized (digits, or 'ISENTO'), never blank
+ALTER TABLE party.partner_documents ADD CONSTRAINT partner_documents_ie_check
+  CHECK (state_registration IS NULL OR state_registration = 'ISENTO' OR state_registration ~ '^[0-9]{2,14}$');
+CREATE UNIQUE INDEX partner_documents_cnpj_key ON party.partner_documents (company_id, document)
+  WHERE removed_at IS NULL AND length(document) = 14;                       -- one active CNPJ per company, whatever its IE
+CREATE UNIQUE INDEX partner_documents_cpf_ie_key ON party.partner_documents (company_id, document, COALESCE(NULLIF(state_registration, 'ISENTO'), ''))
+  WHERE removed_at IS NULL AND length(document) = 11;                       -- a CPF: one per IE, at most one ISENTO/no-IE
+CREATE UNIQUE INDEX partner_documents_cpf_partner_key ON party.partner_documents (company_id, document, partner_id)
+  WHERE removed_at IS NULL AND length(document) = 11;                       -- helper for the domain rule below
+CREATE INDEX partners_document_root_idx ON party.partners (company_id, document_root) WHERE document_root IS NOT NULL;
 CREATE INDEX partner_documents_partner_idx ON party.partner_documents (company_id, partner_id);
 
 CREATE TABLE party.partner_document_addresses (
@@ -95,6 +103,7 @@ CREATE TABLE finance.contract_documents (
   CONSTRAINT contract_documents_removed_check CHECK ((removed_at IS NULL) = (removed_by IS NULL))
 );
 CREATE UNIQUE INDEX contract_documents_active_key ON finance.contract_documents (contract_id, document_id) WHERE removed_at IS NULL;
+CREATE INDEX contract_documents_document_idx ON finance.contract_documents (company_id, document_id) WHERE removed_at IS NULL;
 ```
 
 `settlements` is an ADR 0025 Delta 11 shared object for its CHECKs only; adding a nullable column touches no CHECK.
@@ -126,7 +135,7 @@ Reuses ADR 0040 §3.3 with these changes:
    - **stock balances, no deletion (D-15):** `inventory` does **not** sum and delete `stock_balances` rows. It posts, per `(product, harvest)` with a non-zero balance of a source, one movement of a new kind `partner_merge` that moves the whole balance from the source owner to the target owner (both lines in one movement; `movement_kinds` widened by content). The balance rows are then moved by the ordinary movement posting. `movement_lines.owner_id` of history is **not** repointed: history stays the source's, readable through `merged_into`;
    - `contract_buyers` rows whose partner becomes the contract's partner are not deleted; they become meaningless and are ignored (D5).
 5. **Totals equal before and after** per company: Σ titles open by kind, Σ grams per (product, harvest) over the merged group, counts of sales, purchases, contracts, notes; the handler raises on a difference (nothing half-written; the outbox retries and alerts).
-6. **Production:** the merge changes the partner of existing rows (titles, sales, purchases, contracts, aliases, profiles). The user approved the mechanism (D-15); **each group runs only after "pode aplicar" on that group's preview** (Frangos Pioneiro first, slice 3-H), with a database backup taken by DevOps just before.
+6. **Production:** the merge changes the partner of existing rows (titles, sales, purchases, contracts, aliases, profiles). The user approved the mechanism (D-15); **each group runs only after "pode aplicar" on that group's preview** (the first group the user names, slice 3-H), with a database backup taken by DevOps just before.
 
 **Undo** (`POST /partner-merges/{id}/undo`, owner only): each module restores the logged rows whose current value still equals `new_value`; `inventory` posts the inverse `partner_merge` movement for the logged quantities; party restores sources (`deleted_at = NULL`, `merged_into_partner_id = NULL`, their documents back to them, phones and accounts back). Rows recorded on the target **after** the merge (a new title, sale, note, contract, movement) are not moved: the undo answers them in `later_records[]` (module, kind, id, label, date) and the screen asks the owner, per record, to which partner it belongs (`assignments`), then completes. An inverse movement that the target's balance can't afford (grain moved out after the merge) is listed the same way. Nothing is ever deleted.
 
@@ -136,7 +145,7 @@ Reuses ADR 0040 §3.3 with these changes:
 |---|---|
 | PD-1 | No row of any table gets an `is_default`/`principal`/`primary` meaning about a document; a partner with two documents and no choice never yields a recipient (422) |
 | PD-2 | A partner with exactly one document: the issue preview answers that document; the issue without `recipient_document_id` is refused only when two or more exist |
-| PD-3 | Every CNPJ document of a partner has its root; a full CNPJ (+IE) is active on at most one document per company (index) |
+| PD-3 | Every CNPJ document of a partner has its root; a full CNPJ is active on at most one document per company whatever its IE; a CPF is active on one partner only, once per numeric IE and at most once without IE/`ISENTO` (AC-35; indexes + domain rule) |
 | PD-4 | The backfill changes no existing value: partners, notes, titles, sales, aliases byte-identical before/after; counts per `DO` |
 | PD-5 | A settlement or fixation document is `NULL` unless a member chose it or D7's certainty rule stamped it |
 | PD-6 | A merge leaves per-company totals equal (D7.5); an undo right after it restores every logged row and every balance exactly (row hashes) |
@@ -165,11 +174,106 @@ Reuses ADR 0040 §3.3 with these changes:
 | 3-E | merge preview (party + read ports of each module) | party lane | 3-A..3-D |
 | 3-F1..n | merge apply + undo: party, then one subscriber per module (finance, inventory with `partner_merge` movements, weighing, fiscal), each 1 day | each module's lane | 3-E |
 | 3-G | screens (documents, CNPJ choice on NF-e/settlement/fixation, contract documents, merge and undo) | ux-ui-designer, then frontend-dev | 3-A.. by fragment with MSW |
-| 3-H | Frangos Pioneiro merge | the owner, on the screen | 3-F, "pode aplicar" on its preview |
+| 3-H | the first merge group the user names (in the private ops note) | the owner, on the screen | 3-F, "pode aplicar" on its preview |
 | 3-I | D9 drops | finance and party lanes | the user's explicit approval |
 
-## Questions left open
+## Questions left open (superseded: asked in pt-BR in ADR 0043 section 13 as U-10, U-11, U-12)
 
 - **Q-P1.** A partner with **two or more** documents that today receives notes from an automatic path (none known; every issue is a member's action): confirm there is no unattended issue that would now stop. **Recommendation:** the dry run 3-0 counts notes issued per partner per path; nothing else to ask if it is zero.
 - **Q-P2.** The partner screen's single "CPF/CNPJ" field for a partner with one document: edit the document in place (it is the only one) or always through "Documentos fiscais"? **Recommendation:** through the documents list only (one place, no hidden default); for the PO and the designer.
 - **Q-P3.** Undo after later records: the owner assigns each record (D7). Should the undo be refused instead when there are more than N later records? **Recommendation:** no limit; the list is the safety.
+
+## Revision 2: review round 1 on `7afbfca7` (wins over every earlier section)
+
+Reviewers: Database Architect (F1, F2, F7–F12, F14, F18, F19), QA [Security] (M-3, M-4, M-7, L-6, L-7, L-8, Info), Code Reviewer (CR F-12–F-18). The user questions are in ADR 0043 section 13 (U-7, U-10..U-13).
+
+### R2.1 Documents (F11, F12, CR F-12, CR F-17)
+
+- **Uniqueness** (D4 changed in place): one active CNPJ per company whatever its IE; a CPF lives on **one partner only** (domain rule under the partner rows' locks: a CPF already active on another partner answers `document_taken`), once per numeric IE, at most once without IE or `ISENTO`. IEs are stored normalized (digits or `ISENTO`).
+- **`partners.document` while it is a mirror (F11):** the aggregate writes `partners.document` and `state_registration` = the partner's **only** active document when it has exactly one, and **NULL** when it has none or two or more. So the old unique key never holds a document the partner no longer has, and never blocks another partner. `partners.person_kind` (existing) keeps the kind; the backfill `DO` checks every partner with a document has it. Old readers of a two-document partner see an empty document, as for a partner without one (#79); `parceiros.csv` gains `documentos_fiscais.csv` (data export). A merge undo that would restore a source's `partners.document` while another active partner now holds it lists the conflict in `later_records` (kind `document_conflict`).
+- **Reads (CR F-17, AC-37):** `GET /partners/{id}` answers `documents[]`; `GET /partners` answers `documents_count` (the screen shows "{n} documentos" when above 1); search by any active document answers `matched_document: { id, unit_name, masked }`.
+- **Class (CR F-18):** the document writes are `write_pt`, like the partner writes (personal data). **Employees (CR F-13, P-016/H-5):** the `party_partner_document_*` operations refuse a partner that is an employee (the same refusal the partner operations have), every document of an employee partner is loaded into the MCP privacy set, and an mcp test asserts an employee's document never reaches the assistant.
+
+### R2.2 Merge: tables, status, recovery (F1, F7, F9, F10, F18, F19, M-3, M-4, L-8, CR F-14)
+
+```sql
+-- party (insert-only by trigger, purge exception; the finance pattern with party.purging_company)
+CREATE TABLE party.partner_merges (id UUID PRIMARY KEY, company_id UUID NOT NULL, target_partner_id UUID NOT NULL,
+  plan_hash TEXT NOT NULL, created_by UUID NOT NULL, created_at TIMESTAMPTZ NOT NULL,
+  CONSTRAINT partner_merges_id_company_key UNIQUE (id, company_id));
+CREATE TABLE party.partner_merge_sources (merge_id UUID NOT NULL, company_id UUID NOT NULL, partner_id UUID NOT NULL,
+  PRIMARY KEY (merge_id, partner_id), FOREIGN KEY (merge_id, company_id) REFERENCES party.partner_merges (id, company_id));
+CREATE TABLE party.partner_merge_events (id UUID PRIMARY KEY, company_id UUID NOT NULL, merge_id UUID NOT NULL,
+  module TEXT NOT NULL, phase TEXT NOT NULL CHECK (phase IN ('merge_applied','undo_requested','undo_applied','finalized','failed')),
+  counts JSONB, at TIMESTAMPTZ NOT NULL, FOREIGN KEY (merge_id, company_id) REFERENCES party.partner_merges (id, company_id));
+CREATE INDEX partner_merge_events_merge_idx ON party.partner_merge_events (company_id, merge_id);
+-- every module that moves rows: <module>.partner_merge_log
+--   (id UUID PK, company_id, merge_id, table_name, row_id, column_name, old_value, new_value, logged_at), index (company_id, merge_id), insert-only
+-- finance also: finance.partner_merges_applied (merge_id, company_id, target_partner_id, source_partner_ids UUID[], phase, txid, at), insert-only (ADR 0043 12.1 reads it)
+ALTER TABLE party.partners ADD CONSTRAINT partners_merged_into_check
+  CHECK (merged_into_partner_id IS NULL OR (merged_into_partner_id <> id AND deleted_at IS NOT NULL)) NOT VALID;  -- new column only; VALIDATE next migration
+```
+
+- `partner_merges` has no `undone_at` (no update): the status is derived from `partner_merge_events`. A merge is **applied** when every module that subscribes has a `merge_applied` row; **undone** when every module has `undo_applied`; **finalized** after a `finalized` row (U-13).
+- **Status and recovery (M-3, CR F-14):** each module's handler publishes `PartnerMergeStepDone { merge_id, module, phase, counts }` (shared_kernel) after its commit; party records it. A handler that fails keeps retrying through the inbox (idempotent: every statement is `WHERE <col> = source`); after 3 failures it records `failed` and the owner sees "Unificação incompleta em {módulo}" on the merge screen with "Tentar de novo" (re-publishes the event) and "Desfazer" (allowed once every module has either `merge_applied` or no row: modules that never applied have nothing to undo). A second merge involving any partner of a merge that is not applied, undone or finalized is refused (`partner_merge_in_progress`); an undo is refused until every module reports `merge_applied` (or the failure path above).
+- **Totals scoped to the group (F7):** each handler locks the rows it will move (`FOR UPDATE`, ordered by `id`, sources' and target's rows of each table), computes the group's totals (counts, Σ amounts, Σ grams) on those rows, moves them, recomputes, and raises on a difference. Company-wide totals are not used (other partners change concurrently).
+- **The finance titles (F1):** the handler sets `finance.merging_partners` and inserts `finance.partner_merges_applied` first, so ADR 0043's frozen-title trigger lets it re-partner linked titles; `sales.buyer_id` moves in the same transaction, and the deferred re-check proves every link's partner = buyer.
+- **Late events (F9):** events and write paths that name a merged source **resolve it** through the party port (`PartnerDirectory::current(company_id, id) -> { id, merged_from: Option<Uuid> }`): an inbox event (a ticket's stock movement, a fiscal note) naming a source is applied to the target and written in the module's merge log with `table_name = 'late'`, so the undo lists it in `later_records`. A member's write naming a source answers 404 (ADR 0040 §3.3, kept). The preview also lists open tickets and `processing` notes of the sources.
+- **Rows that keep a source's id (F10):** insert-only tables are never repointed: `finance.shareholder_reference_prices`, the R2 tables (`commission_reversals`, `broker_debit_proposals.broker_id`, `broker_debit_decisions`), `audit` records, `payroll.run_employees` (CPF partners never merge, so none expected). Their readers resolve the partner through `merged_into`; the preview lists their counts under "fica no histórico do parceiro unificado".
+- **Undo assignments (M-4):** `POST /partner-merges/{id}/undo` recomputes `later_records` under the locks; `assignments` must equal that list exactly (same records, each in the company and currently on the target, each `partner_id` ∈ {target} ∪ sources), else 422 `merge_undo_assignments_mismatch` with the recomputed list. Each module re-validates links and uses (ADR 0043) on undo: a link or use whose part would end up on a different partner than its title is listed in `later_records` (kind `money_link`), never moved silently.
+- **Plan hash (L-8):** the apply takes `party`'s advisory keys `partner:<company>:<id>` for every partner of the group (sorted), recomputes the plan and its hash, and answers 409 `preview_stale` when it differs from `preview_fingerprint`.
+- **Audit (F19):** `party.partner.merge`, `party.partner.merge_undo`, `party.partner.merge_finalize`; per module `<module>.partners_merged` and `<module>.partner_merge_undone` with the counts per table; `subject_ids` = the target and the sources.
+
+### R2.3 Stock moved by movements (F8, CR F-14, Info)
+
+- New movement kind `partner_merge`: `shared_kernel` `MovementKind` gains it (integration slice 3-A2), and `inventory`'s `movements_kind_check`, `movements_origin_check` and `movements_origin_kind_check` are widened **by content** (rename, add `NOT VALID`, drop old, then `VALIDATE` in the next migration; the down refuses while a `partner_merge` row exists).
+- Per `(product, harvest)` with a non-zero balance of a source: one movement with two lines, the source's line taking the whole balance out and the target's line putting it in, **quantity and value (cost) both moved**, so per-group Σ grams and Σ value are unchanged. A **negative** balance (grain debt) flips the signs: the debt moves to the target. Locks: the group's `stock_balances` rows `FOR UPDATE` in key order `(product_id, harvest_id, owner_id)` before posting.
+- **Undo** posts the movement's **`reversal`** (existing kind; `movements_reversal_key` makes it idempotent). If the target no longer has the grain (moved out after the merge), the reversal is listed in `later_records` (kind `stock`), not forced.
+- `partner_merge` is refused on `POST /movements`, the batch route and the assistant's stock preview (only the merge handler posts it). Readers that must **exclude** it: storage fees and service statements, receipts/exits lists and their reports, the harvest position's "entradas/saídas", and the producers' statements (it is neither an entry nor an exit of grain).
+
+### R2.4 Purge (F2, M-7)
+
+- `party.partner_document_addresses` references `partner_documents` **`ON DELETE CASCADE`**. Both party purge paths (company purge `PURGE_ORDER`, and the single partner purge) delete the partner's documents **before** the partner.
+- A partner that is a source or target of a merge that is not undone and not finalized can't be purged: 422 `partner_merge_open` ("Desfaça a unificação ou marque-a como definitiva antes de excluir este parceiro."). Finalizing (`POST /partner-merges/{id}/finalize`, owner, class `closed`) makes it non-undoable; then the purge is allowed, and an undo after a purge is impossible by construction.
+- Before purging a partner, party asks `fiscal` and `finance` through their ports whether a row names one of its documents (`settlements`, `fixations`, `issued_invoices`, `contract_documents`, `document_tax_profiles`); on `PartnerPurged`, `fiscal` deletes its `document_tax_profiles` and `finance` its `contract_documents` of those documents; other naming rows keep today's purge precondition (`partner_in_use`).
+- Company purge orders: party `partner_merge_events` → `partner_merge_sources` → `partner_merges` → `partner_merge_log` → `partner_document_addresses` (cascade) → `partner_documents` → `partners`; finance as ADR 0043 12.8; inventory, weighing, fiscal: their `partner_merge_log` first. A purge test per new table.
+
+### R2.5 Contracts during the transition (CR F-15)
+
+One rule until the merge of a group: a contract's buyers are its partner **plus** its existing `contract_buyers` rows of the **same root** (read only, never written after 3-C); an additional buyer of another root is decided per contract by the user (U-7) before 3-C ships. Test: a sale whose buyer is a same-root additional buyer, allocated to the contract after 3-C, still passes AC-23 and its NF-e recipient check; after that group's merge it passes through the partner.
+
+### R2.6 Assistant (L-6, L-7, PD-8)
+
+- `party_partner_merge_preview` is an allow-listed **POST** with class `full_read`: the API checks the owner, and the MCP privacy filter applies to its answer. It answers ids, names, `unit_name` and **masked** documents (`11.222.***/0002-**`), never raw CPF/CNPJ, in `sources`, `stamped` and every error detail.
+- PD-8 is asserted at the API gate too: an assistant token calling `party_partner_merge_apply`, `_undo` or `_finalize` gets 403, whatever the MCP class.
+
+### R2.7 Small corrections
+
+- The fixation route is `POST /fixations` (`finance_fixation_register`), not `/contracts/{id}/fixations` (CR F-16; fragment fixed).
+- Slice 3-A2 carries the `shared_kernel` changes: `MovementKind::PartnerMerge`, `PartnerMergeStepDone`, the document fields of D6.
+
+### R2.8 Finding → change
+
+| Finding | Change |
+|---|---|
+| DBA F1, Sec M-3 | R2.2 (finance handler, status, recovery); ADR 0043 12.1 |
+| DBA F2, Sec M-7 | R2.4 |
+| DBA F7 | R2.2 group-scoped totals |
+| DBA F8, CR F-14 (stock) | R2.3 |
+| DBA F9 | R2.2 late events resolved |
+| DBA F10 | R2.2 tables and kept-id list |
+| DBA F11 | R2.1 mirror rule |
+| DBA F12, CR F-12, Sec I-2 | D4 indexes and PD-3 changed in place; R2.1 |
+| DBA F14 | D4 indexes in place (`contract_documents (company_id, document_id)`, `partners (company_id, document_root)`) |
+| DBA F18 | R2.2 `partners_merged_into_check` |
+| DBA F19 | R2.2 audit actions |
+| Sec M-4 | R2.2 undo assignments |
+| Sec L-6, L-7 | R2.6; fragment examples masked |
+| Sec L-8 | R2.2 plan hash |
+| Sec Info (movements) | R2.3 |
+| CR F-13 | R2.1 employees |
+| CR F-14 (recovery) | R2.2 |
+| CR F-15 | R2.5 |
+| CR F-16 | R2.7; fragment |
+| CR F-17 | R2.1 reads; fragment |
+| CR F-18 | R2.1 `write_pt`; fragment |
