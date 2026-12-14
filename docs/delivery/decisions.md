@@ -967,3 +967,12 @@ The user ran the read-only S0 report (docs/ops/checks/waive-s0-intercompany.sql,
 
 - **Q-A (2026-12-11) and the #140 rename:** the ADR 0042 amendment #140 (agent/arch-alloc a022c633) renames the offset purposes `waiver`/`intercompany_waiver` to `not_charged`/`intercompany_not_charged` before anything is built. Only value names change; the meaning and the effect of the approved CHECKs on existing rows are identical, so the user's Q-A approval covers the renamed text. W-9 = 500, if chosen, widens an approved CHECK (no new approval needed).
 - **Design gates:** ADR 0043 and ADR 0044 (agent/arch-alloc ce32cde1) and the ADR 0042 amendment #140 (a022c633) are APPROVED by Database Architect, Code Reviewer and QA [Security] (rounds 1–2). Open user answers: U-1..U-13 (0043/0044), Z-1..Z-5 (#140); slices start with the recommended defaults where the ADR says so.
+
+## 2026-12-14 (night, 4) — #140 Z-answers (user)
+
+- Z-1 accepted: the Fazenda closes its payable as "Perdoado pelo credor" (W-2 (a)).
+- Z-2 accepted: only someone who owns both companies waives and reverses between them (W-3 (a)).
+- Z-3: own status "Não cobrado"; the reason is mandatory, 10 to 200 characters.
+- Z-4 (changes the recommendation): the reason is visible to whoever can see the title, on screens and in the audit (not restricted as personal data). The assistant also reads it, and may build the "Não cobrar" preview, but never applies or reverses it: only the owner applies, on screen.
+- Z-5 (changes the recommendation): chosen at the moment. When the title has a commission, the dialog asks "Estornar a comissão também?" with "Não" preselected. With "Sim" and the commission already paid, the system proposes the broker debit, with a preview.
+- Item 6 accepted: the amount comes prefilled with the open amount, with a "Tudo" button; the date stays empty with a "Hoje" button.
