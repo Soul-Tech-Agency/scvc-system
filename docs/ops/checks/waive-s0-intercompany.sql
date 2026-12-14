@@ -10,14 +10,22 @@
 --   psql -X -v ON_ERROR_STOP=1 \
 --     -v cerealista_id=<uuid of the Cerealista in party.companies> \
 --     -v fazenda_id=<uuid of the Fazenda in party.companies> \
---     -v termos_fazenda='Fazenda,Faz.,<nome curto>' \
---     -v termos_cerealista='Cerealista,<nome curto>' \
+--     -v termos_fazenda='Fazenda,Faz.,<nome curto da fazenda>' \
+--     -v termos_cerealista='Cerealista,<nome curto da cerealista>' \
+--     -v frases_pagou_fazenda='<frases extras que dizem que a Fazenda pagou, separadas por vírgula>' \
+--     -v frases_pagou_cerealista='<frases extras que dizem que a Cerealista pagou>' \
 --     -f docs/ops/checks/waive-s0-intercompany.sql "service=<name>"
 --   termos_fazenda is searched (case-insensitive, as a plain substring) in the descriptions of the
 --   Cerealista's expenses, termos_cerealista in the Fazenda's; each one left out or empty means the
---   other company's name. They only feed shape (c) and the "candidate" partner list. Accents are
---   not ignored: pass short terms the way they are written in the descriptions (with or without
---   accents, both forms when in doubt), comma separated.
+--   other company's name. They only feed shapes (c) and (c2) and the "candidate" partner list.
+--   Accents are not ignored: pass short terms the way they are written in the descriptions (with
+--   or without accents, both forms when in doubt), comma separated. Do not use a city name as a
+--   term, even when a company is named after its town: bank statement descriptions often carry the
+--   city ("PIX ... <cidade>"), and every one of them would match.
+--   Payer phrases (shape (c2)): for each term T of the other company, "pago pela T", "pago pelo T",
+--   "pago por T", "paga pela T", "paga pelo T" and "paga por T" (case-insensitive, accents as
+--   written), plus the frases_pagou_* lists, each searched in the records of the company that did
+--   not pay (frases_pagou_fazenda in the Cerealista's, frases_pagou_cerealista in the Fazenda's).
 --
 -- The output lists ids, dates, amounts, descriptions and the names of the two companies' partner
 -- records: it is for the user's eyes only. Send it in the conversation, never into the repository.
@@ -36,7 +44,7 @@
 --     the party.company_links row between the two (in the Cerealista); the same name as the other
 --     company (case and outer spaces ignored).
 --   direction: "A X deve à Y". A receivable of Y, or a payable of X, toward the other one; for
---     shape (c), the company that paid is Y.
+--     shape (c), the company that paid is Y; for shape (c2), the description says Y paid.
 --
 -- Shapes:
 --   (a) "Acerto entre companhias" (#78): live titles of origin intercompany_receivable or
@@ -47,8 +55,14 @@
 --   (c) an expense in the company that paid, with no title between the companies: live payables
 --       (not inter-company, not naming the other company's partner record, with no live
 --       settlement of kind 'intercompany': one paid through #78 is shape (a)) and live manual
---       outgoing lançamentos whose description contains one of the terms. Found by text only: the
---       user confirms each one. Valor is what was spent; there is nothing open to waive (W-1 (c)).
+--       outgoing lançamentos whose description contains one of the terms and no payer phrase.
+--       Found by text only: the user confirms each one. Valor is what was spent; there is nothing
+--       open to waive (W-1 (c)).
+--   (c2) the same payables (manual or not) and manual outgoing lançamentos whose description
+--       contains a payer phrase of the other company ("pago pela Cerealista" in a Fazenda payable):
+--       the other company paid, so the direction is the opposite of (c): the company where it is
+--       recorded owes the other, and a payable's open amount is shown. Marked "direção pela
+--       descrição — conferir".
 --   (d) for information: generated titles (purchase, sale, withdrawal, ...) naming the other
 --       company's partner record, still open. Trades, not bills paid for the other company.
 --
@@ -88,6 +102,14 @@
 \if :{?termos_cerealista}
 \else
 \set termos_cerealista ''
+\endif
+\if :{?frases_pagou_fazenda}
+\else
+\set frases_pagou_fazenda ''
+\endif
+\if :{?frases_pagou_cerealista}
+\else
+\set frases_pagou_cerealista ''
 \endif
 
 BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
@@ -199,10 +221,12 @@ ORDER BY s.papel, p.name, p.id;
 \echo 'Não some os dois lados: a conta a receber de uma empresa e a conta a pagar da outra podem ser a mesma dívida (na forma (a), sempre são; coluna par).'
 WITH sides AS (
   SELECT s.company_id, s.other_id, s.papel, s.outro_papel, o.name AS other_name,
-         regexp_replace(o.document, '\D', '', 'g') AS other_doc, s.termos
-  FROM (VALUES (:'cerealista_id'::uuid, :'fazenda_id'::uuid, 'Cerealista', 'Fazenda', :'termos_fazenda'),
-               (:'fazenda_id'::uuid, :'cerealista_id'::uuid, 'Fazenda', 'Cerealista', :'termos_cerealista'))
-       AS s(company_id, other_id, papel, outro_papel, termos)
+         regexp_replace(o.document, '\D', '', 'g') AS other_doc, s.termos, s.frases_pagou
+  FROM (VALUES (:'cerealista_id'::uuid, :'fazenda_id'::uuid, 'Cerealista', 'Fazenda',
+                :'termos_fazenda', :'frases_pagou_fazenda'),
+               (:'fazenda_id'::uuid, :'cerealista_id'::uuid, 'Fazenda', 'Cerealista',
+                :'termos_cerealista', :'frases_pagou_cerealista'))
+       AS s(company_id, other_id, papel, outro_papel, termos, frases_pagou)
   JOIN party.companies o ON o.id = s.other_id
 ),
 terms AS (
@@ -211,6 +235,17 @@ terms AS (
   CROSS JOIN LATERAL unnest(CASE WHEN btrim(s.termos) = '' THEN ARRAY[s.other_name]
                                  ELSE string_to_array(s.termos, ',') END) AS t
   WHERE btrim(t) <> ''
+),
+payer_phrases AS (
+  SELECT tm.company_id, pf.prefixo || ' ' || tm.term AS phrase
+  FROM terms tm
+  CROSS JOIN (VALUES ('pago pela'), ('pago pelo'), ('pago por'),
+                     ('paga pela'), ('paga pelo'), ('paga por')) AS pf(prefixo)
+  UNION
+  SELECT s.company_id, lower(btrim(f))
+  FROM sides s
+  CROSS JOIN LATERAL unnest(string_to_array(s.frases_pagou, ',')) AS f
+  WHERE btrim(f) <> ''
 ),
 other_partners AS (
   SELECT p.company_id, p.id, p.name
@@ -251,6 +286,41 @@ titles AS (
   JOIN finance.titles t ON t.company_id = s.company_id AND t.deleted_at IS NULL
   JOIN title_sums ts ON ts.id = t.id AND ts.company_id = t.company_id
 ),
+expenses AS (
+  SELECT t.papel, t.outro_papel, t.company_id, 'Despesa (conta a pagar)' AS tipo, t.id, t.origin,
+         t.created_at::date AS data, t.next_due_on, t.amount, t.amount - t.settled AS open_amount,
+         t.situacao, t.description
+  FROM titles t
+  WHERE t.kind = 'payable'
+    AND t.origin NOT IN ('intercompany_receivable', 'intercompany_payable')
+    AND NOT EXISTS (SELECT 1 FROM other_partners op
+                    WHERE op.id = t.partner_id AND op.company_id = t.company_id)
+    AND NOT EXISTS (SELECT 1 FROM finance.settlements st
+                    WHERE st.title_id = t.id
+                      AND st.company_id = t.company_id
+                      AND st.kind = 'intercompany'
+                      AND st.deleted_at IS NULL)
+
+  UNION ALL
+  SELECT s.papel, s.outro_papel, s.company_id, 'Despesa (lançamento de saída)', x.id, x.origin,
+         x.occurred_on, NULL::date, x.amount, NULL::bigint, 'Lançado', x.description
+  FROM sides s
+  JOIN finance.transactions x
+    ON x.company_id = s.company_id
+   AND x.deleted_at IS NULL
+   AND x.origin = 'manual'
+   AND x.direction = 'out'
+),
+flagged AS (
+  SELECT e.*,
+         EXISTS (SELECT 1 FROM terms tm
+                 WHERE tm.company_id = e.company_id
+                   AND position(tm.term IN lower(e.description)) > 0) AS names_other,
+         EXISTS (SELECT 1 FROM payer_phrases pp
+                 WHERE pp.company_id = e.company_id
+                   AND position(pp.phrase IN lower(e.description)) > 0) AS paid_by_other
+  FROM expenses e
+),
 items AS (
   SELECT t.direcao, '(a) Acerto entre companhias' AS forma, t.papel AS lancado_na, t.tipo,
          t.id, t.origin AS origem, t.created_at::date AS data, t.next_due_on AS vencimento,
@@ -278,34 +348,18 @@ items AS (
     AND t.settled < t.amount
 
   UNION ALL
-  SELECT 'A ' || t.outro_papel || ' deve à ' || t.papel, '(c) Despesa sem conta entre as companhias (pelo texto; conferir)',
-         t.papel, 'Despesa (conta a pagar)', t.id, t.origin, t.created_at::date, t.next_due_on,
-         t.amount, NULL::bigint, t.situacao, t.description, NULL::text, NULL::uuid
-  FROM titles t
-  WHERE t.kind = 'payable'
-    AND t.origin NOT IN ('intercompany_receivable', 'intercompany_payable')
-    AND NOT EXISTS (SELECT 1 FROM other_partners op
-                    WHERE op.id = t.partner_id AND op.company_id = t.company_id)
-    AND NOT EXISTS (SELECT 1 FROM finance.settlements st
-                    WHERE st.title_id = t.id
-                      AND st.company_id = t.company_id
-                      AND st.kind = 'intercompany'
-                      AND st.deleted_at IS NULL)
-    AND EXISTS (SELECT 1 FROM terms tm
-                WHERE tm.company_id = t.company_id AND position(tm.term IN lower(t.description)) > 0)
+  SELECT 'A ' || e.outro_papel || ' deve à ' || e.papel, '(c) Despesa sem conta entre as companhias (pelo texto; conferir)',
+         e.papel, e.tipo, e.id, e.origin, e.data, e.next_due_on,
+         e.amount, NULL::bigint, e.situacao, e.description, NULL::text, NULL::uuid
+  FROM flagged e
+  WHERE e.names_other AND NOT e.paid_by_other
 
   UNION ALL
-  SELECT 'A ' || s.outro_papel || ' deve à ' || s.papel, '(c) Despesa sem conta entre as companhias (pelo texto; conferir)',
-         s.papel, 'Despesa (lançamento de saída)', x.id, x.origin, x.occurred_on, NULL::date,
-         x.amount, NULL::bigint, 'Lançado', x.description, NULL::text, NULL::uuid
-  FROM sides s
-  JOIN finance.transactions x
-    ON x.company_id = s.company_id
-   AND x.deleted_at IS NULL
-   AND x.origin = 'manual'
-   AND x.direction = 'out'
-  WHERE EXISTS (SELECT 1 FROM terms tm
-                WHERE tm.company_id = s.company_id AND position(tm.term IN lower(x.description)) > 0)
+  SELECT 'A ' || e.papel || ' deve à ' || e.outro_papel, '(c2) Paga pela outra companhia (direção pela descrição — conferir)',
+         e.papel, e.tipo, e.id, e.origin, e.data, e.next_due_on,
+         e.amount, e.open_amount, e.situacao, e.description, NULL::text, NULL::uuid
+  FROM flagged e
+  WHERE e.paid_by_other
 ),
 frame AS (
   SELECT 'A ' || d.devedor || ' deve à ' || d.credor AS direcao, f.forma, l.lancado_na
@@ -313,9 +367,11 @@ frame AS (
   CROSS JOIN (VALUES ('(a) Acerto entre companhias'),
                      ('(b) Conta manual com o cadastro da outra companhia'),
                      ('(c) Despesa sem conta entre as companhias (pelo texto; conferir)'),
+                     ('(c2) Paga pela outra companhia (direção pela descrição — conferir)'),
                      ('(d) Conta de operação com o cadastro da outra companhia (informativo)')) AS f(forma)
   CROSS JOIN (VALUES ('Cerealista'), ('Fazenda')) AS l(lancado_na)
-  WHERE f.forma NOT LIKE '(c)%' OR l.lancado_na = d.credor
+  WHERE (f.forma NOT LIKE '(c)%' OR l.lancado_na = d.credor)
+    AND (f.forma NOT LIKE '(c2)%' OR l.lancado_na = d.devedor)
 ),
 framed AS (
   SELECT fr.direcao, fr.forma, fr.lancado_na, i.tipo, i.id, i.origem, i.data, i.vencimento,
