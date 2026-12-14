@@ -962,3 +962,8 @@ The user ran the read-only S0 report (docs/ops/checks/waive-s0-intercompany.sql,
 - **P-085:** 100 t cap, confirmation from 60 t, the same limits on scale tickets (60 t confirmation on tickets too; supersedes the 2026-12-03 80 t gross for tickets).
 - **G-18 (Porto):** still unanswered (intake or exit, "as agreed with the Porto").
 - U-1..U-13, Q-22, Q-28, Q-29: the user answers later.
+
+## 2026-12-14 (night, 3) — Maestro notes on approved designs
+
+- **Q-A (2026-12-11) and the #140 rename:** the ADR 0042 amendment #140 (agent/arch-alloc a022c633) renames the offset purposes `waiver`/`intercompany_waiver` to `not_charged`/`intercompany_not_charged` before anything is built. Only value names change; the meaning and the effect of the approved CHECKs on existing rows are identical, so the user's Q-A approval covers the renamed text. W-9 = 500, if chosen, widens an approved CHECK (no new approval needed).
+- **Design gates:** ADR 0043 and ADR 0044 (agent/arch-alloc ce32cde1) and the ADR 0042 amendment #140 (a022c633) are APPROVED by Database Architect, Code Reviewer and QA [Security] (rounds 1–2). Open user answers: U-1..U-13 (0043/0044), Z-1..Z-5 (#140); slices start with the recommended defaults where the ADR says so.
