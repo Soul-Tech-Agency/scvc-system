@@ -113,6 +113,22 @@ A producer taking his own grain out of the warehouse. He pays only the drying an
 - **NF-e:** one note per ticket (per sale) for now, revisitable after the accountant; its recipient must be a buyer of every contract the sale is allocated to.
 - **Migration:** every sale with `contract_id` becomes one allocation of its whole quantity, no figure changing. `sales.contract_id` stays as a mirror written from the allocations, read by no rule; dropping it needs the user's explicit approval.
 
+### The money of a part (#137)
+
+**Decided by the user, 2026-12-14 (evening); not built.** Spec `docs/product/features/contract-reconciliation.md` (Part 1, decisions D-1 to D-9), design: the ADR of slice D-0 (Software Architect). A *part* is an active allocation of a sale, or one purchase of a split ticket (ADR 0041 A3).
+
+- **Three money sources per part:** "Gerar conta a receber" (default, the rule above), "Usar conta a receber existente", "Usar lançamentos existentes" (for a purchase: the payable). The default keeps every existing client unchanged.
+- **Existing receivable:** any not removed, not reversed receivable of the sale's buyer in the company (manual, imported, from a fiscal note); no receivable is generated; an insert-only link (part, receivable, amount) is written, ended on unlink, never deleted; the receivable itself never changes. One receivable may serve parts of **several sales**; Σ of its links ≤ its amount.
+- **Existing lançamentos:** only manual ones (`In` of an income category for a sale, `Out` of an expense category for a purchase). The part's receivable is generated and settled from them **with no new bank movement**, by a settlement that refers to the lançamento through an insert-only link with an amount; the lançamento is **never altered** (origin, category, date, amount, account stay). Σ of a lançamento's uses ≤ its amount; the rest is shown "Valor não alocado: R$ {valor}"; a use above it: "Este lançamento tem só R$ {valor} não alocado." Undoing ends the link, never deletes the lançamento's bank movement.
+- **Counted once:** a used lançamento counts in the report by category, the received figures, the cash flow and the DRE once: under the receivable's category for the used amount, under its own category only for the rest. A linked receivable counts once. No account balance or statement changes because of a part, a link or an unlink.
+- **Difference:** a part whose money differs from its value (quantity × contract price) shows "Diferença de conciliação: R$ {valor} a menos / a mais", on the part, the contract and a list "Diferenças de conciliação". Nothing is absorbed. "Gerar conta a receber da diferença" exists only for parts whose source is "Gerar conta a receber" (new operations); a part whose source is existing money (the old contracts, whose money is already in the bank) never generates a receivable for its difference.
+- **`ToBeFixed` part:** the existing-money sources apply only to its priced quantity.
+- **Commission:** a part paid with existing money earns its commission as any part (see Commissions in `docs/brokerage.md`).
+- **Ending a part:** its generated receivable is reversed ("Estornado", no bank movement, ADR 0037 R2 §9.1), never removed; a part whose generated receivable has a settlement is refused until the settlements are reversed ("Esta venda já tem recebimento. Estorne as baixas para mudar a divisão."); moving a settlement to another receivable is a later item.
+- **Purchase part:** a priced purchase part may change contract while its payable has no settlement and no Funrural of it was paid to the government; changing a part's contract or money never reverses its stock.
+- **Contract figures:** "Recebido" (sale contract) and "Pago" (purchase contract) are derived from the parts' money (generated, linked, settled from lançamentos), reversals excluded; nothing stored.
+- **Audit:** every choice, link, unlink and use, before and after.
+
 ### Value objects
 
 - `CommercialStatus`: `Pending`, `Priced`, `Canceled`, or `Reverted`. Stored as `pending` / `priced` / `canceled` / `reverted`.

@@ -82,6 +82,4 @@ Resolved by hand by the platform admin (approved 2026-11-27): slice 4 of `docs/p
 
 ## Pending (do not implement until defined)
 
-- **Several fiscal documents per partner, no principal or default (#139, user 2026-12-14):** decided as a model (spec `docs/product/features/contract-reconciliation.md`, Part 3), not built and not written here until the user answers its Q-10 (same CNPJ root), Q-11 (no default, reversing 2026-12-02), Q-12 (payment accounts and phones), Q-14 to Q-17 (drops, merge undo, assistant, old settlements) and ADR 0040 is revised. Until then a partner keeps one document, as `docs/partners.md` says.
-
-Open for analysis (backlog #125, Phase 2): whether the contact-change request's uniqueness check of the new contact tells a logged-in user that the contact belongs to another account.
+Nothing for now. Open for analysis (backlog #125, Phase 2): whether the contact-change request's uniqueness check of the new contact tells a logged-in user that the contact belongs to another account.
