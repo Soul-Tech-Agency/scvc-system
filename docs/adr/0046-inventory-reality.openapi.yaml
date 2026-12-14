@@ -1,6 +1,7 @@
 # OpenAPI 3.1 fragment for ADR 0046 (#127 S1 to S5): grain debts, owner vs destination, cleaning residue.
 # Quantities in grams, money in cents, dates ISO 8601. Synthetic ids, names and figures only. Texts marked "proposed" go to the PO/designer.
 # Every route works in the active company only; an id of another company answers 404. Integration keys get 403 on every grain-debt write.
+# Revision 3 (2026-12-15): /movements refusals, origin/purpose values, assistant 403 on reverse, release_waiting_tickets not accepted yet, charge owner rule named (waits for R2-Q1).
 # Revision 2 (2026-12-15, review round 1): ADR section R2 wins; changed in place: charge body and owner rule below the lousa, unmark 409, history sources and title:read nulls, residue settings compare-and-set.
 openapi: 3.1.0
 info: { title: ADR 0046 inventory reality (fragment), version: 0.1.0 }
@@ -112,7 +113,7 @@ paths:
       tags: [inventory]
       description: >-
         Owner or movement:create. One Sale transfer from the company's own stock to the partner (same product and harvest), priced by finance at
-        price_per_sack with no markup. Grain only; never a residue product (is_residue); never a sócio (#128). Rev 2 R2.1: the server reads the lousa; a price below it, or no lousa in effect, only for the company's owner (422 charge_below_board_price_owner_only, error.reference_price_per_sack). Assistant connections refused (closed).
+        price_per_sack with no markup. Grain only; never a residue product (is_residue); never a sócio (#128). The server reads the lousa (reference_price_per_sack stored). Built only after the user's R2-Q1 (ADR R3.1); with the recommended (a), a price below the lousa or with no lousa in effect is for the company's owner only (422 charge_below_board_price_owner_only, error.reference_price_per_sack). Assistant connections refused (closed).
       requestBody:
         required: true
         content:
@@ -136,7 +137,7 @@ paths:
           content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/GrainDebtAction' } } } } }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
+        '403': { description: "Not owner and lacks movement:create, an integration key, or an assistant connection (`forbidden`). With R2-Q1 (a), a member who is not the owner charging below the lousa or without one gets 422 charge_below_board_price_owner_only.", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '404': { description: "`not_found` (partner, product, harvest) or `grain_debt_not_found` (the balance is no longer negative)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '409': { description: "`grain_debt_changed`", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { $ref: '#/components/responses/GrainDebtErrors' }
@@ -313,7 +314,7 @@ paths:
                 partner_id: { type: [string, 'null'], format: uuid }
                 own_stock: { type: boolean }
                 not_depositor: { type: boolean }
-                release_waiting_tickets: { type: boolean, description: "Rev 2 R2.2: required to unmark when outbound tickets wait for owner_to_confirm; accepted only after the user's R2-Q3 (a); refused from an assistant connection together with not_depositor false" }
+                release_waiting_tickets: { type: boolean, description: "NOT ACCEPTED YET (400 unknown field) until the user's R2-Q3 (a) (ADR R3.3). Then: required to unmark when outbound tickets wait for owner_to_confirm. not_depositor false is refused from an assistant connection." }
       responses:
         '200': { description: The alias, with not_depositor. }
         '409': { description: "`not_depositor_has_waiting_tickets` with error.waiting_count", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
@@ -361,6 +362,29 @@ paths:
         '200':
           description: As today, plus TicketAdditions.
           content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/TicketAdditions' } } } } }
+  /movements:
+    post:
+      operationId: inventory_movement_register
+      tags: [inventory]
+      description: >-
+        Existing route (and /movements/batch). Rev 2/3 refusals: transfer_purpose debt_waived or shareholder_debt_charge → 422 invalid on transfer_purpose
+        ("Use a tela Dívidas de grão para esta operação."); a Sale transfer to a sócio → 422 shareholder_debt_in_account; a Sale transfer of an
+        is_residue product → 422 residue_debt_grain_only; price_per_sack (or any unknown field) → 400. Pending R2-Q4 (not built): use_grain_debt_route.
+      responses:
+        '400': { $ref: '#/components/responses/Error' }
+        '422': { description: "`invalid` (transfer_purpose), `shareholder_debt_in_account`, `residue_debt_grain_only`, existing codes", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /movements/{id}/reverse:
+    post:
+      operationId: inventory_movement_reverse
+      tags: [inventory]
+      description: >-
+        Existing route (assistant class write, unchanged). Reverses a grain-debt charge (Sale) or offset (Correction), owner or movement:create.
+        From an assistant connection on any movement with origin grain_debt → 403. On a debt_waived movement → 422 movement_not_reversible, reason use_grain_debt_route.
+        On a ticket_residue movement → 422 movement_not_reversible (not_reversible).
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '403': { description: "`forbidden`: an assistant connection on a grain_debt movement", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: "`movement_not_reversible` (`use_grain_debt_route`, `not_reversible`, `already_reversed`)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 components:
   parameters:
     Page: { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
@@ -394,6 +418,8 @@ components:
       type: object
       properties: { page: { type: integer }, per_page: { type: integer }, total: { type: integer } }
     Unit: { type: string, enum: [kilogram, liter, unit] }
+    MovementOrigin: { type: string, description: existing values plus the new ones, enum: [manual, ticket, purchase, input_purchase, field_application, harvest_closing, reversal, grain_debt, ticket_residue] }
+    TransferPurpose: { type: string, description: "existing values plus debt_waived; shareholder_debt_charge reserved for #128 S3", enum: [purchase, sale, correction, debt_waived] }
     GrainDebt:
       type: object
       required: [owner_id, owner_name, owner_is_shareholder, product_id, product_name, category, unit, is_residue, harvest_id, harvest_name, open_quantity, status, actions]
