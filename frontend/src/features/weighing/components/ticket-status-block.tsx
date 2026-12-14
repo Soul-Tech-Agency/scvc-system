@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode, RefObject } from "react";
+import { createContext, useContext, type ReactNode, type RefObject } from "react";
 
 import { StillWaitingNotice } from "@/components/shared/still-waiting-notice";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -68,6 +68,14 @@ export function participantCode(ticket: Ticket, participant: Ticket["participant
     partner_name: participant.partner_name,
     own_stock: participant.own_stock,
   };
+}
+
+const HeldContext = createContext(false);
+
+function useCanTouchStock(): boolean {
+  const canUpdate = useCan("ticket:update");
+  const held = useContext(HeldContext);
+  return canUpdate && !held;
 }
 
 export type StatusActions = {
@@ -219,7 +227,7 @@ function AwaitingContent({ ticket, actions }: { ticket: Ticket; actions: StatusA
 }
 
 function PostedContent({ ticket, actions }: { ticket: Ticket; actions: StatusActions }) {
-  const canRevert = useCan("ticket:update");
+  const canRevert = useCanTouchStock();
   const canSeeMovements = useCan("movement:read");
   const producer = participantOf(ticket, "producer");
   const product = ticket.product;
@@ -296,7 +304,7 @@ function PostedContent({ ticket, actions }: { ticket: Ticket; actions: StatusAct
 }
 
 function RejectedContent({ ticket, actions }: { ticket: Ticket; actions: StatusActions }) {
-  const canRepost = useCan("ticket:update");
+  const canRepost = useCanTouchStock();
   const canLinkProduct = useCan("product_alias:update");
   const canLinkParticipant = useCan("participant_alias:update");
   const cause = rejectionCause(ticket.stock_rejection ?? "", ticket);
@@ -358,7 +366,11 @@ export function TicketStatusBlock({
   urgent,
   headingRef,
   extra,
+  held = false,
+  heldNote,
 }: {
+  held?: boolean;
+  heldNote?: ReactNode;
   ticket: Ticket;
   actions: StatusActions;
   timedOut: boolean;
@@ -367,7 +379,7 @@ export function TicketStatusBlock({
   headingRef?: RefObject<HTMLHeadingElement | null>;
   extra?: ReactNode;
 }) {
-  const canRepost = useCan("ticket:update");
+  const canRepost = useCan("ticket:update") && !held;
   const status = ticket.stock_status;
   const Icon = STATUS_LOOK[status].icon;
   const label = STOCK_STATUS_LABELS[status];
@@ -434,7 +446,8 @@ export function TicketStatusBlock({
         </h2>
       </AlertTitle>
       <AlertDescription className="flex flex-col gap-2 max-sm:text-base [&_p:not(:last-child)]:mb-0">
-        {content}
+        <HeldContext.Provider value={held}>{content}</HeldContext.Provider>
+        {held ? heldNote : null}
         {extra}
         {stillWaiting}
       </AlertDescription>

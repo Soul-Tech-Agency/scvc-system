@@ -40,6 +40,11 @@ export const ticketKeys = {
   detail: (id: string) => [...ticketKeys.details(), id] as const,
 };
 
+export const scaleReviewKeys = {
+  all: [...ROOT, "scale-reviews"] as const,
+  summary: () => [...scaleReviewKeys.all, "summary"] as const,
+};
+
 export const participantAliasKeys = {
   all: [...ROOT, "participant-aliases"] as const,
   lists: () => [...participantAliasKeys.all, "list"] as const,
