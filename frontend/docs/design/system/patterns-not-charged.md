@@ -10,7 +10,7 @@ Texts marked **(proposed)** wait for the user's approval (the list is in the rep
 |---|---|---|
 | The action on a receivable | **Não cobrar** | perdoar, anular, cancelar, baixar, dar baixa |
 | The state of a receivable | **Não cobrado** (badge, filter, section, line) | Perdoado, Cancelado, Quitado |
-| The action on a payable (only with W-2 (a)) | **Dívida perdoada pelo credor** (proposed) | Não cobrar (the company is the debtor, it does not "not charge") |
+| The action on a payable (W-2 (a), decided) | **Dívida perdoada pelo credor** (proposed) | Não cobrar (the company is the debtor, it does not "not charge") |
 | The state of a payable | **Perdoado pelo credor** | |
 | Undo | **Estornar** (the Não cobrado), as for a baixa | Desfazer, excluir |
 | Between companies (N2) | **Não cobrar** too; the lines say "entre companhias" | |
@@ -21,8 +21,12 @@ Texts marked **(proposed)** wait for the user's approval (the list is in the rep
 
 - The **owner of the company** only (D-2). Everybody else: the item is **not drawn** (no disabled state, no hint; the permission matrix has no such permission). A hand-made request gets 403 and the screen shows the API's message and refreshes the permissions (section 8 of `permissions-errors.md`).
 - Not offered either (never drawn) on: a conta of origin `employee_payment` or `monthly_withholding`; a conta whose operation was undone (`origin_status` `reverted`) and a conta already with nothing open (`open_amount` 0).
-- A conta a pagar: only with W-2 (a), as "Dívida perdoada pelo credor". Without W-2 (a) the item is not drawn for a payable.
+- A conta a pagar: drawn, as "Dívida perdoada pelo credor" (W-2 (a), decided).
 - One item at a time: no checkbox column, no "selecionar tudo", no bulk menu, in any list (AC-3).
+
+## 2a. The assistant
+
+The assistant may read the Não cobrado data and **prepare the preview** for the owner, but never applies or reverses it: only the owner confirms, on this screen (user, 2026-12-14 night 4). A preview prepared by the assistant opens the dialog at step 2 with its figures; "Confirmar" is the owner's own click, and `preview_stale` still applies.
 
 ## 3. The dialog: two steps, "Preencher" then "Conferir"
 
@@ -43,11 +47,12 @@ A `Dialog` (it has fields; never an `AlertDialog`), `sm:max-w-md` (`sm:max-w-2xl
 | Data | `DateInput` (7.5), today or earlier; the `link` button `Hoje` fills today | yes | **empty** (never a due date, never today without a tap) | "Informe a data." · "Informe uma data válida." · "A data não pode ser depois de hoje." | `settled_on` |
 | Motivo | `Textarea`, 3 rows, counter "{n}/200", trimmed | yes, 10 to 200 characters | empty | "Escreva o motivo para não cobrar (pelo menos 10 caracteres)." · "Use no máximo 200 caracteres." | `reason` |
 
-  - The maximum (200) is one constant, `REASON_MAX`, until W-9 is answered; the counter and the message read it.
+  - The maximum is 200 (decided), kept as one constant, `REASON_MAX`, that the counter and the message read.
   - The reason is **one paragraph**: the API refuses control characters, so `Enter` inserts nothing (it does not submit either) and pasted line breaks become a space. Helper under the field: "Obrigatório. Escreva com as suas palavras, pelo menos 10 caracteres. Fica registrado com o seu nome." While it has 1 to 9 characters after blur the helper turns into "Faltam {x} caracteres." (`aria-live` off; the error shows on "Conferir").
-  - The reason is personal data: never in a toast, an `aria-live` message, the URL, or the browser draft.
+  - The reason is free text that may name a person: never in a toast, an `aria-live` message, the URL, or the browser draft (it is shown on the title and in the audit to whoever sees the title).
+  - **Commission question (Z-5).** Only when the title has a commission (`has_commission` on the title or the preview; provisional name, see `not-charged-dialog.md` section 9): under "Motivo", a `RadioGroup` with the legend **"Estornar a comissão também?"** (proposed), options "Não" (**preselected**) and "Sim". Helper: "Escolha agora. Com Sim, a comissão do corretor sobre este valor é estornada." (proposed). The field is `reverse_commission` (boolean; provisional name until the ADR amendment is final). Never preselected "Sim"; never hidden when the title has a commission. Without a commission the question is not drawn.
   - Inline validation on blur; on "Conferir" the first invalid field takes focus. The installment is not chosen: the API closes the open ones oldest due date first and says so in step 2.
-- **Step 2 content** (the `NotChargedPreview`, a `dl`): the item; "Valor da conta"; "Em aberto agora"; **"Não cobrado"** in the display figure (`text-2xl`, tabular, with `R$`), the one number the eye must find; "Fica em aberto"; "Parcelas que fecham" (one line each: "Parcela {n} · vence {data} · fecha {R$}"); "Data"; "Motivo" as typed. A fixed line: "Nenhuma conta do banco é mexida." No amount is refused for its size and no second confirmation exists (D-13).
+- **Step 2 content** (the `NotChargedPreview`, a `dl`): the item; "Valor da conta"; "Em aberto agora"; **"Não cobrado"** in the display figure (`text-2xl`, tabular, with `R$`), the one number the eye must find; "Fica em aberto"; "Parcelas que fecham" (one line each: "Parcela {n} · vence {data} · fecha {R$}"); "Data"; "Motivo" as typed. With "Sim", a block **"Comissão do corretor"** (proposed) follows "Parcelas que fecham": "Comissão estornada: {R$} · {corretor}" and, only when the API says the commission was already paid, an `Alert` `warning`: "A comissão de {R$} já foi paga a {corretor}. O sistema propõe um débito de {R$} ao corretor, a descontar das próximas comissões." (proposed). Figures come from the preview (`commission_reversal`, `broker_debit_proposal`; provisional names); the screen computes nothing. With "Não": the line "A comissão não muda." (proposed). A fixed line: "Nenhuma conta do banco é mexida." No amount is refused for its size and no second confirmation exists (D-13).
 - Pending: the confirm shows `Spinner` and "Confirmando…"; every field and both buttons disabled; Esc and `X` blocked.
 - Success: the dialog closes; toast "Não cobrado registrado." (no figures with a person, no reason); the page reads the conta again; focus goes to the heading of the "Não cobrado" section (the button that opened the dialog may be gone).
 - Esc, `X` and `Cancelar` close with no question in step 1 (what was typed can be typed again); in step 2 the same.
@@ -87,19 +92,19 @@ Estornado por Carlos Lima em 15/12/2026: Foi lançado na conta errada.
 - Text pattern: "Não cobrado: {valor} · {motivo} · {quem}, {data}" and, when reversed, "Estornado por {quem} em {data}: {motivo do estorno}" (proposed, the spec's AC-1 and AC-6). A payable reads "Perdoado pelo credor: …". Between companies the prefix is "Não cobrado entre companhias: …" and a muted second line gives the other side by name only, never its figures: "Feito junto com a {outra companhia}." (proposed).
 - Amounts: `Money` right-aligned in the table form, tabular. In a grain debt the amount is `Quantity` in sc.
 - `Estornado` is a `secondary` badge with `Undo2`; the live line has no badge (the section heading says what it is).
-- The reason and the names are personal data: a reader without them (audit reader with only `change_record:read`) sees "Motivo protegido" in `text-muted-foreground` with `EyeOff`, never a blank.
+- The reason is shown to **everyone who can see the title**, on the screens and in the audit (user, 2026-12-14 night 4): there is no "Motivo protegido" variant and no hidden reason.
 - Phone: each line is a block: amount and badge on the first row, reason under it, "{quem}, {data}" under that, "Estornar" full width, 44 px.
 
-## 5. The badge and the status (W-8, either answer)
+## 5. The badge and the status (W-8 (a), decided)
 
-Design: one function decides the words; the answer to W-8 only changes which branch is on. Variants, icons and colors: `patterns-badges.md` (finance block). Rules:
+The user chose an own status. Variants, icons and colors: `patterns-badges.md` (finance block). Rules:
 
-| The conta | W-8 (a) (recommended) | W-8 (b) |
-|---|---|---|
-| Open amount 0 and only Não cobrado settled it | status **Não cobrado** (`secondary`, `CircleSlash`) in place of Paga/Recebida | the usual Paga/Recebida **plus** the selo |
-| Money and Não cobrado together closed it | Paga/Recebida plus the selo **Não cobrado: R$ x** | the same |
-| Part not charged, part still open | Em aberto or Parcial plus the selo | the same |
-| Reversed (no live one) | no selo; the usual status | the same |
+| The conta | Shows |
+|---|---|
+| Open amount 0 and only Não cobrado settled it | status **Não cobrado** (`secondary`, `CircleSlash`) in place of Paga/Recebida (a payable: **Perdoado pelo credor**) |
+| Money and Não cobrado together closed it | Paga/Recebida plus the selo **Não cobrado: R$ x** |
+| Part not charged, part still open | Em aberto or Parcial plus the selo |
+| Reversed (no live one) | no selo; the usual status |
 
 The **selo** is a `secondary` `Badge` with `CircleSlash`, text "Não cobrado: {R$}" (a payable: "Perdoado pelo credor: {R$}"), always the live sum (`not_charged_amount`). The reason is never in the selo. The status word is always text with an icon; color is never the only signal.
 

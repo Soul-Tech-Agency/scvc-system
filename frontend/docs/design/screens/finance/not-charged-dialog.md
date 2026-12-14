@@ -28,7 +28,7 @@ flowchart TD
 
 | Screen | Where | Visible when |
 |---|---|---|
-| Conta's page (`title.md`) | the menu "Mais ações", item **Não cobrar** (a payable: **Dívida perdoada pelo credor**), before the `Separator` that precedes "Remover". It is not a button next to "Dar baixa": "Dar baixa" stays the one primary action | owner; `open_amount` above 0; origin not `employee_payment` or `monthly_withholding`; `origin_status` not `reverted`; an inter-company origin opens the other dialog (`not-charged-pair.md`); a payable only with W-2 (a) |
+| Conta's page (`title.md`) | the menu "Mais ações", item **Não cobrar** (a payable: **Dívida perdoada pelo credor**), before the `Separator` that precedes "Remover". It is not a button next to "Dar baixa": "Dar baixa" stays the one primary action | owner; `open_amount` above 0; origin not `employee_payment` or `monthly_withholding`; `origin_status` not `reverted`; an inter-company origin opens the other dialog (`not-charged-pair.md`); a payable too (W-2 (a), decided) |
 | Lists (`titles.md`), row menu "Ações da conta {descrição}" | the same item, same rules. It opens the same dialog on the row's conta; it reads `GET /titles/{id}` first when the row has no `version` | same |
 | Launching a manual receivable (N4, `title-form.md`) | not in this spec; the tick "Não cobrar" at launch is N4 | N4 |
 
@@ -58,6 +58,11 @@ The pattern is in `patterns-not-charged.md` section 3; this is the screen's use.
 | Obrigatório. Escreva com as suas palavras, pelo menos 10     |
 | caracteres. Fica registrado com o seu nome.         0/200   |
 |                                                              |
+| Estornar a comissão também?     (only with a commission)     |
+| (o) Não   ( ) Sim                                            |
+| Escolha agora. Com Sim, a comissão do corretor sobre este    |
+| valor é estornada.                                           |
+|                                                              |
 |                      [ Cancelar ] [ Conferir ]               |
 +--------------------------------------------------------------+
 ```
@@ -69,9 +74,10 @@ Fields, rules and messages: `patterns-not-charged.md` section 3. Mapping:
 | Valor que não será cobrado | `amount` (cents) | `MoneyInput`; default `open_amount`; helper "Em aberto: {R$}." from `open_amount` |
 | Data | `settled_on` | `DateInput`, max today (Brasília) |
 | Motivo | `reason` | trimmed on send |
+| Estornar a comissão também? | `reverse_commission` (boolean; provisional name) | `RadioGroup`, "Não" preselected; drawn only when the conta has a commission (`has_commission`, provisional); sent as `false` otherwise |
 | (hidden) | `version` | the conta's `version` read when the dialog opened |
 
-A payable (W-2 (a)): title "Dívida perdoada pelo credor", the amount label "Valor perdoado", the motivo label "Motivo", and under the description an `Alert` `info`: "A conta fica fechada neste valor, sem pagamento. A despesa, a categoria e o custo do plantio não mudam." (proposed).
+A payable (decided): title "Dívida perdoada pelo credor", the amount label "Valor perdoado", the motivo label "Motivo", and under the description an `Alert` `info`: "A conta fica fechada neste valor, sem pagamento. A despesa, a categoria e o custo do plantio não mudam." (proposed).
 
 "Conferir" (pending "Conferindo…") calls `POST /titles/{id}/not-charged/preview` with `{ amount, settled_on, reason, version }`.
 
@@ -93,6 +99,11 @@ A payable (W-2 (a)): title "Dívida perdoada pelo credor", the amount label "Val
 |   Parcela 1 · vence 30/11/2026 · fecha R$ 1.405,00           |
 | Data               14/12/2026                                |
 | Motivo             Combinado com o dono: não será cobrado.   |
+| Comissão do corretor (only with "Sim"):                      |
+|   Comissão estornada: R$ 70,00 · Corretor X                  |
+|   (!) A comissão de R$ 70,00 já foi paga a Corretor X. O     |
+|       sistema propõe um débito de R$ 70,00 ao corretor, a    |
+|       descontar das próximas comissões.  (only when paid)    |
 |                                                              |
 | Nenhuma conta do banco é mexida. Só um dono pode estornar,   |
 | com um motivo.                                               |
@@ -105,6 +116,7 @@ A payable (W-2 (a)): title "Dívida perdoada pelo credor", the amount label "Val
 - "Fica em aberto" at R$ 0,00 reads "R$ 0,00 (a conta fica fechada)" (proposed) so the consequence is a sentence, not only a figure; above 0 it reads "R$ {x}" alone.
 - "Confirmar" (`destructive`; pending "Confirmando…") calls `POST /titles/{id}/not-charged` with the same body plus `preview_token`. On 201 the answer carries the conta with its `not_charged` lines: the page uses it and still reads the list again.
 - A large amount is shown exactly like a small one: no threshold, no second question (D-13).
+- With "Sim" the preview adds the commission block (`commission_reversal`, `broker_debit_proposal`; provisional names, figures from the API; texts in `patterns-not-charged.md` section 3). The broker debit is a **proposal** the preview shows, not something the person edits here; the answer of the register says whether it was created. Illustrative figures only.
 - Errors: `patterns-not-charged.md` section 3 (409 `preview_stale` returns to the new preview in this same step).
 
 ## 3. The conta's page (`title.md`) changes
@@ -156,7 +168,7 @@ Ver o histórico desta conta
 
 ### History
 
-"Ver o histórico desta conta" shows two new actions (labels added to `audit/change-records.md`): `finance.title.not_charged` "Não cobrado", `finance.title.not_charged_reverse` "Estorno de não cobrado". Each entry has the amount, the typed date, the reason (personal field: "Motivo protegido" for a reader with only `change_record:read`) and, for the estorno, the estorno's reason (`patterns-history.md` 6.27).
+"Ver o histórico desta conta" shows two new actions (labels added to `audit/change-records.md`): `finance.title.not_charged` "Não cobrado", `finance.title.not_charged_reverse` "Estorno de não cobrado". Each entry has the amount, the typed date, the reason (shown to everyone who can see the title, no restricted variant) and, for the estorno, the estorno's reason (`patterns-history.md` 6.27).
 
 ## 4. The list (`titles.md`) changes
 
@@ -210,4 +222,6 @@ AC-1 (the line: conta page, history), AC-2 (owner only: not drawn; 403 text), AC
 4. **List item** needs `version` and `not_charged_amount` (to open the dialog from a row without another read, and for the filter's column).
 5. **`status` filter.** Which `status` value a conta of status `not_charged` falls under (`settled`?). The design does not depend on it: the filter "Só com não cobrado" plus "Situação: Todas" always finds it.
 6. **`not_charged[]`** must carry the pair's id and the purpose `intercompany_not_charged` (see `not-charged-pair.md`).
-7. **No `schema.ts` change by this spec**: the frontend integration task regenerates it from the final `openapi.json`.
+7. **Commission (Z-5).** The title or its preview needs `has_commission`; the request needs `reverse_commission`; the preview needs `commission_reversal` (amount, broker name) and `broker_debit_proposal` (amount, broker name, present only when the commission was paid). Names are provisional until the ADR amendment (`reverse_commission`) is final; the screen follows the final names.
+8. **Assistant.** A preview prepared by the assistant needs a way to open the dialog at step 2 (a link with the preview's reference, or the owner re-running the preview); the Architect decides. The apply is never the assistant's.
+9. **No `schema.ts` change by this spec**: the frontend integration task regenerates it from the final `openapi.json`.

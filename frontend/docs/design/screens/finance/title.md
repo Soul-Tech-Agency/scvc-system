@@ -167,7 +167,7 @@ Under the table: "O que sai da conta é o valor, mais juros e multa, menos o des
 
 ### Não cobrado (#140)
 
-For the owner, "Mais ações" gains **Não cobrar** (a payable with W-2 (a): **Dívida perdoada pelo credor**); "A conta" gains the rows "Não cobrado" and a "Pago"/"Recebido" without it; the badges gain the status or the selo; after "Baixas" comes the section "Não cobrado" with its lines and "Estornar"; "Remover" is disabled with "Estorne o Não cobrado antes." while a live one exists. A Não cobrado is never a row of "Baixas". All of it, with the dialogs: `not-charged-dialog.md` (one company) and `not-charged-pair.md` (an inter-company conta).
+For the owner, "Mais ações" gains **Não cobrar** (a payable: **Dívida perdoada pelo credor**); "A conta" gains the rows "Não cobrado" and a "Pago"/"Recebido" without it; the badges gain the status or the selo; after "Baixas" comes the section "Não cobrado" with its lines and "Estornar"; "Remover" is disabled with "Estorne o Não cobrado antes." while a live one exists. A Não cobrado is never a row of "Baixas". All of it, with the dialogs: `not-charged-dialog.md` (one company) and `not-charged-pair.md` (an inter-company conta).
 
 ### Ver o histórico desta conta
 

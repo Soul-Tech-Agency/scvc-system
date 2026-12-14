@@ -90,7 +90,7 @@ Until the API says whether the caller meets the policy, the item shows for every
 ```
 
 - Source: `data.this_company` and `data.other_company` (`company_name`, `title_kind`, `description`, `amount`, `open_amount`, `open_after`), `data.amount`, `settled_on`, `reason`. The kind badge reads "A receber" or "A pagar" from `title_kind`. The two blocks are `section`s with the company name as their heading; the amount appears once, above them, because it is the same on both sides.
-- The last sentence depends on W-3: **(a)** "Para estornar depois, é preciso ser dono das duas companhias." **(b)** "Para estornar depois, é preciso ser dono da companhia que tinha a receber." Without an answer, (a) is the text (the recommendation). It is a plain sentence in the step, not a tooltip: the user must know the consequence (AC-14).
+- The last sentence is W-3 (a), decided: "Para estornar depois, é preciso ser dono das duas companhias." (proposed). It is a plain sentence in the step, not a tooltip: the user must know the consequence (AC-14).
 - "Confirmar" (`destructive`; pending "Confirmando…") calls `POST /intercompany-settlements` with the same body plus `preview_token`. On 201 the dialog closes, toast "Não cobrado registrado nas duas companhias." (proposed), the page reads the conta again (this company's side only), focus on the "Não cobrado" section heading.
 
 ## 3. How it shows after (this company's side)
@@ -138,7 +138,7 @@ A `Dialog` (a field), `sm:max-w-md`, opened by "Estornar" on a line of purpose `
 | 422 `intercompany_settlement_titles` (not a valid pair, or one side already closed) | `Alert` destructive | the API's message; "Atualizar" |
 | 422 `intercompany_payment_side_purged`, `intercompany_settlement_side_purged` | `Alert` destructive, only "Fechar" | the API's message ("A outra companhia foi excluída; …") |
 | 409 `conflict`, 409 `preview_stale`, 404, network | as N1 (`patterns-not-charged.md` section 3); `preview_stale` also covers a change on the other side without saying which |  |
-| 403 `forbidden` | `Alert` destructive; permissions are refreshed and the item disappears | the API's message. Same text for a non-owner and for an owner who fails the policy. Proposed text if the API sends none: "Só quem é dono das duas companhias pode não cobrar um acerto entre companhias." (W-3 (a); (b): "Só o dono da companhia que tinha a receber pode não cobrar um acerto entre companhias.") |
+| 403 `forbidden` | `Alert` destructive; permissions are refreshed and the item disappears | the API's message. Same text for a non-owner and for an owner who fails the policy. Proposed text if the API sends none: "Só quem é dono das duas companhias pode não cobrar um acerto entre companhias." (W-3 (a), decided) |
 
 The screen never writes a figure of the other company in an error, never repeats the other side's open amount to explain a refusal, and never says whether the other company "has" the title.
 
@@ -157,4 +157,4 @@ AC-11 (one operation, both titles, the preview of both sides), AC-12 (partial va
 
 - **A. Capability.** The title (or the membership) needs a flag `can_not_charge_pair` (true only when the W-3 policy holds), so the action is hidden instead of refused (AC-13). It must not reveal anything about the other company.
 - **B. The line.** `not_charged[]` needs `intercompany_settlement_id` and the purpose value `intercompany_not_charged` (the fragment's enum lists only `not_charged` and `creditor_forgave`).
-- **C. W-3 text.** The last sentence of step 2 and the 403 text change with the answer.
+- **C. W-3 (a) is decided.** The caller must own both companies; the texts above are final once approved. A pair has no commission question (an inter-company title has no commission).
