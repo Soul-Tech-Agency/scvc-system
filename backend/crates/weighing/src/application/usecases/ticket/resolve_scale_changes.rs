@@ -6,7 +6,6 @@ use shared_kernel::events::{ActionPerformed, EventEnvelope, TicketStockReversalR
 use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError};
 
 use super::{AliasReaders, TicketAliasMap, scale_change_action, stock_json};
-use crate::application::notices::ScaleAutoReversalCapReached;
 use crate::application::ports::ticket_link_directory::TicketLinkDirectory;
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
@@ -22,6 +21,7 @@ use crate::enterprise::value_objects::scale_review::{
 use crate::enterprise::value_objects::stock_status::StockStatus;
 use crate::enterprise::value_objects::ticket_link::blocking;
 use crate::enterprise::value_objects::weights::moment;
+use shared_kernel::events::ScaleAutoReversalCapReached;
 
 const BATCH: i64 = 100;
 const PAGES_PER_RUN: usize = 10;

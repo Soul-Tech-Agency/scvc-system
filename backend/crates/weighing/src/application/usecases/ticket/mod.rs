@@ -37,7 +37,6 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::unique;
-use crate::application::notices::TicketScaleRemovalToReview;
 use crate::application::ports::harvest_catalog::HarvestCatalog;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
@@ -60,6 +59,7 @@ use crate::enterprise::entities::ticket_change::FieldValue;
 use crate::enterprise::value_objects::deletion_reason::DeletionReason;
 use crate::enterprise::value_objects::participant_link::ParticipantLink;
 use crate::enterprise::value_objects::plate::Plate;
+use shared_kernel::events::TicketScaleRemovalToReview;
 
 #[derive(Clone)]
 pub struct AliasReaders {

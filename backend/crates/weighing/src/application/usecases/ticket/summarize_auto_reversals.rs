@@ -6,9 +6,9 @@ use serde_json::json;
 use shared_kernel::events::{ActionPerformed, EventEnvelope};
 use shared_kernel::{Actor, Caller, UseCaseError};
 
-use crate::application::notices::ScaleAutoReversalsSummarized;
 use crate::application::repositories::traits::ticket_repository::TicketRepository;
 use crate::application::usecases::require_system_caller;
+use shared_kernel::events::ScaleAutoReversalsSummarized;
 
 pub struct SummarizeAutoReversalsRequest {
     pub day: NaiveDate,

@@ -325,13 +325,13 @@ mod tests {
     use super::*;
     use shared_kernel::events::TicketStockRequested;
 
-    use crate::application::notices::TicketScaleRemovalToReview;
     use crate::application::usecases::fixtures::{World, integration, member, owner};
     use crate::enterprise::value_objects::deletion_reason::DeletionReason;
     use crate::enterprise::value_objects::scale_review::{
         RemovalEventKind, RemovalOutcome, ReviewReason, ScaleRemovalStatus,
     };
     use crate::enterprise::value_objects::stock_status::StockStatus;
+    use shared_kernel::events::TicketScaleRemovalToReview;
 
     fn usecase(world: &World) -> ReportScalePresenceUseCase {
         ReportScalePresenceUseCase::new(world.store.clone(), world.sources())

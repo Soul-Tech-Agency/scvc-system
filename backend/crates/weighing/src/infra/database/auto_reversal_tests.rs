@@ -6,9 +6,6 @@ use shared_kernel::{Actor, Caller, RepositoryError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::application::notices::{
-    ScaleAutoReversalCapReached, ScaleAutoReversalsSummarized, TicketScaleRemovalToReview,
-};
 use crate::application::ports::fakes::ticket_link_directory::FakeTicketLinkDirectory;
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
@@ -39,6 +36,9 @@ use crate::enterprise::value_objects::stock_status::StockStatus;
 use crate::enterprise::value_objects::ticket_link::{TicketLink, TicketLinkDetail, TicketLinkKind};
 use crate::infra::database::scale_repository::PgScaleRepository;
 use crate::infra::database::testing::{PgWorld, actions, published};
+use shared_kernel::events::{
+    ScaleAutoReversalCapReached, ScaleAutoReversalsSummarized, TicketScaleRemovalToReview,
+};
 
 struct Bench {
     pg: PgWorld,

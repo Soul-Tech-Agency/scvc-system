@@ -6,7 +6,6 @@ use shared_kernel::events::{ActionPerformed, EventEnvelope, TicketStockReversalR
 use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError};
 
 use super::{AliasReaders, TicketAliasMap, review_notice, scale_removal_action, stock_json};
-use crate::application::notices::ScaleAutoReversalCapReached;
 use crate::application::ports::ticket_link_directory::TicketLinkDirectory;
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
@@ -18,6 +17,7 @@ use crate::enterprise::entities::ticket::{RemovalChange, Ticket};
 use crate::enterprise::value_objects::scale_review::{ReviewReason, ScaleRemovalStatus, daily_cap};
 use crate::enterprise::value_objects::ticket_link::blocking;
 use crate::enterprise::value_objects::weights::moment;
+use shared_kernel::events::ScaleAutoReversalCapReached;
 
 const BATCH: i64 = 100;
 const PAGES_PER_RUN: usize = 10;
@@ -299,7 +299,6 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::application::notices::TicketScaleRemovalToReview;
     use crate::application::ports::fakes::ticket_link_directory::FakeTicketLinkDirectory;
     use crate::application::usecases::fixtures::{World, inbox, owner, system, system_caller};
     use crate::application::usecases::ticket::apply_stock_result::{
@@ -310,6 +309,7 @@ mod tests {
     use crate::enterprise::value_objects::ticket_link::{
         TicketLink, TicketLinkDetail, TicketLinkKind, TitleRole,
     };
+    use shared_kernel::events::TicketScaleRemovalToReview;
 
     struct Bench {
         world: World,

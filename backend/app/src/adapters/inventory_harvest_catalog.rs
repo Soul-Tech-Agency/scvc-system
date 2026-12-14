@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use shared_kernel::UseCaseError;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -35,6 +36,15 @@ impl weighing::HarvestCatalog for InventoryHarvestCatalog {
             .into_iter()
             .map(|harvest| (harvest.id, harvest.name))
             .collect())
+    }
+
+    async fn harvest_at(
+        &self,
+        company_id: Uuid,
+        product_id: Uuid,
+        at: DateTime<Utc>,
+    ) -> Result<Option<Option<Uuid>>, UseCaseError> {
+        Ok(inventory::find_entry_harvest_at(&self.pool, company_id, product_id, at).await?)
     }
 }
 
@@ -83,8 +93,87 @@ impl farming::HarvestCatalog for InventoryHarvestCatalog {
 
 #[cfg(test)]
 mod tests {
+    use chrono::TimeZone;
+
     use super::*;
-    use crate::adapters::testing::harvest_of;
+    use crate::adapters::testing::{harvest_of, product_of};
+
+    fn at(year: i32, month: u32, day: u32, hour: u32) -> DateTime<Utc> {
+        Utc.with_ymd_and_hms(year, month, day, hour, 0, 0).unwrap()
+    }
+
+    #[sqlx::test]
+    async fn weighing_gets_the_harvest_that_holds_the_weighing_date_in_brasilia(pool: PgPool) {
+        inventory::migrate(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let soy = harvest_of(&pool, company_id, "Soja 2025/26", "soybean").await;
+        harvest_of(&pool, company_id, "Milho 2025/26", "corn").await;
+        let soybean = product_of(
+            &pool,
+            company_id,
+            "Soja",
+            "grain",
+            Some("soybean"),
+            "kilogram",
+        )
+        .await;
+        let catalog = InventoryHarvestCatalog::new(pool);
+
+        let inside =
+            weighing::HarvestCatalog::harvest_at(&catalog, company_id, soybean, at(2026, 5, 1, 2))
+                .await
+                .unwrap();
+        let outside =
+            weighing::HarvestCatalog::harvest_at(&catalog, company_id, soybean, at(2026, 5, 1, 4))
+                .await
+                .unwrap();
+
+        assert_eq!(inside, Some(Some(soy)));
+        assert_eq!(outside, Some(None));
+    }
+
+    #[sqlx::test]
+    async fn weighing_gets_sem_safra_for_a_product_that_is_not_grain(pool: PgPool) {
+        inventory::migrate(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        harvest_of(&pool, company_id, "Soja 2025/26", "soybean").await;
+        let diesel = product_of(&pool, company_id, "Diesel", "other", None, "kilogram").await;
+        let catalog = InventoryHarvestCatalog::new(pool);
+
+        let harvest =
+            weighing::HarvestCatalog::harvest_at(&catalog, company_id, diesel, at(2026, 1, 10, 12))
+                .await
+                .unwrap();
+
+        assert_eq!(harvest, Some(None));
+    }
+
+    #[sqlx::test]
+    async fn weighing_cannot_tell_the_harvest_of_a_product_of_another_company(pool: PgPool) {
+        inventory::migrate(&pool).await.unwrap();
+        let other_company = Uuid::now_v7();
+        let soybean = product_of(
+            &pool,
+            other_company,
+            "Soja",
+            "grain",
+            Some("soybean"),
+            "kilogram",
+        )
+        .await;
+        let catalog = InventoryHarvestCatalog::new(pool);
+
+        let harvest = weighing::HarvestCatalog::harvest_at(
+            &catalog,
+            Uuid::now_v7(),
+            soybean,
+            at(2026, 1, 10, 12),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(harvest, None);
+    }
 
     #[sqlx::test]
     async fn weighing_checks_and_names_the_harvests_of_the_company(pool: PgPool) {

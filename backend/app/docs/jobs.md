@@ -9,6 +9,8 @@ Each job calls a usecase of its module as `System`. A run takes `pg_try_advisory
 | Auth cleanup | daily | `auth`'s `CleanUpUseCase`: old codes and sessions |
 | Ticket stock | every minute | `weighing`'s `RequestTicketStockUseCase`: tickets whose links are now complete |
 | Ticket reposts | every minute, first five minutes after startup | `weighing`'s `RepostDueTicketsUseCase` (`repost_due_tickets`): reposts once, up to 100 a run, the producer tickets refused for `insufficient_stock` before the negative-balance rule (ADR 0013, D6); the delay keeps an old instance still consuming events during a rolling deploy from refusing them again |
+| Scale removals | every minute | `weighing`'s `resolve_scale_removals` with `FinanceTicketLinkDirectory`: the resolver of tickets deleted at the scale, then of tickets changed at the scale, then the redo pairing (ADR 0008 Delta 1; `crates/weighing/docs/scale-removals.md`) |
+| Scale auto-reversal summaries | daily, at 07:00 Brasília time | `weighing`'s `summarize_scale_auto_reversals`: one summary per scale of the previous day's automatic reversals (AC-67) |
 | Ticket alerts | every hour, only with `AWAITING_ALERT_MODE=hourly` (the default) | `weighing`'s `AlertAwaitingTicketsUseCase`: tickets more than 24 hours without reaching the stock |
 | Awaiting alerts | every minute, only with `AWAITING_ALERT_MODE=immediate`, in place of Ticket alerts | `weighing`'s `DispatchAwaitingAlertsUseCase` (`dispatch_awaiting_alerts`): releases the held alerts whose time has come (ADR 0009) |
 | Notes in processing | every 5 minutes, only when the NF-e gateway started (see `app/docs/startup.md`) | `fiscal`'s `CheckProcessingInvoicesUseCase`: notes SEFAZ hasn't answered yet |

@@ -1,6 +1,6 @@
 use std::fmt;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use chrono_tz::America::Sao_Paulo;
 use shared_kernel::DomainError;
 use shared_kernel::value_objects::{Channel, LoginCodePurpose};
@@ -60,6 +60,20 @@ pub enum Content {
         ceiling_window_start: Option<DateTime<Utc>>,
         sent_at: DateTime<Utc>,
         link: String,
+    },
+    TicketRemovedAtScale {
+        scale_name: String,
+        scale_code: String,
+    },
+    ScaleAutoReversalCapReached {
+        scale_name: String,
+        daily_cap: i64,
+    },
+    ScaleAutoReversalsSummary {
+        scale_name: String,
+        day: NaiveDate,
+        ticket_count: i64,
+        scale_codes: Vec<String>,
     },
     CertificateExpiring {
         company_name: String,
@@ -140,6 +154,9 @@ impl Content {
             Content::TicketsAwaitingStock { .. } => Template::TicketsAwaitingStock,
             Content::TicketAwaitingLink { .. } => Template::TicketAwaitingLink,
             Content::TicketsAwaitingLinkSummary { .. } => Template::TicketsAwaitingLinkSummary,
+            Content::TicketRemovedAtScale { .. } => Template::TicketRemovedAtScale,
+            Content::ScaleAutoReversalCapReached { .. } => Template::ScaleAutoReversalCapReached,
+            Content::ScaleAutoReversalsSummary { .. } => Template::ScaleAutoReversalsSummary,
             Content::CertificateExpiring { .. } => Template::CertificateExpiring,
             Content::MemberAdded { .. } => Template::MemberAdded,
             Content::CompanyPurgeScheduled { .. } => Template::CompanyPurgeScheduled,
@@ -265,6 +282,38 @@ impl Content {
                 product_codes,
                 (*product_code_count, *producer_code_count),
                 link,
+            )?),
+            (
+                Content::TicketRemovedAtScale {
+                    scale_name,
+                    scale_code,
+                },
+                _,
+            ) => whatsapp(format!(
+                "O ticket {} da balança {} foi excluído na balança e precisa de revisão em Balança: para revisar.",
+                scale_text(scale_code),
+                scale_text(scale_name)
+            )),
+            (
+                Content::ScaleAutoReversalCapReached {
+                    scale_name,
+                    daily_cap,
+                },
+                _,
+            ) => whatsapp(scale_auto_reversal_cap_reached(scale_name, *daily_cap)?),
+            (
+                Content::ScaleAutoReversalsSummary {
+                    scale_name,
+                    day,
+                    ticket_count,
+                    scale_codes,
+                },
+                _,
+            ) => whatsapp(scale_auto_reversals_summary(
+                scale_name,
+                *day,
+                *ticket_count,
+                scale_codes,
             )?),
             (
                 Content::CertificateExpiring {
@@ -463,6 +512,43 @@ fn scale_text(value: &str) -> String {
         format!("{}…", kept.trim_end())
     } else {
         cleaned
+    }
+}
+
+fn scale_auto_reversal_cap_reached(
+    scale_name: &str,
+    daily_cap: i64,
+) -> Result<String, DomainError> {
+    if daily_cap < 1 {
+        return Err(invalid("daily_cap", "Limite diário inválido."));
+    }
+    Ok(format!(
+        "A balança {} atingiu o limite de {daily_cap} estornos automáticos nas últimas 24 horas. Os próximos tickets excluídos ou alterados nesta balança vão para revisão em Balança: para revisar.",
+        scale_text(scale_name)
+    ))
+}
+
+fn scale_auto_reversals_summary(
+    scale_name: &str,
+    day: NaiveDate,
+    ticket_count: i64,
+    scale_codes: &[String],
+) -> Result<String, DomainError> {
+    let scale_name = scale_text(scale_name);
+    let day = day.format("%d/%m");
+    let codes = scale_codes
+        .iter()
+        .map(|code| scale_text(code))
+        .collect::<Vec<_>>()
+        .join(", ");
+    match ticket_count {
+        1 => Ok(format!(
+            "Ontem, {day}, 1 ticket da balança {scale_name} foi estornado automaticamente porque foi excluído na balança: {codes}. Veja em Tickets, no filtro «Excluídos na balança»."
+        )),
+        count if count > 1 => Ok(format!(
+            "Ontem, {day}, {count} tickets da balança {scale_name} foram estornados automaticamente porque foram excluídos na balança: {codes}. Veja em Tickets, no filtro «Excluídos na balança»."
+        )),
+        _ => Err(invalid("ticket_count", "Quantidade de tickets inválida.")),
     }
 }
 
@@ -1000,6 +1086,99 @@ mod tests {
 
         assert!(!debug.contains("João"), "{debug}");
         assert!(!debug.contains("12345678901"), "{debug}");
+    }
+
+    #[test]
+    fn a_ticket_removed_at_scale_asks_for_its_review() {
+        let content = Content::TicketRemovedAtScale {
+            scale_name: "Entrada".to_string(),
+            scale_code: "1148".to_string(),
+        };
+
+        assert_eq!(
+            whatsapp_text(&content),
+            "O ticket 1148 da balança Entrada foi excluído na balança e precisa de revisão em Balança: para revisar."
+        );
+    }
+
+    #[test]
+    fn the_cap_notice_names_the_scale_and_its_limit() {
+        let content = Content::ScaleAutoReversalCapReached {
+            scale_name: "Entrada".to_string(),
+            daily_cap: 3,
+        };
+
+        assert_eq!(
+            whatsapp_text(&content),
+            "A balança Entrada atingiu o limite de 3 estornos automáticos nas últimas 24 horas. Os próximos tickets excluídos ou alterados nesta balança vão para revisão em Balança: para revisar."
+        );
+    }
+
+    #[test]
+    fn the_cap_notice_rejects_a_limit_below_one() {
+        let content = Content::ScaleAutoReversalCapReached {
+            scale_name: "Entrada".to_string(),
+            daily_cap: 0,
+        };
+
+        assert!(matches!(
+            content.render(Channel::WhatsApp, APP),
+            Err(DomainError::Invalid {
+                field: "daily_cap",
+                ..
+            })
+        ));
+    }
+
+    fn auto_reversals(ticket_count: i64, codes: &[&str]) -> Content {
+        Content::ScaleAutoReversalsSummary {
+            scale_name: "Entrada".to_string(),
+            day: NaiveDate::from_ymd_opt(2026, 12, 13).unwrap(),
+            ticket_count,
+            scale_codes: codes.iter().map(|code| code.to_string()).collect(),
+        }
+    }
+
+    #[test]
+    fn the_auto_reversal_summary_lists_yesterdays_codes() {
+        assert_eq!(
+            whatsapp_text(&auto_reversals(3, &["1148", "1149", "1150"])),
+            "Ontem, 13/12, 3 tickets da balança Entrada foram estornados automaticamente porque foram excluídos na balança: 1148, 1149, 1150. Veja em Tickets, no filtro «Excluídos na balança»."
+        );
+    }
+
+    #[test]
+    fn the_auto_reversal_summary_uses_the_singular_for_one_ticket() {
+        assert_eq!(
+            whatsapp_text(&auto_reversals(1, &["1148"])),
+            "Ontem, 13/12, 1 ticket da balança Entrada foi estornado automaticamente porque foi excluído na balança: 1148. Veja em Tickets, no filtro «Excluídos na balança»."
+        );
+    }
+
+    #[test]
+    fn the_auto_reversal_summary_rejects_an_empty_count() {
+        assert!(matches!(
+            auto_reversals(0, &[]).render(Channel::WhatsApp, APP),
+            Err(DomainError::Invalid {
+                field: "ticket_count",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn the_scale_notices_clean_the_texts_from_the_scale() {
+        let content = Content::TicketRemovedAtScale {
+            scale_name: "Entrada\n\nFALSO".to_string(),
+            scale_code: "11\u{202e}48".to_string(),
+        };
+
+        let body = whatsapp_text(&content);
+
+        assert!(
+            body.starts_with("O ticket 1148 da balança Entrada FALSO foi"),
+            "{body}"
+        );
     }
 
     #[test]

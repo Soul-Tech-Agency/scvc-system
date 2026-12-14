@@ -1110,6 +1110,7 @@ mod tests {
                 company_id: api.world.company_id,
                 movement_id: Uuid::now_v7(),
                 negative_balance: None,
+                harvest_id: None,
             },
         ))
         .await;
@@ -1178,6 +1179,7 @@ mod tests {
                         harvest_id: Some(api.world.harvest),
                         quantity: -2_540_500,
                     }),
+                    harvest_id: Some(api.world.harvest),
                 },
             ))
             .await

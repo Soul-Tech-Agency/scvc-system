@@ -1,6 +1,6 @@
 use std::fmt;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -115,11 +115,43 @@ pub struct TicketsAwaitingLinkSummarized {
     pub ceiling_window_start: Option<DateTime<Utc>>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TicketScaleRemovalToReview {
+    pub company_id: Uuid,
+    pub scale_id: Uuid,
+    pub scale_name: String,
+    pub responsible_user_id: Uuid,
+    pub ticket_id: Uuid,
+    pub scale_code: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScaleAutoReversalCapReached {
+    pub company_id: Uuid,
+    pub scale_id: Uuid,
+    pub scale_name: String,
+    pub daily_cap: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScaleAutoReversalsSummarized {
+    pub company_id: Uuid,
+    pub scale_id: Uuid,
+    pub scale_name: String,
+    pub responsible_user_id: Uuid,
+    pub day: NaiveDate,
+    pub ticket_count: i64,
+    pub scale_codes: Vec<String>,
+}
+
 impl_event!(
     TicketStockRequested,
     TicketStockReversalRequested,
     TicketsAwaitingStockDetected,
     TicketsAwaitingLinkSummarized,
+    TicketScaleRemovalToReview,
+    ScaleAutoReversalCapReached,
+    ScaleAutoReversalsSummarized,
 );
 
 #[cfg(test)]
@@ -177,6 +209,29 @@ mod tests {
             ticket_count: 3,
         });
         assert_round_trip(ticket_awaiting_link_detected());
+        assert_round_trip(TicketScaleRemovalToReview {
+            company_id: id(),
+            scale_id: id(),
+            scale_name: "Balança 1".to_string(),
+            responsible_user_id: id(),
+            ticket_id: id(),
+            scale_code: "1148".to_string(),
+        });
+        assert_round_trip(ScaleAutoReversalCapReached {
+            company_id: id(),
+            scale_id: id(),
+            scale_name: "Balança 1".to_string(),
+            daily_cap: 3,
+        });
+        assert_round_trip(ScaleAutoReversalsSummarized {
+            company_id: id(),
+            scale_id: id(),
+            scale_name: "Balança 1".to_string(),
+            responsible_user_id: id(),
+            day: NaiveDate::from_ymd_opt(2026, 12, 13).unwrap(),
+            ticket_count: 2,
+            scale_codes: vec!["1148".to_string(), "1149".to_string()],
+        });
         assert_round_trip(TicketAwaitingLinkDetected {
             producer_name: None,
             missing_product: None,

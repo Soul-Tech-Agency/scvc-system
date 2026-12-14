@@ -47,6 +47,7 @@ pub struct TicketCommercialLink {
     pub contract_number: Option<String>,
     pub fixations: Vec<TicketLinkFixation>,
     pub title: Option<TicketLinkTitle>,
+    pub harvest_id: Option<Uuid>,
 }
 
 impl TicketCommercialLink {
@@ -59,6 +60,7 @@ impl TicketCommercialLink {
             contract_number: None,
             fixations: Vec::new(),
             title: None,
+            harvest_id: None,
         }
     }
 }

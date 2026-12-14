@@ -186,8 +186,8 @@ pub async fn ticket_commercial_links(
     .fetch_all(&mut *conn)
     .await?;
 
-    let closings: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT h.id
+    let closings: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT h.id, h.harvest_id
          FROM finance.harvest_closings h
          WHERE h.company_id = $1
            AND EXISTS (SELECT 1 FROM finance.harvest_closing_tickets ct
@@ -199,11 +199,11 @@ pub async fn ticket_commercial_links(
     .fetch_all(&mut *conn)
     .await?;
 
-    let closed_harvests: Vec<Uuid> = if harvest_ids.is_empty() {
+    let closed_harvests: Vec<(Uuid, Uuid)> = if harvest_ids.is_empty() {
         Vec::new()
     } else {
-        sqlx::query_scalar(
-            "SELECT h.id
+        sqlx::query_as(
+            "SELECT h.id, h.harvest_id
              FROM finance.harvest_closings h
              WHERE h.company_id = $1 AND h.harvest_id = ANY($2) AND h.reopened_at IS NULL
              ORDER BY h.closed_at, h.id",
@@ -244,16 +244,18 @@ pub async fn ticket_commercial_links(
                 ..TicketCommercialLink::new(TicketCommercialLinkKind::ServiceContract, id)
             }),
     );
-    links.extend(
-        closings
-            .into_iter()
-            .map(|id| TicketCommercialLink::new(TicketCommercialLinkKind::HarvestClosing, id)),
-    );
-    links.extend(
-        closed_harvests
-            .into_iter()
-            .map(|id| TicketCommercialLink::new(TicketCommercialLinkKind::ClosedHarvest, id)),
-    );
+    for (kind, rows) in [
+        (TicketCommercialLinkKind::HarvestClosing, closings),
+        (TicketCommercialLinkKind::ClosedHarvest, closed_harvests),
+    ] {
+        links.extend(
+            rows.into_iter()
+                .map(|(id, harvest_id)| TicketCommercialLink {
+                    harvest_id: Some(harvest_id),
+                    ..TicketCommercialLink::new(kind, id)
+                }),
+        );
+    }
     tx.commit().await?;
     Ok(links)
 }
@@ -713,17 +715,18 @@ mod tests {
         migrate(&pool).await;
         let seed = Seed::new(&pool, Uuid::now_v7()).await;
         let ticket_id = Uuid::now_v7();
-        let closing_id = seed.closing(Uuid::now_v7(), false).await;
+        let harvest_id = Uuid::now_v7();
+        let closing_id = seed.closing(harvest_id, false).await;
         seed.closing_ticket(closing_id, ticket_id).await;
 
         let links = seed.links(ticket_id).await;
 
         assert_eq!(
             links,
-            vec![TicketCommercialLink::new(
-                TicketCommercialLinkKind::HarvestClosing,
-                closing_id
-            )]
+            vec![TicketCommercialLink {
+                harvest_id: Some(harvest_id),
+                ..TicketCommercialLink::new(TicketCommercialLinkKind::HarvestClosing, closing_id)
+            }]
         );
     }
 
@@ -747,6 +750,7 @@ mod tests {
             ]
         );
         assert_eq!(links[1].record_id, closing_id);
+        assert_eq!(links[1].harvest_id, Some(harvest_id));
     }
 
     #[sqlx::test(migrations = false)]

@@ -121,9 +121,11 @@ mod tests {
                 company_id: Uuid::now_v7(),
                 movement_id: Uuid::now_v7(),
                 negative_balance: None,
+                harvest_id: None,
             },
         );
         if let (Some(target), Some(extra)) = (event.payload.as_object_mut(), payload.as_object()) {
+            target.remove("harvest_id");
             target.extend(extra.clone());
         }
         event

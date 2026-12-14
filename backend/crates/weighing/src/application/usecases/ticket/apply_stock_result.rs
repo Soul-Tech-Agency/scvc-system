@@ -786,7 +786,7 @@ mod tests {
             assert_eq!(
                 world
                     .store
-                    .published::<crate::application::notices::TicketScaleRemovalToReview>()
+                    .published::<shared_kernel::events::TicketScaleRemovalToReview>()
                     .len(),
                 messages
             );

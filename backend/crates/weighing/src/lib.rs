@@ -5,9 +5,6 @@ mod infra;
 use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
-pub use application::notices::{
-    ScaleAutoReversalCapReached, ScaleAutoReversalsSummarized, TicketScaleRemovalToReview,
-};
 pub use application::ports::harvest_catalog::HarvestCatalog;
 pub use application::ports::membership_directory::MembershipDirectory;
 pub use application::ports::partner_directory::PartnerDirectory;
@@ -23,7 +20,9 @@ pub use application::queries::ticket::{
     MAX_SERVICE_TICKET_PAGE, ServiceTicketCursor, ServiceTicketSearch, ServiceTicketSummary,
 };
 pub use enterprise::value_objects::awaiting_alert::AwaitingAlertMode;
-pub use enterprise::value_objects::ticket_link::{TicketLink, TicketLinkDetail, TicketLinkKind};
+pub use enterprise::value_objects::ticket_link::{
+    TicketLink, TicketLinkDetail, TicketLinkKind, TitleRole,
+};
 pub use infra::database::export::export_company;
 pub use infra::database::queries::{
     find_inbound_totals, find_refused_own_stock_exits, find_service_tickets, find_tickets,

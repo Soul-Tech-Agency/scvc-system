@@ -19,6 +19,8 @@ pub struct TicketStockPosted {
     /// below zero (ADR 0013). Absent in events written before the rule.
     #[serde(default)]
     pub negative_balance: Option<TicketNegativeBalance>,
+    #[serde(default)]
+    pub harvest_id: Option<Uuid>,
 }
 
 /// The balance an outbound ticket left below zero: the harvest it landed on
@@ -190,6 +192,7 @@ mod tests {
             company_id,
             movement_id: id(),
             negative_balance: None,
+            harvest_id: None,
         });
         assert_round_trip(TicketStockPosted {
             ticket_id: id(),
@@ -199,6 +202,7 @@ mod tests {
                 harvest_id: Some(id()),
                 quantity: -1_500,
             }),
+            harvest_id: Some(id()),
         });
         assert_round_trip(TicketStockRejected {
             ticket_id: id(),

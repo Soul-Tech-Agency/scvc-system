@@ -195,6 +195,7 @@ mod tests {
                     company_id: self.pg.company_id(),
                     movement_id,
                     negative_balance: None,
+                    harvest_id: None,
                 })
                 .await;
                 (ticket, movement_id)
@@ -248,6 +249,7 @@ mod tests {
                         harvest_id: Some(harvest_id),
                         quantity: -2_540_500,
                     }),
+                    harvest_id: Some(harvest_id),
                 })
                 .await;
 
@@ -305,6 +307,7 @@ mod tests {
                         harvest_id: None,
                         quantity: 0,
                     }),
+                    harvest_id: None,
                 })
                 .await;
 
@@ -515,6 +518,7 @@ mod tests {
                     company_id,
                     movement_id: second_movement,
                     negative_balance: None,
+                    harvest_id: None,
                 })
                 .await;
 
