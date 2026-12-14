@@ -20,6 +20,16 @@ The movements other modules ask for: `weighing`'s tickets, `finance`'s grain pur
 
 An answer without a movement changes no data: it writes only the inbox entry and the event, with `outbox::enqueue_events` and no `ActionPerformed`. `weighing` records the result on the ticket.
 
+### Residue from cleaning (resíduo da limpeza, quirera)
+
+Decided by the user 2026-12-10 (cleaning generates product) and 2026-12-14 (#127 Q-9 to Q-13, as recommended); not built. Spec: `docs/product/features/inventory-reality.md` (at the repository root), AC-16 to AC-23. How the residue line travels (a second line on the ticket's movement or a movement of its own, and `TicketStockRequested`) is for the Architect (#127 C-10).
+
+- **What enters:** on an inbound ticket, 100% of the weight of its discounts on codes marked "Impureza" (see DiscountAlias in `crates/weighing/docs/linking.md`) enters the **company's own stock** of the grain product's residue product, in the same transaction as the ticket's entry, origin the ticket, shown as "Resíduo da limpeza" (Q-9, Q-10 (a)). The depositor's balance still takes the final weight. A moisture discount, or any code not marked "Impureza", generates none. Each physical count corrects the residue balance with a `Loss`.
+- **Which product:** each company chooses, once per grain product, an existing product measured in kg as its residue product (Q-11 (a)); a grain product with none generates no residue, and the ticket says so. No product is created by the system.
+- **Whose:** always the company's, also on a service client's ticket (Porto Cereais, Q-12 (a)) and on a sócio's.
+- **Reversal:** reverting the ticket reverses its residue entry with it, and correcting the discount reposts the residue at the new weight. When the residue was already sold, that reversal may take the company's own residue balance below zero (Q-13 (a)), the only case where the company's own stock goes negative; it shows "Saldo negativo" until a repost or an entry covers it.
+- **Out:** residue leaves as any product: an outbound residue ticket with `own_stock` as producer is a sale from the company's balance. A sale of residue to a sócio is charged as any sale ("quirera may be charged to sócios", user 2026-12-14); the sócios' fee exemption covers only storage, cleaning, and drying fees. Residue entries create no title in `finance`.
+
 ## Purchases
 
 A grain purchase is registered in `finance`, with its price and payment, which publishes `PurchaseRegistered`. `RegisterPurchaseTransferUseCase` carries it out: a `Transfer` with purpose `Purchase`, origin `Purchase(purchase_id)`, and the event's `occurred_at`, whose lines take the event's `quantity` from `(producer_id, harvest_id)` and add it to the company's own stock in the same harvest.

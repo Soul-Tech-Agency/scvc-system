@@ -30,6 +30,7 @@ A participant as registered in one scale's software, identified by that scale's 
 | normalized_name | `String` | used only for searching (see Linking) |
 | partner_id | `Option<Uuid>` | the `party` partner this alias is linked to; `None` while unlinked |
 | own_stock | `bool` | only for a `Producer` alias: linked to the company itself, for tickets of the company's own grain (e.g., its sales); never together with `partner_id` |
+| not_depositor | `bool` | **decided 2026-12-14, not built (#127 Q-2 (a); the name is the Architect's):** "Não é depositante": a carrier's or buyer's code that must never be the owner of an outbound load; `false` when it arrives; marked by a member with `participant_alias:update`. Effect in Stock in `docs/stock.md` |
 | created_at | `DateTime<Utc>` | set in `new` |
 
 ### ProductAlias
@@ -61,6 +62,7 @@ A discount kind as registered in one scale's software (moisture, impurity, shrin
 | name | `Option<String>` | the latest name received for this code; `None` until a ticket brings one, and a ticket without a name never erases it |
 | normalized_name | `String` | used only for searching (see Linking) |
 | moisture | `bool` | the code means moisture (umidade); `false` when it arrives; a user marks it. `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer (see `crates/drying/docs/drying-cost.md`); `finance`'s service contracts (#84, not built) bill drying per moisture point from the `measured_value` of the ticket's marked discount (S11; #84 Q-2, decided 2026-11-25: several codes of a scale may stay marked, and a ticket with two marked discounts carrying a value, or a moisture above 100, or below 0 (#84 Q-7.1), is flagged and not billed on the drying line until fixed; see Moisture in `crates/finance/docs/service-contracts.md`) |
+| impurity | `bool` | **decided 2026-12-14, not built (#127 Q-9 (a)):** the code means impurity ("Impureza"); `false` when it arrives; a member with `discount_alias:update` marks it; never together with `moisture`. Its discount weight on an inbound ticket becomes the company's cleaning residue (see Residue from cleaning in `crates/inventory/docs/tickets-and-purchases.md`) |
 | created_at | `DateTime<Utc>` | set in `new` |
 
 ## Usecases
@@ -86,7 +88,7 @@ A discount kind as registered in one scale's software (moisture, impurity, shrin
 | Usecase | Who can | Rules |
 |---|---|---|
 | get / list | owner or `discount_alias:read` | `list` filters: `scale_id`, `moisture`, and a search by name or code |
-| update | owner or `discount_alias:update` | marks or unmarks the code as moisture (`moisture`); nothing else changes; several codes of one scale may be marked |
+| update | owner or `discount_alias:update` | marks or unmarks the code as moisture (`moisture`); nothing else changes; several codes of one scale may be marked. Decided, not built (#127): also `impurity`, never both on one code |
 | register / remove / purge | — | not exposed: aliases are created by ticket `register` and deleted only with their scale or company |
 
 ## Routes

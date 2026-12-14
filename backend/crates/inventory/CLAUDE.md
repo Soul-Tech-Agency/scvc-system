@@ -52,6 +52,9 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Dono | `owner_id` (a `party` partner) |
 | Saldo | `StockBalance` |
 | Comprador (na saída de venda) | `counterparty_id` |
+| Dívida de grão (saldo negativo de um parceiro) | a partner's `StockBalance` with `quantity < 0` |
+| Dívida perdoada ("Deixar de cobrar") | `TransferPurpose::DebtWaived` (not built) |
+| Resíduo da limpeza (quirera) | the residue product's own-stock entry from a ticket's impurity (not built) |
 
 ## Quantities
 
@@ -64,6 +67,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 - The owner is a `party` partner (`owner_id`). `None` means the company's own stock.
 - `inventory` stores only partner ids and never reads `party`'s tables. A movement checks its owners through the `PartnerDirectory` port (see `docs/integration.md`), and the stock responses embed the partners' names through the same port (see Routes in `docs/stock-balances.md`).
 - A balance is never negative, except a partner's balance of any product (ADR 0013 and ADR 0031, at the repository root): a ticket `Exit` and a `Purchase` transfer's origin line always may; a manual `Exit`, a manual `Correction` origin, and a manual decrease `Adjustment` only with `confirm_negative_balance` (otherwise `negative_balance_unconfirmed`). `enterprise::stock_policy::negative_policy` is the only place this is decided; the repository calls it for every line. Any other movement that would make a balance negative (the company's own stock, a loss, a `Sale` origin, any reversal) is rejected with `insufficient_stock`, and nothing is written. See `docs/stock-balances.md`.
+- A partner's negative balance is a grain debt, charged, waived, or paid with grain (#127, decided, not built; Grain debts in `docs/stock-balances.md`). The one decided exception to the company's own stock never going negative: reverting a ticket whose cleaning residue was already sold (#127 Q-13; Residue from cleaning in `docs/tickets-and-purchases.md`).
 
 ## This module's permissions
 

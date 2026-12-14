@@ -52,6 +52,9 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Produto como cadastrado na balança | `ProductAlias` |
 | Desconto como cadastrado na balança | `DiscountAlias` |
 | Desconto de umidade (o código marcado como umidade) | `moisture` (of the `DiscountAlias`) |
+| Desconto de impureza (o código marcado como impureza; vira resíduo da limpeza) | `impurity` (of the `DiscountAlias`; decided, not built) |
+| Não é depositante (código de transportadora ou comprador) | `not_depositor` (of the `ParticipantAlias`; decided, not built) |
+| Destino da carga (o comprador) / Transportadora | the `Customer` / `Carrier` participant of an outbound ticket |
 | Vincular ao cadastro do sistema | link an alias |
 | Situação no estoque | `stock_status` |
 | Relançar no estoque | `repost` |
