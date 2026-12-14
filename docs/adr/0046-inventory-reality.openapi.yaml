@@ -1,6 +1,7 @@
 # OpenAPI 3.1 fragment for ADR 0046 (#127 S1 to S5): grain debts, owner vs destination, cleaning residue.
 # Quantities in grams, money in cents, dates ISO 8601. Synthetic ids, names and figures only. Texts marked "proposed" go to the PO/designer.
 # Every route works in the active company only; an id of another company answers 404. Integration keys get 403 on every grain-debt write.
+# Revision 2 (2026-12-15, review round 1): ADR section R2 wins; changed in place: charge body and owner rule below the lousa, unmark 409, history sources and title:read nulls, residue settings compare-and-set.
 openapi: 3.1.0
 info: { title: ADR 0046 inventory reality (fragment), version: 0.1.0 }
 tags:
@@ -88,7 +89,7 @@ paths:
         - { name: to, in: query, schema: { type: string, format: date-time } }
         - { name: product_id, in: query, schema: { type: string, format: uuid } }
         - { name: owner_id, in: query, schema: { type: string, format: uuid } }
-        - { name: action, in: query, schema: { type: string, enum: [charged, waived, paid_with_grain] } }
+        - { name: action, in: query, schema: { type: string, enum: [charged, waived, paid_with_grain, covered] } }
         - { $ref: '#/components/parameters/Page' }
         - { $ref: '#/components/parameters/PerPage' }
       responses:
@@ -111,7 +112,7 @@ paths:
       tags: [inventory]
       description: >-
         Owner or movement:create. One Sale transfer from the company's own stock to the partner (same product and harvest), priced by finance at
-        price_per_sack with no markup. Grain only; never a residue product; never a sócio (#128). due_on only if the user answers ADR 0046 Q-1 (a).
+        price_per_sack with no markup. Grain only; never a residue product (is_residue); never a sócio (#128). Rev 2 R2.1: the server reads the lousa; a price below it, or no lousa in effect, only for the company's owner (422 charge_below_board_price_owner_only, error.reference_price_per_sack). Assistant connections refused (closed).
       requestBody:
         required: true
         content:
@@ -127,9 +128,8 @@ paths:
                 quantity: { type: integer, minimum: 1 }
                 price_per_sack: { type: integer, minimum: 1, description: cents per 60 kg }
                 expected_open_quantity: { type: integer, minimum: 1, description: the open quantity the dialog showed }
-                board_price_shown: { type: [integer, 'null'], minimum: 0, description: audit only }
-                due_on: { type: [string, 'null'], format: date }
-            example: { owner_id: "0a000000-0000-4000-8000-000000000001", product_id: "0b000000-0000-4000-8000-000000000001", harvest_id: "0c000000-0000-4000-8000-000000000001", quantity: 6000000, price_per_sack: 6000, expected_open_quantity: 18000000, board_price_shown: 6200, due_on: "2026-12-14" }
+                due_on: { type: [string, 'null'], format: date, description: "today..today+365 (Rev 2 R2.1); only with Q-1 (a)" }
+            example: { owner_id: "0a000000-0000-4000-8000-000000000001", product_id: "0b000000-0000-4000-8000-000000000001", harvest_id: "0c000000-0000-4000-8000-000000000001", quantity: 6000000, price_per_sack: 6000, expected_open_quantity: 18000000, due_on: "2026-12-14" }
       responses:
         '201':
           description: The action.
@@ -279,14 +279,16 @@ paths:
             schema:
               type: array
               minItems: 1
+              maxItems: 100
+              description: no duplicate grain_product_id (invalid)
               items:
                 type: object
                 additionalProperties: false
-                required: [grain_product_id, residue_product_id, version]
+                required: [grain_product_id, residue_product_id, expected_residue_product_id]
                 properties:
                   grain_product_id: { type: string, format: uuid }
                   residue_product_id: { type: [string, 'null'], format: uuid }
-                  version: { type: integer }
+                  expected_residue_product_id: { type: [string, 'null'], format: uuid, description: compare-and-set (Rev 2 R2.9); a mismatch is 409 conflict }
       responses:
         '200': { description: The settings after the change., content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/ResidueSetting' } } } } } } }
         '400': { $ref: '#/components/responses/Error' }
@@ -311,8 +313,10 @@ paths:
                 partner_id: { type: [string, 'null'], format: uuid }
                 own_stock: { type: boolean }
                 not_depositor: { type: boolean }
+                release_waiting_tickets: { type: boolean, description: "Rev 2 R2.2: required to unmark when outbound tickets wait for owner_to_confirm; accepted only after the user's R2-Q3 (a); refused from an assistant connection together with not_depositor false" }
       responses:
         '200': { description: The alias, with not_depositor. }
+        '409': { description: "`not_depositor_has_waiting_tickets` with error.waiting_count", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { description: "`not_depositor_not_producer`, `not_depositor_own_stock`, existing codes", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /participant-aliases:
     get:
@@ -370,7 +374,7 @@ components:
         `invalid` (field), `insufficient_stock` (own stock short, with error.balance; charge "…para cobrir esta dívida…", waive "…para absorver esta perda…"),
         `grain_debt_exceeded` ("A quantidade passa da dívida em aberto: {x} sc."), `grain_debt_charge_not_grain`, `residue_debt_grain_only`
         ("A quirera é cobrada em grão, nunca em dinheiro."), `shareholder_debt_in_account` ("A dívida de sócio é cobrada na conta corrente dele."),
-        `grain_debt_offset_not_grain`.
+        `grain_debt_offset_not_grain`, `charge_below_board_price_owner_only` (Rev 2).
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
   schemas:
     Error:
@@ -424,7 +428,8 @@ components:
         quantity: { type: integer }
         price_per_sack: { type: [integer, 'null'] }
         due_on: { type: [string, 'null'], format: date }
-        reference_price_per_sack: { type: [integer, 'null'] }
+        reference_board_price_id: { type: [string, 'null'], format: uuid }
+        reference_price_per_sack: { type: [integer, 'null'], description: server-read lousa, charge and waive }
         reference_value: { type: [integer, 'null'] }
         reason: { type: [string, 'null'] }
         movement_id: { type: string, format: uuid }
@@ -434,7 +439,7 @@ components:
     Reversed:
       type: [object, 'null']
       properties:
-        at: { type: string, format: date-time }
+        at: { type: string, format: date-time, description: reversed_at }
         by_name: { type: [string, 'null'] }
         reason: { type: [string, 'null'] }
         reversal_movement_id: { type: string, format: uuid }
@@ -443,8 +448,8 @@ components:
       required: [action, occurred_at, owner_id, product_id, quantity, movement_id]
       properties:
         action_id: { type: [string, 'null'], format: uuid, description: null for a delivery that covered the debt }
-        action: { type: string, enum: [charged, waived, paid_with_grain] }
-        source: { type: [string, 'null'], enum: [offset, delivery, correction, null] }
+        action: { type: string, enum: [charged, waived, paid_with_grain, covered] }
+        source: { type: [string, 'null'], enum: [offset, delivery, correction_from_partner, manual, sale, null], description: "Rev 2 R2.3: paid_with_grain = offset or delivery; covered = correction_from_partner, manual, sale" }
         occurred_at: { type: string, format: date-time }
         user_name: { type: [string, 'null'] }
         owner_id: { type: string, format: uuid }
@@ -456,11 +461,11 @@ components:
         from_harvest_id: { type: [string, 'null'], format: uuid }
         from_harvest_name: { type: [string, 'null'] }
         quantity: { type: integer }
-        price_per_sack: { type: [integer, 'null'] }
-        value: { type: [integer, 'null'], description: charge receivable in cents }
-        title_id: { type: [string, 'null'], format: uuid }
+        price_per_sack: { type: [integer, 'null'], description: null without title:read (owner always) }
+        value: { type: [integer, 'null'], description: charge receivable in cents; null without title:read }
+        title_id: { type: [string, 'null'], format: uuid, description: null without title:read }
         reason: { type: [string, 'null'] }
-        board_price_per_sack: { type: [integer, 'null'], description: waiver reference price }
+        reference_price_per_sack: { type: [integer, 'null'], description: the server-read lousa (charge and waive) }
         reference_value: { type: [integer, 'null'] }
         ticket_id: { type: [string, 'null'], format: uuid }
         ticket_code: { type: [string, 'null'] }
@@ -492,7 +497,7 @@ components:
         open_after: { type: integer }
         own_balance_before: { type: integer }
         own_balance_after: { type: integer }
-        own_stock_sufficient: { type: boolean }
+        own_stock_sufficient: { type: boolean, description: bound by the token }
         reference_price_per_sack: { type: [integer, 'null'] }
         reference_value: { type: [integer, 'null'] }
         reason: { type: string }
@@ -500,13 +505,12 @@ components:
         expires_at: { type: string, format: date-time }
     ResidueSetting:
       type: object
-      required: [grain_product_id, grain_product_name, residue_product_id, residue_product_name, version]
+      required: [grain_product_id, grain_product_name, residue_product_id, residue_product_name]
       properties:
         grain_product_id: { type: string, format: uuid }
         grain_product_name: { type: string }
         residue_product_id: { type: [string, 'null'], format: uuid }
         residue_product_name: { type: [string, 'null'] }
-        version: { type: integer }
     TicketAdditions:
       type: object
       properties:

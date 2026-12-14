@@ -1,6 +1,6 @@
 # ADR 0046: Inventory matches reality (#127, slices S1 to S5)
 
-**Status:** proposed (2026-12-14 night, America/Sao_Paulo), Software Architect. Track **Full** (stock ledger, money, owner-only writes, events between three modules, migrations). Reviews needed: Database Architect (D2, D5, D7, D9), Code Reviewer, QA [Security] (D3.4 owner gate, D3.6 preview token, D8 company isolation and assistant).
+**Status:** proposed (2026-12-14 night, America/Sao_Paulo), Software Architect. **Revision 2** (2026-12-15, review round 1 on `f04f0ca1`): section R2 at the end wins over every earlier section where they differ; Q_res, Q_s1, Q_other are production figures kept in the user's conversation, never here (I-1). Track **Full** (stock ledger, money, owner-only writes, events between three modules, migrations). Reviews needed: Database Architect (D2, D5, D7, D9), Code Reviewer, QA [Security] (D3.4 owner gate, D3.6 preview token, D8 company isolation and assistant).
 **Spec:** `docs/product/features/inventory-reality.md` rev 3 (`agent/po-inventory` @ `48711267`): AC-1 to AC-23a, decisions Q-1 to Q-27, the night decisions (quirera in grain, S1's opening quantity, sócio fees always), open Q-30. **Not here:** S6/S7 (blocked by Q-18), the data fixes DF-1..DF-8 (operational runs, AC-32..AC-35; D10 only states what they need from this design).
 **Screens:** `frontend/docs/design/screens/inventory/grain-debts.md`, `grain-debt-actions.md`, `cleaning-residue.md`, `screens/weighing/owner-vs-destination.md` (`agent/ux-inventory` @ `8b922c39`); their questions are answered in D11.
 **Aligned with:** ADR 0042 amendment #140 "Não cobrar" (`agent/arch-alloc` @ `11f0925d`: reason 10–200, owner only, preview with an HMAC token, reversal with a reason, `find_negative_partner_balances` of A5, slice I-K8 on `agent/ik8`); #128 sócio current account (`agent/po-socio` @ `ccbdfac6`: D-7, AC-15..AC-19, AC-30, AC-33, G-2, G-3); ADR 0013 and ADR 0031 (negative balances), ADR 0032 (manual reversals), ADR 0034 (W1 shortfall), ADR 0008 (ticket redo). The #129 period close (ADR 0045, written in parallel) decides how a closed month blocks stock movements; every write here is a stock movement and follows it with no special case.
@@ -156,8 +156,8 @@ The lousa is read **before** the transaction (a lousa registered in the same sec
 ## D4. The own-stock rule, residue and the data fixes
 
 - Charge, waive and conversion take from the company's own balance of the **same product and harvest**, `Never` below zero (Q-6 (a)). Missing history is registered first (an `Entry`, through the data fixes), never by letting own stock go negative.
-- **Quirera (#140 W-4):** the residue debts of the other partners (about 107 sc) can be waived only after residue enters the company's own stock: S5 (D7) for new tickets, and DF-7 for the past. This design supports #140 W-4 (a) with no extra mechanism.
-- **DF-7's target (finding, for the user and the PO):** the physical count is the **total** in the warehouse. The system's total of a residue product is own + Σ partners (negative ones included). So DF-7 must bring the company's own residue balance to `physical count + Σ |partners' negative residue balances|` (today 299 sc), not to the count itself; otherwise the system total is 299 sc below the warehouse and every later waiver makes it worse. The same holds for grain (AC-7's "Estoque total no sistema" is the figure to compare with a physical count). Question D12 Q-7.
+- **Quirera (#140 W-4):** the residue debts of the partners other than S1 (Q_other sc) can be waived only after residue enters the company's own stock: S5 (D7) for new tickets, and DF-7 for the past. This design supports #140 W-4 (a) with no extra mechanism.
+- **DF-7's target (finding, for the user and the PO):** the physical count is the **total** in the warehouse. The system's total of a residue product is own + Σ partners (negative ones included). So DF-7 must bring the company's own residue balance to `physical count + Σ |partners' negative residue balances|` (today Q_res sc in production), not to the count itself; otherwise the system total is Q_res sc below the warehouse and every later waiver makes it worse. The same holds for grain (AC-7's "Estoque total no sistema" is the figure to compare with a physical count). Question D12 Q-7.
 - A waiver or a charge never changes a product's total in the system: it moves grain between own and partner. A test asserts the total before and after.
 
 ## D5. Owner vs destination (S1; AC-1 to AC-5)
@@ -214,7 +214,7 @@ Routes (company kind `GrainMerchant` only, the existing kind gate): `GET /residu
 
 - An outbound residue ticket with `own_stock` is an own-stock exit, as any product (AC-22): `finance` makes it a sale **only if the residue product is `Grain`** (step 1 ignores other categories). See question D12 Q-6 (production check).
 - A partner's negative residue balance is a grain debt (D3): listed, waived per balance with a reason, offset across harvests when it is `Grain`, **never charged in money** (`residue_debt_grain_only`). How it is paid in grain is Q-30: with the recommended (a) (quirera kg for kg), a delivery of the residue product under the partner (an inbound ticket of that product) nets it with no new mechanism; (b) and (c) would need a new two-product movement and are not designed here.
-- S1's 192 sc of quirera "go to his sócio account" (#128 G-3, AC-33): the account shows them in sacas through `find_negative_partner_balances`; `inventory` changes nothing for it.
+- S1's quirera (Q_s1 sc) "go to his sócio account" (#128 G-3, AC-33): the account shows them in sacas through `find_negative_partner_balances`; `inventory` changes nothing for it.
 
 ## D8. Audit, privacy, assistant
 
@@ -270,7 +270,7 @@ No existing row changes; every new column is nullable or has a default every exi
 
 - DF-8 (S1's opening quantity): one manual `Entry` (`POST /movements`, reason "Ajuste da conciliação com a planilha de {data}") into S1's corn balance, in the harvest the user names (question D12 Q-5); `finance` ignores an `Entry`. Run before any conversion (D3.7).
 - DF-7: an `Adjustment` of the company's residue balance to D4's target, after M-I5 and R3 are in production; then #140 N5 waivers of the other partners' quirera can pass the own-stock check.
-- DF-4 (Porto's loads under the carrier): AC-4's revert-correct-repost per ticket; mark the carrier's producer alias `not_depositor` **after** the fix run, so the reposts aren't held (or the correction sets the right producer first, which D5.2 accepts).
+- DF-4 (a service client's loads recorded under its carrier): AC-4's revert-correct-repost per ticket; mark the carrier's producer alias `not_depositor` **after** the fix run, so the reposts aren't held (or the correction sets the right producer first, which D5.2 accepts).
 
 ## D11. Designer questions answered (contract)
 
@@ -306,7 +306,7 @@ No existing row changes; every new column is nullable or has a default every exi
 4. **Q-4 (Q-S3). O alerta de WhatsApp de ticket parado vale também para "Dono a confirmar"?** **Recomendação: sim**, a carga está parada do mesmo jeito; a mensagem ganha a frase "O produtor está marcado como transportadora ou comprador: corrija o dono do grão."
 5. **Q-5 (DF-8). A quantidade de abertura do milho de S1 entra em qual safra?** **Recomendação: na mesma safra em que está a dívida dele**, para abater direto. Falta também o número (já pedido).
 6. **Q-6. Como a quirera está cadastrada hoje (consulta só de leitura em produção, antes de construir o S5):** como "Grão" (milho) ou como outro tipo de produto? Isso muda duas coisas: se for "Grão", a quirera entra nos totais de milho da posição da safra e da capacidade de recebimento; se não for, a venda de quirera pela balança não gera conta a receber no financeiro (o financeiro só trata grão). **Recomendação:** fazer a consulta primeiro e trazer as duas opções com os números; nada muda em produção até você decidir.
-7. **Q-7 (DF-7). A contagem física da quirera é o total do armazém.** Para o sistema bater com ela, o saldo da quirera da companhia precisa ficar em "contagem física + o que os parceiros devem de quirera" (hoje 299 sc), e não só na contagem física; senão o total do sistema fica 299 sc abaixo do armazém. **Recomendação: sim, ajustar assim.**
+7. **Q-7 (DF-7). A contagem física da quirera é o total do armazém.** Para o sistema bater com ela, o saldo da quirera da companhia precisa ficar em "contagem física + o que os parceiros devem de quirera" (hoje Q_res sc), e não só na contagem física; senão o total do sistema fica Q_res sc abaixo do armazém. **Recomendação: sim, ajustar assim.**
 8. **P-1 (#128 C-6). A conversão da dívida de S1 em reais também tira o milho do estoque da companhia** (como qualquer cobrança), e por isso é recusada se o estoque da companhia não tiver o milho. Hoje a dívida de S1 é maior que o milho da companhia. **Recomendação: manter a recusa**: primeiro registrar a quantidade de abertura (DF-8) e as entradas que faltam; a conversão vem depois, e o estoque fica igual ao armazém. Alternativa (não recomendada): converter sem mexer no estoque, deixando o saldo de S1 negativo para sempre.
 9. **Q-30 (já com o PO). Como a quirera devida é paga em grão.** Recomendação do PO: (a) quirera por quirera, quilo por quilo. **Do lado técnico, (a) não exige nada novo** (a entrega de quirera em nome do parceiro já abate o saldo); (b) e (c) exigem um movimento novo, de troca entre dois produtos.
 
@@ -364,3 +364,167 @@ Order: I-0 → (G1 ∥ O1) → (G2 ∥ R1 ∥ G3) → (G4 ∥ G5 ∥ R2) → R3;
 - The company's own stock can now be negative in exactly one case (a residue reversal), guarded in code and tested; the database safety net is wider than before (DBA review).
 - A residue product's category decides whether its sales create receivables (Q-6): to settle before S5 is used in production.
 - Rejected: a finance-owned charge with an asynchronous stock rejection (the `Purchase` shape) — it writes a sale before knowing the grain exists, against AC-10's "nothing is written"; a second line on the ticket's movement for residue — it breaks the one-line `Entry` and `finance`'s "first line's product" reading; a stored "hold" per ticket for "Dono a confirmar" — computed reasons need no state and follow the existing job.
+
+## R2. Revision 2: review round 1 on `f04f0ca1` (wins over every earlier section)
+
+Reviews: Database Architect (approved with changes, items 1–15), QA [Security] (approve with changes: H-1, M-1, M-2, L-1..L-8, I-1..I-3), Code Reviewer (changes requested: F1–F11 and lows). The fragment is changed in place to match. Reviewers re-check only this section and the fragment.
+
+### R2.1 A charge below the lousa is a decision of the owner (Sec H-1, L-1)
+
+A charge at a price the caller types, below the market, is a waiver in money without the waiver's gate. So:
+- The server reads the lousa of the debt's product in effect **now** (`BoardPriceDirectory`, before the transaction). The body's `board_price_shown` is withdrawn; the action stores the server-read `reference_board_price_id` and `reference_price_per_sack` for **every** kind that has one (charge and waive), one name for both (CR low "one name").
+- `price_per_sack` ≥ the lousa: owner or `movement:create`, as before.
+- `price_per_sack` < the lousa, or **no lousa in effect**: only the company's **owner** (default of the pending question R2-Q1); anyone else 422 `charge_below_board_price_owner_only` ("Preço abaixo da lousa de hoje (ou sem lousa): só o dono da companhia pode cobrar assim.", proposed). The answer's `error.reference_price_per_sack` lets the dialog say why. The owner's charge below the lousa is audited with both prices.
+- Until the user answers R2-Q1 the rule above is the one built (it is the most restrictive option); the alternatives (a floor %, a new permission) only widen it.
+- `due_on` ≤ today + 365 days (L-6), `invalid` otherwise.
+
+### R2.2 Unmarking "Não é depositante" never releases tickets silently (Sec M-1; CR F7)
+
+- `PATCH /participant-aliases/{id}` with `not_depositor: false` on an alias whose outbound tickets wait for `owner_to_confirm` answers 409 `not_depositor_has_waiting_tickets` ("{n} tickets de saída esperam a correção do dono. Desmarque confirmando que eles entram no estoque em nome deste código.", proposed) with `error.waiting_count`, and succeeds only with `release_waiting_tickets: true` in the body. The audit `after` records `released_ticket_ids` (ids only). The minute job then posts them (D5.2).
+- `assistant_gate::check_write` refuses `not_depositor: false` from an assistant connection (403, "Desmarcar «Não é depositante» só pelo sistema.").
+- **Pending Q-3 (R2-Q3):** until the user answers, O1 builds AC-3 literally: `release_waiting_tickets` is **not accepted** (400) and an unmark with waiting tickets is always 409; a person corrects each ticket. The user's "sim" adds the flag (a few lines and their tests).
+
+### R2.3 What the history calls "Quitada com grão" (Sec M-2; CR F2)
+
+- `movement_lines.debt_covered` is written on a partner increase line that starts below zero for every origin **except** `grain_debt` (already an action) and `reversal` (a reversal is not a payment).
+- The history derives `source` from the movement, never from a free choice: a `ticket` `Entry` → `delivery`, shown "Quitada com grão" (entrega no ticket {código}); a `Correction` whose origin line is **another partner** → `correction_from_partner`, "Coberta por outro parceiro"; a manual `Entry`, an increase `Adjustment`, a `Correction` whose origin line is the company's own stock → `manual`, "Coberta por lançamento manual" (proposed); a `Sale` transfer from `POST /movements` (lousa plus markup) → `sale`, "Vendida ao parceiro". Only `delivery` (and the `offset` action) count as `paid_with_grain`; the filter `action=paid_with_grain` returns only them; `manual`, `correction_from_partner` and `sale` are `action: covered`. So S1's opening entry (DF-8) shows "Coberta por lançamento manual", never as a payment (GD-13 cases: each source, reversal excluded, DF-8 shape).
+- **Pending R2-Q4:** a manual increase from the company's own stock into a negative partner balance (a manual `Correction` own → partner) is today a way to clear a debt without the owner and without a reason. Recommended: owner only; for anyone else `POST /movements` answers 422 `use_grain_debt_route` ("Use a tela Dívidas de grão para cobrar, não cobrar ou abater esta dívida."). Not built until answered.
+
+### R2.4 Residue products are known by a stored mark (CR F1, F5)
+
+- M-I4 moves into **G1** and adds `inventory.products.is_residue BOOLEAN NOT NULL DEFAULT false`, set in the same transaction that makes a product some grain's residue product. It is cleared only when the product is no longer any grain's residue product **and** has no partner balance below zero; otherwise it stays `true`. Changing or clearing a grain's residue product while the old one has partner balances below zero: the setting changes, the mark stays (so its debts stay grain-only).
+- `residue_debt_grain_only` reads `is_residue`; it applies to the charge, to the sócio conversion (#128 S3), and to `POST /movements` / batch `Sale` transfers to a partner (F5). `POST /movements` also refuses a `Sale` transfer to a sócio (`shareholder_debt_in_account`, F5). GD-8 and GD-10 gain these cases and "setting cleared, mark kept".
+- **Rollout:** the residue settings of production are filled by the owner (after R2-Q6's read-only check) **before** the charge route is enabled; the Maestro sequences G1 (with the settings) → owner configures → G2 enabled, and the release note says so.
+- S1's quirera reaches his #128 account **with no price**: his position lists it in sacas from `find_negative_partner_balances` (#128 AC-33); no conversion exists for a residue product; it is settled only in grain (Q-30). Nothing in `inventory` writes for it.
+
+### R2.5 Locks and the write path (DBA 1, 9, 12; CR F6)
+
+One order for charge, waive, offset and conversion, inside the repository:
+1. `lock_references` (products, harvests `FOR SHARE`, as every movement);
+2. ensure the rows exist (`INSERT … ON CONFLICT DO NOTHING` for the destination when missing), then **one** `SELECT … FROM stock_balances WHERE (key) IN (…) ORDER BY company_id, product_id, owner_id NULLS FIRST, harvest_id NULLS FIRST FOR UPDATE` (own first);
+3. compare `expected_open_quantity` (409), the open quantity bound (422), and, for the waive, recompute and verify the token from the **locked** values (R2.6);
+4. apply the lines through `stage()` with the locked `before` values; `increase()` returns `quantity` (`RETURNING`), which also feeds `debt_covered`;
+5. the action row, audit, event.
+Arithmetic is checked (`i128` for `q × p / 60_000`; overflow → `invalid`). GD-3 adds concurrent runs against a manual `Correction` and a manual `Sale` on the same balances. GD-10/L-3: every other writer of `MovementRegistered` sets `price_per_sack: None` (test over the writers).
+
+### R2.6 The waive token (Sec L-4; CR lows)
+
+- It also binds the **id of the latest `grain_debt_actions` row for the key** (or none) and `own_stock_sufficient`, so an action between preview and register invalidates it, and a token is effectively single-use (the register adds a row).
+- Verified in constant time (`hmac::verify_slice`). The key is an HKDF sub-key (label `grain-debt-waive-preview`) of a server secret read from the environment by `app` and handed to `inventory` (the module never reads env); #140's token uses the same arrangement (note for its builders).
+- `channel` and `assistant_connection_id` come only from the `Actor`; a body field with them → 400 (`deny_unknown_fields`); test.
+
+### R2.7 Finance takes a typed price only from a grain-debt action (Sec L-3; DBA 11)
+
+`finance` prices at `price_per_sack` only when the event has `grain_debt_action_id` **and** the movement's origin is `grain_debt` (the event carries `origin`; added to D2.3's fields with `due_on`, CR low); otherwise the field is ignored and logged as a broken contract. `POST /movements` and its batch have no `price_per_sack` (unknown field → 400). The sale is found by `sales.movement_id` (the column's real name, DBA 11; `find_sale_titles_by_movement` reads it; its index exists or is added `CONCURRENTLY` in G3).
+
+### R2.8 Assistant and reversal (Sec L-8; CR lows)
+
+- `inventory_movement_reverse` from an assistant connection on any movement with origin `grain_debt` → 403 ("Estorne ações de dívida de grão pelo sistema."). With D3.4 this removes the asymmetry: the assistant reverses no grain-debt action.
+- INT adds `inventory_grain_debt_waive_preview` to the allow-list of `full_read` POSTs; no enricher.
+- History reads: `price_per_sack`, `value` and `title_id` are `null` unless the caller is the owner or has `title:read` (L-7). Lists: `per_page` ≤ 100 (CR low).
+
+### R2.9 Database (DBA 2, 4, 5, 6, 7, 8, 13; Sec L-2, L-5)
+
+- **M-I0 (new, first; needs the user's OK, R2-Q8):** `UNIQUE (company_id, id)` on `inventory.products` and `inventory.harvests` (small, in a transaction) and on `inventory.movements` (`CREATE UNIQUE INDEX CONCURRENTLY`, no-transaction migration, then `ADD CONSTRAINT … UNIQUE USING INDEX`), so the composite FKs can exist. `production-data.md` lists a unique index over existing rows as needing approval; the DBA brings it to the user. If refused: simple FKs on `id` plus a use-case check of the company and a test.
+- **Composite FKs** (L-2): `(company_id, from_harvest_id)` → harvests, `(company_id, reversal_movement_id)` → movements, besides D3.2's.
+- **`grain_debt_actions` shape (DBA 8):** named CHECKs per kind: `gda_offset_shape` (`kind <> 'offset' OR (from_harvest_id IS DISTINCT FROM harvest_id AND price_per_sack IS NULL AND reason IS NULL)`), `gda_charge_shape` (price set, reason null, from null), `gda_waive_shape` (reason set, price null, from null, `due_on` null), `gda_reversal_shape` (`reversal_movement_id`, `reversed_by`, `reversed_at` all null or all set; `reversal_reason` set only for `waive` reversals). New column `reversed_at`. The reversal update is `… WHERE id = $1 AND reversal_movement_id IS NULL` (0 rows → `already_reversed`).
+- **NOT VALID / VALIDATE (DBA 5):** every added CHECK or FK on `movements`, `movement_lines`, `stock_balances` is `NOT VALID` in one migration and `VALIDATE`d in the next. M-I2's partial unique index on `movements (origin_id) WHERE origin = 'grain_debt'` is `CONCURRENTLY`. M-I2's content guard covers `movements_origin_check`, `movements_transfer_purpose_check` and `movements_origin_kind_check`, each matched against its exact known clauses.
+- **`debt_covered` (DBA 9):** CHECK `debt_covered IS NULL OR (debt_covered > 0 AND debt_covered <= quantity AND quantity > 0)` (`NOT VALID` → `VALIDATE`); partial index `movement_lines (company_id, product_id) WHERE debt_covered IS NOT NULL`, `CONCURRENTLY`.
+- **Purges (DBA 6):** the company purge's CTE deletes `grain_debt_actions` before the movements; the product `purge` refuses a product that is a residue product or `is_residue` (`product_is_residue_product`); the export adds `estoque/acoes_dividas_de_grao.csv` (kind, partner, product, harvest, quantity, price, reference price, reason, who, when, reversal) and lists the new origins and purpose (`grain_debt`, `ticket_residue`, `debt_waived`) in `movimentos.csv` (CR F11; `MovementOriginData` and the export's contract values gain them).
+- **Partner purge (L-5):** `inventory` subscribes to `PartnerPurged` and replaces `reason` and `reversal_reason` of that partner's actions with the system text "Motivo removido com o parceiro." (passes the CHECK), in one statement, with an `ActionPerformed` count; the rows keep their figures as history.
+- **Residue settings concurrency (DBA 7):** `products` has no `version`; the body carries `expected_residue_product_id` per row (compare-and-set) instead of `version`; the products are locked `FOR UPDATE` in id order; a mismatch → 409 `conflict`. `maxItems: 100`, no duplicate `grain_product_id` (L-6, `invalid`).
+- **M-W3 (DBA 13):** `ticket_stock_residue_all_or_none` (the three residue columns), `ticket_stock_residue_xor_skipped` (not both residue and `residue_skipped`), `ticket_stock_residue_status` (residue only while `posted`/`reversal_requested`; `residue_skipped` while `posted`/`reversal_requested`/`reverted`), `residue_grams > 0`.
+
+### R2.10 The company's own negative residue balance (DBA 3, 4, 10; CR F10)
+
+- **Domain:** `StockBalance::restore` accepts `quantity < 0 AND value = 0` for **any** owner (it rejected own negatives). Roll forward only once an own negative exists (the previous build would 500 on it); the release note says so.
+- **Policy:** `negative_policy` checks the residue-reversal exception **explicitly and first**, before the early `Never` for own stock.
+- **Safety net (DBA 4, adopted):** a constraint trigger on `stock_balances` refuses `owner_id IS NULL AND quantity < 0` unless the transaction-local setting `inventory.own_negative_allowed` equals `'{txid}:{company_id}:{product_id}'`, which only the residue-reversal repository path sets (`SET LOCAL`). DB test: a direct update without it fails.
+- **Valuation (F10):** an own negative row carries value 0 (the reversal crossing zero takes all the value); an entry into it keeps only the cost above zero, the same rule as for partners (ADR 0013 A2). R-3 adds the case.
+- **Readers that assumed own ≥ 0 (DBA 3):** `GET /stock-balances` doc (own rows can be negative, `negative=true` includes them); `finance` harvest position and harvest closing `owing_total` count only partners' negatives, never the company's (test); `find_grain_balances` keeps "above 0".
+- **One call (DBA 10):** the ticket's movement and its residue movement are written by one repository `register_many` call (posting), and both reversals by one call (reversal). Inventory finds the live residue movement by `origin = 'ticket_residue' AND origin_id = ticket_id AND not reversed`; the event's `residue_movement_id` is only checked against it (CR low).
+
+### R2.11 Per product and harvest (CR F4)
+
+DF-7, DF-8 and P-1 are per `(product, harvest)`: DF-7 adjusts each residue balance key (a `Grain` residue product has harvests); DF-8 enters S1's opening quantity into the named harvest (R2-Q5); P-1's own-stock check is against the company's own balance in the debt's harvest.
+
+### R2.12 Slices after the review (CR F3, F7, F8, lows)
+
+| # | Change |
+|---|---|
+| G1 | also M-I0 (after the user's OK), M-I4 with `is_residue`, the ports `ShareholderDirectory`, `BoardPriceDirectory`, `SaleDirectory` with fakes; R1 keeps only the settings routes and the removal guard |
+| G2 + G3 | ship in the **same release**; GD-1 end to end after INT |
+| G4 | split: **G4a** preview + register (token, owner gate), **G4b** reverse + generic-reverse refusal + `PartnerPurged` subscriber; both wait for the PO aligning AC-12 to 10–200 (R2-Q2) |
+| O1 | builds AC-3 literally (no release flag, no alert) until R2-Q3/R2-Q4b are answered |
+| N1 (new) | `notification`: the `owner_to_confirm` sentence, own lane, after R2-Q4b; with its INT |
+| O1 low | `Ticket::send_to_stock` / `TicketLinks` gain `producer_not_depositor` (the readiness input) |
+
+### R2.13 Screen deltas for the designer (CR F9)
+
+| Screen spec says | Contract says |
+|---|---|
+| `board_price_per_sack_shown` in the charge body | withdrawn; the server reads the lousa (`reference_price_per_sack` in the answer); below the lousa or without one, owner only |
+| "Não cobrar" posts once | preview (`/grain-debts/waive/preview`) then register with `preview_token`; both carry `expected_open_quantity` (also charge and offset) |
+| reason 1..200, "Informe o motivo para não cobrar." | 10..200, "Escreva o motivo para não cobrar (pelo menos 10 caracteres)."; estorno the same rule |
+| success 200 | 201 on charge, offset, waive; 200 on the waive reverse |
+| no due date | optional `due_on` (R2-Q1 = Q-A1) |
+| `status=open` | no such parameter: the list is only open debts |
+| `GET /grain-debts/history?action=` | values `charged`, `waived`, `paid_with_grain`, `covered`; `source` per entry |
+| unmark "Não é depositante" | 409 with `waiting_count` (R2.2) |
+| residue settings "Salvar" | body `expected_residue_product_id` per row; ≤ 100 rows |
+
+### R2.14 Pending (not built until the user answers)
+
+R2-Q1 (price below the lousa), R2-Q2 (AC-12 10–200, PO alignment), R2-Q3 (release on unmark), R2-Q4 (manual own → partner owner-only), R2-Q4b (alert), R2-Q5 (DF-8 harvest), R2-Q6 (quirera's category, read-only check), R2-Q7 (DF-7 target), R2-Q8 (M-I0 unique indexes), P-1 (conversion and own stock), Q-1 (due date), Q-30 (with the PO). Each slice names the answer it waits for in R2.12; what is built meanwhile is the most restrictive option.
+
+### R2.15 Perguntas para o usuário (pt-BR), lista única — substitui D12
+
+1. **R2-Q1. Cobrar uma dívida de grão abaixo da lousa do dia (ou quando não há lousa).** Um preço muito baixo é, na prática, um "não cobrar" em dinheiro. (a) só o dono pode cobrar abaixo da lousa ou sem lousa; (b) qualquer um com permissão de movimentar, até um desconto máximo que você define (ex.: 10% abaixo da lousa); acima disso, só o dono; (c) uma permissão nova "Cobrar abaixo da lousa". **Recomendação: (a).**
+2. **R2-Q2 (Q-2). Motivo do "Não cobrar" da dívida de grão: de 10 a 200 caracteres**, igual ao das contas. **Recomendação: sim, 200.**
+3. **R2-Q3 (Q-3). Desmarcar "Não é depositante" com tickets esperando:** (a) o sistema avisa quantos tickets estão esperando e só desmarca se a pessoa confirmar que eles entram no estoque em nome daquele código (e o assistente nunca desmarca); (b) não deixa desmarcar enquanto houver tickets esperando: cada um é corrigido antes. **Recomendação: (a).**
+4. **R2-Q4. Lançamento manual que tira do estoque da companhia e cobre a dívida de um parceiro** (uma correção da companhia para o parceiro): hoje é uma forma de zerar uma dívida sem o dono e sem motivo. (a) só o dono pode fazer; os demais usam a tela Dívidas de grão; (b) continua como está. **Recomendação: (a).**
+5. **R2-Q4b (Q-4). O alerta de WhatsApp de ticket parado vale também para "Dono a confirmar"?** **Recomendação: sim.**
+6. **R2-Q5 (Q-5). A quantidade de abertura do milho de S1 entra em qual safra?** **Recomendação: na safra da dívida.** Falta também o número.
+7. **R2-Q6 (Q-6). Consulta só de leitura: a quirera está cadastrada como Grão (milho) ou como outro tipo de produto?** Se for Grão, entra nos totais de milho (posição da safra, capacidade); se não for, vender quirera pela balança não gera conta a receber. **Recomendação: fazer a consulta antes do S5 e trazer as opções com os números.** Antes de liberar "Cobrar", o produto do resíduo de cada grão precisa estar configurado.
+8. **R2-Q7 (Q-7). Ajuste da quirera (DF-7):** o saldo da companhia fica em "contagem física + o que os parceiros devem de quirera", safra por safra, para o total do sistema bater com o armazém. **Recomendação: sim.**
+9. **R2-Q8. Índices novos no banco** (só garantem que cada registro pertence à mesma empresa; nenhum dado muda): o administrador de banco pede seu OK, como manda a regra de dados de produção. **Recomendação: aprovar.**
+10. **P-1 (#128 C-6). A conversão da dívida de S1 em reais tira o milho do estoque da companhia na safra da dívida** e é recusada se faltar. **Recomendação: manter a recusa**: primeiro a quantidade de abertura e as entradas que faltam.
+11. **Q-1 (Q-A1). Vencimento da conta a receber ao cobrar:** (a) campo "Vencimento", padrão hoje, até um ano à frente; (b) vence no dia. **Recomendação: (a).**
+12. **Q-30 (com o PO). Quirera devida paga em grão:** a opção (a), quirera por quirera, quilo por quilo, não exige nada novo. **Recomendação: (a).**
+
+### R2.16 Finding → change
+
+| Finding | Change |
+|---|---|
+| Sec H-1, L-1 | R2.1; fragment (body, 422, `reference_price_per_sack`); R2-Q1 |
+| Sec M-1 | R2.2; assistant gate; fragment; R2-Q3 |
+| Sec M-2, CR F2 | R2.3 sources; GD-13; R2-Q4 |
+| Sec L-2 | R2.9 composite FKs |
+| Sec L-3 | R2.7 |
+| Sec L-4 | R2.6 |
+| Sec L-5 | R2.9 `PartnerPurged` |
+| Sec L-6 | R2.1 `due_on`; R2.9 settings limits; fragment |
+| Sec L-7 | R2.8; fragment |
+| Sec L-8 | R2.8 |
+| Sec I-1 | placeholders Q_res, Q_s1, Q_other in the text; fragment examples synthetic |
+| Sec I-2, I-3 | noted; no change in the contract |
+| CR F1, F5 | R2.4 `is_residue`, `POST /movements` refusals, rollout |
+| CR F3 | R2.12 |
+| CR F4 | R2.11 |
+| CR F6 = DBA 1 | R2.5 |
+| CR F7 | R2.2, R2.12, R2.14 |
+| CR F8 | R2.12 N1 |
+| CR F9 | R2.13 |
+| CR F10 | R2.10 valuation |
+| CR F11 | R2.9 export and origin values |
+| CR lows | R2.12 (`producer_not_depositor`, G4 split); R2.7 (`sales.movement_id`, D2.3 `due_on`/`origin`); R2.1 (one name); R2.6 (Actor-only channel test, sub-key from `app`, `own_stock_sufficient`); R2.8 (allow-list, asymmetry, `per_page`); R2.10 (residue found by origin); GD-6 adds: the reversal of a `DebtWaived` writes nothing in `finance` |
+| DBA 2 | R2.9 M-I0; R2-Q8 |
+| DBA 3, 4, 10 | R2.10 |
+| DBA 5, 9 | R2.9 |
+| DBA 6 | R2.9 purges, export |
+| DBA 7 | R2.9; fragment `expected_residue_product_id` |
+| DBA 8 | R2.9 shapes, `reversed_at`, guarded update |
+| DBA 11 | R2.7 |
+| DBA 12 | R2.5 |
+| DBA 13 | R2.9 M-W3 |
+| DBA 14, 15 | noted |
