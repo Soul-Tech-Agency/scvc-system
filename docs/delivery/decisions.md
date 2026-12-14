@@ -952,3 +952,13 @@ The user ran the read-only S0 report (docs/ops/checks/waive-s0-intercompany.sql,
 - "Bandeirantes" is removed from the search terms (the city name in bank statements, not the Fazenda).
 - Quirera is charged in grain, never in money: 299 sc in 7 negative balances of the corn residue product, 192 sc of them S1's. "Não cobrar" applies to it the same way: per balance, with a reason.
 - Priority: first "Não cobrar" per item, with a reason, for the items between the companies (#78 inter-company settlements, manual titles and expenses one company paid for the other); then quirera in grain.
+
+## 2026-12-14 (night, 2) — S1's account, pending items (user)
+
+- **S1's settlement (reading (b)):** the corn purchase of 2026-09-23 (R$ 120.011,40) and the loan (R$ 170.570,45) are entries in S1's sócio current account (#128); the balance of R$ 50.559,05 stays in his account. No encontro de contas between the Cerealista and the Fazenda for this. The same account receives S1's grain debt (~3.006 sc of corn at R$ 60,00/saca) and his 192 sc of corn residue (quirera).
+- **"Não cobrar" between companies:** only for the Fazenda ↔ Cerealista items (L200, São Luiz and others), chosen item by item with a reason.
+- **Sócio fees:** confirmed always (not tied to the #123 switch): sócios pay no storage, cleaning or drying; quirera may be charged.
+- **S1's grain debt (#127 Q-23):** it is real (he sold corn he did not have and delivered the Cerealista's corn). The user informs the opening quantity; the rest is debt at R$ 60,00/saca. Supersedes the 2026-12-11 "all is debt" reading.
+- **P-085:** 100 t cap, confirmation from 60 t, the same limits on scale tickets (60 t confirmation on tickets too; supersedes the 2026-12-03 80 t gross for tickets).
+- **G-18 (Porto):** still unanswered (intake or exit, "as agreed with the Porto").
+- U-1..U-13, Q-22, Q-28, Q-29: the user answers later.
