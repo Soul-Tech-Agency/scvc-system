@@ -781,6 +781,161 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn negative_grain_balances_equal_the_grain_rows_of_the_partner_balances(pool: PgPool) {
+        let debts = partner_debts(&pool).await;
+        let owners = [debts.marco, debts.carlos, debts.joao];
+
+        let grain = find_negative_grain_balances(&pool, debts.company_id, &owners)
+            .await
+            .unwrap();
+        let expected: Vec<GrainBalanceSummary> =
+            find_negative_partner_balances(&pool, debts.company_id, Some(&owners))
+                .await
+                .unwrap()
+                .into_iter()
+                .filter(|balance| balance.category == "grain")
+                .map(|balance| GrainBalanceSummary {
+                    product_id: balance.product_id,
+                    owner_id: Some(balance.owner_id),
+                    harvest_id: balance.harvest_id,
+                    quantity: balance.quantity,
+                })
+                .collect();
+
+        assert_eq!(
+            grain,
+            vec![
+                GrainBalanceSummary {
+                    product_id: debts.soybean.id(),
+                    owner_id: Some(debts.marco.min(debts.joao)),
+                    harvest_id: debts.current,
+                    quantity: if debts.marco < debts.joao {
+                        -180_000
+                    } else {
+                        -9_000
+                    },
+                },
+                GrainBalanceSummary {
+                    product_id: debts.soybean.id(),
+                    owner_id: Some(debts.marco.max(debts.joao)),
+                    harvest_id: debts.current,
+                    quantity: if debts.marco < debts.joao {
+                        -9_000
+                    } else {
+                        -180_000
+                    },
+                },
+                GrainBalanceSummary {
+                    product_id: debts.soybean.id(),
+                    owner_id: Some(debts.marco),
+                    harvest_id: None,
+                    quantity: -6_000,
+                },
+            ]
+        );
+        assert_eq!(grain, expected);
+        assert!(
+            find_negative_grain_balances(&pool, debts.company_id, &[])
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn negative_partner_balances_of_a_removed_product_still_show(pool: PgPool) {
+        let debts = partner_debts(&pool).await;
+        sqlx::query("UPDATE inventory.products SET deleted_at = now() WHERE id = $1")
+            .bind(debts.cracked_corn.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let found = find_negative_partner_balances(&pool, debts.company_id, Some(&[debts.marco]))
+            .await
+            .unwrap();
+
+        assert!(found.contains(&debt(
+            &debts.cracked_corn,
+            "animal_feed",
+            debts.marco,
+            None,
+            -15_000
+        )));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn negative_partner_balances_of_another_company_are_not_found(pool: PgPool) {
+        let debts = partner_debts(&pool).await;
+
+        let found = find_negative_partner_balances(&pool, Uuid::now_v7(), None)
+            .await
+            .unwrap();
+        let asked = find_negative_partner_balances(&pool, Uuid::now_v7(), Some(&[debts.marco]))
+            .await
+            .unwrap();
+
+        assert!(found.is_empty());
+        assert!(asked.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_negative_balances_check_counts_per_category_and_writes_nothing(pool: PgPool) {
+        let debts = partner_debts(&pool).await;
+        let file = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../docs/ops/checks/negative-partner-balances-by-category.sql"
+        ));
+        assert!(file.contains("BEGIN READ ONLY;"));
+        assert!(file.trim_end().ends_with("ROLLBACK;"));
+        assert!(file.contains(":'company_id'::uuid"));
+        let statement: String = file
+            .lines()
+            .filter(|line| !line.starts_with("--"))
+            .collect::<Vec<_>>()
+            .join("\n")
+            .replace("BEGIN READ ONLY;", "")
+            .replace("ROLLBACK;", "")
+            .replace(":'company_id'", "$1");
+        let upper = statement.to_uppercase();
+        for word in [
+            "INSERT", "UPDATE", "DELETE", "DROP", "ALTER", "TRUNCATE", "NAME",
+        ] {
+            assert!(!upper.contains(word), "{word}");
+        }
+
+        let mut transaction = pool.begin().await.unwrap();
+        sqlx::query("SET TRANSACTION READ ONLY")
+            .execute(&mut *transaction)
+            .await
+            .unwrap();
+        let rows: Vec<(String, Option<String>, String, i64, i64, i64)> = sqlx::query_as(
+            sqlx::AssertSqlSafe(format!(
+            "SELECT category, subcategory, unit, negative_balances, partners, total_quantity::bigint FROM ({}) AS check_rows",
+            statement.trim().trim_end_matches(';')
+        )),
+        )
+        .bind(debts.company_id)
+        .fetch_all(&mut *transaction)
+        .await
+        .unwrap();
+        transaction.rollback().await.unwrap();
+
+        let by_category: Vec<(&str, i64, i64, i64)> = rows
+            .iter()
+            .map(|row| (row.0.as_str(), row.3, row.4, row.5))
+            .collect();
+        assert_eq!(
+            by_category,
+            vec![
+                ("animal_feed", 1, 1, -15_000),
+                ("fuel", 1, 1, -1_000),
+                ("grain", 3, 2, -195_000),
+            ]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn the_stock_of_a_product_removed_meanwhile_still_shows_in_the_list(pool: PgPool) {
         migrate(&pool).await;
         let company_id = Uuid::now_v7();
