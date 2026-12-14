@@ -49,13 +49,13 @@ paths:
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
-        '422': { description: "`invalid` on document/state_registration/address/unit_name; `document_root_mismatch` (\"O CNPJ deve ter a mesma raiz (8 primeiros dígitos) do parceiro.\"); `document_taken` (another partner or document has it; details: partner_name); `state_registration_taken` (\"Este CPF já tem um documento com esta inscrição estadual.\")", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: "`invalid` on document/state_registration/address/unit_name; `document_root_mismatch` (\"O CNPJ deve ter a mesma raiz (8 primeiros dígitos) do parceiro.\"); `document_taken` (another partner or document has it; details: partner_id only); `partner_documents_not_open` (a second document before slice 3-B is in production); `state_registration_taken` (\"Este CPF já tem um documento com esta inscrição estadual.\")", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /partners/{id}/documents/{document_id}:
     patch:
       operationId: party_partner_document_update
       x-assistant: { class: write_pt, label: Atualizar documento fiscal do parceiro }
       tags: [party]
-      description: Permission partner:update; under version. Same rules as register.
+      description: Permission partner:update; under version. Same rules as register. 404 `not_found` when the document is not this partner's or is of another company.
       parameters: [ { $ref: '#/components/parameters/PartnerId' }, { $ref: '#/components/parameters/DocumentId' } ]
       requestBody:
         required: true
@@ -73,7 +73,7 @@ paths:
       operationId: party_partner_document_remove
       x-assistant: { class: write_pt, delete: soft, label: Remover documento fiscal do parceiro }
       tags: [party]
-      description: Soft remove. 422 `document_in_use` ("Este documento está em uso no contrato {nº}." / "...na nota em processamento.").
+      description: Soft remove. 404 `not_found` when the document is not this partner's or is of another company. 422 `document_in_use` ("Este documento está em uso no contrato {nº}." / "...na nota em processamento.").
       parameters: [ { $ref: '#/components/parameters/PartnerId' }, { $ref: '#/components/parameters/DocumentId' } ]
       responses:
         '204': { description: Removed. }

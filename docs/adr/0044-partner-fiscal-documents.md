@@ -63,8 +63,8 @@ CREATE UNIQUE INDEX partner_documents_cnpj_key ON party.partner_documents (compa
   WHERE removed_at IS NULL AND length(document) = 14;                       -- one active CNPJ per company, whatever its IE
 CREATE UNIQUE INDEX partner_documents_cpf_ie_key ON party.partner_documents (company_id, document, COALESCE(NULLIF(state_registration, 'ISENTO'), ''))
   WHERE removed_at IS NULL AND length(document) = 11;                       -- a CPF: one per IE, at most one ISENTO/no-IE
-CREATE UNIQUE INDEX partner_documents_cpf_partner_key ON party.partner_documents (company_id, document, partner_id)
-  WHERE removed_at IS NULL AND length(document) = 11;                       -- helper for the domain rule below
+CREATE INDEX partner_documents_cpf_idx ON party.partner_documents (company_id, document)
+  WHERE removed_at IS NULL AND length(document) = 11;                       -- plain index for the domain rule "a CPF on one partner only" (round 2, DBA R-2)
 CREATE INDEX partners_document_root_idx ON party.partners (company_id, document_root) WHERE document_root IS NOT NULL;
 CREATE INDEX partner_documents_partner_idx ON party.partner_documents (company_id, partner_id);
 
@@ -166,8 +166,9 @@ Reuses ADR 0040 §3.3 with these changes:
 |---|---|---|---|
 | 3-0 | dry run (ADR 0040 §3.0 adapted: groups by root, conflicts, money and stock per side, documents to be created, IEs failing their UF); read-only | backend-dev (ops query) | none |
 | 3-C0 | contracts with additional buyers by root (read-only) | backend-dev (ops query) | none |
-| 3-A | `party`: D4 migration + backfill, aggregate, CRUD routes, search by any document, `document_root` | backend-dev `Owns: party` | this ADR approved |
-| 3-A2 | Integration: `shared_kernel` events (D6, `PartnersMerged`, `PartnerMergeUndone`, `PartnerDocumentRemoved`), party port for documents, `openapi.json` | backend-dev Integration | 3-A |
+| 3-A1 | `party`: D4 migration and backfill (`person_kind` fill, `DO` checks), indexes | backend-dev `Owns: party` | this ADR approved |
+| 3-A2-party | `party`: aggregate (mirror rule, second document closed until 3-B), CRUD routes (path pairing 404), search by any document, `document_root` | backend-dev `Owns: party` | 3-A1 |
+| 3-A2 | Integration (after 3-A2-party): `shared_kernel` events (D6, `PartnersMerged`, `PartnerMergeUndone`, `PartnerDocumentRemoved`), party port for documents, `openapi.json` | backend-dev Integration | 3-A |
 | 3-B | `fiscal`: recipient document required (D3), import match, `document_tax_profiles` | backend-dev `Owns: fiscal` | 3-A2 |
 | 3-C | `finance`: D5 (after 3-C0 decided), settlement and fixation document, `suggested_buyer_document_id`, `principal` out of answers | finance lane | 3-A2, 3-C0; queued after ADR 0043's 1-C |
 | 3-D | `weighing` alias document; `inventory` movement column and event field | weighing and inventory lanes | 3-A2 |
@@ -190,7 +191,13 @@ Reviewers: Database Architect (F1, F2, F7–F12, F14, F18, F19), QA [Security] (
 ### R2.1 Documents (F11, F12, CR F-12, CR F-17)
 
 - **Uniqueness** (D4 changed in place): one active CNPJ per company whatever its IE; a CPF lives on **one partner only** (domain rule under the partner rows' locks: a CPF already active on another partner answers `document_taken`), once per numeric IE, at most once without IE or `ISENTO`. IEs are stored normalized (digits or `ISENTO`).
-- **`partners.document` while it is a mirror (F11):** the aggregate writes `partners.document` and `state_registration` = the partner's **only** active document when it has exactly one, and **NULL** when it has none or two or more. So the old unique key never holds a document the partner no longer has, and never blocks another partner. `partners.person_kind` (existing) keeps the kind; the backfill `DO` checks every partner with a document has it. Old readers of a two-document partner see an empty document, as for a partner without one (#79); `parceiros.csv` gains `documentos_fiscais.csv` (data export). A merge undo that would restore a source's `partners.document` while another active partner now holds it lists the conflict in `later_records` (kind `document_conflict`).
+- **`partners.document` while it is a mirror (F11; round 2, DBA R-1, R-3, CR R-1):** the aggregate writes:
+  - exactly one active document: `partners.document` and `state_registration` = that document (today's meaning);
+  - a **CPF partner** whose active documents all share one CPF (several IEs, a producer's farms): `partners.document` = the CPF, `state_registration` = NULL;
+  - a **CNPJ partner** with two or more active documents, or a partner with none: `partners.document` = NULL and `state_registration` = NULL.
+  So the old unique key never holds a document the partner no longer has, and never blocks another partner. Before the aggregate changes the mirror, the audit `before` of that write records its previous `document` and `state_registration` (personal fields).
+  - **`person_kind`:** partners registered before 2026-11-12 may have it NULL. The backfill migration (slice 3-A1) first fills NULL `person_kind` from the document's length (11 → individual, 14 → company; a partner with no document keeps NULL), then its `DO` compares: partners with a document = partners with a document and a `person_kind`. From then on the aggregate keeps `person_kind` whenever it nulls `document`.
+  - **No old reader loses a document in production before fiscal reads documents (CR R-1):** adding a second document to a partner stays refused (422 `partner_documents_not_open`, "Mais de um documento por parceiro estará disponível em breve.", proposed) until slice 3-B (`fiscal` reading the chosen document) is in production; 3-A1, 3-A2-party and 3-B may ship together instead, in which case the refusal is never released. Old readers of a two-document partner see an empty document, as for a partner without one (#79); `parceiros.csv` gains `documentos_fiscais.csv` (data export). A merge undo that would restore a source's `partners.document` while another active partner now holds it lists the conflict in `later_records` (kind `document_conflict`).
 - **Reads (CR F-17, AC-37):** `GET /partners/{id}` answers `documents[]`; `GET /partners` answers `documents_count` (the screen shows "{n} documentos" when above 1); search by any active document answers `matched_document: { id, unit_name, masked }`.
 - **Class (CR F-18):** the document writes are `write_pt`, like the partner writes (personal data). **Employees (CR F-13, P-016/H-5):** the `party_partner_document_*` operations refuse a partner that is an employee (the same refusal the partner operations have), every document of an employee partner is loaded into the MCP privacy set, and an mcp test asserts an employee's document never reaches the assistant.
 
@@ -247,7 +254,12 @@ One rule until the merge of a group: a contract's buyers are its partner **plus*
 - `party_partner_merge_preview` is an allow-listed **POST** with class `full_read`: the API checks the owner, and the MCP privacy filter applies to its answer. It answers ids, names, `unit_name` and **masked** documents (`11.222.***/0002-**`), never raw CPF/CNPJ, in `sources`, `stamped` and every error detail.
 - PD-8 is asserted at the API gate too: an assistant token calling `party_partner_merge_apply`, `_undo` or `_finalize` gets 403, whatever the MCP class.
 
-### R2.7 Small corrections
+### R2.7 Small corrections (and round 2)
+
+- **Path pairing (Sec R-1):** `PATCH`/`DELETE /partners/{id}/documents/{document_id}` answer 404 `not_found` when the document is not partner `{id}`'s, or is of another company; tested.
+- **Personal fields (Sec R-2):** `/unit_name` is a personal field in `party.partner_document.*`; the merge, undo and finalize audit records list `personal_fields` for every document, name and address they carry.
+- **No late move after an undo request (Sec R-3):** every module's `PartnersMerged` handler is a no-op (it records nothing and moves nothing) once the merge has an `undo_requested` event; "Tentar de novo" is refused after an undo request (422 `partner_merge_undo_requested`). Test: a module fails, the owner requests the undo, the failed handler's late retry moves nothing.
+- **`document_taken` details (Sec R-4):** only `partner_id` (no name, no document).
 
 - The fixation route is `POST /fixations` (`finance_fixation_register`), not `/contracts/{id}/fixations` (CR F-16; fragment fixed).
 - Slice 3-A2 carries the `shared_kernel` changes: `MovementKind::PartnerMerge`, `PartnerMergeStepDone`, the document fields of D6.
