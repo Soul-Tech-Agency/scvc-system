@@ -1,0 +1,206 @@
+# ADR 0042 amendment: "Não cobrar" (#140), slices N1 (one company, item by item) and N2 (#78 inter-company titles, both companies at once)
+
+**Status:** **proposed (2026-12-14 night, America/Sao_Paulo)**, Software Architect. Track **Full** (money, two companies at once, owner-only writes, migrations). Reviews needed: Database Architect (A3, A6), Code Reviewer, QA [Security] (A4, A5: owner gates and the reopening of #78 AC-33 by the pair).
+**Amends:** ADR 0042 (`docs/adr/0042-shared-no-bank-settlement-and-waiver.md`; text as revised on `agent/adr0042r`, revision R): D1 (purpose names), D2 (rules), D3 (reports), D4.1, D4.4 (single-company "Não cobrar"), D5 (the pair, waiver kind only), D8.6 (the negative-balance read), D9 (which M1 migrations N1 builds). Where this amendment and ADR 0042 differ, **this amendment wins**. Reconciled with [ADR 0043](0043-part-money-sources-and-assistant-split.md) (section A8) and ADR 0037's R2 amendment (`agent/adr0037r2`).
+**Spec:** `docs/product/features/waive-charges.md` on `agent/po-waive` @ `6c87ad50` (rev 3: D-1..D-21, AC-1..AC-37, slices N0..N7, conflicts K-1..K-10, open W-2..W-10). **User decisions:** `docs/delivery/decisions.md` on `agent/delivery-1210`, "2026-12-14 (night)" and "(night, 2)".
+**Route contracts:** [0042-amendment-140-not-charged.openapi.yaml](0042-amendment-140-not-charged.openapi.yaml).
+**Privacy:** this document carries no production names, ids or amounts; the spec's examples are referred to by label.
+
+## A1. Names (resolves K-2)
+
+"waiver" already names #84's **withdrawal fee exemption** in `finance` (`WithdrawalWaiverAllocation`, `withdrawal_waiver_allocations`, `Withdrawal.waived_quantity`, glossary "Isenção da taxa de retirada"). ADR 0042's "Não cobrar" is renamed before anything is built, so the two never share a word in code, routes, audit or export:
+
+| ADR 0042 (withdrawn) | This amendment | pt-BR |
+|---|---|---|
+| purpose `waiver` | purpose **`not_charged`** (on a receivable) | "Não cobrado" |
+| — (K-1, new) | purpose **`creditor_forgave`** (on a payable, only with W-2 (a)) | "Perdoado pelo credor" |
+| purpose `intercompany_waiver` | purpose **`intercompany_not_charged`** | "Não cobrado entre companhias" |
+| pair kind `waiver` (`intercompany_settlements.kind`) | pair kind **`not_charged`** | — |
+| `POST /waivers` | **`POST /titles/{id}/not-charged`** (+ `/preview`) | "Não cobrar" |
+| category report `waived` | **`not_charged`** | "Não cobrado" |
+| audit `finance.offset.create` for a waiver | **`finance.title.not_charged`**, **`finance.title.not_charged_reverse`** | — |
+
+Every reference to `waiver` in ADR 0042 D2, D3, D4, D5, D9, ADR 0043 §7.1 step 1 and R2 reads as the new name. #84's names don't change. The grain-debt "Dívida perdoada" transfer (#127) keeps its own name (`inventory`).
+
+## A2. N1: "Não cobrar" on one title of one company
+
+### A2.1 What may be closed
+
+- **Receivable (purpose `not_charged`):** any open receivable of the active company, **of any origin except** `employee_payment`, `monthly_withholding`, the inter-company origins (A3.5) and payroll titles (`finance.payroll_titles`). This includes the manual titles between the two companies (spec shape (b), the user's first examples), the withdrawal's drying and cleaning fee, a service statement, a shortfall charge, a sale, a `sale_allocation` and a fixation receivable. A **reversed** title (R2 §10.5) is refused (`title_reversed`).
+- **Payable (purpose `creditor_forgave`, K-1):** only if the user answers **W-2 (a)**: any open payable of the active company with the same exclusions, closed as "Perdoado pelo credor". The company's own expense, category and plantio cost don't change (D-8): the payable's category stays, only its open amount falls, and the expense report never counts it as paid (A2.6). With **W-2 (b) or (c)** the value `creditor_forgave` is not added (A6 note) and a payable answers 422 `not_charged_receivable_only` ("Só contas a receber podem deixar de ser cobradas.", proposed). Nothing else in this amendment depends on W-2.
+- **One title at a time (D-10, AC-3).** The route takes one title. No batch route, no list body, no job, no event subscriber, no rule by kind, origin or amount writes these purposes. A test enumerates every writer of `finance.offsets` and proves only the two use cases of A2 and A3 write them.
+
+### A2.2 The request and its rules
+
+`POST /titles/{id}/not-charged/preview` (writes nothing) and `POST /titles/{id}/not-charged`, same body:
+
+```json
+{ "amount": 120000, "settled_on": "2026-12-14", "reason": "Combinado com o dono: este serviço não será cobrado.", "version": 7, "preview_token": "…" }
+```
+
+Checks, in this order, every one before any write:
+1. `require_user` (an integration key gets 403) and the caller is an **owner** of the active company (`OwnerDirectory::is_owner`), else 403 `forbidden` with the body unread (AC-2). No permission grants it (ADR 0042 D4.4).
+2. Body: `reason` trimmed, **at least 10** and at most `REASON_MAX` characters, no control character (`invalid` on `reason`, "Escreva o motivo para não cobrar (pelo menos 10 caracteres).", proposed); `settled_on` today (Brasília) or earlier, never prefilled (`invalid`, "A data não pode ser depois de hoje."); `amount` > 0 (`invalid`).
+3. The title exists in the company, not removed (404); its kind and origin allowed (A2.1; 422 `not_charged_origin_excluded` / `offset_title_intercompany` / `not_charged_receivable_only` / `title_reversed`).
+4. `PeriodGuard::check_month(company_id, settled_on)` (no-op until #129).
+5. Lock: the title row `FOR UPDATE`; `version` compared (409 `conflict`); open amount re-read under the lock.
+6. `amount` ≤ the title's open amount (422 `settlement_exceeds_installment`, "O valor passa do que está em aberto.").
+
+`REASON_MAX` is **one constant**, 200 or 500 by the user's **W-9**. It is used by the domain and written into the migration's CHECKs (A6); nothing else changes between the two answers. **No amount is ever refused for being large** (D-13): no threshold, no second confirmation, no extra permission.
+
+**Preview answer** (AC-5): the title (description, partner name, issue date, kind, origin), its amount, its open amount now, the amount not charged, what stays open, the installments it will close (oldest `due_on` first), the reason as typed, and a `preview_token` = hash of `(title_id, version, open amount, amount, settled_on, reason)`. The register takes the same body and refuses 409 `preview_stale` when the recomputed token differs from the one sent (`preview_token` is required on the register), so "Confirmar" writes exactly what was shown.
+
+### A2.3 What it writes (one commit)
+
+- One `finance.offsets` row: `purpose` = `not_charged` (or `creditor_forgave`), `amount`, `settled_on`, `reason`, `created_by` = the owner, `contract_id`/`sale_id`/`allocation_id` NULL (Q-A's non-barter branch of `offsets_purpose_shape`, as approved).
+- Settlements of kind `offset` over the title's open installments **oldest `due_on` first** (`Offset::settle_in_order`), no account, no transaction, interest = discount = 0. `installments.settled` grows.
+- The title's `version` +1 (as any settlement).
+- Nothing else: no transaction, no account, no category, no origin operation changes (AC-8, AC-20).
+
+### A2.4 Undo (D-12, AC-6)
+
+`POST /offsets/{id}/reverse { reason, version }` (ADR 0042 D2.6's route): owner only (the same check as A2.2 1), the reason under the same rule (≥ 10, `REASON_MAX`; "Escreva o motivo do estorno (pelo menos 10 caracteres).", proposed). In one commit it marks the offset row and its settlements reversed (`deleted_at`, `reversed_by`, `reversal_reason`; rows **kept**, Q-A's `offsets_reversal_shape`) and the installments open again. Nothing is deleted; the history shows both lines ("Não cobrado … — Estornado por {quem} em {data}: {motivo}"). Never edited (`PATCH /settlements/{id}` → 422 `settlement_is_offset`, the "Não cobrar" text of ADR 0042 D2.5). `DELETE /settlements/{id}` on it → 422 `offset_reason_required`. When append-only settlement reversals (#136, R2 §11) are built, this route moves to that mechanism with no change visible to the user.
+
+### A2.5 Guards on the origin and on other paths
+
+- **D2.7:** cancelling, reverting or removing through `finance` an operation whose title has a live `not_charged`/`creditor_forgave` answers 422 "Estorne o Não cobrar primeiro." (proposed). An undo that starts outside `finance` (a ticket reversal event) follows ADR 0042's #126 Q-16 fallback: the title and its offset stay, the operation is marked `Reverted`.
+- **ADR 0043 (A8):** a part's blocking check counts a live `not_charged` as a settlement (the change is refused until it is reversed); `received` never includes it.
+- **A reversed title** never gets one (R2 §14.1 triggers already keep it closed).
+
+### A2.6 Reads, statuses and reports (AC-1, AC-28, AC-29, AC-33; W-8 either way)
+
+- **Title detail and history:** each live or reversed `not_charged`/`creditor_forgave` offset as a line: amount, reason, who, when, and the reversal (who, when, reason). Fields: `not_charged: [{ offset_id, purpose, amount, settled_on, reason, created_by_name, created_at, reversed: { by_name, at, reason } | null }]` and `not_charged_amount` (live sum).
+- **Status (W-8).** One function `TitleStatus::derive(installments, settlements_by_purpose)`:
+  - **W-8 (a):** a title with open amount 0 whose live settlements are **only** `not_charged`/`creditor_forgave` (reversal excluded) answers status `not_charged` ("Não cobrado"); a title closed by a mix of money and "Não cobrar" answers `settled` ("Quitado") with the badge from `not_charged_amount`.
+  - **W-8 (b):** `settled` always, with the badge.
+  - The answer's `status` enum gains `not_charged` only under (a). The badge and the filter work the same under both.
+- **Titles list:** filter `not_charged=true` (titles with a live one); "Em aberto" and "Vencido" totals exclude waived amounts by construction (they are no longer open).
+- **Category report:** a new column `not_charged` ("Não cobrado") per category, **never** inside `done`; `creditor_forgave` on payables likewise apart, never in `done`.
+- **Expense report:** `paid` and `offset_paid` never include either purpose; a block `forgiven` ("Perdoado pelo credor") lists them apart (only with W-2 (a)). Comparison periods follow the same rule.
+- **Receiving capacity, account balances, statements, conciliation:** unchanged (no transaction); "A receber"/"A pagar" fall by the open amount closed.
+- **Sócio's position (ADR 0042 D8, on `main`):** its `not_charged` block (empty today) lists the sócio's titles with a live one; never in a sum.
+- **Export:** `baixas.csv` type "Não cobrado" / "Perdoado pelo credor"; `compensacoes.csv` appends purpose, reason, created by, reversed by, reversal reason (ADR 0042 D2.10 with the new names).
+
+### A2.7 Launch-and-not-charge (N4, AC-23)
+
+Unchanged from ADR 0042 D4.2 with the new name: the manual receivable's register merges with A2's use case in one commit, every check of both first; a non-owner asking for it gets 403 and nothing is written. It is slice N4, not N1.
+
+## A3. N2: "Não cobrar" on a #78 inter-company pair, both companies at once
+
+ADR 0042 D5 with only the not-charged kind (the encontro between companies, the position and S1 stay where they are).
+
+### A3.1 Who (W-3, either way)
+
+One policy, `PairNotChargedPolicy`, fixed by the user's **W-3** answer, used by create, preview and reverse:
+- **W-3 (a) `OwnerOfBoth`:** the caller is an owner of the active company **and** of the other company, read live (ADR 0042 D5.3). Consequence (AC-14): if the companies stop sharing an owner, nobody can reverse a pair.
+- **W-3 (b) `CreditorOwner`:** the caller is an owner of the **creditor** company (the one holding the `intercompany_receivable`), whichever company is active. The debtor company's offset is written under the creditor owner's name; its audit record says so. No ownership-split dead end for reversals.
+- Option (c) of W-3 (a granted permission) would be a third variant; not designed unless chosen.
+Any other caller gets 403 with the same answer as a non-owner (no oracle about the other company).
+
+### A3.2 Request
+
+`POST /intercompany-settlements/preview` and `POST /intercompany-settlements`:
+
+```json
+{ "kind": "not_charged", "title_id": "…", "amount": 800000, "settled_on": "2026-12-14", "reason": "…", "version": 3, "preview_token": "…" }
+```
+
+`title_id` is an own inter-company title (receivable or payable) of the active company; the mirror is found **server-side** through the `finance.intercompany_payments` row that created it (ADR 0042 D5.2). No id of the other company comes from the client. Checks in ADR 0042 D5.3's order with A3.1's policy in place of the owner-of-both step, A2.2's reason rule, and the amount against the open amount of **both** sides ("O valor passa do que está em aberto nesta companhia." / "… na outra companhia.", never the other's figure). The preview answers both sides (each company's name, its title's description, amount, open, not charged, what stays) and the `preview_token` over both titles' versions and open amounts.
+
+### A3.3 What it writes (one commit, ADR 0042 D5.4's lock order)
+
+Payment row(s) `FOR SHARE` → both titles `FOR UPDATE` in global id order → one pair row (`finance.intercompany_settlements`, `kind = 'not_charged'`) → one offset per company (`purpose = 'intercompany_not_charged'`, `intercompany_settlement_id` = the pair) → their settlements. The diesel-style expense stays the debtor's; the creditor's reports and accounts don't change (AC-11). Inter-company titles stay out of the category and expense reports with all their settlements (ADR 0025), so the purpose changes no report.
+
+### A3.4 Reverse
+
+`POST /intercompany-settlements/{id}/reverse { reason, version }` from either company, A3.1's policy, the A2.4 reason rule; both companies' rows in one commit (ADR 0042 D5.5).
+
+### A3.5 Single-company paths stay closed (AC-15, #78 AC-33)
+
+ADR 0042 D5.6's table, renamed: `POST /titles/{id}/not-charged` on an `intercompany_receivable` or `intercompany_payable` → 422 `offset_title_intercompany` ("Contas de acerto entre companhias só deixam de ser cobradas pelas duas companhias juntas.", proposed); every other row of that table unchanged. QA [Security] reviews A3 as the reopening of AC-33 (only the pair writes both mirrors).
+
+## A4. Audit, permissions, assistant
+
+- **Audit (AC-34):** `finance.title.not_charged` and `finance.title.not_charged_reverse` (single company); `finance.intercompany_settlement.create` / `.reverse` with `kind` (pair; one `ActionPerformed` per company, the active one first, each with its own ids and only the other company's **name**). Each carries the title, amount, date, purpose, reason and reversal reason; `subject_ids` = the title's partner. `personal_fields`: `/reason`, `/reversal_reason`.
+  - **K-9:** as ADR 0042 D2.4, the reasons are personal fields: shown to whoever may read the record in full (the owner, `change_record:read` with personal data), hidden from a reader who has only `change_record:read` without it. The user confirms if "shown in the audit" (D-11) meant a wider audience (question Z-4).
+- **Assistant (AC-35, W-5):** every write and preview of this amendment is **`closed`**: `finance_title_not_charged_preview`, `finance_title_not_charged_register`, `finance_offset_reverse` (already closed for non-barter purposes), `finance_intercompany_settlement_preview`, `_register`, `_reverse`. The not-charged data reach the assistant only through the existing reads (`finance_title_get`, `finance_title_list` with `not_charged=true`, the sócio's position), within their classes; reasons pass through the privacy filter like descriptions. W-5 (b) later = a `write_s` enricher on the preview only, the apply staying on the screen.
+- An integration key gets 403 on every write here (`require_user`).
+
+## A5. The negative balances read includes residue products (K-8)
+
+`inventory::find_negative_grain_balances` (on `main`, `Grain` products only) is generalized, additively:
+- new public query **`find_negative_partner_balances(company_id, owner_ids: Option<&[Uuid]>)`**: every balance below 0 owned by a partner, of **any product category**, with `product_id`, `category`, `harvest_id`, `owner_id`, `quantity`, ordered as today. Negative partner balances exist only for products a partner can owe (grain and its residue, quirera), so no category list has to be maintained and no residue marker (#127 S5's) is needed first.
+- `find_negative_grain_balances` stays as a wrapper that filters `Grain` (its current callers keep their meaning until each opts in).
+- Callers that switch: #127 S2's "Dívidas de grão" (AC-27), and the sócio's position (D-21: S1's quirera shows under his debts) through a new `StockDirectory::negative_partner_balances`. N5 (quirera) uses it.
+- No index (the company prefix of `stock_balances_key`, as today). Slice I-K8, ½ day, `inventory` + `app` adapter; it can run now.
+
+## A6. Schema and the M1 sequence (resolves K-5)
+
+`finance.offsets` is an ADR 0025 Delta 11 shared object; three ADRs widen it. **The order is first-come**, each later migration widening **by content**:
+
+| Migration | Built by | Content |
+|---|---|---|
+| `<v>_generalize_offsets` | **N1a** (first) — or R2's 1-0a if it lands first | exactly ADR 0042 D9's M1 text (`purpose` column default `barter`, `reason`, `created_by`, `reversed_by`, `reversal_reason`; `contract_id`/`sale_id` nullable; Q-A's `offsets_purpose_shape`, `offsets_reversal_shape`, `offsets_reversal_reason_check` **unchanged**), except `offsets_purpose_check`'s list, which is **`('barter','encontro','not_charged'` + `,'creditor_forgave'` only with W-2 (a) + `)`**: `purpose_check` names only the new column, so its list is not part of Q-A's approval |
+| `<v>_validate_offsets` | N1a | ADR 0042 D9 as written |
+| `<v>_add_offsets_not_charged_reason` | N1a | `offsets_not_charged_reason_check CHECK (purpose NOT IN ('not_charged','creditor_forgave','intercompany_not_charged') OR (length(btrim(reason)) >= 10 AND (reversal_reason IS NULL OR length(btrim(reversal_reason)) >= 10)))` `NOT VALID`, then validated (every existing row is `barter`); with **W-9 = 500**, `offsets_reason_check` and `offsets_reversal_reason_check` are written with 500 in `generalize_offsets` instead of 200 (a widening of Q-A's approved text, by content, no approval) |
+| `<v>_add_offsets_reversal_purpose` (+ validate) | R2 1-0a | ADR 0042 D9.R; its content guards accept the purpose list with or without `not_charged`/`creditor_forgave` |
+| `<v>_add_offsets_transaction_link_purpose` (+ validate) | ADR 0043 1-B1 | its guards accept every list above |
+| `<v>_add_intercompany_settlements` (+ validate) | **N2a** | ADR 0042 D9's S-P row with the new names: `finance.intercompany_settlements` (`kind IN ('offset','not_charged')`, `offset` reserved for #131's encontro), `offsets.intercompany_settlement_id` FK `NOT VALID` → validated, the partial index, `offsets_purpose_check` widened by content with `'intercompany_not_charged'` (and `'intercompany_offset'` reserved, added only by the encontro slice), Q-A's `offsets_intercompany_shape` as approved |
+
+- **Content guards (every one of these migrations):** read `pg_get_constraintdef` of `offsets_purpose_check` and accept exactly the set of texts any order of the above can produce (a test builds every permutation of N1a, R2 1-0a, ADR 0043 1-B1, N2a on a fresh database, up and down).
+- **Sequence:** N1a needs only ADR 0041's B2 on `main` (ADR 0042 D9: M1 after B2). It does **not** wait for B3/B4/R2. So **N1 goes first** (the user's priority, D-14), and R2's 1-0a (ADR 0043 §9.1) shrinks to `add_offsets_reversal_purpose` + validation, plus `Offset.purpose`'s `reversal` branch; the domain field `Offset.purpose`, the `Option<Uuid>` decodes and the barter-reader filters are N1a's. The R2 integration branch merges `main` after N1 and rebases its 1-0a.
+- **The Rust domain (N1a):** `OffsetPurpose { Barter, Encontro, NotCharged, CreditorForgave, IntercompanyNotCharged, … }` (unknown values never decoded silently: an unknown text is an error); every decode of `offsets.contract_id`/`sale_id` becomes `Option<Uuid>`; every barter reader filters `purpose = 'barter'` (ADR 0042 D3, D9).
+- **Purge:** unchanged order for offsets and settlements; `intercompany_settlements` as ADR 0042 D5.8.
+- **Production data (AC-36, D-9):** no existing row changes. Every existing offset reads as `barter`. The CHECKs over existing rows are Q-A's (approved 2026-12-11) plus `offsets_not_charged_reason_check`, which constrains only the new purposes (no existing row has them), added `NOT VALID` and validated. Items of the S0 report are closed only by the owner's action on each item after "pode aplicar" (W-7).
+
+## A7. Invariants (each a test)
+
+| Id | Statement |
+|---|---|
+| NC-1 | A non-owner, an integration key and the assistant get 403 (or the `closed` refusal) on every write and preview of A2–A3, and nothing is written (no offset, settlement, audit) |
+| NC-2 | No account balance, statement, transaction or receiving-capacity "Caixa" changes on any register or reverse (before/after fingerprint of every account) |
+| NC-3 | The register writes exactly one offset and its settlements; the title's open amount falls by exactly `amount`; every installment stays `settled ≤ amount`, also under two concurrent registers of the last open amount (one 409 or 422) |
+| NC-4 | A reason under 10 characters (after trim), over `REASON_MAX`, or with a control character is refused by the use case and by the database CHECK |
+| NC-5 | No amount is refused for its size: the largest open title in the test data is closed in one request with no extra step |
+| NC-6 | Only A2's and A3's use cases write the three purposes (enumeration test over the writers of `finance.offsets`); no batch body is accepted (`deny_unknown_fields`, one `title_id`) |
+| NC-7 | A reverse keeps every row (counts of offsets and settlements never decrease), reopens exactly the closed amount, and needs a ≥ 10 reason; a second reverse answers 404 |
+| NC-8 | `PATCH`/`DELETE /settlements/{id}` and ADR 0022 correction on these settlements are refused; cancelling the origin operation while one is live is refused |
+| NC-9 | The pair always writes or reverses both companies' rows in one commit; an amount above either side's open amount is refused with the side named and no figure of the other company; no client-supplied id of the other company is accepted |
+| NC-10 | Every single-company path of A3.5 refuses an inter-company title, with nothing written |
+| NC-11 | Reports: the category report shows `not_charged` apart and `done` is unchanged by a register; the expense report's `paid`/`offset_paid` never include `creditor_forgave`; inter-company purposes change neither report |
+| NC-12 | W-8: the status derivation gives the right answer for "only not charged", "paid + not charged", "partly not charged and open", under the chosen reading |
+| NC-13 | Preview → register with a changed title (version, open amount) or changed body answers 409 `preview_stale` |
+| NC-14 | `find_negative_partner_balances` returns the residue product's negative balances; `find_negative_grain_balances` returns the same as before |
+| NC-15 | The migrations run in every order of A6 (up and down) with the content guards; every existing offset reads `barter` after them |
+| NC-16 | Audit: one record per write (one per company for a pair), reasons in `personal_fields`, the other company only by name |
+
+## A8. Reconciliation with ADR 0043 and R2
+
+- ADR 0043 §7.1 step 1's list "`barter`, `encontro`, `waiver`" reads "`barter`, `encontro`, `not_charged`": a part whose own title has a live "Não cobrar" can't end until it is reversed.
+- ADR 0043 D5 "received" = live settlements except `reversal`, **`not_charged`** (and `creditor_forgave` on the purchase side); the FIFO attribution of a linked title (D2) uses the same filter. A linked title may be "não cobrada" by its owner; the part then shows less received and the difference stays visible.
+- ADR 0043's content guards (D4.2) and R2's (D9.R) add the new purpose names to their accepted texts (A6).
+- R2's `reversal` and this `not_charged` are different meanings on the same mechanism: a `reversal` is the system's undo of a part, final; a "Não cobrar" is the owner's decision, reversible with a reason.
+
+## A9. Slices (each ≤ 1 day)
+
+| # | Slice | Owner | Size | Depends on |
+|---|---|---|---|---|
+| N1-UX | dialog, preview, badge/status, "Estornar", history lines (pair included) | ux-ui-designer | ½ d | this amendment |
+| I-K8 | `find_negative_partner_balances` + `StockDirectory` port method + adapter | backend-dev (`inventory`, then integration for `app`) | ½ d | none; can run now |
+| **N1a** | A6 migrations (`generalize_offsets`, `validate_offsets`, `add_offsets_not_charged_reason`), `OffsetPurpose`, `Option` decodes, barter filters | backend-dev `Owns: finance`, top tier | 1 d | B2 on `main`; W-2 and W-9 (they set two literals; defaults if unanswered: W-2 (b) → no `creditor_forgave`, W-9 200) |
+| **N1b** | A2.2–A2.5: preview, register, reverse (owner-gated), guards, audit, export | finance lane | 1 d | N1a |
+| **N1c** | A2.6: title detail/list fields, status per W-8, filter, category and expense reports, sócio's position block | finance lane | 1 d | N1b; W-8 (default (a)) |
+| N1-I | Integration: `openapi.json`, `assistant-operations.txt` (all `closed`), `schema.ts` | backend-dev Integration, then frontend Integration | ½ d | N1b |
+| N1-FE | screens against the fragment with MSW | frontend-dev (finance) | 1 d | N1-UX; starts before N1-I |
+| **N2a** | A6 `add_intercompany_settlements` (+ validate) | finance lane | ½ d | N1a |
+| **N2b** | A3: pair preview/create/reverse, policy per W-3, lock order, A3.5 refusal matrix, audit per company | finance lane | 1 d | N2a; W-3 (default (a)); QA [Security] on A3 |
+| N2-FE | pair dialog (both sides) | frontend-dev | ½ d | N2b's fragment |
+
+Every backend slice: `backend-qa` + Code Reviewer in parallel; QA [Security] on N1b and N2b. `finance` has one owner at a time: N1a–N1c and N2a–N2b run before the #121 R2 integration branch resumes on the finance lane (the Maestro sequences; the R2 branch merges `main` after them).
+
+## A10. Questions left open (for the user through the Maestro, pt-BR; each fits the design either way)
+
+- **Z-1 = W-2.** "Quando a Cerealista deixa de cobrar um lançamento manual, a Fazenda fecha a conta a pagar dela como 'Perdoado pelo credor'?" Design: (a) adds the payable side; (b)/(c) leave it out. Recommendation (a), as the PO.
+- **Z-2 = W-3.** "Entre as duas empresas, quem pode 'não cobrar' e estornar: só quem é dono das duas, ou o dono da empresa credora?" Design: one policy, either. Recommendation (a), as the PO; with (b) the "ninguém consegue estornar" consequence disappears.
+- **Z-3 = W-8 and W-9.** Status "Não cobrado" próprio ou "Quitado" com selo; motivo até 200 ou 500 caracteres. Design: either. Recommendation (a) and 200.
+- **Z-4 = K-9.** "O motivo aparece na auditoria para quem pode ver dados pessoais (o dono). Você queria que todos que veem a auditoria vissem o motivo?" Recommendation: keep it as personal data.

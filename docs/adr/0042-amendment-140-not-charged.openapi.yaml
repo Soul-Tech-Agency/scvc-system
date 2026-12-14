@@ -1,0 +1,283 @@
+# OpenAPI 3.1 fragment for the ADR 0042 amendment #140 ("Não cobrar", slices N1 and N2), for the backend, MSW and the frontend.
+# Money in cents, dates ISO 8601. Synthetic ids, names and amounts only. Texts marked "proposed" go to the PO/designer.
+# Every write and preview here is owner-only (no permission grants it), refused to integration keys, and `closed` for the assistant.
+# REASON_MAX = 200 or 500 by the user's W-9. `creditor_forgave` exists only with W-2 (a). Status `not_charged` exists only with W-8 (a).
+openapi: 3.1.0
+info: { title: ADR 0042 amendment 140 not charged (fragment), version: 0.1.0 }
+tags:
+  - { name: finance, description: Não cobrar }
+paths:
+  /titles/{id}/not-charged/preview:
+    post:
+      operationId: finance_title_not_charged_preview
+      x-assistant: { class: closed, label: Prévia de não cobrar }
+      tags: [finance]
+      description: Writes nothing. Same checks as the register (amendment A2.2), then the preview of AC-5 and the preview_token to send on the register.
+      parameters: [ { $ref: '#/components/parameters/TitleId' } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/NotChargedRequest' } } }
+      responses:
+        '200':
+          description: The preview.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties: { data: { $ref: '#/components/schemas/NotChargedPreview' } }
+              example:
+                data:
+                  title: { id: "0f000000-0000-4000-8000-000000000001", kind: receivable, origin: manual, description: "Serviço de manutenção", partner_name: "Parceiro A", issued_on: "2026-11-02", amount: 120000, open_amount: 120000 }
+                  purpose: not_charged
+                  amount: 120000
+                  open_after: 0
+                  installments: [ { number: 1, due_on: "2026-11-30", open_amount: 120000, closes: 120000 } ]
+                  settled_on: "2026-12-14"
+                  reason: "Combinado com o dono: este serviço não será cobrado."
+                  preview_token: "sha256:synthetic"
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { description: "Not an owner of the active company, or an integration key (`forbidden`); body not read", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/NotChargedErrors' }
+  /titles/{id}/not-charged:
+    post:
+      operationId: finance_title_not_charged_register
+      x-assistant: { class: closed, label: Não cobrar }
+      tags: [finance]
+      description: >-
+        One title, one request (no batch). Owner only. Writes one offset (purpose not_charged on a receivable, creditor_forgave on a payable
+        with W-2 (a)) and its settlements over the open installments oldest due first; no account, no transaction. preview_token required:
+        409 preview_stale when the title or the body changed since the preview. Never refused for the size of the amount.
+      parameters: [ { $ref: '#/components/parameters/TitleId' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/NotChargedRequest' }
+                - { type: object, required: [preview_token], properties: { preview_token: { type: string } } }
+      responses:
+        '201':
+          description: The title as finance_title_get, with its not_charged lines.
+          content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/TitleNotChargedFields' } } } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { description: "`conflict` (version) or `preview_stale`", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { $ref: '#/components/responses/NotChargedErrors' }
+  /offsets/{id}/reverse:
+    post:
+      operationId: finance_offset_reverse
+      x-assistant: { class: closed, label: Estornar compensação ou não cobrado }
+      tags: [finance]
+      description: >-
+        ADR 0042 D2.6. For purposes not_charged and creditor_forgave: owner only; reason ≥ 10 and ≤ REASON_MAX ("Escreva o motivo do estorno
+        (pelo menos 10 caracteres).", proposed). Rows are kept, marked reversed; the installments open again. intercompany_not_charged → 422
+        offset_is_intercompany (use the pair route); reversal → 422 reversal_is_final; transaction_link → 422 offset_is_transaction_link.
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [reason, version], properties: { reason: { type: string }, version: { type: integer, description: The title's version. } } }
+      responses:
+        '200': { description: The title with the reversed line. }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /titles:
+    get:
+      operationId: finance_title_list
+      tags: [finance]
+      description: As built, plus filter `not_charged=true` (titles with a live not_charged/creditor_forgave), `not_charged_amount` per title, and status `not_charged` only with W-8 (a).
+      parameters: [ { name: not_charged, in: query, required: false, schema: { type: boolean } } ]
+      responses: { '200': { description: Added fields only. } }
+  /titles/{id}:
+    get:
+      operationId: finance_title_get
+      tags: [finance]
+      description: As built, plus TitleNotChargedFields.
+      parameters: [ { $ref: '#/components/parameters/TitleId' } ]
+      responses:
+        '200':
+          description: Added fields only.
+          content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/TitleNotChargedFields' } } } } }
+  /intercompany-settlements/preview:
+    post:
+      operationId: finance_intercompany_settlement_preview
+      x-assistant: { class: closed, label: Prévia de não cobrar entre companhias }
+      tags: [finance]
+      description: >-
+        Writes nothing. kind not_charged only (offset reserved for #131's encontro). title_id is an own inter-company title of the active
+        company; the mirror is found server-side. Caller per W-3 policy (owner of both, or owner of the creditor company); any other caller
+        gets the same 403 as a non-owner. Answers both sides by company name only, and the preview_token.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/PairRequest' } } }
+      responses:
+        '200':
+          description: Both sides.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [this_company, other_company, amount, settled_on, reason, preview_token]
+                    properties:
+                      this_company: { $ref: '#/components/schemas/PairSide' }
+                      other_company: { $ref: '#/components/schemas/PairSide' }
+                      amount: { type: integer }
+                      settled_on: { type: string, format: date }
+                      reason: { type: string }
+                      preview_token: { type: string }
+              example:
+                data:
+                  this_company: { company_name: "Empresa A", title_kind: receivable, description: "Acerto entre companhias", amount: 800000, open_amount: 800000, open_after: 0 }
+                  other_company: { company_name: "Empresa B", title_kind: payable, description: "Acerto entre companhias", amount: 800000, open_amount: 800000, open_after: 0 }
+                  amount: 800000
+                  settled_on: "2026-12-14"
+                  reason: "Despesa da outra empresa que não será cobrada."
+                  preview_token: "sha256:synthetic"
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { description: "`invalid`; `intercompany_settlement_titles`; `intercompany_payment_side_purged`; `intercompany_settlement_side_purged`; `settlement_exceeds_installment` (\"O valor passa do que está em aberto nesta companhia.\" / \"… na outra companhia.\", never the other's figure)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /intercompany-settlements:
+    post:
+      operationId: finance_intercompany_settlement_register
+      x-assistant: { class: closed, label: Não cobrar entre companhias }
+      tags: [finance]
+      description: Same body plus preview_token (409 preview_stale). Writes the pair row and one offset (intercompany_not_charged) per company in one commit.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/PairRequest' }
+                - { type: object, required: [preview_token], properties: { preview_token: { type: string } } }
+      responses:
+        '201': { description: "The pair as seen from the active company (its side only, the other company's name)." }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /intercompany-settlements/{id}/reverse:
+    post:
+      operationId: finance_intercompany_settlement_reverse
+      x-assistant: { class: closed, label: Estornar não cobrado entre companhias }
+      tags: [finance]
+      description: From either company, the W-3 policy, reason ≥ 10 ≤ REASON_MAX; both companies' rows reversed in one commit, all kept.
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [reason, version], properties: { reason: { type: string }, version: { type: integer } } }
+      responses:
+        '200': { description: The pair, reversed. }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+components:
+  parameters:
+    TitleId: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+  responses:
+    Error:
+      description: Error envelope (backend/docs/http.md).
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    NotChargedErrors:
+      description: >-
+        `invalid` on reason ("Escreva o motivo para não cobrar (pelo menos 10 caracteres).", proposed), settled_on ("A data não pode ser depois de hoje."),
+        amount; `not_charged_origin_excluded` (employee_payment, monthly_withholding, payroll); `offset_title_intercompany` ("Contas de acerto entre
+        companhias só deixam de ser cobradas pelas duas companhias juntas.", proposed); `not_charged_receivable_only` (a payable without W-2 (a));
+        `title_reversed`; `period_closed`; `settlement_exceeds_installment` ("O valor passa do que está em aberto.").
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: object, required: [code, message], properties: { code: { type: string }, message: { type: string }, field: { type: [string, 'null'] }, details: { type: [object, 'null'] } } }
+    NotChargedRequest:
+      type: object
+      additionalProperties: false
+      required: [amount, settled_on, reason, version]
+      properties:
+        amount: { type: integer, minimum: 1 }
+        settled_on: { type: string, format: date }
+        reason: { type: string, minLength: 10, maxLength: 500, description: "Trimmed; 10..REASON_MAX (200 or 500 by W-9); no control character." }
+        version: { type: integer }
+    NotChargedPreview:
+      type: object
+      required: [title, purpose, amount, open_after, installments, settled_on, reason, preview_token]
+      properties:
+        title:
+          type: object
+          properties:
+            id: { type: string, format: uuid }
+            kind: { type: string, enum: [receivable, payable] }
+            origin: { type: string }
+            description: { type: string }
+            partner_name: { type: string }
+            issued_on: { type: string, format: date }
+            amount: { type: integer }
+            open_amount: { type: integer }
+        purpose: { type: string, enum: [not_charged, creditor_forgave] }
+        amount: { type: integer }
+        open_after: { type: integer }
+        installments:
+          type: array
+          items: { type: object, properties: { number: { type: integer }, due_on: { type: string, format: date }, open_amount: { type: integer }, closes: { type: integer } } }
+        settled_on: { type: string, format: date }
+        reason: { type: string }
+        preview_token: { type: string }
+    TitleNotChargedFields:
+      type: object
+      properties:
+        status: { type: string, description: "Existing enum; gains `not_charged` only with W-8 (a)." }
+        not_charged_amount: { type: integer, description: Σ of the live not_charged/creditor_forgave settlements. }
+        not_charged:
+          type: array
+          items:
+            type: object
+            required: [offset_id, purpose, amount, settled_on, reason, created_by_name, created_at, reversed]
+            properties:
+              offset_id: { type: string, format: uuid }
+              purpose: { type: string, enum: [not_charged, creditor_forgave] }
+              amount: { type: integer }
+              settled_on: { type: string, format: date }
+              reason: { type: string }
+              created_by_name: { type: string }
+              created_at: { type: string, format: date-time }
+              reversed:
+                type: [object, 'null']
+                properties: { by_name: { type: string }, at: { type: string, format: date-time }, reason: { type: string } }
+    PairRequest:
+      type: object
+      additionalProperties: false
+      required: [kind, title_id, amount, settled_on, reason, version]
+      properties:
+        kind: { const: not_charged }
+        title_id: { type: string, format: uuid, description: An own inter-company title of the active company. }
+        amount: { type: integer, minimum: 1 }
+        settled_on: { type: string, format: date }
+        reason: { type: string, minLength: 10, maxLength: 500 }
+        version: { type: integer }
+    PairSide:
+      type: object
+      required: [company_name, title_kind, description, amount, open_amount, open_after]
+      properties:
+        company_name: { type: string }
+        title_kind: { type: string, enum: [receivable, payable] }
+        description: { type: string }
+        amount: { type: integer }
+        open_amount: { type: integer }
+        open_after: { type: integer }
