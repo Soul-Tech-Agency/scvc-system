@@ -68,6 +68,7 @@ export function aTicketDiscount(overrides: Partial<TicketDiscountData> = {}): Ti
 export function aTicket(overrides: Partial<TicketData> = {}): TicketData {
   return {
     stock_negative_balance: null,
+    scale_removal: null,
     id: TICKET_ID,
     scale_id: SCALE_ID,
     scale_name: "Balança da matriz",

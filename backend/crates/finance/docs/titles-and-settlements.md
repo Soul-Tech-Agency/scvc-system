@@ -83,7 +83,7 @@ An **offset** (compensação) of a barter settles a receivable and a payable of 
 | get / list | owner or `title:read` | `list` is ordered by the next open due date; filters: `kind`, `partner_id` (a payee-less title never matches it), `category_id`, status (open, overdue, settled), a due period, the origin, and `planting_id` |
 | update | owner or `title:update` | the description, the category, a manual payable's plantio, a manual payable's payee (`partner_id`: set or changed at any time, changed or cleared (`null`) only while it has no settlement; setting it from none is always allowed (`invalid` on `partner_id` otherwise); any other title answers `invalid` on `partner_id`), and the installments while none has a settlement; a generated title keeps its total (`DomainError::Rule` with code `title_total_fixed`); a brokerage's payable never has its installments edited: its date comes from the contract ("A data desta conta vem do contrato. Mude a data de pagamento do corretor no contrato.", see The payable in `docs/brokerage.md`) |
 | remove | owner or `title:delete` | only a manual title without settlements (`title_generated`, `title_has_settlements`) |
-| purge | owner only | same rule as `remove` |
+| purge | owner only | same rule as `remove`; a live "Pago em nome do sócio" mark refuses it with 422 `title_has_shareholder_mark`, and unmarked marks go with the title (`docs/shareholder-position.md`) |
 
 ### Settlement
 

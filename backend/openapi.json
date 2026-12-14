@@ -2205,7 +2205,7 @@
         "operationId": "app_assistant_employee_list",
         "responses": {
           "200": {
-            "description": "The MCP server's internal list of the connection's company's partners who are or ever were employees, removed ones included; only for an assistant token with the MCP secret, and mounted only when the assistant is on",
+            "description": "The MCP server's internal list of the connection's company's partners who are or ever were employees, removed ones included, with the ids of the company's payroll titles, their settlements and its payroll categories; only for an assistant token with the MCP secret, and mounted only when the assistant is on",
             "content": {
               "application/json": {
                 "schema": {
@@ -45315,6 +45315,82 @@
         ]
       }
     },
+    "/scale-reviews/summary": {
+      "get": {
+        "tags": [
+          "weighing"
+        ],
+        "operationId": "weighing_scale_review_summary",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The company's on-screen warning: `removals` counts the tickets not removed whose deletion episode is `in_review` (`GET /tickets?scale_review=removal`); `changes` the changes at the scale to review (always 0 until changed tickets are built); `reasons_pending` the tickets not removed with an episode not returned and no deletion reason (`scale_review=reason_pending`); `can_decide` is `true` when the caller is a user who can decide them (owner or `ticket:update`): the warning is shown only to them",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScaleReviewSummaryBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `ticket:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/scales": {
       "get": {
         "tags": [
@@ -45962,6 +46038,145 @@
         "security": [
           {
             "session": []
+          }
+        ]
+      }
+    },
+    "/scales/{scale_id}/tickets/{external_id}/presence": {
+      "put": {
+        "tags": [
+          "weighing"
+        ],
+        "operationId": "weighing_ticket_report_presence",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "scale_id",
+            "in": "path",
+            "description": "The scale's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "external_id",
+            "in": "path",
+            "description": "The scale's ticket id, as sent in `POST /tickets`, percent-encoded as one path segment (`/`, `%`, `.` and spaces too). It is decoded once; 1 to 200 characters, no control character",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "What the scale automation saw. `present` and `observed_at` (ISO 8601 with an offset, by the scale PC's clock) are required. `removed_at_scale_at` (ISO 8601 with an offset) is optional and only with `present: false`. `source` (optional: `log`, `absence` or `reconciliation`) tells how the app found it; `reconciliation` gives the episode the origin `reconciliation`, anything else `app_report`. `backlog: true` marks a notice of the app's first reconciliation (it goes to review). Reports are ordered by `observed_at`: one not after the last accepted report changes nothing. A report up to 5 minutes ahead of the server is clamped to the server's clock; more is `clock_skew`; before the ticket's arrival minus 5 minutes is `invalid`",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresenceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Accepted, including a repeat and a report that changed nothing. A `present: false` opens a deletion episode (at most one not returned per ticket), which goes to review (`in_review`) with its reasons (`auto_off`, `backlog`); a `present: true` closes it (`returned`). Nothing else of the ticket changes"
+          },
+          "400": {
+            "description": "Malformed request or path (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `ticket:create` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The scale does not exist, belongs to another company, or was removed: one identical answer for the three (`not_found`); or no ticket with that `external_id` in the scale (`scale_ticket_not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The ticket was removed in the system (`ticket_conflict`), or a write at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`external_id` in the path, `present`, `observed_at` (no offset, year 0001 or 9999, or before the ticket's arrival minus 5 minutes) or `removed_at_scale_at` invalid (`invalid`, with `field`); or `observed_at` more than 5 minutes ahead of the server (`clock_skew`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "More than 60 reports a minute for the key (`too_many_requests`, with `Retry-After`), or a 6th episode for the ticket in 24 hours (`scale_removal_limit`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
           }
         ]
       }
@@ -49715,6 +49930,534 @@
         ]
       }
     },
+    "/shareholder-bill-marks": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_shareholder_bill_mark_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "description": "Marks an existing company payable as paid on the sócio's behalf (\"Pago em nome do sócio\"). The title, its settlements and every report stay unchanged",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillMarkInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The mark",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillMarkResponseBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Neither an owner nor holding `shareholder_account:read`, `shareholder_account:post` and `title:read` together (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such title in the company, or it was removed (`not_found`); or the company is not a grain merchant (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The title is already marked for a sócio (`shareholder_bill_already_marked`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "In this order: not a current sócio (`not_a_shareholder`); not a payable, or a tax month's or an inter-company payable (`shareholder_bill_not_payable`); a salary (`shareholder_bill_salary`); a payable to the sócio himself (`shareholder_bill_own_payable`); nothing paid on it (`shareholder_bill_unpaid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/shareholder-bill-marks/{id}/unmark": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_shareholder_bill_mark_unmark",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The mark's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Unmarks with a required reason (1 to 200 characters, no control character); the mark stays as history",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnmarkBillMarkBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The mark, unmarked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillMarkResponseBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Neither an owner nor holding `shareholder_account:read`, `shareholder_account:post` and `title:read` together (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not a live mark of the company (`not_found`), or the company is not a grain merchant (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A missing or invalid reason (`invalid`, field `reason`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/shareholder-positions": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_shareholder_position_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One row per current sócio of the active company (Settings `shareholder_ids`, partner not removed), ordered by name; empty when there is none. Computed at the request; posts nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareholderPositionListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Neither an owner nor holding `shareholder_account:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The active company is not a grain merchant (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A sum passes the largest amount (`invalid`, field `position`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/shareholder-positions/{partner_id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_shareholder_position_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "partner_id",
+            "in": "path",
+            "description": "The sócio's partner id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The sócio's position, computed at the request; posts nothing. Each list answers at most 500 lines with a truncated flag; totals and net always cover every line",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareholderPositionBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Neither an owner nor holding `shareholder_account:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not a current sócio of the active company: a removed partner, a former sócio or another company's partner alike (`not_found`); or the company is not a grain merchant (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A sum passes the largest amount (`invalid`, field `position`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/shareholder-reference-prices": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_shareholder_reference_price_set",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "description": "A new reference price for the sócio and grain product (append-only; the latest is current). Shown only: posts nothing",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferencePriceInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The stored price",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferencePriceResponseBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an owner (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The product doesn't exist in the company (`not_found`), or the company is not a grain merchant (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A price of zero or above the money cap (`invalid`, field `price_per_sack`), a partner who is not a current sócio (`not_a_shareholder`), or a product outside `Grain` (`product_not_grain`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/sharing-links": {
       "get": {
         "tags": [
@@ -53356,6 +54099,39 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "removed_at_scale",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "scale_review",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "removal"
+          },
+          {
+            "name": "scale_kept",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "scale_redo_target",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -54225,7 +55001,7 @@
             }
           },
           "422": {
-            "description": "The ticket is not `posted` (`ticket_not_posted`)",
+            "description": "The ticket is not `posted` (`ticket_not_posted`), or it is deleted at the scale and not kept (`ticket_removed_at_scale`): use `POST /tickets/{id}/scale-removal/revert`",
             "content": {
               "application/json": {
                 "schema": {
@@ -54254,6 +55030,378 @@
           },
           {
             "integration_key": []
+          }
+        ]
+      }
+    },
+    "/tickets/{id}/scale-removal/keep": {
+      "post": {
+        "tags": [
+          "weighing"
+        ],
+        "operationId": "weighing_ticket_scale_removal_keep",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The ticket's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Optional deletion reason sent with the action (see the reason route); `{}` when the episode already has one",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScaleRemovalReasonBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "\"Manter no sistema\": the episode is `kept` (who and when); the ticket stays as it is (an excluded ticket stays `reverted` for a person to repost)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `ticket:update`, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such ticket in the company, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The ticket was changed at the same time, or it came back at the scale meanwhile (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`reason` or `note` invalid (`invalid`, with `field`); no deletion reason (`scale_removal_reason_required`); or the episode is not `in_review` or `excluded` (`scale_removal_not_in_review`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/tickets/{id}/scale-removal/reason": {
+      "put": {
+        "tags": [
+          "weighing"
+        ],
+        "operationId": "weighing_ticket_scale_removal_reason_set",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The ticket's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The deletion reason of the ticket's episode not returned: `reason` is required, one of `duplicate` (Pesagem duplicada), `wrong_producer` (Produtor errado), `wrong_product` (Produto errado), `wrong_weight_redone` (Peso errado, refeito em outro ticket), `truck_cancelled` (Caminhão desistiu ou cancelou), `test` (Teste), `other` (Outro, with `note` of 10 to 500 characters); `note` only with `other`. `redone` is set only by the system",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScaleRemovalReasonBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The ticket with its deletion reason set or changed (who and when in `scale_removal`); the same reason again changes nothing. Allowed in every state but `returned`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `ticket:update`, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such ticket in the company, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The ticket was changed at the same time, or it came back at the scale meanwhile (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`reason` or `note` invalid (`invalid`, with `field`); or the ticket has no deletion episode not returned (`scale_removal_not_open`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/tickets/{id}/scale-removal/revert": {
+      "post": {
+        "tags": [
+          "weighing"
+        ],
+        "operationId": "weighing_ticket_scale_removal_revert",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The ticket's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Optional deletion reason sent with the action (see the reason route); `{}` when the episode already has one",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScaleRemovalReasonBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "\"Estornar do estoque\": a `posted` ticket asks the stock to reverse its movement and its episode is `reverting` (`excluded` once the stock answers, back to `in_review` with the reason `insufficient_stock` or `stock_rejected` if it refuses); a ticket not in the stock (`skipped`, `awaiting_links`, `rejected`, `reverted`) is `excluded` at once and never enters the stock while excluded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `ticket:update`, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such ticket in the company, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The ticket was changed at the same time, or it came back at the scale meanwhile (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`reason` or `note` invalid (`invalid`, with `field`); no deletion reason (`scale_removal_reason_required`); the episode is not `in_review` (`scale_removal_not_in_review`); or the stock has not answered the ticket yet (`ticket_not_posted`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
           }
         ]
       }
@@ -55195,7 +56343,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The title, with its installments and its settlements not removed, and `partner_payment_account`: on a payable, the partner's primary payment account, `null` when he has none or when the caller lacks `partner_payment_account:read`; always `null` on a receivable",
+            "description": "The title, with its installments and its settlements not removed, and `partner_payment_account`: on a payable, the partner's primary payment account, `null` when he has none or when the caller lacks `partner_payment_account:read`; always `null` on a receivable; and `shareholder_mark`: the live \"Pago em nome do sócio\" mark, `null` when there is none or the caller is neither an owner nor holds `shareholder_account:read`",
             "content": {
               "application/json": {
                 "schema": {
@@ -55686,7 +56834,7 @@
             }
           },
           "422": {
-            "description": "A generated title (`title_generated`), or one with settlements (`title_has_settlements`)",
+            "description": "A generated title (`title_generated`), one with settlements (`title_has_settlements`), or one with a shareholder mark (`title_has_shareholder_mark`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -59333,7 +60481,9 @@
       "AssistantEmployeesBody": {
         "type": "object",
         "required": [
-          "data"
+          "data",
+          "payroll_record_ids",
+          "payroll_category_ids"
         ],
         "properties": {
           "data": {
@@ -59341,6 +60491,22 @@
             "items": {
               "$ref": "#/components/schemas/AssistantEmployee"
             }
+          },
+          "payroll_category_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The company's payroll categories, removed ones included (#111, AC-8c)"
+          },
+          "payroll_record_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The company's payroll titles (an employee's pay or a payroll category) and their\nsettlements, removed ones included (#111, AC-8c)"
           }
         }
       },
@@ -60091,6 +61257,100 @@
             "format": "int64",
             "description": "The balance after the movement (below zero); `null` unless the caller is the owner or has\n`stock_balance:read`.",
             "example": -1500000
+          }
+        }
+      },
+      "BillMark": {
+        "type": "object",
+        "required": [
+          "id",
+          "title_id",
+          "partner_id",
+          "partner_name",
+          "marked_by_name",
+          "marked_at",
+          "unmarked_by_name",
+          "unmarked_at",
+          "unmark_reason"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "marked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "marked_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Luan"
+          },
+          "partner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Marco Antônio Martins Ramos"
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "unmark_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unmarked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "unmarked_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "BillMarkInput": {
+        "type": "object",
+        "required": [
+          "title_id",
+          "partner_id"
+        ],
+        "properties": {
+          "partner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BillMarkResponseBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BillMark"
           }
         }
       },
@@ -62286,6 +63546,41 @@
           }
         }
       },
+      "CompanyOwesData": {
+        "type": "object",
+        "required": [
+          "total",
+          "ledger_balance",
+          "open_payables",
+          "open_payables_truncated"
+        ],
+        "properties": {
+          "ledger_balance": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "`null` until #128 S1"
+          },
+          "open_payables": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayableLine"
+            },
+            "maxItems": 500
+          },
+          "open_payables_truncated": {
+            "type": "boolean",
+            "description": "True when the sócio has more than 500 open payables"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Over every line, not only the returned ones"
+          }
+        }
+      },
       "CompanyPurgeData": {
         "type": "object",
         "required": [
@@ -64275,6 +65570,19 @@
           }
         }
       },
+      "DeletionReasonData": {
+        "type": "string",
+        "enum": [
+          "duplicate",
+          "wrong_producer",
+          "wrong_product",
+          "wrong_weight_redone",
+          "truck_cancelled",
+          "test",
+          "redone",
+          "other"
+        ]
+      },
       "DeliveryCommissionData": {
         "type": "object",
         "required": [
@@ -65991,6 +67299,14 @@
           }
         }
       },
+      "EventActorKindData": {
+        "type": "string",
+        "enum": [
+          "user",
+          "system",
+          "integration"
+        ]
+      },
       "ExistingDocumentBody": {
         "type": "object",
         "required": [
@@ -66767,6 +68083,121 @@
           "value": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "GrainDebtLine": {
+        "type": "object",
+        "required": [
+          "product_id",
+          "product_name",
+          "harvest_id",
+          "harvest_name",
+          "quantity_grams",
+          "reference_price",
+          "reference_value"
+        ],
+        "properties": {
+          "harvest_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`null` = sem safra"
+          },
+          "harvest_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Milho safrinha 2026"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Milho"
+          },
+          "quantity_grams": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The debt, positive",
+            "example": 180379800
+          },
+          "reference_price": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GrainReferencePriceData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reference_value": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "quantity_grams × price_per_sack / 60000, half up",
+            "example": 18037980
+          }
+        }
+      },
+      "GrainDebtsData": {
+        "type": "object",
+        "required": [
+          "total_value",
+          "truncated",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GrainDebtLine"
+            },
+            "maxItems": 500
+          },
+          "total_value": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Sum of the non-null reference values, over every line"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "GrainReferencePriceData": {
+        "type": "object",
+        "required": [
+          "price_per_sack",
+          "set_by_name",
+          "set_at"
+        ],
+        "properties": {
+          "price_per_sack": {
+            "type": "integer",
+            "format": "int64",
+            "example": 6000
+          },
+          "set_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "set_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -70335,6 +71766,56 @@
           }
         }
       },
+      "NotChargedKind": {
+        "type": "string",
+        "enum": [
+          "title",
+          "grain_debt"
+        ]
+      },
+      "NotChargedLine": {
+        "type": "object",
+        "required": [
+          "kind",
+          "amount",
+          "quantity_grams",
+          "reason",
+          "decided_by_name",
+          "decided_at"
+        ],
+        "properties": {
+          "amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "decided_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decided_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/NotChargedKind"
+          },
+          "quantity_grams": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
       "NotVisitedData": {
         "type": "object",
         "required": [
@@ -70596,6 +72077,30 @@
           "invoice_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "OpenReceivablesData": {
+        "type": "object",
+        "required": [
+          "total",
+          "truncated",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TitleLine"
+            },
+            "maxItems": 500
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "truncated": {
+            "type": "boolean"
           }
         }
       },
@@ -70884,6 +72389,88 @@
             "format": "int64",
             "description": "Cents: the sum of the non-null `missing_amount`.",
             "example": 40000
+          }
+        }
+      },
+      "PaidBillLine": {
+        "type": "object",
+        "required": [
+          "mark_id",
+          "title_id",
+          "payee_name",
+          "description",
+          "last_settled_on",
+          "paid_amount",
+          "marked_by_name",
+          "marked_at"
+        ],
+        "properties": {
+          "description": {
+            "type": "string",
+            "example": "Energia fazenda"
+          },
+          "last_settled_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "mark_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "marked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "marked_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Luan"
+          },
+          "paid_amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 4000000
+          },
+          "payee_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` = Sem favorecido",
+            "example": "Copel"
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "PaidBillsData": {
+        "type": "object",
+        "required": [
+          "total",
+          "truncated",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaidBillLine"
+            },
+            "maxItems": 500
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "truncated": {
+            "type": "boolean"
           }
         }
       },
@@ -72304,6 +73891,67 @@
         },
         "additionalProperties": false
       },
+      "PayableLine": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TitleLine"
+          },
+          {
+            "type": "object",
+            "required": [
+              "purchase"
+            ],
+            "properties": {
+              "purchase": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PayablePurchaseData"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "PayablePurchaseData": {
+        "type": "object",
+        "description": "Only for origin `purchase` (AC-29): the gross value, the taxes withheld as registered, and the\nnet that counts.",
+        "required": [
+          "purchase_id",
+          "occurred_on",
+          "gross_value",
+          "withheld",
+          "net_value"
+        ],
+        "properties": {
+          "gross_value": {
+            "type": "integer",
+            "format": "int64",
+            "example": 15248550
+          },
+          "net_value": {
+            "type": "integer",
+            "format": "int64",
+            "example": 15000000
+          },
+          "occurred_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "purchase_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "withheld": {
+            "type": "integer",
+            "format": "int64",
+            "example": 248550
+          }
+        }
+      },
       "PaymentAccountBody": {
         "type": "object",
         "required": [
@@ -73133,6 +74781,23 @@
           }
         }
       },
+      "PositionNetData": {
+        "type": "object",
+        "required": [
+          "amount",
+          "grain_value_missing"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": -7037980
+          },
+          "grain_value_missing": {
+            "type": "boolean"
+          }
+        }
+      },
       "PossibleDuplicateBody": {
         "type": "object",
         "required": [
@@ -73153,6 +74818,45 @@
           "restricted_count": {
             "type": "integer",
             "minimum": 0
+          }
+        }
+      },
+      "PresenceBody": {
+        "type": "object",
+        "properties": {
+          "backlog": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "observed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "2026-10-29T14:20:05-03:00"
+          },
+          "present": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "example": false
+          },
+          "removed_at_scale_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "2026-10-29T14:18:40-03:00"
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "log"
           }
         }
       },
@@ -76176,6 +77880,84 @@
           }
         }
       },
+      "ReferencePrice": {
+        "type": "object",
+        "required": [
+          "id",
+          "partner_id",
+          "product_id",
+          "price_per_sack",
+          "set_by_name",
+          "set_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "price_per_sack": {
+            "type": "integer",
+            "format": "int64",
+            "example": 6000
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "set_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "set_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Marco Antônio Martins Ramos"
+          }
+        }
+      },
+      "ReferencePriceInput": {
+        "type": "object",
+        "required": [
+          "partner_id",
+          "product_id",
+          "price_per_sack"
+        ],
+        "properties": {
+          "partner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "price_per_sack": {
+            "type": "integer",
+            "format": "int64",
+            "example": 6000,
+            "maximum": 10000000000000,
+            "minimum": 1
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReferencePriceResponseBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ReferencePrice"
+          }
+        }
+      },
       "RegisterAccountBody": {
         "type": "object",
         "required": [
@@ -78695,6 +80477,88 @@
           }
         }
       },
+      "RemovalActorData": {
+        "type": "object",
+        "required": [
+          "kind",
+          "user_id",
+          "name"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/EventActorKindData"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Ana Souza"
+          },
+          "user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "RemovalEventKindData": {
+        "type": "string",
+        "enum": [
+          "detected",
+          "to_review",
+          "reversal_requested",
+          "reversed",
+          "excluded",
+          "kept",
+          "returned",
+          "reposted",
+          "reason_set",
+          "reason_changed"
+        ]
+      },
+      "RemovalOriginData": {
+        "type": "string",
+        "enum": [
+          "app_report",
+          "reconciliation"
+        ]
+      },
+      "RemovalOutcomeData": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "reversed_by_system",
+          "reversed_in_review",
+          "not_in_stock",
+          "already_reversed",
+          "kept",
+          "returned",
+          "returned_reposted"
+        ]
+      },
+      "RemovalPersonData": {
+        "type": "object",
+        "required": [
+          "user_id",
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Ana Souza"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "RemovedContractLinkBody": {
         "type": "object",
         "required": [
@@ -80912,6 +82776,283 @@
           "available"
         ]
       },
+      "ScaleRemovalData": {
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "origin",
+          "outcome",
+          "detected_at",
+          "removed_at_scale_at",
+          "removed_by_scale_user",
+          "reasons",
+          "reason",
+          "reason_note",
+          "reason_set_at",
+          "reason_set_by",
+          "reversed_at",
+          "automatic",
+          "resolved_at",
+          "resolved_by",
+          "returned_at",
+          "reposted_at"
+        ],
+        "properties": {
+          "automatic": {
+            "type": "boolean"
+          },
+          "detected_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "events": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ScaleRemovalEventData"
+            }
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/RemovalOriginData"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/RemovalOutcomeData"
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeletionReasonData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason_note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Pesagem de calibração da balança"
+          },
+          "reason_set_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "reason_set_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RemovalActorData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScaleReviewReasonData"
+            }
+          },
+          "removed_at_scale_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "removed_by_scale_user": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reposted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "resolved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "resolved_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RemovalPersonData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "returned_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "reversed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ScaleRemovalStatusData"
+          }
+        }
+      },
+      "ScaleRemovalEventData": {
+        "type": "object",
+        "required": [
+          "at",
+          "kind",
+          "actor"
+        ],
+        "properties": {
+          "actor": {
+            "$ref": "#/components/schemas/RemovalActorData"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "before_note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "before_reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeletionReasonData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RemovalEventKindData"
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeletionReasonData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason_note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ScaleRemovalReasonBody": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Pesagem de calibração da balança"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "duplicate"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ScaleRemovalStatusData": {
+        "type": "string",
+        "enum": [
+          "open",
+          "reverting",
+          "in_review",
+          "excluded",
+          "kept",
+          "returned"
+        ]
+      },
+      "ScaleReviewReasonData": {
+        "type": "string",
+        "enum": [
+          "auto_off",
+          "backlog",
+          "insufficient_stock",
+          "stock_rejected"
+        ]
+      },
+      "ScaleReviewSummaryBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ScaleReviewSummaryData"
+          }
+        }
+      },
+      "ScaleReviewSummaryData": {
+        "type": "object",
+        "required": [
+          "removals",
+          "changes",
+          "reasons_pending",
+          "can_decide"
+        ],
+        "properties": {
+          "can_decide": {
+            "type": "boolean"
+          },
+          "changes": {
+            "type": "integer",
+            "format": "int64",
+            "example": 0
+          },
+          "reasons_pending": {
+            "type": "integer",
+            "format": "int64",
+            "example": 5
+          },
+          "removals": {
+            "type": "integer",
+            "format": "int64",
+            "example": 3
+          }
+        }
+      },
       "SectorBody": {
         "type": "object",
         "required": [
@@ -82223,6 +84364,148 @@
               "null"
             ],
             "example": "Marco Antonio Martins Ramos"
+          }
+        }
+      },
+      "ShareholderOwesData": {
+        "type": "object",
+        "required": [
+          "total",
+          "paid_bills",
+          "open_receivables",
+          "grain_debts"
+        ],
+        "properties": {
+          "grain_debts": {
+            "$ref": "#/components/schemas/GrainDebtsData"
+          },
+          "open_receivables": {
+            "$ref": "#/components/schemas/OpenReceivablesData"
+          },
+          "paid_bills": {
+            "$ref": "#/components/schemas/PaidBillsData"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ShareholderPosition": {
+        "type": "object",
+        "required": [
+          "partner_id",
+          "partner_name",
+          "as_of",
+          "company_owes",
+          "shareholder_owes",
+          "net",
+          "not_charged",
+          "not_charged_truncated"
+        ],
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "format": "date"
+          },
+          "company_owes": {
+            "$ref": "#/components/schemas/CompanyOwesData"
+          },
+          "net": {
+            "$ref": "#/components/schemas/PositionNetData"
+          },
+          "not_charged": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotChargedLine"
+            },
+            "description": "Empty until the waiver slices ship",
+            "maxItems": 500
+          },
+          "not_charged_truncated": {
+            "type": "boolean"
+          },
+          "partner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Marco Antônio Martins Ramos"
+          },
+          "shareholder_owes": {
+            "$ref": "#/components/schemas/ShareholderOwesData"
+          }
+        }
+      },
+      "ShareholderPositionBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ShareholderPosition"
+          }
+        }
+      },
+      "ShareholderPositionListBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShareholderPositionSummary"
+            }
+          }
+        }
+      },
+      "ShareholderPositionSummary": {
+        "type": "object",
+        "required": [
+          "partner_id",
+          "partner_name",
+          "company_owes_total",
+          "shareholder_owes_total",
+          "net",
+          "grain_value_missing"
+        ],
+        "properties": {
+          "company_owes_total": {
+            "type": "integer",
+            "format": "int64",
+            "example": 15000000
+          },
+          "grain_value_missing": {
+            "type": "boolean"
+          },
+          "net": {
+            "type": "integer",
+            "format": "int64",
+            "description": "> 0 a favor do sócio; < 0 a favor da empresa; 0 zerado",
+            "example": -7037980
+          },
+          "partner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Marco Antônio Martins Ramos"
+          },
+          "shareholder_owes_total": {
+            "type": "integer",
+            "format": "int64",
+            "example": 22037980
           }
         }
       },
@@ -84062,6 +86345,7 @@
           "harvest_name",
           "stock_negative_balance",
           "alerted_at",
+          "scale_removal",
           "created_at",
           "deleted_at"
         ],
@@ -84176,6 +86460,22 @@
               "null"
             ],
             "example": "Balança da matriz"
+          },
+          "scale_removal": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScaleRemovalData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scale_removals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScaleRemovalData"
+            }
           },
           "scale_responsible_name": {
             "type": [
@@ -85116,6 +87416,59 @@
           }
         }
       },
+      "TitleLine": {
+        "type": "object",
+        "required": [
+          "title_id",
+          "description",
+          "origin",
+          "category_name",
+          "next_due_on",
+          "amount",
+          "settled_amount",
+          "open_amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "category_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Compra de grão"
+          },
+          "description": {
+            "type": "string",
+            "example": "Compra de milho 23/09/2026"
+          },
+          "next_due_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "open_amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "origin": {
+            "type": "string",
+            "example": "manual"
+          },
+          "settled_amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "TitleListBody": {
         "type": "object",
         "required": [
@@ -85303,6 +87656,37 @@
           }
         ]
       },
+      "TitleShareholderMark": {
+        "type": "object",
+        "description": "\"Pago em nome do sócio\" (ADR 0042 D8.4): the title's live mark, for an owner or a caller with\n`shareholder_account:read`; `null` otherwise.",
+        "required": [
+          "id",
+          "partner_id",
+          "partner_name",
+          "marked_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "marked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "partner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Marco Antônio Martins Ramos"
+          }
+        }
+      },
       "TitleSummaryData": {
         "type": "object",
         "required": [
@@ -85409,13 +87793,24 @@
           {
             "type": "object",
             "required": [
-              "partner_payment_account"
+              "partner_payment_account",
+              "shareholder_mark"
             ],
             "properties": {
               "partner_payment_account": {
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/TitlePaymentAccountData"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "shareholder_mark": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TitleShareholderMark"
                   },
                   {
                     "type": "null"
@@ -85968,6 +88363,48 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          },
+          "period_balances": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/TransactionPeriodBalanceData"
+            },
+            "description": "Only for the assistant (#111 AC-8c, F-5), which never gets `balance_after`: one per account\nnot removed (only `account_id`'s when given), by name; `direction`, `category_id` and\n`planting_id` don't change them; absent unless `from` is a month's first day and `to` a\nmonth's last day before today, São Paulo date (whole calendar months, L-1)"
+          }
+        }
+      },
+      "TransactionPeriodBalanceData": {
+        "type": "object",
+        "description": "An account's balance at the start and at the end of the listed period, in cents",
+        "required": [
+          "account_id",
+          "account_name",
+          "opening",
+          "closing"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "account_name": {
+            "type": "string",
+            "example": "Caixa"
+          },
+          "closing": {
+            "type": "integer",
+            "format": "int64",
+            "description": "After every lançamento dated up to `to` (without `to`, all of them)",
+            "example": 137000
+          },
+          "opening": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Before every lançamento dated `from` (without `from`, the account's opening balance)",
+            "example": 150000
           }
         }
       },
@@ -86067,6 +88504,21 @@
             "example": "retained"
           }
         }
+      },
+      "UnmarkBillMarkBody": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "Conta era da empresa, marcada por engano",
+            "maxLength": 200,
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
       },
       "UnmatchedTitleData": {
         "type": "object",

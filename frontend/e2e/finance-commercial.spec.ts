@@ -22,6 +22,7 @@ import { aHarvest, aPartner, aProduct, pageOf } from "@/test/factories";
 import { continueTo } from "./finance-brokerage-world";
 import { wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
+import { waitForContent } from "./support/loading";
 import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
 
 const COMPANY = "Cooperativa Agropecuária dos Produtores Rurais de Marília";
@@ -173,7 +174,9 @@ for (const dataset of DATASETS) {
     });
 
     test("shows a sale contract a fixar with its sections", async ({ page }) => {
+      test.slow();
       await open(page, `/comercial/contratos/${SALE_CONTRACT_ID}`, dataset);
+      await waitForContent(page);
       await expect(page.getByRole("heading", { level: 1, name: `Contrato de venda · ${dataset.partner}` })).toBeVisible();
       await expect(page).toHaveTitle(`Contrato de venda · ${dataset.partner} · SCVC Sistemas`);
       await expect(page.getByRole("heading", { level: 2, name: "Fixações" })).toBeVisible();

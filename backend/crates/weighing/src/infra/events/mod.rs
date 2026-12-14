@@ -39,16 +39,16 @@ pub fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {
 
     vec![
         Arc::new(TicketStockPostedSubscriber::new(
-            ApplyStockResultUseCase::new(tickets.clone()),
+            ApplyStockResultUseCase::new(tickets.clone(), aliases.clone()),
         )),
         Arc::new(TicketStockRejectedSubscriber::new(
-            ApplyStockResultUseCase::new(tickets.clone()),
+            ApplyStockResultUseCase::new(tickets.clone(), aliases.clone()),
         )),
         Arc::new(TicketStockReversedSubscriber::new(
-            ApplyStockResultUseCase::new(tickets.clone()),
+            ApplyStockResultUseCase::new(tickets.clone(), aliases.clone()),
         )),
         Arc::new(TicketStockReversalRejectedSubscriber::new(
-            ApplyStockResultUseCase::new(tickets.clone()),
+            ApplyStockResultUseCase::new(tickets.clone(), aliases.clone()),
         )),
         Arc::new(HarvestSurplusRecordedSubscriber::new(
             RepostSurplusTicketsUseCase::new(tickets, aliases),

@@ -4,6 +4,7 @@ mod labels;
 mod partner_attachments;
 mod service;
 mod service_attachments;
+mod shareholder;
 mod waiver;
 
 use chrono::{DateTime, NaiveDate, Utc};
@@ -147,6 +148,8 @@ async fn tables(
         waiver::allocations(&mut tx, company_id).await?,
         waiver::charges(&mut tx, company_id).await?,
         waiver::reductions(&mut tx, company_id).await?,
+        shareholder::reference_prices(&mut tx, company_id).await?,
+        shareholder::bill_marks(&mut tx, company_id).await?,
     ];
     let attachments = contract_attachments::attachments(&mut tx, company_id).await?;
     let partner_attachments = partner_attachments::attachments(&mut tx, company_id).await?;

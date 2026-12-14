@@ -2,11 +2,16 @@ use std::collections::BTreeSet;
 
 use crate::error::DomainError;
 
-const ACTIONS: [&str; 6] = ["create", "read", "update", "delete", "use", "watch"];
+const ACTIONS: [&str; 7] = ["create", "read", "update", "delete", "use", "watch", "post"];
 
-/// Permissions only an owner may grant to a member (ADR 0025 D1.2). Integration keys never carry
-/// them. Removing one stays open to whoever may update the member, since it narrows access.
-pub const OWNER_GRANTED_PERMISSIONS: &[&str] = &["shared_account:use"];
+/// Permissions only an owner may grant to a member (ADR 0025 D1.2, ADR 0042 D8.1). Integration
+/// keys never carry them. Removing one stays open to whoever may update the member, since it
+/// narrows access.
+pub const OWNER_GRANTED_PERMISSIONS: &[&str] = &[
+    "shared_account:use",
+    "shareholder_account:read",
+    "shareholder_account:post",
+];
 
 /// Permission prefixes an integration key never holds (ADR 0033 D8.1, B11): cameras and their
 /// recordings are reached only by members.
@@ -218,6 +223,19 @@ mod tests {
     }
 
     #[test]
+    fn accepts_the_post_action_of_the_shareholder_account() {
+        let catalog = ["shareholder_account:post"];
+
+        assert_eq!(
+            Permission::new("shareholder_account:post", &catalog)
+                .unwrap()
+                .as_str(),
+            "shareholder_account:post"
+        );
+        assert_invalid("shareholder_account:post", "Permissão desconhecida.");
+    }
+
+    #[test]
     fn the_watch_action_is_only_valid_for_what_the_catalog_lists() {
         assert_invalid("camera:watch", "Permissão desconhecida.");
         assert_invalid("camera: watch", "Permissão inválida.");
@@ -237,6 +255,12 @@ mod tests {
                 .iter()
                 .any(|prefix| accepted.as_str().starts_with(prefix))
         );
+    }
+
+    #[test]
+    fn only_an_owner_grants_the_shareholder_account() {
+        assert!(OWNER_GRANTED_PERMISSIONS.contains(&"shareholder_account:read"));
+        assert!(OWNER_GRANTED_PERMISSIONS.contains(&"shareholder_account:post"));
     }
 
     #[test]

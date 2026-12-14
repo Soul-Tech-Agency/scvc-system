@@ -65,7 +65,7 @@ partner_payment_account:create  partner_payment_account:read  partner_payment_ac
 
 **Against privilege escalation:**
 - A `Restricted` member with `member:update` can only grant permissions they hold themselves.
-- Only an owner adds a permission of `shared_kernel::value_objects::OWNER_GRANTED_PERMISSIONS` (`shared_account:use`, ADR 0025 D1.2) to a member, on register and on update: a `Restricted` member who holds it and `member:update` gets 403 `forbidden`, "Só um dono pode dar esta permissão." Removing it stays open to whoever may update the member, since it narrows access.
+- Only an owner adds a permission of `shared_kernel::value_objects::OWNER_GRANTED_PERMISSIONS` (`shared_account:use`, ADR 0025 D1.2; `shareholder_account:read` and `shareholder_account:post`, ADR 0042 D8.1) to a member, on register and on update: a `Restricted` member who holds it and `member:update` gets 403 `forbidden`, "Só um dono pode dar esta permissão." Removing it stays open to whoever may update the member, since it narrows access.
 - A `Restricted` member cannot change or remove an owner.
 - Breaking any of these rules, or an owner-only one, answers 403 `forbidden`. When adding a member, every permission granted must be held; on member update, only the permissions being added must be held, so a permission the member already has can be kept.
 

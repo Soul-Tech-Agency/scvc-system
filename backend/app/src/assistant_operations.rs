@@ -339,7 +339,7 @@ mod tests {
         "party_company_update_assistant",
         "procurement_settings_update",
     ];
-    const WAITING_FOR_AN_ENRICHER: [&str; 13] = [
+    const WAITING_FOR_AN_ENRICHER: [&str; 16] = [
         "auth_integration_key_register",
         "auth_integration_key_remove",
         "auth_integration_key_update",
@@ -347,6 +347,9 @@ mod tests {
         "auth_session_remove_all",
         "finance_employee_payment_cancel",
         "finance_employee_payment_register",
+        "finance_shareholder_bill_mark_register",
+        "finance_shareholder_bill_mark_unmark",
+        "finance_shareholder_reference_price_set",
         "party_member_register",
         "party_member_remove",
         "party_member_update",

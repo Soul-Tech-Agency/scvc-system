@@ -24,7 +24,10 @@ use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
 use crate::enterprise::entities::scale::Scale;
 use crate::enterprise::entities::ticket::Ticket;
+use crate::enterprise::value_objects::deletion_reason::DeletionReason;
 use crate::enterprise::value_objects::participant_link::ParticipantLink;
+use crate::enterprise::value_objects::presence::PresenceReport;
+use crate::enterprise::value_objects::scale_review::ReviewGates;
 use crate::enterprise::value_objects::stock_status::StockStatus;
 
 pub fn owner(company_id: Uuid) -> Actor {
@@ -290,6 +293,38 @@ impl World {
             });
         self.store.forget_writes();
         self.store.ticket(ticket.id()).unwrap()
+    }
+
+    pub fn detect_removal(&self, id: Uuid) {
+        self.store.update_ticket(id, |ticket| {
+            let report = PresenceReport::new(
+                Some(false),
+                Some(&(Utc::now() - chrono::Duration::seconds(30)).to_rfc3339()),
+                None,
+                false,
+            )
+            .unwrap()
+            .settle(Utc::now())
+            .unwrap();
+            let step = ticket
+                .report_presence(&report, &ReviewGates::default(), Utc::now())
+                .unwrap();
+            ticket.apply_presence(&step);
+        });
+        self.store.forget_writes();
+    }
+
+    pub fn give_removal_reason(&self, id: Uuid, code: &str) {
+        self.store.update_ticket(id, |ticket| {
+            ticket
+                .set_scale_removal_reason(
+                    DeletionReason::chosen(code, None).unwrap(),
+                    Uuid::now_v7(),
+                    Utc::now(),
+                )
+                .unwrap();
+        });
+        self.store.forget_writes();
     }
 
     pub fn alias_of(&self, partner_type: PartnerType, code: &str) -> ParticipantAlias {

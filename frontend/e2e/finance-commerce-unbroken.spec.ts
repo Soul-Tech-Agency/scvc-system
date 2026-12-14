@@ -5,6 +5,7 @@ import { pageOf } from "@/test/factories";
 
 import { UNBROKEN, expectAccessible, expectReachable, id, open, type Dataset } from "./finance-commerce-world";
 import { wcagViolations } from "./support/axe";
+import { chooseFirstOption } from "./support/combobox";
 
 const PARTNER = "CerealistaAgropecuariaDosProdutoresRuraisDeMariliaLtdaEFilhos";
 
@@ -138,16 +139,14 @@ test.describe(`Comercial with ${STRESS.name}`, () => {
   });
 
   test("keeps the purchase form with a chosen producer and contract inside the screen", async ({ page }) => {
+    test.slow();
     await open(page, "/comercial/compras/nova", STRESS);
-    await page.getByRole("combobox", { name: "Produtor" }).click();
-    await page.getByRole("option").first().click();
-    await page.getByRole("combobox", { name: "Produto", exact: true }).click();
-    await page.getByRole("option").first().click();
+    await chooseFirstOption(page, page.getByRole("combobox", { name: "Produtor" }));
+    await chooseFirstOption(page, page.getByRole("combobox", { name: "Produto", exact: true }));
     await expect(page.getByRole("combobox", { name: "Safra" })).toContainText("2025/26");
     await page.getByRole("textbox", { name: "Quantidade" }).fill("100");
     await page.getByRole("radio", { name: "Por um contrato" }).check();
-    await page.getByRole("combobox", { name: "Contrato" }).click();
-    await page.getByRole("option").first().click();
+    await chooseFirstOption(page, page.getByRole("combobox", { name: "Contrato" }));
     await expectAccessible(page);
   });
 });

@@ -356,4 +356,35 @@ mod tests {
             assert_eq!(world.store.ticket(ticket.id()).unwrap(), ticket);
         }
     }
+
+    #[tokio::test]
+    async fn a_ticket_deleted_at_the_scale_before_reaching_the_stock_never_enters_it() {
+        let world = World::new();
+        let deleted = world.import(&owner(world.company_id)).await;
+        world.detect_removal(deleted.id());
+        world
+            .store
+            .update_product_alias(world.product_alias_of("3").id(), |alias| {
+                alias.relink(Some(world.soybean)).unwrap()
+            });
+        world
+            .store
+            .update_participant_alias(world.alias_of(PartnerType::Producer, "15").id(), |alias| {
+                alias.relink(ParticipantLink::OwnStock).unwrap()
+            });
+        world.store.forget_writes();
+
+        let requested = usecase(&world)
+            .handle(&system_caller(), RequestTicketStockRequest)
+            .await
+            .unwrap()
+            .data;
+
+        assert!(requested.is_empty());
+        assert!(world.store.events().is_empty());
+        assert_eq!(
+            world.store.ticket(deleted.id()).unwrap().stock().status(),
+            StockStatus::AwaitingLinks
+        );
+    }
 }

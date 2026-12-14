@@ -27,6 +27,8 @@ pub mod service_statement;
 pub mod service_ticket_link;
 pub mod settings;
 pub mod settlement;
+pub mod shareholder_bill_mark;
+pub mod shareholder_reference_price;
 pub mod sharing_link;
 pub mod title;
 pub mod transaction;

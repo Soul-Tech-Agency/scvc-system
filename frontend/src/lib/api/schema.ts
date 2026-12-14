@@ -4438,6 +4438,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/scale-reviews/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["weighing_scale_review_summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/scales": {
         parameters: {
             query?: never;
@@ -4480,6 +4496,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["weighing_scale_purge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/scales/{scale_id}/tickets/{external_id}/presence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["weighing_ticket_report_presence"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4802,6 +4834,86 @@ export interface paths {
         get: operations["finance_settlement_documents"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shareholder-bill-marks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_shareholder_bill_mark_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shareholder-bill-marks/{id}/unmark": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_shareholder_bill_mark_unmark"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shareholder-positions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_shareholder_position_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shareholder-positions/{partner_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_shareholder_position_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shareholder-reference-prices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_shareholder_reference_price_set"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5170,6 +5282,54 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["weighing_ticket_revert"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tickets/{id}/scale-removal/keep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["weighing_ticket_scale_removal_keep"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tickets/{id}/scale-removal/reason": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["weighing_ticket_scale_removal_reason_set"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tickets/{id}/scale-removal/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["weighing_ticket_scale_removal_revert"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5866,6 +6026,13 @@ export interface components {
         };
         AssistantEmployeesBody: {
             data: components["schemas"]["AssistantEmployee"][];
+            /** @description The company's payroll categories, removed ones included (#111, AC-8c) */
+            payroll_category_ids: string[];
+            /**
+             * @description The company's payroll titles (an employee's pay or a payroll category) and their
+             *     settlements, removed ones included (#111, AC-8c)
+             */
+            payroll_record_ids: string[];
         };
         AttachDocumentForm: {
             /**
@@ -6142,6 +6309,33 @@ export interface components {
              * @example -1500000
              */
             quantity: number | null;
+        };
+        BillMark: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            marked_at: string;
+            /** @example Luan */
+            marked_by_name: string | null;
+            /** Format: uuid */
+            partner_id: string;
+            /** @example Marco Antônio Martins Ramos */
+            partner_name: string | null;
+            /** Format: uuid */
+            title_id: string;
+            unmark_reason: string | null;
+            /** Format: date-time */
+            unmarked_at: string | null;
+            unmarked_by_name: string | null;
+        };
+        BillMarkInput: {
+            /** Format: uuid */
+            partner_id: string;
+            /** Format: uuid */
+            title_id: string;
+        };
+        BillMarkResponseBody: {
+            data: components["schemas"]["BillMark"];
         };
         BoardPriceBody: {
             data: components["schemas"]["BoardPriceData"];
@@ -6867,6 +7061,21 @@ export interface components {
             data: components["schemas"]["CompanyData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        CompanyOwesData: {
+            /**
+             * Format: int64
+             * @description `null` until #128 S1
+             */
+            ledger_balance: number | null;
+            open_payables: components["schemas"]["PayableLine"][];
+            /** @description True when the sócio has more than 500 open payables */
+            open_payables_truncated: boolean;
+            /**
+             * Format: int64
+             * @description Over every line, not only the returned ones
+             */
+            total: number;
+        };
         CompanyPurgeData: {
             /** Format: date-time */
             purge_at: string;
@@ -7494,6 +7703,8 @@ export interface components {
              */
             version?: number | null;
         };
+        /** @enum {string} */
+        DeletionReasonData: "duplicate" | "wrong_producer" | "wrong_product" | "wrong_weight_redone" | "truck_cancelled" | "test" | "redone" | "other";
         DeliveryCommissionData: {
             /** Format: uuid */
             id: string;
@@ -8048,6 +8259,8 @@ export interface components {
             message: string;
             reason?: string | null;
         };
+        /** @enum {string} */
+        EventActorKindData: "user" | "system" | "integration";
         ExistingDocumentBody: {
             error: components["schemas"]["ErrorDetail"];
             existing_document: components["schemas"]["ExistingDocumentData"] | null;
@@ -8292,6 +8505,51 @@ export interface components {
             rate: number;
             /** Format: int64 */
             value: number;
+        };
+        GrainDebtLine: {
+            /**
+             * Format: uuid
+             * @description `null` = sem safra
+             */
+            harvest_id: string | null;
+            /** @example Milho safrinha 2026 */
+            harvest_name: string | null;
+            /** Format: uuid */
+            product_id: string;
+            /** @example Milho */
+            product_name: string | null;
+            /**
+             * Format: int64
+             * @description The debt, positive
+             * @example 180379800
+             */
+            quantity_grams: number;
+            reference_price: components["schemas"]["GrainReferencePriceData"] | null;
+            /**
+             * Format: int64
+             * @description quantity_grams × price_per_sack / 60000, half up
+             * @example 18037980
+             */
+            reference_value: number | null;
+        };
+        GrainDebtsData: {
+            items: components["schemas"]["GrainDebtLine"][];
+            /**
+             * Format: int64
+             * @description Sum of the non-null reference values, over every line
+             */
+            total_value: number;
+            truncated: boolean;
+        };
+        GrainReferencePriceData: {
+            /**
+             * Format: int64
+             * @example 6000
+             */
+            price_per_sack: number;
+            /** Format: date-time */
+            set_at: string;
+            set_by_name: string | null;
         };
         GuideBody: {
             data: components["schemas"]["GuideData"];
@@ -9440,6 +9698,19 @@ export interface components {
             /** Format: int64 */
             previous_paid: number;
         };
+        /** @enum {string} */
+        NotChargedKind: "title" | "grain_debt";
+        NotChargedLine: {
+            /** Format: int64 */
+            amount: number | null;
+            /** Format: date-time */
+            decided_at: string;
+            decided_by_name: string | null;
+            kind: components["schemas"]["NotChargedKind"];
+            /** Format: int64 */
+            quantity_grams: number | null;
+            reason: string;
+        };
         NotVisitedData: {
             area: components["schemas"]["RefData"];
             /** Format: date */
@@ -9508,6 +9779,12 @@ export interface components {
             access_key: string | null;
             /** Format: uuid */
             invoice_id: string;
+        };
+        OpenReceivablesData: {
+            items: components["schemas"]["TitleLine"][];
+            /** Format: int64 */
+            total: number;
+            truncated: boolean;
         };
         OpenedTaskData: {
             caller_is_responsible: boolean;
@@ -9603,6 +9880,36 @@ export interface components {
              * @example 40000
              */
             total_missing: number;
+        };
+        PaidBillLine: {
+            /** @example Energia fazenda */
+            description: string;
+            /** Format: date */
+            last_settled_on: string | null;
+            /** Format: uuid */
+            mark_id: string;
+            /** Format: date-time */
+            marked_at: string;
+            /** @example Luan */
+            marked_by_name: string | null;
+            /**
+             * Format: int64
+             * @example 4000000
+             */
+            paid_amount: number;
+            /**
+             * @description `null` = Sem favorecido
+             * @example Copel
+             */
+            payee_name: string | null;
+            /** Format: uuid */
+            title_id: string;
+        };
+        PaidBillsData: {
+            items: components["schemas"]["PaidBillLine"][];
+            /** Format: int64 */
+            total: number;
+            truncated: boolean;
         };
         PaidFromBody: {
             /** Format: uuid */
@@ -10032,6 +10339,34 @@ export interface components {
         PatchImportFileBody: {
             fields: components["schemas"]["PdfFieldsBody"];
         };
+        PayableLine: components["schemas"]["TitleLine"] & {
+            purchase: components["schemas"]["PayablePurchaseData"] | null;
+        };
+        /**
+         * @description Only for origin `purchase` (AC-29): the gross value, the taxes withheld as registered, and the
+         *     net that counts.
+         */
+        PayablePurchaseData: {
+            /**
+             * Format: int64
+             * @example 15248550
+             */
+            gross_value: number;
+            /**
+             * Format: int64
+             * @example 15000000
+             */
+            net_value: number;
+            /** Format: date */
+            occurred_on: string;
+            /** Format: uuid */
+            purchase_id: string;
+            /**
+             * Format: int64
+             * @example 248550
+             */
+            withheld: number;
+        };
         PaymentAccountBody: {
             data: components["schemas"]["PaymentAccountData"];
         };
@@ -10340,10 +10675,29 @@ export interface components {
             data: components["schemas"]["PlantingData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        PositionNetData: {
+            /**
+             * Format: int64
+             * @example -7037980
+             */
+            amount: number;
+            grain_value_missing: boolean;
+        };
         PossibleDuplicateBody: {
             duplicates: components["schemas"]["DuplicateData"][];
             error: components["schemas"]["ErrorDetail"];
             restricted_count: number;
+        };
+        PresenceBody: {
+            backlog?: boolean | null;
+            /** @example 2026-10-29T14:20:05-03:00 */
+            observed_at?: string | null;
+            /** @example false */
+            present?: boolean | null;
+            /** @example 2026-10-29T14:18:40-03:00 */
+            removed_at_scale_at?: string | null;
+            /** @example log */
+            source?: string | null;
         };
         PreviewBalanceData: {
             /** @description Whether the movement needs `confirm_negative_balance`, which it did not carry. */
@@ -11306,6 +11660,37 @@ export interface components {
             /** @example Silos e Armazenagem */
             name: string;
         };
+        ReferencePrice: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            partner_id: string;
+            /**
+             * Format: int64
+             * @example 6000
+             */
+            price_per_sack: number;
+            /** Format: uuid */
+            product_id: string;
+            /** Format: date-time */
+            set_at: string;
+            /** @example Marco Antônio Martins Ramos */
+            set_by_name: string | null;
+        };
+        ReferencePriceInput: {
+            /** Format: uuid */
+            partner_id: string;
+            /**
+             * Format: int64
+             * @example 6000
+             */
+            price_per_sack: number;
+            /** Format: uuid */
+            product_id: string;
+        };
+        ReferencePriceResponseBody: {
+            data: components["schemas"]["ReferencePrice"];
+        };
         RegisterAccountBody: {
             bank?: components["schemas"]["BankBody"] | null;
             /** @example bank */
@@ -12251,6 +12636,25 @@ export interface components {
             data: components["schemas"]["PurchaseData"];
             negative_balances: components["schemas"]["PurchaseNegativeBalanceData"][];
         };
+        RemovalActorData: {
+            kind: components["schemas"]["EventActorKindData"];
+            /** @example Ana Souza */
+            name: string | null;
+            /** Format: uuid */
+            user_id: string | null;
+        };
+        /** @enum {string} */
+        RemovalEventKindData: "detected" | "to_review" | "reversal_requested" | "reversed" | "excluded" | "kept" | "returned" | "reposted" | "reason_set" | "reason_changed";
+        /** @enum {string} */
+        RemovalOriginData: "app_report" | "reconciliation";
+        /** @enum {string} */
+        RemovalOutcomeData: "pending" | "reversed_by_system" | "reversed_in_review" | "not_in_stock" | "already_reversed" | "kept" | "returned" | "returned_reposted";
+        RemovalPersonData: {
+            /** @example Ana Souza */
+            name: string | null;
+            /** Format: uuid */
+            user_id: string;
+        };
         RemovedContractLinkBody: {
             data: components["schemas"]["RemovedContractLinkData"];
         };
@@ -12963,6 +13367,77 @@ export interface components {
         };
         /** @enum {string} */
         ScaleProgramStatusData: "not_configured" | "not_published" | "available";
+        ScaleRemovalData: {
+            automatic: boolean;
+            /** Format: date-time */
+            detected_at: string;
+            events?: components["schemas"]["ScaleRemovalEventData"][] | null;
+            /** Format: uuid */
+            id: string;
+            origin: components["schemas"]["RemovalOriginData"];
+            outcome: components["schemas"]["RemovalOutcomeData"];
+            reason: components["schemas"]["DeletionReasonData"] | null;
+            /** @example Pesagem de calibração da balança */
+            reason_note: string | null;
+            /** Format: date-time */
+            reason_set_at: string | null;
+            reason_set_by: components["schemas"]["RemovalActorData"] | null;
+            reasons: components["schemas"]["ScaleReviewReasonData"][];
+            /** Format: date-time */
+            removed_at_scale_at: string | null;
+            removed_by_scale_user: string | null;
+            /** Format: date-time */
+            reposted_at: string | null;
+            /** Format: date-time */
+            resolved_at: string | null;
+            resolved_by: components["schemas"]["RemovalPersonData"] | null;
+            /** Format: date-time */
+            returned_at: string | null;
+            /** Format: date-time */
+            reversed_at: string | null;
+            status: components["schemas"]["ScaleRemovalStatusData"];
+        };
+        ScaleRemovalEventData: {
+            actor: components["schemas"]["RemovalActorData"];
+            /** Format: date-time */
+            at: string;
+            before_note?: string | null;
+            before_reason?: components["schemas"]["DeletionReasonData"] | null;
+            kind: components["schemas"]["RemovalEventKindData"];
+            reason?: components["schemas"]["DeletionReasonData"] | null;
+            reason_note?: string | null;
+        };
+        ScaleRemovalReasonBody: {
+            /** @example Pesagem de calibração da balança */
+            note?: string | null;
+            /** @example duplicate */
+            reason?: string | null;
+        };
+        /** @enum {string} */
+        ScaleRemovalStatusData: "open" | "reverting" | "in_review" | "excluded" | "kept" | "returned";
+        /** @enum {string} */
+        ScaleReviewReasonData: "auto_off" | "backlog" | "insufficient_stock" | "stock_rejected";
+        ScaleReviewSummaryBody: {
+            data: components["schemas"]["ScaleReviewSummaryData"];
+        };
+        ScaleReviewSummaryData: {
+            can_decide: boolean;
+            /**
+             * Format: int64
+             * @example 0
+             */
+            changes: number;
+            /**
+             * Format: int64
+             * @example 5
+             */
+            reasons_pending: number;
+            /**
+             * Format: int64
+             * @example 3
+             */
+            removals: number;
+        };
         SectorBody: {
             data: components["schemas"]["SectorData"];
         };
@@ -13409,6 +13884,56 @@ export interface components {
             partner_id: string;
             /** @example Marco Antonio Martins Ramos */
             partner_name: string | null;
+        };
+        ShareholderOwesData: {
+            grain_debts: components["schemas"]["GrainDebtsData"];
+            open_receivables: components["schemas"]["OpenReceivablesData"];
+            paid_bills: components["schemas"]["PaidBillsData"];
+            /** Format: int64 */
+            total: number;
+        };
+        ShareholderPosition: {
+            /** Format: date */
+            as_of: string;
+            company_owes: components["schemas"]["CompanyOwesData"];
+            net: components["schemas"]["PositionNetData"];
+            /** @description Empty until the waiver slices ship */
+            not_charged: components["schemas"]["NotChargedLine"][];
+            not_charged_truncated: boolean;
+            /** Format: uuid */
+            partner_id: string;
+            /** @example Marco Antônio Martins Ramos */
+            partner_name: string | null;
+            shareholder_owes: components["schemas"]["ShareholderOwesData"];
+        };
+        ShareholderPositionBody: {
+            data: components["schemas"]["ShareholderPosition"];
+        };
+        ShareholderPositionListBody: {
+            data: components["schemas"]["ShareholderPositionSummary"][];
+        };
+        ShareholderPositionSummary: {
+            /**
+             * Format: int64
+             * @example 15000000
+             */
+            company_owes_total: number;
+            grain_value_missing: boolean;
+            /**
+             * Format: int64
+             * @description > 0 a favor do sócio; < 0 a favor da empresa; 0 zerado
+             * @example -7037980
+             */
+            net: number;
+            /** Format: uuid */
+            partner_id: string;
+            /** @example Marco Antônio Martins Ramos */
+            partner_name: string | null;
+            /**
+             * Format: int64
+             * @example 22037980
+             */
+            shareholder_owes_total: number;
         };
         SharingLinkBody: {
             data: components["schemas"]["SharingLinkData"];
@@ -14052,6 +14577,8 @@ export interface components {
             scale_id: string;
             /** @example Balança da matriz */
             scale_name: string | null;
+            scale_removal: components["schemas"]["ScaleRemovalData"] | null;
+            scale_removals?: components["schemas"]["ScaleRemovalData"][];
             /** @example Ana Souza */
             scale_responsible_name: string | null;
             /** Format: uuid */
@@ -14328,6 +14855,24 @@ export interface components {
             /** @example RK */
             partner_name: string | null;
         };
+        TitleLine: {
+            /** Format: int64 */
+            amount: number;
+            /** @example Compra de grão */
+            category_name: string | null;
+            /** @example Compra de milho 23/09/2026 */
+            description: string;
+            /** Format: date */
+            next_due_on: string | null;
+            /** Format: int64 */
+            open_amount: number;
+            /** @example manual */
+            origin: string;
+            /** Format: int64 */
+            settled_amount: number;
+            /** Format: uuid */
+            title_id: string;
+        };
         TitleListBody: {
             data: components["schemas"]["TitleData"][];
             meta: components["schemas"]["TitleListMeta"];
@@ -14382,6 +14927,20 @@ export interface components {
             /** @description Only in `GET /titles/{id}`: an active payment with no receipt; `null` as above */
             receipt_missing?: boolean | null;
         };
+        /**
+         * @description "Pago em nome do sócio" (ADR 0042 D8.4): the title's live mark, for an owner or a caller with
+         *     `shareholder_account:read`; `null` otherwise.
+         */
+        TitleShareholderMark: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            marked_at: string;
+            /** Format: uuid */
+            partner_id: string;
+            /** @example Marco Antônio Martins Ramos */
+            partner_name: string | null;
+        };
         TitleSummaryData: {
             /** Format: int64 */
             title_amount: number | null;
@@ -14413,6 +14972,7 @@ export interface components {
         };
         TitleWithPaymentAccountData: components["schemas"]["TitleDetailData"] & {
             partner_payment_account: components["schemas"]["TitlePaymentAccountData"] | null;
+            shareholder_mark: components["schemas"]["TitleShareholderMark"] | null;
         };
         TokenBody: {
             /** @example sca_c2VjcmV0LW9mLTMyLWJ5dGVz */
@@ -14600,6 +15160,32 @@ export interface components {
         TransactionListBody: {
             data: components["schemas"]["TransactionData"][];
             meta: components["schemas"]["PageMeta"];
+            /**
+             * @description Only for the assistant (#111 AC-8c, F-5), which never gets `balance_after`: one per account
+             *     not removed (only `account_id`'s when given), by name; `direction`, `category_id` and
+             *     `planting_id` don't change them; absent unless `from` is a month's first day and `to` a
+             *     month's last day before today, São Paulo date (whole calendar months, L-1)
+             */
+            period_balances?: components["schemas"]["TransactionPeriodBalanceData"][] | null;
+        };
+        /** @description An account's balance at the start and at the end of the listed period, in cents */
+        TransactionPeriodBalanceData: {
+            /** Format: uuid */
+            account_id: string;
+            /** @example Caixa */
+            account_name: string;
+            /**
+             * Format: int64
+             * @description After every lançamento dated up to `to` (without `to`, all of them)
+             * @example 137000
+             */
+            closing: number;
+            /**
+             * Format: int64
+             * @description Before every lançamento dated `from` (without `from`, the account's opening balance)
+             * @example 150000
+             */
+            opening: number;
         };
         TransferBody: {
             /**
@@ -14639,6 +15225,10 @@ export interface components {
              * @example retained
              */
             outcome: string;
+        };
+        UnmarkBillMarkBody: {
+            /** @example Conta era da empresa, marcada por engano */
+            reason: string;
         };
         UnmatchedTitleData: {
             /** Format: date */
@@ -17426,7 +18016,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The MCP server's internal list of the connection's company's partners who are or ever were employees, removed ones included; only for an assistant token with the MCP secret, and mounted only when the assistant is on */
+            /** @description The MCP server's internal list of the connection's company's partners who are or ever were employees, removed ones included, with the ids of the company's payroll titles, their settlements and its payroll categories; only for an assistant token with the MCP secret, and mounted only when the assistant is on */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -48939,6 +49529,66 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    weighing_scale_review_summary: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company's on-screen warning: `removals` counts the tickets not removed whose deletion episode is `in_review` (`GET /tickets?scale_review=removal`); `changes` the changes at the scale to review (always 0 until changed tickets are built); `reasons_pending` the tickets not removed with an episode not returned and no deletion reason (`scale_review=reason_pending`); `can_decide` is `true` when the caller is a user who can decide them (owner or `ticket:update`): the warning is shown only to them */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScaleReviewSummaryBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `ticket:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     weighing_scale_list: {
         parameters: {
             query?: {
@@ -49414,6 +50064,110 @@ export interface operations {
             };
             /** @description The scale has tickets, removed or not (`scale_has_tickets`) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_ticket_report_presence: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The scale's id */
+                scale_id: string;
+                /** @description The scale's ticket id, as sent in `POST /tickets`, percent-encoded as one path segment (`/`, `%`, `.` and spaces too). It is decoded once; 1 to 200 characters, no control character */
+                external_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description What the scale automation saw. `present` and `observed_at` (ISO 8601 with an offset, by the scale PC's clock) are required. `removed_at_scale_at` (ISO 8601 with an offset) is optional and only with `present: false`. `source` (optional: `log`, `absence` or `reconciliation`) tells how the app found it; `reconciliation` gives the episode the origin `reconciliation`, anything else `app_report`. `backlog: true` marks a notice of the app's first reconciliation (it goes to review). Reports are ordered by `observed_at`: one not after the last accepted report changes nothing. A report up to 5 minutes ahead of the server is clamped to the server's clock; more is `clock_skew`; before the ticket's arrival minus 5 minutes is `invalid` */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PresenceBody"];
+            };
+        };
+        responses: {
+            /** @description Accepted, including a repeat and a report that changed nothing. A `present: false` opens a deletion episode (at most one not returned per ticket), which goes to review (`in_review`) with its reasons (`auto_off`, `backlog`); a `present: true` closes it (`returned`). Nothing else of the ticket changes */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed request or path (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `ticket:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The scale does not exist, belongs to another company, or was removed: one identical answer for the three (`not_found`); or no ticket with that `external_id` in the scale (`scale_ticket_not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The ticket was removed in the system (`ticket_conflict`), or a write at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `external_id` in the path, `present`, `observed_at` (no offset, year 0001 or 9999, or before the ticket's arrival minus 5 minutes) or `removed_at_scale_at` invalid (`invalid`, with `field`); or `observed_at` more than 5 minutes ahead of the server (`clock_skew`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description More than 60 reports a minute for the key (`too_many_requests`, with `Retry-After`), or a 6th episode for the ticket in 24 hours (`scale_removal_limit`) */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -52149,6 +52903,426 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    finance_shareholder_bill_mark_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Marks an existing company payable as paid on the sócio's behalf ("Pago em nome do sócio"). The title, its settlements and every report stay unchanged */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillMarkInput"];
+            };
+        };
+        responses: {
+            /** @description The mark */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillMarkResponseBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Neither an owner nor holding `shareholder_account:read`, `shareholder_account:post` and `title:read` together (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such title in the company, or it was removed (`not_found`); or the company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The title is already marked for a sócio (`shareholder_bill_already_marked`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description In this order: not a current sócio (`not_a_shareholder`); not a payable, or a tax month's or an inter-company payable (`shareholder_bill_not_payable`); a salary (`shareholder_bill_salary`); a payable to the sócio himself (`shareholder_bill_own_payable`); nothing paid on it (`shareholder_bill_unpaid`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_shareholder_bill_mark_unmark: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The mark's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Unmarks with a required reason (1 to 200 characters, no control character); the mark stays as history */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UnmarkBillMarkBody"];
+            };
+        };
+        responses: {
+            /** @description The mark, unmarked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillMarkResponseBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Neither an owner nor holding `shareholder_account:read`, `shareholder_account:post` and `title:read` together (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a live mark of the company (`not_found`), or the company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A missing or invalid reason (`invalid`, field `reason`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_shareholder_position_list: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One row per current sócio of the active company (Settings `shareholder_ids`, partner not removed), ordered by name; empty when there is none. Computed at the request; posts nothing */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareholderPositionListBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Neither an owner nor holding `shareholder_account:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The active company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A sum passes the largest amount (`invalid`, field `position`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_shareholder_position_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The sócio's partner id */
+                partner_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sócio's position, computed at the request; posts nothing. Each list answers at most 500 lines with a truncated flag; totals and net always cover every line */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareholderPositionBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Neither an owner nor holding `shareholder_account:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a current sócio of the active company: a removed partner, a former sócio or another company's partner alike (`not_found`); or the company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A sum passes the largest amount (`invalid`, field `position`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_shareholder_reference_price_set: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description A new reference price for the sócio and grain product (append-only; the latest is current). Shown only: posts nothing */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReferencePriceInput"];
+            };
+        };
+        responses: {
+            /** @description The stored price */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferencePriceResponseBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not an owner (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The product doesn't exist in the company (`not_found`), or the company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A price of zero or above the money cap (`invalid`, field `price_per_sack`), a partner who is not a current sócio (`not_a_shareholder`), or a product outside `Grain` (`product_not_grain`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     finance_sharing_link_list: {
         parameters: {
             query?: never;
@@ -54656,6 +55830,11 @@ export interface operations {
                 /** @example ABC1D23 */
                 search?: string;
                 negative_balance?: boolean;
+                removed_at_scale?: boolean;
+                /** @example removal */
+                scale_review?: string;
+                scale_kept?: boolean;
+                scale_redo_target?: boolean;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -55337,7 +56516,292 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The ticket is not `posted` (`ticket_not_posted`) */
+            /** @description The ticket is not `posted` (`ticket_not_posted`), or it is deleted at the scale and not kept (`ticket_removed_at_scale`): use `POST /tickets/{id}/scale-removal/revert` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_ticket_scale_removal_keep: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The ticket's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Optional deletion reason sent with the action (see the reason route); `{}` when the episode already has one */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScaleRemovalReasonBody"];
+            };
+        };
+        responses: {
+            /** @description "Manter no sistema": the episode is `kept` (who and when); the ticket stays as it is (an excluded ticket stays `reverted` for a person to repost) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `ticket:update`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such ticket in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The ticket was changed at the same time, or it came back at the scale meanwhile (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `reason` or `note` invalid (`invalid`, with `field`); no deletion reason (`scale_removal_reason_required`); or the episode is not `in_review` or `excluded` (`scale_removal_not_in_review`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_ticket_scale_removal_reason_set: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The ticket's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description The deletion reason of the ticket's episode not returned: `reason` is required, one of `duplicate` (Pesagem duplicada), `wrong_producer` (Produtor errado), `wrong_product` (Produto errado), `wrong_weight_redone` (Peso errado, refeito em outro ticket), `truck_cancelled` (Caminhão desistiu ou cancelou), `test` (Teste), `other` (Outro, with `note` of 10 to 500 characters); `note` only with `other`. `redone` is set only by the system */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScaleRemovalReasonBody"];
+            };
+        };
+        responses: {
+            /** @description The ticket with its deletion reason set or changed (who and when in `scale_removal`); the same reason again changes nothing. Allowed in every state but `returned` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `ticket:update`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such ticket in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The ticket was changed at the same time, or it came back at the scale meanwhile (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `reason` or `note` invalid (`invalid`, with `field`); or the ticket has no deletion episode not returned (`scale_removal_not_open`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_ticket_scale_removal_revert: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The ticket's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Optional deletion reason sent with the action (see the reason route); `{}` when the episode already has one */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScaleRemovalReasonBody"];
+            };
+        };
+        responses: {
+            /** @description "Estornar do estoque": a `posted` ticket asks the stock to reverse its movement and its episode is `reverting` (`excluded` once the stock answers, back to `in_review` with the reason `insufficient_stock` or `stock_rejected` if it refuses); a ticket not in the stock (`skipped`, `awaiting_links`, `rejected`, `reverted`) is `excluded` at once and never enters the stock while excluded */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `ticket:update`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such ticket in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The ticket was changed at the same time, or it came back at the scale meanwhile (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `reason` or `note` invalid (`invalid`, with `field`); no deletion reason (`scale_removal_reason_required`); the episode is not `in_review` (`scale_removal_not_in_review`); or the stock has not answered the ticket yet (`ticket_not_posted`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -55973,7 +57437,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The title, with its installments and its settlements not removed, and `partner_payment_account`: on a payable, the partner's primary payment account, `null` when he has none or when the caller lacks `partner_payment_account:read`; always `null` on a receivable */
+            /** @description The title, with its installments and its settlements not removed, and `partner_payment_account`: on a payable, the partner's primary payment account, `null` when he has none or when the caller lacks `partner_payment_account:read`; always `null` on a receivable; and `shareholder_mark`: the live "Pago em nome do sócio" mark, `null` when there is none or the caller is neither an owner nor holds `shareholder_account:read` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -56356,7 +57820,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A generated title (`title_generated`), or one with settlements (`title_has_settlements`) */
+            /** @description A generated title (`title_generated`), one with settlements (`title_has_settlements`), or one with a shareholder mark (`title_has_shareholder_mark`) */
             422: {
                 headers: {
                     [name: string]: unknown;

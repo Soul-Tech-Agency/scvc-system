@@ -12,6 +12,9 @@ use crate::application::repositories::traits::service_contract_repository::{
     CONTRACT_VERSION, LINKS_CHANGED, NUMBER_KEY, NUMBER_SEQUENCE, ServiceChanges,
     WAIVER_LEVELING_CHANGED,
 };
+use crate::application::repositories::traits::shareholder_repository::{
+    LIVE_MARK_KEY, ShareholderChanges, TITLE_HAS_SHAREHOLDER_MARK,
+};
 use crate::application::repositories::traits::sharing_repository::OFFER_TARGET_GONE;
 use crate::application::repositories::traits::unit_of_work::{
     Changes, SALARY_MONTH_CHANGED, SalaryMonthGuard, Stored, UnitOfWork,
@@ -457,6 +460,65 @@ fn check_service(state: &State, changes: &Changes) -> Result<(), RepositoryError
                     .any(|stored| stored.id() == statement.id() && stored.is_confirmed())
                 {
                     return Err(conflict("service_statements"));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_purged_marks(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
+    for title in &changes.purged_titles {
+        let marks: Vec<_> = state
+            .shareholder_marks
+            .iter()
+            .filter(|mark| mark.title_id() == title.id() && mark.company_id() == title.company_id())
+            .collect();
+        if marks.iter().any(|mark| mark.is_live()) {
+            return Err(RepositoryError::Conflict(
+                TITLE_HAS_SHAREHOLDER_MARK.to_string(),
+            ));
+        }
+        if marks
+            .iter()
+            .any(|mark| !changes.purged_title_marks.contains(&mark.id()))
+        {
+            return Err(RepositoryError::Conflict(
+                "finance.shareholder_bill_marks".to_string(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn check_shareholder(state: &State, changes: &ShareholderChanges) -> Result<(), RepositoryError> {
+    for change in &changes.bill_marks {
+        match change {
+            Stored::New(mark) => {
+                if !state.titles.iter().any(|title| {
+                    title.id() == mark.title_id() && title.company_id() == mark.company_id()
+                }) {
+                    return Err(RepositoryError::Conflict(
+                        "shareholder_bill_marks_title_fkey".to_string(),
+                    ));
+                }
+                if state
+                    .shareholder_marks
+                    .iter()
+                    .any(|stored| stored.title_id() == mark.title_id() && stored.is_live())
+                {
+                    return Err(RepositoryError::Conflict(LIVE_MARK_KEY.to_string()));
+                }
+            }
+            Stored::Changed(mark) => {
+                if !state.shareholder_marks.iter().any(|stored| {
+                    stored.id() == mark.id()
+                        && stored.company_id() == mark.company_id()
+                        && stored.is_live()
+                }) {
+                    return Err(RepositoryError::Conflict(
+                        "finance.shareholder_bill_marks".to_string(),
+                    ));
                 }
             }
         }
@@ -914,6 +976,8 @@ impl UnitOfWork for FakeFinance {
             check_salary_month(&mut state, guard, &changes)?;
         }
         check(&state, &changes)?;
+        check_shareholder(&state, &changes.shareholder)?;
+        check_purged_marks(&state, &changes)?;
         let (new_months, month_titles) = plan_months(&state, &changes)?;
         let writes = !changes.sharing_links.is_empty()
             || !changes.account_offers.is_empty()
@@ -956,6 +1020,8 @@ impl UnitOfWork for FakeFinance {
             || !changes.harvest_closings.is_empty()
             || !changes.partner_contracts.is_empty()
             || !changes.service.is_empty()
+            || !changes.shareholder.reference_prices.is_empty()
+            || !changes.shareholder.bill_marks.is_empty()
             || !changes.events.is_empty();
         assert!(
             !writes || !changes.actions.is_empty(),
@@ -977,6 +1043,7 @@ impl UnitOfWork for FakeFinance {
             titles,
             purged_titles,
             purged_title_links: _,
+            purged_title_marks,
             settlements,
             offsets,
             board_prices,
@@ -1014,11 +1081,30 @@ impl UnitOfWork for FakeFinance {
             partner_contracts,
             suggested_partner_numbers: _,
             service,
+            shareholder,
             mut actions,
             events,
             inbox,
             salary_month: _,
         } = changes;
+
+        state
+            .shareholder_prices
+            .extend(shareholder.reference_prices);
+        for change in shareholder.bill_marks {
+            match change {
+                Stored::New(mark) => state.shareholder_marks.push(mark),
+                Stored::Changed(mark) => {
+                    if let Some(stored) = state
+                        .shareholder_marks
+                        .iter_mut()
+                        .find(|stored| stored.id() == mark.id())
+                    {
+                        *stored = mark;
+                    }
+                }
+            }
+        }
 
         for change in &withholding_taxes {
             let tax = change.entity();
@@ -1103,6 +1189,9 @@ impl UnitOfWork for FakeFinance {
                 .iter()
                 .any(|purged| purged.id() == stored.id())
         });
+        state
+            .shareholder_marks
+            .retain(|mark| !purged_title_marks.contains(&mark.id()));
         apply_plain!(state.offsets, offsets);
         apply_plain!(state.settlements, settlements);
         state.board_prices.extend(board_prices);

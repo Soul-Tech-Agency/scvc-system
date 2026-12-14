@@ -126,6 +126,7 @@ fn item_effects(answer: &Value) -> Vec<Vec<Salary>> {
 }
 
 #[tokio::test]
+#[ignore = "AC-8c (#111): settlements of an employee's pay are refused; restore when AC-8c is reverted"]
 async fn a_register_over_the_open_amount_still_settles_and_one_cent_short_does_not() {
     let (server, _) = server().await;
 
@@ -147,6 +148,7 @@ async fn a_register_over_the_open_amount_still_settles_and_one_cent_short_does_n
 }
 
 #[tokio::test]
+#[ignore = "AC-8c (#111): settlements of an employee's pay are refused; restore when AC-8c is reverted"]
 async fn a_second_register_after_the_installment_is_settled_adds_no_line() {
     let (server, _) = server().await;
 
@@ -164,6 +166,7 @@ async fn a_second_register_after_the_installment_is_settled_adds_no_line() {
 }
 
 #[tokio::test]
+#[ignore = "AC-8c (#111): settlements of an employee's pay are refused; restore when AC-8c is reverted"]
 async fn a_batch_mixing_titles_puts_the_line_only_on_the_salary_items() {
     let (server, _) = server().await;
 
@@ -185,6 +188,7 @@ async fn a_batch_mixing_titles_puts_the_line_only_on_the_salary_items() {
 }
 
 #[tokio::test]
+#[ignore = "AC-8c (#111): settlements of an employee's pay are refused; restore when AC-8c is reverted"]
 async fn an_estorno_alone_states_the_reopening_only_for_the_salary_title() {
     let (server, _) = server().await;
 
@@ -204,6 +208,7 @@ async fn an_estorno_alone_states_the_reopening_only_for_the_salary_title() {
 }
 
 #[tokio::test]
+#[ignore = "AC-8c (#111): settlements of an employee's pay are refused; restore when AC-8c is reverted"]
 async fn a_salary_correction_that_does_not_move_the_open_amount_has_no_line() {
     let (server, _) = server().await;
 
@@ -223,6 +228,7 @@ async fn a_salary_correction_that_does_not_move_the_open_amount_has_no_line() {
 }
 
 #[tokio::test]
+#[ignore = "AC-8c (#111): settlements of an employee's pay are refused; restore when AC-8c is reverted"]
 async fn a_correction_past_the_open_amount_settles_and_a_correction_to_exactly_zero_open_too() {
     let (server, _) = server().await;
 
@@ -252,6 +258,7 @@ async fn a_correction_past_the_open_amount_settles_and_a_correction_to_exactly_z
 }
 
 #[tokio::test]
+#[ignore = "AC-8c (#111): settlements of an employee's pay are refused; restore when AC-8c is reverted"]
 async fn the_salary_line_is_in_the_registered_summary_and_changes_the_confirmation() {
     let (server, ledger) = server().await;
 

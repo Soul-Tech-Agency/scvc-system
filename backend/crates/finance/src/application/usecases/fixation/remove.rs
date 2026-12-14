@@ -87,11 +87,22 @@ impl RemoveFixationUseCase {
                 &mut changes,
             )
             .await?;
+            crate::application::usecases::shareholder::audit_purged_marks(
+                &self.repositories,
+                actor,
+                title,
+                &mut changes,
+            )
+            .await?;
         }
         changes.purged_titles.extend(title);
         changes.deleted_fixations.push(fixation.clone());
         changes.touched_contracts.extend(contract);
-        self.repositories.unit_of_work.commit(changes).await?;
+        self.repositories
+            .unit_of_work
+            .commit(changes)
+            .await
+            .map_err(crate::application::usecases::shareholder::purge_refusal)?;
 
         Ok(RemoveFixationResponse { data: fixation })
     }

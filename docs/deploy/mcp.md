@@ -89,8 +89,9 @@ The member sees and revokes their connections in "Assistentes conectados"; the o
 - A test connection reads something, then revoking it on "Assistentes conectados" makes the next question in Claude ask to reconnect.
 - The audit shows the reads with "via assistente".
 
-## Funcionários e salários (ADR 0015, Erratum 3)
+## Funcionários, ponto e folha (#111, AC-8c; decisão do usuário P-016)
 
-- Nos escopos `read` e `partners_titles`, `/employees*` e `/employee-payments*` continuam inalcançáveis.
-- No escopo `full`, o assistente lê funcionários (`staff_employee_get` e `_list`) e essas leituras mostram salário, dia do pagamento, categoria, meses lançados e cancelados a um membro com `employee_payment:read` (I-1).
-- No escopo `full`, o assistente não lança nem altera salário: cadastro ou atualização com `salary`, `pay_day` ou `salary_category_id` (mesmo `null`) e atualização, desligamento ou remoção de funcionário que tem salário são recusados já na prévia, com "Salário de funcionário não pode ser lançado nem alterado pelo assistente. Use a tela Funcionários."
+- Em nenhum escopo, `full` incluído, o assistente lê ou grava funcionários, ponto, folha ou pagamentos a funcionários: toda operação `staff_*`, `payroll_*` e `finance_employee_payment_*` é recusada com 403 e "Dados de funcionários, ponto e folha de pagamento ficam fora do assistente: ele não lê nem altera. Use as telas do sistema." Qualquer outra recusa de permissão ao assistente vem com 403 e "Você não tem permissão para esta operação. Peça acesso ao administrador da empresa." (usuário, 2026-12-12). O assistente não recebe o saldo corrido (`balance_after`) dos lançamentos, só o saldo inicial e final de cada conta no período listado (`period_balances`), e só quando o período cobre meses inteiros já encerrados (do dia 1 ao último dia do mês, com esse último dia antes de hoje, no horário de São Paulo); em outro período, recebe os lançamentos sem esses saldos.
+- Ficam de fora dessa regra só os perfis de encargos (`payroll_charge_profile_list`) e os centros de custo (`payroll_cost_center_list`), que não identificam nenhum funcionário.
+- Dados de funcionários que aparecem dentro de outros registros (parceiros do tipo funcionário, títulos, auditoria) também são retirados das respostas do assistente, em todo escopo.
+- As contas da folha (títulos de pagamento a funcionário ou de categoria da folha) também ficam de fora, em todo escopo: o assistente não as lê, não as altera e não dá, corrige nem estorna baixa nelas.
