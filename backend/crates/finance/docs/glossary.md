@@ -76,6 +76,11 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Descoberto da safra ("faltam X sc") / sem destino | `uncovered` above 0 / below 0 (a contract's own descoberto is in ContractLink) |
 | Da casa / terceiros | `OwnerGroup::House` / `OwnerGroup::ThirdParty` |
 | Sócio (o grão dele não é de terceiros) | `Settings.shareholder_ids` |
+| Conta corrente do sócio / lançamento / saldo ("A favor de {sócio}", "A favor da empresa", "Zerado") | `ShareholderAccount` / `ShareholderEntry` / computed balance (`docs/shareholder-accounts.md`; names the Architect's, not built) |
+| Aporte / Retirada de sócio (dinheiro; nunca "Retirada" sozinha) / Acerto em dinheiro | entry kinds of the sócio's ledger (`docs/shareholder-accounts.md`) |
+| Pagamento por conta do sócio / categoria "Por conta de sócio" | a bill of the sócio paid by the company, a débito in his ledger, out of the expense reports |
+| Posição do sócio / Valor de referência / Pago em nome do sócio | the read-only Position (S0), the grain debt at the owner's reference price, the mark on a past company payable (`docs/shareholder-accounts.md`) |
+| Não cobrar / Deixar de cobrar / Não cobrado | the decision not to charge a charge or debt, with who, when and why (one mechanism with #126 and #131) |
 | Fechar safra / fechamento da safra | `HarvestClosing` |
 | Fechamento em vigor / reaberto / reabrir | `status` `closed` / `reopened` / `reopen` (with `reopen_reason`) |
 | Sobra já lançada (de um fechamento reaberto) | `carried_surplus_quantity` / `carried_surplus_value` |

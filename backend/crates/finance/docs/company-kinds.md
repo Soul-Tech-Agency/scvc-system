@@ -18,6 +18,7 @@
 | Harvest position | `docs/harvest-position.md` | read-only farm version | yes | the farm's version is produced × sold by contract; see The farm's harvest position in that file |
 | Harvest closing ("Fechar safra") | `docs/harvest-position.md` | no | yes | it keeps a warehouse's figures and the sobra técnica |
 | Receiving capacity | `docs/receiving-capacity.md` | no | yes | third parties' grain at the lousa |
+| Conta corrente de sócio and Posição do sócio (#128, not built) | `docs/shareholder-accounts.md` | no | yes | it builds on the Settings sócios; a farm later if asked (user, 2026-12-14) |
 | Service contracts (cleaning and drying, #84) | `docs/service-contracts.md` | no | yes | a warehouse cleaning and drying a client's grain; unlike the rows above, enforced in the API too: `app` mounts each `finance` router through its per-router company-kind gate (`company_kind::serving`), and mounts `finance::service_contracts_router` with `finance::SERVICE_COMPANY_KINDS = [GrainMerchant]`, so every service route answers a farm 404 (S15; ADR 0034 D2) |
 | Accounts, lançamentos, payables and receivables, categories and their report, input purchases, freight, commissions, payments to employees | the other topic files | yes | yes | every company's money |
 
