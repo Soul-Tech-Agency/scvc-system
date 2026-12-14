@@ -1,11 +1,11 @@
 # ADR 0045: Bank reconciliation and period close (#129, slices 1, 2 and 2b)
 
-**Status:** **proposed (2026-12-14)**, Software Architect (arch-close). Track **Full** (money, locks across five modules, an upload of personal data, owner-only actions). Reviews next: Database Architect (D4, D12), Code Reviewer, QA [Security] (D5, D9, D10).
+**Status:** **proposed, Revision 2 (2026-12-15)** after round 1 (DBA, QA [Security], Code Reviewer); Revision 1 2026-12-14. Software Architect (arch-close). Track **Full** (money, locks across five modules, an upload of personal data, owner-only actions). Reviews next: Database Architect (D4, D12), Code Reviewer, QA [Security] (D5, D9, D10).
 **Spec:** `docs/product/features/period-close.md` (decisions 1 to 6 of 2026-12-10, Q-1..Q-20 of 2026-12-14, AC-1..AC-41). **Rules:** `backend/crates/finance/docs/period-close.md`; `crates/{fiscal,inventory,payroll}/docs/period-close.md`; `crates/weighing/docs/stock.md` ("A closed month"); `crates/farming/docs/applications.md`; `crates/finance/docs/withholdings.md` (`held_period_closed`); `crates/finance/docs/intercompany-payments.md`.
 **Screens:** `frontend/docs/design/screens/finance/{reconciliation,period-close-months,period-close-month,period-close-dialogs,period-lock}.md`.
 **Contract fragment:** `docs/adr/0045-period-close.openapi.yaml`.
 **Builds on:** ADR 0022 (finance corrections, lock order C4), ADR 0025 (intercompany), ADR 0028 (withholding competence lock order), ADR 0032 D8 (the accepted harvest-closing race, which this ADR does **not** reuse), ADR 0008 Delta 1 (scale review queue, for the date-change row only).
-**Open with the user:** Q-21..Q-26 (spec) and Q-27..Q-30 (this ADR, end of file). Every decision below fits either answer; where an answer changes code, the switch is named.
+**Open with the user:** Q-21..Q-26 (spec) and Q-27..Q-35, Q-D2, Q-D3 (one list at the end of Revision 2). Every decision below fits either answer; where an answer changes code, the switch is named.
 
 ## Context
 
@@ -473,35 +473,292 @@ The tests that each slice's QA must find, beyond the AC examples:
 - (−) Statement files live in Postgres (≤ 2 MB each; about 1 GB over 5 years for 10 accounts). That is accepted for atomicity, and the retention job bounds it.
 - **Reversibility.** All schema changes are additive. Dropping the triggers and the tables (down files) loses the closes and statements, so after the first close, roll forward only.
 
-## Questions for the user (pt-BR)
+## Revision 2 (2026-12-15): round 1 reviews
 
-The spec's open questions (Q-21..Q-26) stand as written by the PO, and this design fits each answer (the switches are in D3, D4, D6.5, D7.2, D7.4, D7.6, D7.7). The questions below are new or come from the designer. Each has a recommendation:
+**Inputs:** Database Architect (approved with changes, items 1 to 16), QA [Security] (approve with changes, F1 to F13 and parser notes), Code Reviewer (changes requested, CR-1 to CR-18), all on 851d4241. **This section wins over D1 to D13 wherever they differ.** The earlier text stays as the record of Revision 1.
 
-- **Q-27 Nomes nos memorandos do extrato e a exclusão de um parceiro (LGPD).** O memorando de uma linha do extrato traz o nome e às vezes o CPF de quem pagou ou recebeu (PIX). Esses textos não ficam ligados ao cadastro do parceiro. Quando um parceiro pede a exclusão dos dados dele:
-  - (a) o extrato fica como veio do banco até o fim dos 5 anos, como registro bancário da empresa;
-  - (b) o sistema procura o nome dele nos memorandos e apaga.
+### R2.1 A closed balance never moves (DBA-1, CR-1, CR-5)
 
-  **Recomendo (a).** O extrato é documento do banco guardado por obrigação, e (b) apagaria por engano homônimos e mudaria um mês fechado.
-- **Q-28 "Reabrir mês" sozinho e os meses seguintes.** Ao reabrir só o mês 10/2026 (notas, Funrural, folha), o 11/2026, se estiver fechado:
-  - (a) continua fechado;
-  - (b) reabre junto, como acontece ao reabrir uma conta.
+**Problem.** A write dated before (account, M) changes M's closing balance and every later one even when M itself is not touched. Two cases:
 
-  **Recomendo (a)**, que é o que o AC-37 diz ("só o mês reabre"). A nota atrasada de outubro mexe só no Funrural de outubro.
-- **Q-29 Conciliar valores com sinais diferentes (pergunta do designer, Q-D1).** Uma conciliação feita à mão pode juntar uma linha de −100 e outra de +100 (um estorno do banco) contra nada, ou um pagamento contra um estorno?
+- a write in a month earlier than M: an open month before `first_close_month`;
+- an `opening_balance` change racing the close.
+
+**Rule.**
+- **The closed horizon.** An account is locked for **every date up to the end of its last live closed month**. The trigger and the unit of work probe `EXISTS (… WHERE account_id = $1 AND month >= date_trunc('month', $2) AND reopened_at IS NULL)`, using the partial index `account_period_closes (account_id, month) WHERE reopened_at IS NULL`.
+- Q-7 makes live closes contiguous: a reopen cascades to the later months. So the only open months under the horizon are the months **before `first_close_month`**, and whether they lock is **Q-31** for the user.
+  - With the recommended answer (lock them), the probe above is the whole rule.
+  - With the other answer, the probe becomes `month >= greatest(date_trunc('month', $2), first_close_month)`. The close then also stores `opening_at_first_month` and refuses a later close whose earlier figures moved, with `period_not_reconciled`.
+- **Row lock for the account.**
+  - Close and reopen take, after the period key, `SELECT … FROM finance.accounts WHERE id = $1 FOR NO KEY UPDATE`.
+  - Every write that inserts, moves or removes a transaction already locks its account `FOR SHARE` (`docs/integration.md`); `FOR SHARE` conflicts with `FOR NO KEY UPDATE`. The trigger now takes that `FOR SHARE` itself **before** its probe, so the probe is race-free whatever the month: the period key covers the same month, and the row lock covers an earlier month.
+  - `opening_balance`/`opening_on` updates take `FOR UPDATE` and conflict too.
+- **`PeriodTouch { company_id, month, account_id: Option<Uuid> }`** replaces `(company_id, month)` in `Changes.periods` (CR-5). With an `account_id`, the unit of work checks the horizon; without one, the month close.
+- **The `finance.accounts` trigger** takes the period key of `opening_on`'s month (old and new) and then probes. This covers a new account with `opening_on` in M created while M is closing (CR-5).
+- **Information for the PO, not a change.** A month reopened alone (D7.1) lets stock (slice 2b) and Funrural change in that month, and with them the cumulative positions shown for later closed months (stock balance on a date, Funrural to date). Later months' own movements stay locked. The PO may want a line about this on the "Reabrir mês" dialog.
+
+### R2.2 Statement replace order (DBA-2)
+
+The order in one transaction:
+
+1. period key and probe (R2.6);
+2. statement row `FOR UPDATE` (version);
+3. insert the new file;
+4. insert the new lines;
+5. re-point the kept rows of `statement_match_lines` and `statement_auto_exclusions` to the new line ids;
+6. delete the matches left without a line (orphans) and their transaction rows;
+7. `UPDATE bank_statements SET file_id = new, …`;
+8. delete the old lines;
+9. delete the old file.
+
+No step deletes a row that a kept match still references. A repository test replaces a statement that has one kept and one dropped match, and checks both outcomes and the `dropped_matches` answer.
+
+### R2.3 The port does not starve the pool (DBA-3, CR-9)
+
+- `app` builds `FinanceClosedPeriods` on a **dedicated small pool**: at most 4 connections, `acquire_timeout` 2 s, `min_connections` 0.
+- An acquire timeout is `UseCaseError::Unavailable`: 503 on a request, and a retry by the outbox for an event.
+- The main pool never waits on itself.
+- `DATABASE_MAX_CONNECTIONS`'s documented minimum is unchanged; the extra 4 go in `app/docs/startup.md`.
+- **Load test (S2-I):** N concurrent guarded writes, with N greater than the main pool size, finish or answer 503. None hangs.
+
+### R2.4 The purge bypass (DBA-4, Security F3)
+
+- It **reuses the payroll pattern** (`backend/docs/production-data.md`): a single function, `finance::infra::database::purge_repository::authorize_purge`, in the company purge only. Inside the purge's transaction it runs `set_config('finance.purging_company', '<company_id>:' || txid_current(), true)`.
+- Every guard trigger checks that value first (company **and** current transaction id), so it cannot leak to another transaction or company.
+- `finance.period_lock_bypass` (D3) is dropped.
+- **The retention job and a partner's LGPD purge use no bypass.**
+  - The retention job touches only statement tables, and those have no transaction trigger. They take no period key either: Q-19 lets purges run in closed periods. The close keeps its figures.
+  - The partner purge does not delete finance transactions.
+- **`PURGE_ORDER`** (`company_data_repository.rs`) gains every new table **before** `transactions`:
+  - `statement_auto_exclusions`, `statement_match_transactions`, `statement_match_lines`, `statement_matches`, `bank_statement_lines`, `bank_statements`, `bank_statement_files`;
+  - `month_close_marks`, `month_closes`, `account_period_closes`, `account_close_settings`.
+  - A test asserts the order and that a purge of a company with closes succeeds.
+- **Grep test (F3).** Only `purge_repository.rs` may contain `finance.purging_company`. No finance file may contain `set_config('finance.`, `DISABLE TRIGGER` or `session_replication_role`.
+- **Trigger functions** are `SECURITY INVOKER`, `VOLATILE`, `SET search_path = pg_catalog, finance`. The runtime role is not a superuser (already true; restated in `production-data.md`).
+- **Stated limit.** The triggers guard against **forgotten application code**, not against hostile SQL run by the database role itself.
+
+### R2.5 Closes are append-only in the database (DBA-5)
+
+Guard triggers on `account_period_closes`, `month_closes` and `month_close_marks`:
+
+- `BEFORE UPDATE`: allowed only when every column except the four reopen fields is unchanged, and those go from all NULL to all set, once.
+- `BEFORE DELETE`: allowed only under `finance.purging_company` for the row's company.
+- `BEFORE TRUNCATE`: refused.
+
+They raise SQLSTATE `SC002`, which the unit of work maps to a 500 with an `error` log: this is a programming error, not a user error.
+
+### R2.6 Statement-side writes are locked too (DBA-6, Security F4, CR-5)
+
+These writes take `share_periods` on (company, M) and the horizon probe of (account, M), and answer `period_closed` when it is closed:
+
+- first upload and replace;
+- typed balance;
+- manual match;
+- undo;
+- exclusion;
+- the D6.2 invalidation.
+
+The D6.2 invalidation runs inside a transaction write, which is already guarded. The writer catalog in `crates/finance/docs/period-close.md` lists all of them, and each one has a refusal test.
+
+### R2.7 Trigger mechanics (DBA-7, CR-6, CR-10)
+
+- **`finance.period_key(company_id uuid, month date) RETURNS text`**, `IMMUTABLE`, `SQL`: `'period:' || company_id::text || ':' || to_char(month, 'YYYY-MM')`. A test checks that it equals the kernel's Rust `period_key` for sample values, including the turn of a year.
+- **Trigger names** are deterministic and distinct from ADR 0043's freeze triggers on `transactions`:
+  - `transactions_period_guard` (`BEFORE INSERT OR UPDATE OF … OR DELETE`);
+  - `transactions_period_guard_truncate` (`BEFORE TRUNCATE`, refuses);
+  - `accounts_period_guard`;
+  - `<table>_append_only` (R2.5).
+
+  All of them only refuse, so their order among BEFORE triggers does not matter.
+- **UPDATE columns (CR-6).** `account_id`, `direction`, `amount`, `occurred_on`, `deleted_at`, `category_id`, `planting_id`, `origin`, `origin_id`, `company_id`, each with `WHEN (OLD.x IS DISTINCT FROM NEW.x …)`. `description` stays out.
+  - A title's `planting_id` change (it reaches the transaction only through the title) is **Q-34**.
+- **Lock timeout (CR-10).** `share_periods`/`hold_periods` read `current_setting('lock_timeout')`, run `set_config('lock_timeout', '5s', true)`, take the keys, then restore the earlier value with `set_config(…, true)`. So the rest of the transaction keeps its own timeout (ADR 0015's 10 s, for example).
+
+### R2.8 DBA items 8 to 16
+
+| Item | Change |
+|---|---|
+| 8 reopen race | The account reopen reads the set, locks it, re-reads it. If the re-read set differs, it answers 409 `conflict` and writes nothing. CR-11 also bounds the set: the keys locked are **every month from M to the current month** of the company (at most ~60), sorted, so no later close can slip in |
+| 9 settings race | `PATCH /accounts/{id}/close-settings` locks the account row `FOR NO KEY UPDATE`, then checks for live closes and statements |
+| 10 keys | Composite foreign keys `(company_id, id)` on every new child table: lines→statements, statements→files, matches→statements, junctions→matches/lines, closes→accounts, marks→month_closes. Parents get unique `(company_id, id)` |
+| 11 checks | `octet_length(sha256) = 32`; `month = date_trunc('month', month)::date` on every `month`/`first_close_month`; `period_start <= period_end`; `size_bytes BETWEEN 1 AND 2097152`; `char_length(fitid) <= 255`, `char_length(memo) <= 255`; reasons `char_length BETWEEN 10 AND 200`; every money column `BIGINT` |
+| 12 indexes | `bank_statements (retain_until)`; unique `bank_statements (file_id)`; `statement_matches (statement_id)`; `statement_match_lines (match_id)`, `statement_match_transactions (match_id)`; `statement_auto_exclusions (transaction_id)`; **non-partial** `month_closes (company_id, month)` for the history, plus the partial unique; partial `account_period_closes (account_id, month) WHERE reopened_at IS NULL` (already unique) serves the horizon probe |
+| 13 purge order | explicit in R2.4, with a test |
+| 14 `held_period_closed` | the `CHECK` widening is `ADD CONSTRAINT … NOT VALID`, then `VALIDATE CONSTRAINT` in a separate migration |
+| 15 weighing | `crates/weighing/docs/stock.md`: cancel the drop of `repost_due`, add the new writer (the `MonthReopened` subscriber) and the audit cause `month_reopened` (R2.12); a partial index `ticket_stock (ticket_id) WHERE stock_status = 'rejected' AND stock_rejection = 'period_closed'` built `CONCURRENTLY` in its own no-transaction migration, with the `indisvalid` check note |
+| 16 notes | `lock_timeout` (R2.7). `bank_statement_files.content` is TOASTed. Set `toast_tuple_target` default and `autovacuum_vacuum_scale_factor = 0.05` on `bank_statement_files` and `bank_statement_lines`, because replaces and retention leave dead tuples |
+
+### R2.9 Security F1, F2, F5 to F13
+
+| Finding | Change |
+|---|---|
+| F1 | **The reconciliation read, match and undo** also require `transaction:read` **and** `account:read` (the system side shows lançamentos and balances). An owner passes. **The upload answer** carries the full `Reconciliation` only to a caller with both; otherwise only `replaced`, `lines_read`, `auto_matched`, `dropped_matches`. **`statement_wrong_account`** names the account's bank, branch and number only to a caller with `account:read`; otherwise "O extrato é de outra conta." |
+| F2 | Matching buckets the lines and transactions by signed amount, then by date, and compares only within ±3 days. Each line lists at most 10 suggestions (`suggestions_truncated: true` beyond). If the candidate pairs exceed 50 000, the answer is 422 `reconciliation_too_large`. The month detail runs the same function in count-only mode (counts and difference, no lists). A per-company semaphore of 2 covers both GETs (reconciliation, month detail); a third concurrent request waits up to 5 s, then answers 503 |
+| F5 | After normalization an empty `BANKID`, `BRANCHID` or `ACCTID` is refused (`statement_invalid`). Identity is tried as an **exact** digit match first; a check-digit variant is accepted only if **exactly one** live account of the company matches it. `with_statement` is allowed only for accounts with bank details (`bank`); `cash` and `card` are always `without_statement` |
+| F6 | `retain_until` uses the kernel's `retention::COUNTING` (`FromNextJanuaryFirst`, CTN art. 173 I): 1 January of the year after M, plus 5 years. This is **Q-25** again, now with that recommendation. The retention job deletes batches of 100 in a loop, within a 60 s budget per run |
+| F7 | The reopen reason is validated: trimmed, 10 to 200 characters. Control characters, line breaks and the `Cf`/`Zl`/`Zp` categories are refused (422 `invalid`, "O motivo tem caracteres inválidos."). When rendered, the e-mail is HTML-escaped and the WhatsApp text uses the scale texts' cleaning. `weighing` never reads the reason. The WhatsApp carries the reason, as Q-14 decided. **S1-N bumps `lettre` to ≥ 0.11.26** (main has 0.11.23), which is a `Cargo.lock` change in S1-I |
+| F8 | An intercompany write maps **every** `PeriodClosed` (account horizon, month, either company) to `scope = intercompany` with `month` only. Both sides return the same body. Residual risk, recorded: from the refusal, a user of company A learns that some period of a linked company in that month is closed. Both companies have the same owner (ADR 0025), so this is accepted |
+| F9 | `auth`: `KEY_FORBIDDEN_PERMISSION_PREFIXES` gains `bank_statement:`. Owner-only usecases call `actor.require_user()?` **and** `actor.require_owner()?`, since `System` passes `is_owner`. Whether only an owner may grant `bank_statement:*` is **Q-32** (recommended: yes, through `OWNER_GRANTED_PERMISSIONS`) |
+| F10 | The upload route joins `app`'s "Uploads at once" limiter (`app/docs/middleware.md` item 11, with `POST /invoices` and the payroll uploads). The parse runs in `tokio::task::spawn_blocking` |
+| F11 | Every `line_id` resolves through `bank_statement_lines` joined to the statement, filtered by `company_id`, `account_id` and `month`. `transaction_ids` resolve in one query, filtered by company, account, `occurred_on` in M and live. A foreign id and a missing id answer the same 422 `invalid` ("Lançamento ou linha não encontrado neste mês."). A cross-company test covers it |
+| F12 | `history[].reason` is omitted for the assistant **and** for integration keys |
+| F13 | Partner name review (#91): a statement memo that matches a purged partner's name is listed with the label "Guarda obrigatória por lei", never anonymized; the legal basis (keeping bank records, CTN art. 173 I and 195) goes in `crates/finance/docs/period-close.md`. **Export:** memos are written as text through the kernel's CSV formula guard (`export::csv`, `FORMULA_STARTS`) |
+| Parser | A `<!DOCTYPE>`, or any entity except the 5 predefined ones, is `statement_invalid`. No serde mapping on XML: it is read as events. SGML depth is counted by open aggregate tags (`<STMTTRN>`…`</STMTTRN>`), and a leaf without a closing tag does not count. An amount that overflows `i64` cents is `statement_invalid` ("valor inválido na linha {n}"). The `cargo fuzz` and proptest runs are part of S1-A1's QA |
+
+### R2.10 Payroll and fiscal writer catalogs (CR-2, CR-3, CR-4)
+
+Each module's `docs/period-close.md` gets a **writer catalog**: every usecase, subscriber, job and import that writes a row with a governing date. Each entry states locked or not, and has a refusal test. An architecture test per module asserts that every repository write method of a guarded table takes a `PeriodTouch`. This is a compile-level pattern: the method's signature requires the guard argument.
+
+**`payroll`:**
+- `import/commit.rs` is guarded like a run: the key and the port for each competência in the import, refused per run.
+- Guides (record, update, remove) and allocations (set, clear, snapshot) are **Q-33**, for the user.
+
+**`fiscal`:**
+- `hand_restore` and `received_xml` (attach of the XML of a received note): guarded on `issued_on`.
+- Import confirm, import patch, and the zip import job: the key in **that** transaction, at the start, for all the months of its notes.
+- `retry`/`check_processing` of an issued note: not guarded, since the issue date is today and a SEFAZ answer is never refused (D7.6).
+
+### R2.11 Slices revised (CR-7)
+
+| # | Slice | Depends on |
+|---|---|---|
+| S1-K | `[I]` kernel `period_lock` (with timeout restore), `ErrorDetail`, events, `KEY_FORBIDDEN_PERMISSION_PREFIXES` | ADR |
+| S1-A1 | finance: OFX parser (pure), identity, fuzz and proptest | ADR |
+| S1-A2 | finance: migrations (statement tables, settings, close tables, guard triggers of R2.5), storage, upload, replace (R2.2), typed balance | S1-A1 |
+| S1-B | finance: `reconcile` (bucketed, caps), reconciliation read, match, undo, exclusions, D6.2 invalidation | S1-A2 |
+| S1-C1 | finance: the lock: `PeriodTouch`, horizon, transaction and account triggers, `period_key` SQL, `authorize_purge`, purge order, writer catalog with refusal tests | S1-A2, S1-K |
+| S1-C2 | finance: close settings, account close and reopen (account row lock, bounded keys, re-read 409) | S1-B, S1-C1 |
+| S1-E | finance: `export_statements_page`, export CSVs, the retention usecase | S1-A2 |
+| S1-N | notification: reopen notice, `lettre` bump request | S1-K |
+| S1-I | `[I]` app: router, body limit, uploads limiter, retention job, dedicated port pool (prepared), `openapi.json`, `assistant-operations.txt`, `Cargo.lock` (lettre) | S1-A1..S1-N approved |
+| S2-A1 | finance: month close, "Fechar mês", month reopen, required accounts (R2.13), `find_closed_months`, month reads | S1-I |
+| S2-A2 | finance: Funrural guards and `held_period_closed` (NOT VALID, VALIDATE) | S2-A1 |
+| S2-A3 | finance: intercompany B side (F8), SEFAZ mark subscriber | S2-A1 |
+| S2-A4 | finance: offset hook (needs #126 merged) and barter (Q-22) | S2-A1, #126 |
+| S2-B / S2-C | fiscal / payroll guards with their writer catalogs (R2.10) | S2-K |
+| S2-I | `[I]` adapters on the dedicated pool, load test (R2.3), full validation | S2-A*, S2-B, S2-C, S2-N approved |
+| S2b-A, S2b-B, S2b-C, S2b-I | as D12, with R2.12 for weighing | S2-I |
+
+Frontend slices are unchanged, plus the field names in R2.14.
+
+### R2.12 Weighing (CR-8)
+
+- **`Rejected` with `period_closed` plus a tickets filter is a temporary stand-in** for AC-24's "scale review", until ADR 0008 Delta 1's queue exists. Then the review lists these tickets under their reason. This is **Q-35** for the user and PO.
+- **The flag.** The `MonthReopened` subscriber sets `repost_due` with a new column, `repost_cause = 'period_reopened'`: text, nullable, `CHECK` in (`negative_balance_rollout`, `period_reopened`).
+- **The job** reposts with `ActionPerformed` `weighing.ticket.repost`, `after.cause = month_reopened`.
+- **Before reposting, the job reads `ClosedPeriods`.** If the month is closed again, it clears the flag and leaves the ticket `Rejected`/`period_closed`, so it waits for the next reopen and never loops.
+- `crates/weighing/docs/stock.md` is updated in S2b-B.
+
+### R2.13 Required accounts, stated once (CR-16, CR-17)
+
+```
+required(A, M) :=
+     A.opening_on <= last_day(M)
+ AND ( A.deleted_at IS NULL
+       OR (A.deleted_at AT TIME ZONE 'America/Sao_Paulo')::date > last_day(M)
+       OR EXISTS live transaction of A with occurred_on in M )
+ AND ( A.first_close_month IS NULL                      -- not chosen: blocks
+       OR NOT ACCOUNT_REQUIRED_FROM_FIRST_MONTH         -- Q-23 (b): always
+       OR A.first_close_month <= M )                    -- Q-23 (a)
+```
+
+`first_close_month` is the settings row's value, NULL without a row.
+
+**Above 20 `with_statement` accounts**, the month detail still gives each account its stored `closed`/`reopened` state; only `reconciled` versus `open` and `difference_cents` become unknown (`null`).
+
+### R2.14 Contract corrections (CR-12, CR-13, CR-14, CR-18)
+
+- **CR-12.**
+  - An upload for a month not ended answers `period_not_ended`, not `statement_invalid`.
+  - `dropped_matches` is a success field of the 200 answer, never an error.
+- **CR-13.** Names for the designer's screen specs (the fragment wins):
+
+  | Designer | Contract |
+  |---|---|
+  | `difference` | `difference_cents` |
+  | `first_month` | `first_close_month` |
+  | `statement_balance_cents` | `balance_cents` (`PUT …/balance`) |
+  | `statement.uploaded_at` | the same, under `accounts[].statement` |
+
+  The months list is not paged (12 rows per year), and the designer's pager is dropped.
+- **CR-14.**
+  - `finance_statement_match_remove` is `closed` with delete kind `physical`. An undo of an automatic match writes an exclusion; it is still listed as `physical`, the strictest kind.
+  - The assistant is recognized by `actor.caller().assistant_connection_id().is_some()`, the marker the MCP gate already uses (ADR 0004).
+- **CR-18 (optional), not taken.** Storing the matched pairs at close adds a table and copies data that cannot change while the period is closed. After a reopen the derived result is what the owner must see. The close keeps `matched_lines` and the statement's `sha256`.
+
+### R2.15 Finding → change
+
+| Finding | Where |
+|---|---|
+| DBA-1, CR-1 | R2.1, Q-31 |
+| DBA-2 | R2.2 |
+| DBA-3, CR-9 | R2.3 |
+| DBA-4, CR-15, F3 | R2.4 |
+| DBA-5 | R2.5 |
+| DBA-6, F4, CR-5 | R2.6, R2.1 |
+| DBA-7, CR-6, CR-10 | R2.7, Q-34 |
+| DBA-8 to DBA-16, CR-11 | R2.8 |
+| F1, F2, F5 to F13, parser notes | R2.9, Q-25, Q-32 |
+| CR-2, CR-3, CR-4 | R2.10, Q-33 |
+| CR-7 | R2.11 |
+| CR-8 | R2.12, Q-35 |
+| CR-16, CR-17 | R2.13 |
+| CR-12, CR-13, CR-14, CR-18 | R2.14, fragment |
+
+The fragment `0045-period-close.openapi.yaml` is updated for F1, F2, F5, F12, CR-12 and CR-13.
+
+## Questions for the user (pt-BR, Revision 2: one list)
+
+As perguntas Q-21 a Q-24 e Q-26 do spec continuam como o PO escreveu. O desenho serve para qualquer resposta. Abaixo, as que dependem desta ADR, cada uma com uma recomendação.
+
+- **Q-31 Meses antes do primeiro mês fechado da conta.** Se a conta Sicredi começa a fechar em 10/2026, um lançamento novo datado de 08/2026 muda o saldo de 10/2026 já fechado. Esses meses anteriores:
+  - (a) ficam travados também, enquanto a conta tiver mês fechado;
+  - (b) ficam livres, e o sistema recusa fechar de novo um mês cujo saldo anterior mudou.
+
+  **Recomendo (a).** O saldo fechado nunca muda; para lançar em 08/2026, o dono reabre a conta.
+- **Q-25 Guarda do extrato por 5 anos: a partir de quando?**
+  - (a) do fim do mês do extrato;
+  - (b) do envio do arquivo;
+  - (c) de 1º de janeiro do ano seguinte ao mês do extrato, a regra que o sistema já usa para documentos fiscais (prazo do CTN).
+
+  **Recomendo (c)**, igual aos outros documentos guardados por lei.
+- **Q-32 Quem pode dar as permissões "Enviar extrato" e "Conciliar extrato"?**
+  - (a) só o dono;
+  - (b) quem já pode dar permissões hoje.
+
+  **Recomendo (a).** O extrato traz nomes e CPFs de terceiros.
+- **Q-33 Folha num mês fechado: guias e rateios.** Com o mês fechado, a folha da competência fica travada. E as guias (registrar, alterar, remover) e os rateios por centro de custo?
+  - (a) travam junto;
+  - (b) ficam livres.
+
+  **Recomendo (a)**, porque mudam o custo do mês. A importação da folha conta como lançar a folha e trava junto.
+- **Q-34 Mudar o talhão (plantio) de uma conta a pagar já paga num mês fechado.**
+  - (a) travado, como a categoria;
+  - (b) liberado.
+
+  **Recomendo (a)**: muda o custo do talhão naquele mês.
+- **Q-35 Tickets de mês fechado na balança, por enquanto.** Até a fila de revisão da balança existir, esses tickets ficam como "recusados pelo estoque: mês fechado no financeiro", num filtro da lista de tickets com um aviso, e entram sozinhos quando o mês é reaberto. Isso serve como solução provisória? **Recomendo sim.** Quando a fila de revisão existir, eles passam a aparecer nela.
+- **Q-27 Nomes nos memorandos do extrato e a exclusão de um parceiro (LGPD).**
+  - (a) o extrato fica como veio do banco até o fim do prazo, e aparece na revisão de nomes como "Guarda obrigatória por lei";
+  - (b) o sistema procura o nome e apaga.
+
+  **Recomendo (a).**
+- **Q-28 "Reabrir mês" sozinho e os meses seguintes.**
+  - (a) os meses seguintes continuam fechados;
+  - (b) reabrem junto.
+
+  **Recomendo (a)** (AC-37). Atenção: com o mês reaberto, o estoque e o Funrural daquele mês podem mudar, e com eles as posições acumuladas mostradas nos meses seguintes.
+- **Q-29 Conciliar à mão valores com sinais diferentes** (por exemplo, um estorno do banco).
   - (a) sim, vale a soma com sinal;
-  - (b) só valores do mesmo sentido.
+  - (b) não.
 
-  **Recomendo (a).** Pela mesma regra, uma linha que o banco lançou e estornou no dia seguinte pode ser conciliada em par.
-- **Q-30 Funrural segurado por mês fechado, depois da reabertura.** Uma compra cuja competência ficou "Mês fechado" é corrigida:
-  - (a) só quando o dono roda o recálculo, como diz a regra de hoje;
-  - (b) sozinha, assim que o mês é reaberto.
+  **Recomendo (a).**
+- **Q-30 Funrural segurado por "Mês fechado", depois da reabertura.**
+  - (a) corrige quando o dono roda o recálculo;
+  - (b) corrige sozinho ao reabrir.
 
-  **Recomendo (a).** O dono reabre para lançar a nota atrasada e só depois recalcula, com tudo no lugar.
-- **Q-D2 (designer) Mudar "sem extrato" ou o primeiro mês depois.**
-  - (a) só enquanto a conta não tem mês fechado;
-  - (b) o "sem extrato" a qualquer momento, e só o primeiro mês fica fixo.
+  **Recomendo (a).**
+- **Q-D2 Mudar "sem extrato" ou o primeiro mês depois.** **Recomendo** permitir só enquanto a conta não tem mês fechado.
+- **Q-D3 "Marcar como conferida".** **Recomendo** não fazer agora.
 
-  **Recomendo (a).** É simples e não invalida um fechamento.
-- **Q-D3 (designer) "Marcar como conferida"** uma linha que nunca vai casar: **Recomendo não fazer agora** e perguntar depois do uso real, já que Q-29 (a) cobre o caso do estorno do banco.
-
-Not a question: the user's sample Sicredi OFX (AC-2, D5.3) is still needed before S1-A can close its identity test.
+Not a question: the user's sample Sicredi OFX is still needed (AC-2, D5.3, F5).
