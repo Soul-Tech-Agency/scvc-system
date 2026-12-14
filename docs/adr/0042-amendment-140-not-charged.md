@@ -306,3 +306,12 @@ A test registers a not-charged amount and asserts it never appears in received, 
 | Sec L-2 | A11.7; Z-4 widened |
 | Sec L-3 | A11.7 audit paths; NC-16 |
 | Sec L-4 | A11.4 date floor |
+
+### A11.10 Designer's contract gaps (`agent/ux-waive` @ `8cb05532`, not-charged-dialog §9, not-charged-pair §8; fragment changed in place)
+
+- `settlements[]` flags each row `not_charged` (and answers `offset_purpose`), so "Baixas" lists money only; `installments[]` answers `not_charged` per installment.
+- `settled_amount` counts **money only** (payment, intercompany, barter, encontro, `transaction_link`), never a "Não cobrar" or a `reversal`; `open_amount = amount − settled_amount − not_charged_amount`. This is the existing field's meaning for every title without a "Não cobrar", so no current reader changes.
+- List items answer `version`, `settled_amount` and `not_charged_amount`.
+- Status filter: a title closed only by "Não cobrar" is `status=not_charged` with W-8 (a) (not in `settled`), `status=settled` with W-8 (b); `not_charged=true` finds it either way.
+- `not_charged[]` answers `intercompany_settlement_id` and the purpose `intercompany_not_charged`.
+- `can_not_charge` and `can_not_charge_pair` (booleans, computed for the caller now; the pair one only on an open inter-company title, from the W-3 policy) let the screen hide the actions (AC-2, AC-13); the server still checks on every write.

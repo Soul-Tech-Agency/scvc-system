@@ -94,9 +94,31 @@ paths:
     get:
       operationId: finance_title_list
       tags: [finance]
-      description: As built, plus filter `not_charged=true` (titles with a live not_charged/creditor_forgave), `not_charged_amount` per title, and status `not_charged` only with W-8 (a).
-      parameters: [ { name: not_charged, in: query, required: false, schema: { type: boolean } } ]
-      responses: { '200': { description: Added fields only. } }
+      description: >-
+        As built, plus: filter `not_charged=true` (titles with a live not_charged, creditor_forgave or intercompany_not_charged);
+        per item `version`, `settled_amount` (money only, as TitleNotChargedFields says) and `not_charged_amount`.
+        Status filter of a title closed only by "Não cobrar": with W-8 (a) `status=not_charged` (it is not in `status=settled`);
+        with W-8 (b) `status=settled` (and `not_charged=true` narrows to them). A title closed by money and "Não cobrar" is `settled` in both.
+      parameters:
+        - { name: not_charged, in: query, required: false, schema: { type: boolean } }
+        - { name: status, in: query, required: false, schema: { type: string, description: "Existing values, plus `not_charged` with W-8 (a)." } }
+      responses:
+        '200':
+          description: Added fields per item only.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [version, settled_amount, not_charged_amount]
+                      properties:
+                        version: { type: integer }
+                        settled_amount: { type: integer }
+                        not_charged_amount: { type: integer }
   /titles/{id}:
     get:
       operationId: finance_title_get
@@ -241,17 +263,53 @@ components:
         preview_token: { type: string, description: "HMAC (amendment A11.5), expires in 15 minutes; bound to company, actor, titles, versions, open amounts, amount, date and reason." }
     TitleNotChargedFields:
       type: object
+      description: >-
+        Amounts: open_amount = amount − settled_amount − not_charged_amount. `settled_amount` counts only money received or paid
+        (payment, intercompany, barter, encontro, transaction_link); it never includes not_charged, creditor_forgave,
+        intercompany_not_charged or reversal. The screen's "Baixas" lists `settlements[]` with `not_charged: false` only.
       properties:
+        version: { type: integer }
         status: { type: string, description: "Existing enum; gains `not_charged` only with W-8 (a)." }
-        not_charged_amount: { type: integer, description: Σ of the live not_charged/creditor_forgave settlements. }
+        settled_amount: { type: integer }
+        not_charged_amount: { type: integer, description: Σ of the live not_charged / creditor_forgave / intercompany_not_charged settlements. }
+        can_not_charge:
+          type: boolean
+          description: true when the caller is an owner of the active company and the title is open, not inter-company, not reversed and of an allowed origin (and kind, per W-2). The screen hides "Não cobrar" otherwise.
+        can_not_charge_pair:
+          type: boolean
+          description: Only on an open inter-company title; true when the caller passes the W-3 policy now (owner of the active company and of the other, or of the creditor). Hides the pair action otherwise (AC-13). Answers no reason and nothing of the other company.
+        installments:
+          type: array
+          description: The built installments, each with its not-charged share.
+          items:
+            type: object
+            properties:
+              number: { type: integer }
+              due_on: { type: string, format: date }
+              amount: { type: integer }
+              settled: { type: integer, description: Money only, as settled_amount. }
+              not_charged: { type: integer, description: Live not-charged share of this installment. }
+              open: { type: integer }
+        settlements:
+          type: array
+          description: The built settlements (live and reversed), each flagged.
+          items:
+            type: object
+            properties:
+              id: { type: string, format: uuid }
+              kind: { type: string }
+              offset_purpose: { type: [string, 'null'], description: The offset's purpose for kind offset. }
+              not_charged: { type: boolean, description: true for not_charged, creditor_forgave and intercompany_not_charged. }
+              offset_id: { type: [string, 'null'], format: uuid }
         not_charged:
           type: array
           items:
             type: object
-            required: [offset_id, purpose, amount, settled_on, reason, created_by_name, created_at, reversed]
+            required: [offset_id, purpose, intercompany_settlement_id, amount, settled_on, reason, created_by_name, created_at, reversed]
             properties:
               offset_id: { type: string, format: uuid }
-              purpose: { type: string, enum: [not_charged, creditor_forgave] }
+              purpose: { type: string, enum: [not_charged, creditor_forgave, intercompany_not_charged] }
+              intercompany_settlement_id: { type: [string, 'null'], format: uuid, description: "The pair, for intercompany_not_charged (reverse it with /intercompany-settlements/{id}/reverse)." }
               amount: { type: integer }
               settled_on: { type: string, format: date }
               reason: { type: [string, 'null'], description: "Only to an owner (and shareholder_account:read on a sócio's title); null otherwise; never to the assistant (Z-4 default)." }
