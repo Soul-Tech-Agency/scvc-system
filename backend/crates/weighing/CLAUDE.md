@@ -107,4 +107,4 @@ A ticket's `register` record has no subjects when its participants are linked to
 
 ## Pending (do not implement until defined)
 
-1. **Ticket weight confirmation threshold (#117, P-085):** on 2026-12-03 the user set 80 t of peso bruto for a scale ticket (60 t for a farm's load); on 2026-12-14 he confirmed "the 100 t cap, 60 t confirmation below it, same limits for scale tickets". Whether a ticket's confirmation now starts at 60 t or stays at 80 t is asked again; the 100 t cap and the import rule (never refused, marked for review) stand (`docs/tickets.md`, `gross_weight_kg`). Blocks only the ticket part of #117's spec.
+None.
