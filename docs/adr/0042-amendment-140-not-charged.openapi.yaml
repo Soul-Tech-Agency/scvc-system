@@ -35,7 +35,7 @@ paths:
                   installments: [ { number: 1, due_on: "2026-11-30", open_amount: 120000, closes: 120000 } ]
                   settled_on: "2026-12-14"
                   reason: "Combinado com o dono: este serviço não será cobrado."
-                  preview_token: "sha256:synthetic"
+                  preview_token: "eyJ0IjoiZXhhbXBsZSJ9.c3ludGhldGljLXNpZ25hdHVyZQ"
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
         '403': { description: "Not an owner of the active company, or an integration key (`forbidden`); body not read", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
@@ -167,7 +167,7 @@ paths:
                   amount: 800000
                   settled_on: "2026-12-14"
                   reason: "Despesa da outra empresa que não será cobrada."
-                  preview_token: "sha256:synthetic"
+                  preview_token: "eyJ0IjoiZXhhbXBsZSJ9.c3ludGhldGljLXNpZ25hdHVyZQ"
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '422': { description: "`invalid`; `intercompany_settlement_titles`; `intercompany_payment_side_purged`; `intercompany_settlement_side_purged`; `settlement_exceeds_installment` (\"O valor passa do que está em aberto nesta companhia.\" / \"… na outra companhia.\", never the other's figure)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
@@ -264,20 +264,23 @@ components:
     TitleNotChargedFields:
       type: object
       description: >-
-        Amounts: open_amount = amount − settled_amount − not_charged_amount. `settled_amount` counts only money received or paid
-        (payment, intercompany, barter, encontro, transaction_link); it never includes not_charged, creditor_forgave,
-        intercompany_not_charged or reversal. The screen's "Baixas" lists `settlements[]` with `not_charged: false` only.
+        Amounts: open_amount = Σ installments (amount − settled), where installments.settled includes every live settlement
+        (money, Não cobrar and, with R2, reversal); this is the stored truth. settled_amount (money only: payment, intercompany,
+        barter, encontro, transaction_link), not_charged_amount and, with R2, reversed_amount are display fields that split it.
+        The screen's "Baixas" lists `settlements[]` with `not_charged: false` only.
       properties:
         version: { type: integer }
         status: { type: string, description: "Existing enum; gains `not_charged` only with W-8 (a)." }
         settled_amount: { type: integer }
-        not_charged_amount: { type: integer, description: Σ of the live not_charged / creditor_forgave / intercompany_not_charged settlements. }
+        not_charged_amount: { type: integer, description: Σ of the live not_charged / creditor_forgave / intercompany_not_charged settlements (display). }
+        reversed_amount: { type: integer, description: "Σ of live reversal settlements (display); added with R2's slice 1-0b." }
+        open_amount: { type: integer, description: Σ installments (amount − settled). }
         can_not_charge:
           type: boolean
           description: true when the caller is an owner of the active company and the title is open, not inter-company, not reversed and of an allowed origin (and kind, per W-2). The screen hides "Não cobrar" otherwise.
         can_not_charge_pair:
           type: boolean
-          description: Only on an open inter-company title; true when the caller passes the W-3 policy now (owner of the active company and of the other, or of the creditor). Hides the pair action otherwise (AC-13). Answers no reason and nothing of the other company.
+          description: Only on an open inter-company title; true when the caller passes the W-3 policy now (owner of the active company and of the other, or of the creditor). Hides the pair action otherwise (AC-13). Answers no reason and nothing of the other company. Resolved once per distinct other company per request, never per row.
         installments:
           type: array
           description: The built installments, each with its not-charged share.
@@ -287,9 +290,11 @@ components:
               number: { type: integer }
               due_on: { type: string, format: date }
               amount: { type: integer }
-              settled: { type: integer, description: Money only, as settled_amount. }
-              not_charged: { type: integer, description: Live not-charged share of this installment. }
-              open: { type: integer }
+              settled: { type: integer, description: Every live settlement (stored). }
+              settled_money: { type: integer, description: Money only (display). }
+              not_charged: { type: integer, description: Live not-charged share (display). }
+              reversed: { type: integer, description: "Live reversal share (display; with R2)." }
+              open: { type: integer, description: amount − settled. }
         settlements:
           type: array
           description: The built settlements (live and reversed), each flagged.
@@ -336,7 +341,7 @@ components:
       properties:
         company_name: { type: string }
         title_kind: { type: string, enum: [receivable, payable] }
-        fits: { type: boolean, description: true when the amount fits what is open there. }
+        fits: { type: [boolean, 'null'], description: "true when the amount fits what is open there; null under W-3 (b) for a caller who is not an owner of both (amendment A11.11)." }
     PairSide:
       type: object
       required: [company_name, title_kind, description, amount, open_amount, open_after]
