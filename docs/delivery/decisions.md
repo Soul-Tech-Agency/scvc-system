@@ -940,3 +940,15 @@ The user accepted every recommendation of groups A–I of the Maestro's consolid
 **Group H:** as recommended. H-5: employees and the time clock never go to the assistant, not even under full access (confirms P-016; supersedes the 2026-10-28 full-access reading).
 
 **Group I:** I-1: "#71 crédito do cliente" is the customer credit of ADR 0024.
+
+## 2026-12-14 (night) — #140 "Não cobrar" after the S0 report (user)
+
+The user ran the read-only S0 report (docs/ops/checks/waive-s0-intercompany.sql, agent/waive-s0 8ad81e2b) on production; its output stays out of the repository. Decisions:
+- The Fazenda belongs to S1 (in S1's CPF). The link between S1's partner record and the Fazenda is correct: do not change it.
+- "Não cobrar" between companies is the owner's choice, item by item. Nothing is waived automatically or by kind of item. Every waiver needs a reason written by the user (mandatory, at least 10 characters), shown on the title, on the statement and in the audit. A waiver can be undone by a reversal with a reason, deleting nothing. The system never blocks waiving a large amount and never decides for the user: it only shows a preview with the amount before confirming.
+- Examples: the L200 maintenance (R$ 1.405,00) and the São Luiz item (R$ 133,00) may be waived. The loan (R$ 170.570,45) and the corn purchase of 2026-09-23 (R$ 120.011,40) stay charged and are offset against each other in an encontro de contas, leaving R$ 50.559,05 to charge.
+- Input-purchase title 01a26515-… (R$ 2.212,20, "NF … Ticket 1096") looks attached to the wrong partner: check and show the user a preview of the correction; apply nothing.
+- Shape (c) of S0 is inverted when the description says "pago pela Cerealista": four Fazenda payables (R$ 533,50 in total) are the Fazenda's debts to the Cerealista, open in the Fazenda; they should go through the inter-company settlement (#78). Direction must not be inferred only from the company where the item is recorded.
+- "Bandeirantes" is removed from the search terms (the city name in bank statements, not the Fazenda).
+- Quirera is charged in grain, never in money: 299 sc in 7 negative balances of the corn residue product, 192 sc of them S1's. "Não cobrar" applies to it the same way: per balance, with a reason.
+- Priority: first "Não cobrar" per item, with a reason, for the items between the companies (#78 inter-company settlements, manual titles and expenses one company paid for the other); then quirera in grain.
