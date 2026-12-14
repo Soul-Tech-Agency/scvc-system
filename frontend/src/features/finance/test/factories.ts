@@ -272,6 +272,7 @@ export function aTitle(overrides: Partial<TitleDetailData> = {}): TitleDetailDat
     indicators: { missing_invoice: false, missing_receipt: false, receipt_mismatch: false },
     payroll: false,
     partner_payment_account: null,
+    shareholder_mark: null,
     counterpart_company_name: null,
     ...overrides,
   };
@@ -378,6 +379,7 @@ export function anInputPurchase(overrides: Partial<InputPurchaseData> = {}): Inp
 export function aTicket(overrides: Partial<TicketData> = {}): TicketData {
   return {
     stock_negative_balance: null,
+    scale_removal: null,
     id: TICKET_ID,
     alerted_at: null,
     corrected: false,

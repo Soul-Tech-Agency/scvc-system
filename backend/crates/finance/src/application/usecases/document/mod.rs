@@ -54,8 +54,14 @@ pub fn visibility(actor: &Actor) -> Visibility {
     Visibility {
         titles: actor.has("title:read"),
         settlements: actor.has("settlement:read"),
-        payroll: actor.is_owner() || actor.has(PAYROLL_READ),
+        payroll: sees_payroll(actor),
     }
+}
+
+/// Decision 9, and #111 AC-8c: the assistant never sees the payroll, whatever the member may.
+pub fn sees_payroll(actor: &Actor) -> bool {
+    actor.caller().assistant_connection_id().is_none()
+        && (actor.is_owner() || actor.has(PAYROLL_READ))
 }
 
 /// Decision 8: attaching to a title takes `settlement:create` or `title:update`; to a
@@ -553,4 +559,36 @@ pub fn idempotency_key_reused() -> UseCaseError {
         "idempotency_key_reused",
         "Esta tentativa já foi usada para outro arquivo.",
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::*;
+
+    #[test]
+    fn the_assistant_never_sees_the_payroll_even_for_an_owner() {
+        let company_id = Uuid::now_v7();
+        let user_id = Uuid::now_v7();
+        let payroll = BTreeSet::from([PAYROLL_READ.to_string()]);
+        let owner = Actor::user(None, user_id, company_id, true, BTreeSet::new());
+        let reader = Actor::user(None, user_id, company_id, false, payroll.clone());
+
+        assert!(visibility(&owner).payroll);
+        assert!(visibility(&reader).payroll);
+        assert!(!visibility(&owner.with_assistant_connection(Uuid::now_v7())).payroll);
+        assert!(!visibility(&reader.with_assistant_connection(Uuid::now_v7())).payroll);
+        assert!(
+            require_payroll(&Actor::assistant(
+                None,
+                user_id,
+                company_id,
+                true,
+                payroll,
+                Uuid::now_v7()
+            ))
+            .is_err()
+        );
+    }
 }

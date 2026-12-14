@@ -148,10 +148,10 @@ finance_document_version_file              closed     -        -
 finance_document_versions                  closed     -        -
 finance_document_xml_preview               closed     -        -
 finance_employee_payment_cancel            closed     soft     Cancelar pagamento de funcionário
-finance_employee_payment_get               full_read  -        Consultar pagamento de funcionário
-finance_employee_payment_list              full_read  -        Listar pagamentos de funcionários
+finance_employee_payment_get               closed     -        Consultar pagamento de funcionário
+finance_employee_payment_list              closed     -        Listar pagamentos de funcionários
 finance_employee_payment_register          closed     -        Cadastrar pagamento de funcionário
-finance_employee_payment_summary           full_read  -        Resumo dos pagamentos de funcionários
+finance_employee_payment_summary           closed     -        Resumo dos pagamentos de funcionários
 finance_expense_report_get                 read       -        Relatório de gastos
 finance_fixation_get                       read       -        Consultar fixação
 finance_fixation_list                      read       -        Listar fixações
@@ -239,6 +239,11 @@ finance_settlement_documents               read       -        Listar documentos
 finance_settlement_register                write_s    -        Dar baixa
 finance_settlement_remove                  write_s    soft     Estornar baixa
 finance_settlement_update                  write_s    -        Corrigir baixa
+finance_shareholder_bill_mark_register     closed     -        Marcar conta paga em nome do sócio
+finance_shareholder_bill_mark_unmark       closed     soft     Desmarcar conta paga em nome do sócio
+finance_shareholder_position_get           full_read  -        Consultar posição do sócio
+finance_shareholder_position_list          full_read  -        Listar posições dos sócios
+finance_shareholder_reference_price_set    closed     -        Definir preço de referência do grão do sócio
 finance_sharing_link_list                  full_read  -        Listar vínculos de contas entre companhias
 finance_sharing_link_register              closed     -        -
 finance_sharing_link_remove                closed     soft     -
@@ -379,13 +384,13 @@ party_user_request_contact_change          closed     -        -
 party_user_update                          write      -        Atualizar meu nome
 payroll_allocation_bulk                    closed     -        Definir rateio de vários funcionários
 payroll_allocation_clear_month             closed     soft     Voltar o rateio do mês ao padrão
-payroll_allocation_list                    full_read  -        Listar rateios da folha
+payroll_allocation_list                    closed     -        Listar rateios da folha
 payroll_allocation_set                     closed     -        Definir rateio do funcionário
 payroll_charge_profile_confirm             closed     -        Confirmar perfil de encargos
 payroll_charge_profile_create              closed     -        Cadastrar perfil de encargos
 payroll_charge_profile_list                read       -        Listar perfis de encargos
 payroll_charge_profile_supersede           closed     -        Substituir perfil de encargos
-payroll_charges_get                        read       -        Consultar encargos da folha
+payroll_charges_get                        closed     -        Consultar encargos da folha
 payroll_cost_center_list                   read       -        Listar centros de custo
 payroll_cost_center_register               closed     -        Cadastrar centro de custo
 payroll_cost_center_remove                 closed     soft     Remover centro de custo
@@ -398,30 +403,30 @@ payroll_import_commit                      closed     -        Gravar importaç�
 payroll_import_problems                    closed     -        Listar problemas da importação da folha
 payroll_import_template                    closed     -        Baixar modelo de importação da folha
 payroll_import_validate                    closed     -        Validar importação da folha
-payroll_provision_list                     full_read  -        Listar provisões de férias e 13º
-payroll_provision_opening_list             full_read  -        Listar saldos iniciais de provisões
+payroll_provision_list                     closed     -        Listar provisões de férias e 13º
+payroll_provision_opening_list             closed     -        Listar saldos iniciais de provisões
 payroll_provision_opening_set              closed     -        Cadastrar saldo inicial de provisão
 payroll_provision_opening_update           closed     -        Atualizar saldo inicial de provisão
-payroll_provision_statement                full_read  -        Consultar extrato de provisões do funcionário
-payroll_reconciliation_get                 full_read  -        Consultar conferência da folha com os pagamentos
-payroll_revenue_code_list                  full_read  -        Listar códigos de receita
+payroll_provision_statement                closed     -        Consultar extrato de provisões do funcionário
+payroll_reconciliation_get                 closed     -        Consultar conferência da folha com os pagamentos
+payroll_revenue_code_list                  closed     -        Listar códigos de receita
 payroll_revenue_code_register              closed     -        Cadastrar código de receita
 payroll_revenue_code_update                closed     -        Atualizar código de receita
 payroll_rubric_deactivate                  closed     -        Desativar rubrica
-payroll_rubric_list                        full_read  -        Listar rubricas
+payroll_rubric_list                        closed     -        Listar rubricas
 payroll_rubric_reactivate                  closed     -        Reativar rubrica
 payroll_rubric_register                    closed     -        Cadastrar rubrica
 payroll_rubric_update                      closed     -        Atualizar rubrica
 payroll_run_correct                        closed     -        Corrigir folha
-payroll_run_diff                           full_read  -        Comparar versões da folha
+payroll_run_diff                           closed     -        Comparar versões da folha
 payroll_run_document_attach                closed     -        Anexar documento à folha
 payroll_run_document_detach                closed     soft     Desanexar documento da folha
 payroll_run_draft_defaults                 closed     -        Consultar sugestões para lançar folha
-payroll_run_get                            full_read  -        Consultar folha
-payroll_run_list                           full_read  -        Listar folhas
+payroll_run_get                            closed     -        Consultar folha
+payroll_run_list                           closed     -        Listar folhas
 payroll_run_record                         closed     -        Lançar folha
 payroll_run_reverse                        closed     soft     Estornar folha
-payroll_run_versions                       full_read  -        Listar versões da folha
+payroll_run_versions                       closed     -        Listar versões da folha
 procurement_purchase_request_approve       write      -        Aprovar pedido de compra
 procurement_purchase_request_buy           write      -        Marcar pedido de compra como comprado
 procurement_purchase_request_cancel        write      soft     Cancelar pedido de compra
@@ -440,27 +445,27 @@ procurement_quote_store_names              read       -        Listar nomes de l
 procurement_quote_update                   write      -        Atualizar cotação
 procurement_settings_get                   read       -        Consultar configurações de compras
 procurement_settings_update                write_s    -        Atualizar configurações de compras
-staff_employee_get                         full_read  -        Consultar funcionário
+staff_employee_get                         closed     -        Consultar funcionário
 staff_employee_get_own                     closed     -        -
-staff_employee_list                        full_read  -        Listar funcionários
+staff_employee_list                        closed     -        Listar funcionários
 staff_employee_purge                       purge      physical Excluir funcionário de vez
-staff_employee_register                    write      -        Cadastrar funcionário
-staff_employee_remove                      write      soft     Remover funcionário
+staff_employee_register                    closed     -        Cadastrar funcionário
+staff_employee_remove                      closed     soft     Remover funcionário
 staff_employee_salary_launches             closed     -        -
 staff_employee_salary_preview              closed     -        -
-staff_employee_terminate                   write      -        Desligar funcionário
-staff_employee_update                      write      -        Atualizar funcionário
-staff_time_punch_add                       write      -        Adicionar ponto ao funcionário
-staff_time_punch_change                    write      -        Corrigir ponto
-staff_time_punch_disregard                 write      -        Desconsiderar ponto
-staff_time_punch_list                      full_read  -        Listar pontos
+staff_employee_terminate                   closed     -        Desligar funcionário
+staff_employee_update                      closed     -        Atualizar funcionário
+staff_time_punch_add                       closed     -        Adicionar ponto ao funcionário
+staff_time_punch_change                    closed     -        Corrigir ponto
+staff_time_punch_disregard                 closed     -        Desconsiderar ponto
+staff_time_punch_list                      closed     -        Listar pontos
 staff_time_punch_list_own                  closed     -        -
 staff_time_punch_register_own              closed     -        -
-staff_time_sheet_close                     write      -        Fechar folha de ponto
-staff_time_sheet_day                       full_read  -        Consultar pontos do dia
-staff_time_sheet_get                       full_read  -        Consultar folha de ponto
+staff_time_sheet_close                     closed     -        Fechar folha de ponto
+staff_time_sheet_day                       closed     -        Consultar pontos do dia
+staff_time_sheet_get                       closed     -        Consultar folha de ponto
 staff_time_sheet_get_own                   closed     -        -
-staff_time_sheet_reopen                    write      -        Reabrir folha de ponto
+staff_time_sheet_reopen                    closed     -        Reabrir folha de ponto
 tasks_area_get                             read       -        Consultar área
 tasks_area_list                            read       -        Listar áreas
 tasks_area_register                        write      -        Cadastrar área
@@ -503,12 +508,17 @@ weighing_scale_program_get                 closed     -        -
 weighing_scale_purge                       purge      physical Excluir balança de vez
 weighing_scale_register                    write      -        Cadastrar balança
 weighing_scale_remove                      write      soft     Remover balança
+weighing_scale_review_summary              read       -        Consultar resumo das exclusões da balança para revisar
 weighing_scale_update                      write      -        Atualizar balança
 weighing_ticket_get                        read       -        Consultar ticket de pesagem
 weighing_ticket_list                       read       -        Listar tickets de pesagem
 weighing_ticket_purge                      purge      physical Excluir ticket de pesagem de vez
 weighing_ticket_register                   write      -        Cadastrar ticket de pesagem
 weighing_ticket_remove                     write      soft     Remover ticket de pesagem
+weighing_ticket_report_presence            closed     -        -
 weighing_ticket_repost                     write      -        Relançar ticket de pesagem
 weighing_ticket_revert                     write      soft     Reverter ticket de pesagem
+weighing_ticket_scale_removal_keep         write      -        Manter no sistema o ticket excluído na balança
+weighing_ticket_scale_removal_reason_set   write      -        Informar o motivo da exclusão na balança
+weighing_ticket_scale_removal_revert       write      soft     Estornar do estoque o ticket excluído na balança
 weighing_ticket_update                     write      -        Atualizar ticket de pesagem

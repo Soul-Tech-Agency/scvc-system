@@ -33,7 +33,7 @@ import {
 import { aCompany, aHarvest, aPartner, aProduct, aStockBalance, anInvoice, errorBody, pageOf } from "@/test/factories";
 
 import { waitForAnimations, wcagViolations } from "./support/axe";
-import { waitForHydration } from "./support/hydration";
+import { waitForContent } from "./support/loading";
 import {
   horizontalOverflow,
   mockApi,
@@ -566,7 +566,7 @@ export async function open(
   await storeActiveCompany(page, company.id);
   const calls = await mockApi(page, handlers);
   await page.goto(path);
-  await waitForHydration(page);
+  await waitForContent(page);
   return { world, calls };
 }
 

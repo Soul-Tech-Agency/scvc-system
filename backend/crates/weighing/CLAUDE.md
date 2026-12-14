@@ -20,6 +20,7 @@ This file is the module's index: the rules every task here needs, then the topic
 | `docs/stock.md` | Stock (`TicketStockRequested`, `stock_status`, `repost`, `revert`, the every-minute job, the negative producer balance and its rollout reposts) and Alerts (the immediate alerts and their every-minute job, the old every-hour job), `weighing.ticket_stock`, `weighing.ticket_alerts` | anything about a ticket reaching, leaving, or waiting for the stock, harvests, or alerts |
 | `docs/corrections.md` | Correcting a ticket (`UpdateTicketUseCase`, `PATCH /tickets/{id}`, which fields move the stock), `TicketCorrection`, its errors and table | correcting a ticket, the "Corrigido" mark, or marking a pesagem avulsa |
 | `docs/linking.md` | Linking scale codes to the system; `ParticipantAlias`, `ProductAlias`, `DiscountAlias` (and its moisture mark), their usecases, routes, errors, and tables | linking a scale's participant or product code, marking a discount code as moisture, own stock, alias lists and search |
+| `docs/scale-removals.md` | Tickets deleted at the scale as built (B1): the presence report, the episode and its states, the review decisions, the deletion reason, filters, summary, errors, tables | anything about a ticket deleted at the scale, its review or its reason |
 | `docs/integration.md` | Ports, public queries (`find_tickets`, `export_company`), events published and consumed, Audit (`personal_fields`, `subject_ids`), `weighing.inbox` | another module reads or reacts to `weighing`, an event or port changes, or any usecase that writes an audit record |
 
 ## Glossary
@@ -75,11 +76,11 @@ product_alias:read  product_alias:update
 discount_alias:read  discount_alias:update
 ```
 
-`ticket:update` covers `update` (correcting a ticket), `repost`, and `revert`.
+`ticket:update` covers `update` (correcting a ticket), `repost`, `revert`, and the decisions on a ticket deleted at the scale (reason, "Estornar", "Manter no sistema"; users only). The presence report uses `ticket:create`, like the import.
 
 ## Routes
 
-The standard routes (`/scales`, `/tickets`, `/participant-aliases`, `/product-aliases`, `/discount-aliases`), plus `POST /tickets/{id}/repost`, `POST /tickets/{id}/revert`, and `GET /scale-program` (the scale app's installer, see `docs/scales-and-import.md`). Participant, product, and discount aliases have only `GET` (list and one) and `PATCH`.
+The standard routes (`/scales`, `/tickets`, `/participant-aliases`, `/product-aliases`, `/discount-aliases`), plus `POST /tickets/{id}/repost`, `POST /tickets/{id}/revert`, the routes of `docs/scale-removals.md`, and `GET /scale-program` (the scale app's installer, see `docs/scales-and-import.md`). Participant, product, and discount aliases have only `GET` (list and one) and `PATCH`.
 
 - `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`. An update of a scale or an alias that changes nothing writes nothing.
 - Scale names, codes, names, and searches are trimmed, and `invalid` when they hold a control character or exceed 200 characters. A plate keeps only its letters and digits, uppercase, and is `invalid` only above 200 of them; in a correction too, a plate left empty is absent (a blank `tractor_plate` clears it, a blank entry of `trailer_plates` is dropped). The correction's `reason` may have line breaks.

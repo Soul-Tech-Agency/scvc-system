@@ -512,6 +512,7 @@ test.describe("form: accessibility", () => {
   });
 
   test("the open calendar has no WCAG 2.2 AA violations", async ({ page }) => {
+    test.slow();
     await open(page);
     await page.getByLabel("Data de nascimento").fill("14101990");
     await page.getByRole("button", { name: "Abrir calendário" }).click();

@@ -245,7 +245,11 @@ pub async fn begin(
         let rows: Vec<DueRow> = sqlx::query_as(
             "SELECT a.ticket_id, t.scale_code, t.second_weighing_at, tp.name, a.reason,
                     a.catch_up_id, a.due_at, a.created_at,
-                    (k.stock_status = 'awaiting_links' AND t.deleted_at IS NULL),
+                    (k.stock_status = 'awaiting_links' AND t.deleted_at IS NULL
+                     AND NOT EXISTS (
+                       SELECT 1 FROM weighing.ticket_scale_removals r
+                       WHERE r.ticket_id = t.id
+                         AND r.status IN ('open', 'reverting', 'in_review', 'excluded'))),
                     COALESCE(pa.product_id IS NULL, FALSE), pa.external_id, p.name,
                     (tp.ticket_id IS NULL OR (ra.partner_id IS NULL AND NOT ra.own_stock)),
                     ra.external_id

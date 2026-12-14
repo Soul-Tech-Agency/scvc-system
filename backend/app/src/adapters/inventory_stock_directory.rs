@@ -50,6 +50,25 @@ impl finance::StockDirectory for InventoryStockDirectory {
         )
     }
 
+    async fn negative_grain_balances(
+        &self,
+        company_id: Uuid,
+        owner_ids: &[Uuid],
+    ) -> Result<Vec<finance::GrainBalance>, UseCaseError> {
+        Ok(
+            inventory::find_negative_grain_balances(&self.pool, company_id, owner_ids)
+                .await?
+                .into_iter()
+                .map(|balance| finance::GrainBalance {
+                    product_id: balance.product_id,
+                    owner_id: balance.owner_id,
+                    harvest_id: balance.harvest_id,
+                    quantity: balance.quantity,
+                })
+                .collect(),
+        )
+    }
+
     /// A movement may carry balance changes of more than one company, and finance asks about the
     /// movement id of a withdrawal it already holds for its own company, so the reversal is looked
     /// up by that id alone (a reversal has the reversed movement's id as `origin_id`, unique). It
@@ -258,6 +277,45 @@ mod tests {
             ]
         );
         assert_eq!(owing_quantity, -3_000);
+    }
+
+    #[sqlx::test]
+    async fn gives_the_negative_grain_balances_of_the_owners_asked(pool: PgPool) {
+        inventory::migrate(&pool).await.unwrap();
+        let (company_id, marco, joao) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let corn = product_of(
+            &pool,
+            company_id,
+            "Milho",
+            "grain",
+            Some("corn"),
+            "kilogram",
+        )
+        .await;
+        balance(&pool, company_id, corn, Some(marco), -180_000).await;
+        balance(&pool, company_id, corn, Some(joao), -3_000).await;
+        balance(&pool, company_id, corn, None, 9_000).await;
+        let directory = InventoryStockDirectory::new(pool);
+
+        assert_eq!(
+            directory
+                .negative_grain_balances(company_id, &[marco])
+                .await
+                .unwrap(),
+            vec![finance::GrainBalance {
+                product_id: corn,
+                owner_id: Some(marco),
+                harvest_id: None,
+                quantity: -180_000,
+            }]
+        );
+        assert!(
+            directory
+                .negative_grain_balances(Uuid::now_v7(), &[marco])
+                .await
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[sqlx::test]

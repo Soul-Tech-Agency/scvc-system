@@ -101,6 +101,31 @@ describe("QualityStandardsPage", () => {
 });
 
 describe("QualityStandardNewPage", () => {
+  it.each([
+    ["the popover", 1024],
+    ["the bottom sheet", 500],
+  ])("keeps the focus on the first item's limit after adding from the laudo in %s", async (_name, width) => {
+    const original = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+    try {
+      serveQualityStandards([]);
+      serveProducts([aProduct({ id: CORN_ID, name: "Milho", subcategory: "corn" })]);
+      renderPage(<QualityStandardNewPage />);
+      await screen.findByText("Nenhum item. Adicione os itens do laudo que os contratos de venda exigem.");
+      await userEvent.click(screen.getByRole("button", { name: "Adicionar do laudo" }));
+      await userEvent.click(await screen.findByRole("option", { name: "Umidade" }));
+      await userEvent.click(screen.getByRole("button", { name: "Adicionar 1 item" }));
+      const limit = await screen.findByRole("textbox", { name: "Limite do item 1" });
+      await waitFor(() => expect(limit).toHaveFocus());
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Adicionar do laudo" })).not.toBeInTheDocument());
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(limit).toHaveFocus();
+      expect(screen.getByRole("button", { name: "Adicionar do laudo" })).not.toHaveFocus();
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: original });
+    }
+  });
+
   it("defines the standard of a product from the laudo's suggestions, in order", async () => {
     const success = vi.spyOn(notify, "success");
     serveQualityStandards([]);

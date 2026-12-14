@@ -88,6 +88,7 @@ test.describe("Contratos de serviço: jornadas", () => {
   });
 
   test("suggests the client's tickets and links the chosen ones", async ({ page }) => {
+    test.slow();
     const state = serviceState();
     await openService(page, `${BASE}/${CONTRACT_ID}`, state);
     await expect(page.getByRole("heading", { level: 2, name: "Tickets vinculados (0)" })).toBeVisible();

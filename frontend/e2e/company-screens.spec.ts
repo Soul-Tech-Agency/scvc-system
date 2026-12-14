@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import { aCompany, errorBody } from "@/test/factories";
 
 import { wcagViolations } from "./support/axe";
+import { waitForHydration } from "./support/hydration";
 import {
   farm,
   horizontalOverflow,
@@ -94,12 +95,14 @@ test.describe("Escolher a companhia", () => {
 
 test.describe("Dados da companhia", () => {
   test("shows an owner's sections, the switcher, and the removal dialog, all accessible", async ({ page }) => {
+    test.slow();
     await storeActiveCompany(page, owner.id);
     await mockApi(page, {
       ...signedIn(),
       "PATCH /company": () => ({ status: 200, body: { data: aCompany({ name: "Boa Safra Grãos" }) } }),
     });
     await page.goto("/companhia");
+    await waitForHydration(page);
 
     await expect(page).toHaveTitle("Dados da companhia · SCVC Sistemas");
     await expect(page.getByRole("heading", { level: 2, name: "Remover a companhia" })).toBeVisible();

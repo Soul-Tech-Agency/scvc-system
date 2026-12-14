@@ -123,8 +123,37 @@ pub async fn find_grain_balances(
     .fetch_all(pool)
     .await?;
 
-    Ok(rows
-        .into_iter()
+    Ok(grain_balance_summaries(rows))
+}
+
+pub async fn find_negative_grain_balances(
+    pool: &PgPool,
+    company_id: Uuid,
+    owner_ids: &[Uuid],
+) -> Result<Vec<GrainBalanceSummary>, RepositoryError> {
+    if owner_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows: Vec<(Uuid, Option<Uuid>, Option<Uuid>, i64)> = sqlx::query_as(
+        "SELECT b.product_id, b.owner_id, b.harvest_id, b.quantity
+         FROM inventory.stock_balances b
+         JOIN inventory.products p ON p.id = b.product_id AND p.company_id = b.company_id
+         WHERE b.company_id = $1 AND p.category = 'grain' AND b.quantity < 0
+           AND b.owner_id = ANY($2)
+         ORDER BY b.product_id, b.harvest_id NULLS LAST, b.owner_id",
+    )
+    .bind(company_id)
+    .bind(owner_ids)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(grain_balance_summaries(rows))
+}
+
+fn grain_balance_summaries(
+    rows: Vec<(Uuid, Option<Uuid>, Option<Uuid>, i64)>,
+) -> Vec<GrainBalanceSummary> {
+    rows.into_iter()
         .map(
             |(product_id, owner_id, harvest_id, quantity)| GrainBalanceSummary {
                 product_id,
@@ -133,5 +162,5 @@ pub async fn find_grain_balances(
                 quantity,
             },
         )
-        .collect())
+        .collect()
 }

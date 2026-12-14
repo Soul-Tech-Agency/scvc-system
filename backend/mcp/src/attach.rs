@@ -268,11 +268,13 @@ fn entries<'a>(data: &'a Value, ids: &[Uuid]) -> Result<Vec<&'a Value>, ToolFail
         .collect()
 }
 
-/// Not found, or of an employee partner (A5): the same text, no hint.
+/// Not found, of an employee partner (A5), or a payroll title or one of its settlements
+/// (AC-8c): the same text, no hint.
 /// A found target without a `partner_ids` list fails closed (an empty list is valid).
 fn hidden(target: &Value, employees: &Employees) -> Result<bool, ToolFailure> {
     match target["state"].as_str() {
         Some("not_found") => Ok(true),
+        Some("ok" | "reversed" | "full") if employees.names_payroll(target) => Ok(true),
         Some("ok" | "reversed" | "full") => {
             let partners = target
                 .get("partner_ids")

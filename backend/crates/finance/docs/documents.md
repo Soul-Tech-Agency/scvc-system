@@ -37,7 +37,7 @@ Set-shaped views, never stored: `titles_missing_receipt`, `titles_missing_invoic
 
 - A payroll title: `origin = 'employee_payment'` or its category `is_payroll` (owner-only toggle on `PATCH /categories/{id}`, expense categories only).
 - A document is **restricted** when `restricted_sticky` is set (a purged payroll title) or any link row it ever had (unlinked, reversed and removed included) targets a payroll title or one of its settlements; only the category toggle declassifies, and it does not reach `restricted_sticky`: that flag is never cleared (fails closed; the document goes at the end of its retention).
-- Without the Folha permission (`payroll:read`, the owner always has it) a caller never sees a restricted document: not in lists, gets, files, duplicates; `documents_count` and the settlements' blocks are `null` and `documents_restricted` is true; the indicators stay. A nota fiscal whose key is held by a restricted document answers 409 `restricted_note`.
+- Without the Folha permission (`payroll:read`, the owner always has it) a caller never sees a restricted document; an assistant caller (a token of an assistant connection) never has it, the owner's included (#111, AC-8c), so it never sees a restricted document nor attaches to a payroll account: not in lists, gets, files, duplicates; `documents_count` and the settlements' blocks are `null` and `documents_restricted` is true; the indicators stay. A nota fiscal whose key is held by a restricted document answers 409 `restricted_note`.
 
 ## Permissions (Decision 8)
 

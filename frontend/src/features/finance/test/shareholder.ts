@@ -1,0 +1,116 @@
+import { http } from "@/test/msw/http";
+
+import type {
+  ShareholderGrainDebtLine,
+  ShareholderPaidBillLine,
+  ShareholderPayableLine,
+  ShareholderPosition,
+  ShareholderPositionSummary,
+} from "../api/shareholder-positions";
+
+export const shareholderHttp = http;
+
+export const PARTNER_ID = "0c000000-0000-4000-8000-000000000001";
+export const PARTNER_NAME = "Marco Antônio Martins Ramos";
+export const MILHO_ID = "0c000000-0000-4000-8000-000000000030";
+
+export function aSummary(overrides: Partial<ShareholderPositionSummary> = {}): ShareholderPositionSummary {
+  return {
+    partner_id: PARTNER_ID,
+    partner_name: PARTNER_NAME,
+    company_owes_total: 15000000,
+    shareholder_owes_total: 22037980,
+    net: -7037980,
+    grain_value_missing: false,
+    ...overrides,
+  };
+}
+
+export function aPayable(overrides: Partial<ShareholderPayableLine> = {}): ShareholderPayableLine {
+  return {
+    title_id: "0c000000-0000-4000-8000-000000000010",
+    description: "Compra de milho 23/09/2026",
+    origin: "purchase",
+    category_name: "Compra de grão",
+    next_due_on: "2026-09-30",
+    amount: 15000000,
+    settled_amount: 0,
+    open_amount: 15000000,
+    purchase: {
+      purchase_id: "0c000000-0000-4000-8000-000000000011",
+      occurred_on: "2026-09-23",
+      gross_value: 15248550,
+      withheld: 248550,
+      net_value: 15000000,
+    },
+    ...overrides,
+  };
+}
+
+export function aPaidBill(overrides: Partial<ShareholderPaidBillLine> = {}): ShareholderPaidBillLine {
+  return {
+    mark_id: "0c000000-0000-4000-8000-000000000020",
+    title_id: "0c000000-0000-4000-8000-000000000021",
+    payee_name: "Copel",
+    description: "Energia fazenda",
+    last_settled_on: "2026-08-10",
+    paid_amount: 4000000,
+    marked_by_name: "Luan",
+    marked_at: "2026-12-11T14:00:00Z",
+    ...overrides,
+  };
+}
+
+export function aGrainLine(overrides: Partial<ShareholderGrainDebtLine> = {}): ShareholderGrainDebtLine {
+  return {
+    product_id: MILHO_ID,
+    product_name: "Milho",
+    harvest_id: "0c000000-0000-4000-8000-000000000031",
+    harvest_name: "Milho safrinha 2026",
+    quantity_grams: 180379800,
+    reference_price: { price_per_sack: 6000, set_by_name: PARTNER_NAME, set_at: "2026-12-11T13:00:00Z" },
+    reference_value: 18037980,
+    ...overrides,
+  };
+}
+
+export function aPosition(overrides: Partial<ShareholderPosition> = {}): ShareholderPosition {
+  return {
+    partner_id: PARTNER_ID,
+    partner_name: PARTNER_NAME,
+    as_of: "2026-12-11",
+    company_owes: {
+      total: 15000000,
+      ledger_balance: null,
+      open_payables_truncated: false,
+      open_payables: [aPayable()],
+    },
+    shareholder_owes: {
+      total: 22037980,
+      paid_bills: { total: 4000000, truncated: false, items: [aPaidBill()] },
+      open_receivables: { total: 0, truncated: false, items: [] },
+      grain_debts: { total_value: 18037980, truncated: false, items: [aGrainLine()] },
+    },
+    net: { amount: -7037980, grain_value_missing: false },
+    not_charged: [],
+    not_charged_truncated: false,
+    ...overrides,
+  };
+}
+
+export function aZeroPosition(): ShareholderPosition {
+  return aPosition({
+    company_owes: { total: 0, ledger_balance: null, open_payables_truncated: false, open_payables: [] },
+    shareholder_owes: {
+      total: 0,
+      paid_bills: { total: 0, truncated: false, items: [] },
+      open_receivables: { total: 0, truncated: false, items: [] },
+      grain_debts: { total_value: 0, truncated: false, items: [] },
+    },
+    net: { amount: 0, grain_value_missing: false },
+  });
+}
+
+export function failure(status: number, code: string, message: string, field?: string): Response {
+  return Response.json({ error: { code, message, ...(field ? { field } : {}) } }, { status });
+}

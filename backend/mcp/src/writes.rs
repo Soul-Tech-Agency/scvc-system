@@ -290,6 +290,18 @@ impl Assistant {
             }) {
                 return Err(at(privacy::UNAVAILABLE));
             }
+            let collection = operation(tool.create)
+                .map(|(_, path, _)| path)
+                .unwrap_or_default();
+            let target: Map<String, Value> = item
+                .get("id")
+                .map(|id| ("id".to_owned(), id.clone()))
+                .into_iter()
+                .collect();
+            if employees.referenced_in(body) || employees.payroll_write(&collection, &target, body)
+            {
+                return Err(at(privacy::UNAVAILABLE));
+            }
             match item["action"].as_str() {
                 Some("create") => {
                     let (method, path, _) =

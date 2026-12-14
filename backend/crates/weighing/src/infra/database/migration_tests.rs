@@ -734,8 +734,8 @@ async fn the_scale_events_are_additive_and_the_down_file_leaves_every_ticket_as_
     let mut resend = pg.request();
     resend.scale_code = "48299".to_string();
     pg.import(resend).await;
-    let tickets =
-        "SELECT (to_jsonb(t) - 'discount_weight_kg')::text FROM weighing.tickets t ORDER BY id";
+    let tickets = "SELECT (to_jsonb(t) - 'discount_weight_kg' - 'last_presence_observed_at')::text
+                   FROM weighing.tickets t ORDER BY id";
     let corrections = "SELECT (c.*)::text FROM weighing.ticket_corrections c ORDER BY corrected_at";
     let before = (rows(&pool, tickets).await, rows(&pool, corrections).await);
     pg.import(RegisterTicketRequest {
@@ -1246,4 +1246,398 @@ async fn the_any_product_rollout_flags_again_only_the_producer_exits_refused_for
 
     assert_eq!(repost_due_ids(&pool).await, expected);
     assert_eq!(rows(&pool, state).await, before);
+}
+
+const SCALE_REMOVALS_VERSION: i64 = 20261203120000;
+
+async fn removal_objects(pool: &PgPool) -> (i64, i64, i64) {
+    sqlx::query_as(
+        "SELECT
+           (SELECT count(*) FROM information_schema.tables
+            WHERE table_schema = 'weighing'
+              AND table_name IN ('ticket_scale_removals', 'ticket_scale_removal_events')),
+           (SELECT count(*) FROM information_schema.columns
+            WHERE table_schema = 'weighing' AND table_name = 'tickets'
+              AND column_name = 'last_presence_observed_at'),
+           (SELECT count(*) FROM information_schema.columns
+            WHERE table_schema = 'weighing' AND table_name = 'scales'
+              AND column_name IN ('auto_resolve_since', 'auto_resolve_enabled_by_user_id',
+                                  'presence_first_accepted_at'))",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+struct Episode<'a> {
+    status: &'a str,
+    detected_at: &'a str,
+    kept: Option<(&'a str, Option<Uuid>)>,
+    returned_at: Option<&'a str>,
+    reason: Option<(&'a str, Option<&'a str>)>,
+    outcome: Option<&'a str>,
+    resolved: Option<(&'a str, Option<Uuid>)>,
+}
+
+fn outcome_of(status: &str) -> &'static str {
+    match status {
+        "excluded" => "not_in_stock",
+        "kept" => "kept",
+        "returned" => "returned",
+        _ => "pending",
+    }
+}
+
+impl Default for Episode<'_> {
+    fn default() -> Self {
+        Self {
+            status: "in_review",
+            detected_at: "2026-10-29T17:00:00Z",
+            kept: None,
+            returned_at: None,
+            reason: None,
+            outcome: None,
+            resolved: None,
+        }
+    }
+}
+
+fn database_error(error: sqlx::Error) -> (String, String) {
+    let database = error.as_database_error().unwrap();
+    (
+        database.code().unwrap().to_string(),
+        database.constraint().unwrap_or_default().to_string(),
+    )
+}
+
+async fn episode(
+    pool: &PgPool,
+    ticket: Uuid,
+    episode: Episode<'_>,
+) -> Result<Uuid, (String, String)> {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO weighing.ticket_scale_removals
+           (id, ticket_id, status, detected_at, kept_at, kept_by_user_id, returned_at, reason,
+            reason_note, reason_set_at, outcome, resolved_at, resolved_by_user_id, created_at)
+         VALUES ($1, $2, $3, $4::timestamptz, $5::timestamptz, $6, $7::timestamptz, $8, $9,
+                 CASE WHEN $8::text IS NULL THEN NULL ELSE now() END, $10, $11::timestamptz, $12,
+                 now())",
+    )
+    .bind(id)
+    .bind(ticket)
+    .bind(episode.status)
+    .bind(episode.detected_at)
+    .bind(episode.kept.map(|(at, _)| at))
+    .bind(episode.kept.and_then(|(_, user)| user))
+    .bind(episode.returned_at)
+    .bind(episode.reason.map(|(code, _)| code))
+    .bind(episode.reason.and_then(|(_, note)| note))
+    .bind(episode.outcome.unwrap_or(outcome_of(episode.status)))
+    .bind(episode.resolved.map(|(at, _)| at))
+    .bind(episode.resolved.and_then(|(_, user)| user))
+    .execute(pool)
+    .await
+    .map(|_| id)
+    .map_err(database_error)
+}
+
+fn refused(code: &str, constraint: &str) -> Result<Uuid, (String, String)> {
+    Err((code.to_string(), constraint.to_string()))
+}
+
+fn refusal(result: Result<Uuid, (String, String)>) -> Result<Uuid, (String, String)> {
+    result.map(|_| Uuid::nil())
+}
+
+async fn ticket_for_removals(pool: PgPool) -> (crate::infra::database::testing::PgWorld, Uuid) {
+    let pg = crate::infra::database::testing::PgWorld::new(pool).await;
+    let ticket = pg.import(pg.request()).await;
+    (pg, ticket.id())
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_scale_removals_go_up_down_and_up_again_and_leave_every_ticket_and_scale_untouched(
+    pool: PgPool,
+) {
+    let (pg, ticket) = ticket_for_removals(pool.clone()).await;
+    assert_eq!(removal_objects(&pool).await, (2, 1, 3));
+    let tickets = "SELECT (to_jsonb(t) - 'last_presence_observed_at')::text
+                   FROM weighing.tickets t ORDER BY id";
+    let scales = "SELECT (to_jsonb(s) - 'auto_resolve_since' - 'auto_resolve_enabled_by_user_id'
+                          - 'presence_first_accepted_at')::text
+                  FROM weighing.scales s ORDER BY id";
+    let before = (rows(&pool, tickets).await, rows(&pool, scales).await);
+    episode(&pool, ticket, Episode::default()).await.unwrap();
+
+    sqlx::migrate!()
+        .undo(&pool, SCALE_REMOVALS_VERSION - 1)
+        .await
+        .unwrap();
+
+    assert_eq!(removal_objects(&pool).await, (0, 0, 0));
+    assert_eq!(
+        (rows(&pool, tickets).await, rows(&pool, scales).await),
+        before
+    );
+    crate::migrate(&pool).await.unwrap();
+    assert_eq!(removal_objects(&pool).await, (2, 1, 3));
+    assert_eq!(
+        (rows(&pool, tickets).await, rows(&pool, scales).await),
+        before
+    );
+    let stored = pg.stored(ticket).await;
+    assert!(stored.scale_removals().is_empty());
+    assert!(stored.last_presence_observed_at().is_none());
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_ticket_has_at_most_one_episode_not_returned_and_one_per_moment(pool: PgPool) {
+    let (_pg, ticket) = ticket_for_removals(pool.clone()).await;
+    episode(&pool, ticket, Episode::default()).await.unwrap();
+
+    assert_eq!(
+        refusal(
+            episode(
+                &pool,
+                ticket,
+                Episode {
+                    detected_at: "2026-10-29T18:00:00Z",
+                    ..Episode::default()
+                }
+            )
+            .await
+        ),
+        refused("23505", "ticket_scale_removals_open_key")
+    );
+    sqlx::query(
+        "UPDATE weighing.ticket_scale_removals
+         SET status = 'returned', outcome = 'returned', returned_at = detected_at",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        refusal(episode(&pool, ticket, Episode::default()).await),
+        refused("23505", "ticket_scale_removals_detected_key")
+    );
+    assert!(
+        episode(
+            &pool,
+            ticket,
+            Episode {
+                detected_at: "2026-10-29T18:00:00Z",
+                ..Episode::default()
+            }
+        )
+        .await
+        .is_ok()
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_checks_refuse_an_episode_out_of_shape(pool: PgPool) {
+    let (_pg, ticket) = ticket_for_removals(pool.clone()).await;
+    let cases = [
+        (
+            Episode {
+                status: "returned",
+                ..Episode::default()
+            },
+            "ticket_scale_removals_returned_status_check",
+        ),
+        (
+            Episode {
+                status: "kept",
+                ..Episode::default()
+            },
+            "ticket_scale_removals_kept_status_check",
+        ),
+        (
+            Episode {
+                status: "kept",
+                kept: Some(("2026-10-29T17:05:00Z", None)),
+                ..Episode::default()
+            },
+            "ticket_scale_removals_kept_check",
+        ),
+        (
+            Episode {
+                status: "returned",
+                returned_at: Some("2026-10-29T16:59:59Z"),
+                ..Episode::default()
+            },
+            "ticket_scale_removals_returned_check",
+        ),
+        (
+            Episode {
+                status: "kept",
+                kept: Some(("2026-10-29T16:59:59Z", Some(Uuid::now_v7()))),
+                ..Episode::default()
+            },
+            "ticket_scale_removals_kept_after_detected_check",
+        ),
+        (
+            Episode {
+                reason: Some(("lost", None)),
+                ..Episode::default()
+            },
+            "ticket_scale_removals_reason_check",
+        ),
+        (
+            Episode {
+                reason: Some(("other", None)),
+                ..Episode::default()
+            },
+            "ticket_scale_removals_reason_note_check",
+        ),
+        (
+            Episode {
+                reason: Some(("test", Some("texto"))),
+                ..Episode::default()
+            },
+            "ticket_scale_removals_reason_note_check",
+        ),
+    ];
+
+    let cases = cases.into_iter().chain([
+        (
+            Episode {
+                outcome: Some("kept"),
+                ..Episode::default()
+            },
+            "ticket_scale_removals_outcome_status_check",
+        ),
+        (
+            Episode {
+                status: "excluded",
+                outcome: Some("pending"),
+                ..Episode::default()
+            },
+            "ticket_scale_removals_outcome_status_check",
+        ),
+        (
+            Episode {
+                resolved: Some(("2026-10-29T17:05:00Z", None)),
+                ..Episode::default()
+            },
+            "ticket_scale_removals_resolved_check",
+        ),
+    ]);
+    let unknown = episode(
+        &pool,
+        ticket,
+        Episode {
+            status: "deleted",
+            ..Episode::default()
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(unknown.0, "23514");
+    for (case, constraint) in cases {
+        assert_eq!(
+            refusal(episode(&pool, ticket, case).await),
+            refused("23514", constraint)
+        );
+    }
+    assert!(
+        episode(
+            &pool,
+            ticket,
+            Episode {
+                reason: Some(("other", Some("Pesagem de calibração"))),
+                ..Episode::default()
+            }
+        )
+        .await
+        .is_ok()
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_event_needs_a_user_exactly_when_a_user_made_it_and_follows_its_episode(pool: PgPool) {
+    let (_pg, ticket) = ticket_for_removals(pool.clone()).await;
+    let episode_id = episode(&pool, ticket, Episode::default()).await.unwrap();
+    let event = |kind: &'static str, actor: &'static str, user: Option<Uuid>| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query(
+                "INSERT INTO weighing.ticket_scale_removal_events
+                   (id, episode_id, at, kind, actor_kind, user_id)
+                 VALUES ($1, $2, now(), $3, $4, $5)",
+            )
+            .bind(Uuid::now_v7())
+            .bind(episode_id)
+            .bind(kind)
+            .bind(actor)
+            .bind(user)
+            .execute(&pool)
+            .await
+            .map(|_| ())
+            .map_err(database_error)
+        }
+    };
+
+    assert!(event("kept", "user", Some(Uuid::now_v7())).await.is_ok());
+    assert!(event("detected", "integration", None).await.is_ok());
+    for (kind, actor, user) in [
+        ("kept", "user", None),
+        ("detected", "system", Some(Uuid::now_v7())),
+        ("erased", "system", None),
+    ] {
+        let error = event(kind, actor, user).await.unwrap_err();
+        assert_eq!(error.0, "23514", "{kind} {actor}");
+    }
+
+    sqlx::query("DELETE FROM weighing.tickets WHERE id = $1")
+        .bind(ticket)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let left: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM weighing.ticket_scale_removals)
+              + (SELECT count(*) FROM weighing.ticket_scale_removal_events)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(left, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn automatic_mode_is_stored_with_who_turned_it_on_or_not_at_all(pool: PgPool) {
+    let (pg, _ticket) = ticket_for_removals(pool.clone()).await;
+    let set = |since: Option<&'static str>, by: Option<Uuid>| {
+        let pool = pool.clone();
+        let scale = pg.world.scale.id();
+        async move {
+            sqlx::query(
+                "UPDATE weighing.scales
+                 SET auto_resolve_since = $2::timestamptz, auto_resolve_enabled_by_user_id = $3
+                 WHERE id = $1",
+            )
+            .bind(scale)
+            .bind(since)
+            .bind(by)
+            .execute(&pool)
+            .await
+            .map(|_| ())
+            .map_err(database_error)
+        }
+    };
+
+    assert_eq!(
+        set(Some("2026-12-03T12:00:00Z"), None).await,
+        Err((
+            "23514".to_string(),
+            "scales_auto_resolve_enabled_by_check".to_string()
+        ))
+    );
+    assert!(
+        set(Some("2026-12-03T12:00:00Z"), Some(Uuid::now_v7()))
+            .await
+            .is_ok()
+    );
+    assert!(set(None, None).await.is_ok());
 }
