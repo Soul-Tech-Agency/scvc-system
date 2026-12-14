@@ -1,0 +1,417 @@
+# OpenAPI 3.1 fragment for ADR 0045 (bank reconciliation and period close, #129 slices 1, 2, 2b), for the backend, MSW and the MCP catalog.
+# New routes only, plus the account read additions and the ErrorDetail fields. Synthetic ids and figures. Money in cents; months as yyyy-MM (Brasília).
+# Assistant classes (backend/assistant-operations.txt): finance_period_months and finance_period_month are read; every other operation here is closed.
+openapi: 3.1.0
+info: { title: ADR 0045 period close (fragment), version: 0.1.0 }
+paths:
+  /accounts/{id}/statements/{month}:
+    post:
+      operationId: finance_statement_upload
+      description: >-
+        Uploads (201) or replaces (200, replaced true) the Sicredi OFX of (account, month). Owner or bank_statement:create; integration keys
+        get 403 whatever their permissions; checked before the body is read. Body limit 2 MiB + 64 KiB on this route; the file part at most
+        2 MiB, at most 5.000 STMTTRN, one account. The same file again (same sha256) answers 200 with the stored statement and writes nothing.
+        Lines dated outside the month are ignored and not stored. Manual matches whose every line still exists (fitid, date, amount) are kept,
+        the others are dropped and listed once in dropped_matches. Refusals store nothing.
+      parameters:
+        - { $ref: '#/components/parameters/AccountId' }
+        - { $ref: '#/components/parameters/Month' }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { type: object, required: [file], properties: { file: { type: string, format: binary } } }
+      responses:
+        "201":
+          description: Statement stored; the reconciliation summary after the automatic match.
+          content: { application/json: { schema: { $ref: '#/components/schemas/StatementUploadResponse' } } }
+        "200":
+          description: Replaced, or the same file again (replaced false, dropped_matches empty).
+          content: { application/json: { schema: { $ref: '#/components/schemas/StatementUploadResponse' } } }
+        "400": { description: "bad_request (no file part, malformed month) or company_required" }
+        "403": { description: "forbidden (no bank_statement:create, or an integration key)" }
+        "404": { description: "not_found (no account in the company)" }
+        "422":
+          description: >-
+            statement_invalid (unreadable, over 2 MB, over 5.000 lines, more than one account, unsupported encoding, no period, month not ended);
+            statement_wrong_account (names the account's bank, branch and number, never the file's); statement_incomplete_period;
+            statement_not_expected (account "sem extrato"); period_closed (scope account).
+          content:
+            application/json:
+              examples:
+                wrong_account: { value: { error: { code: statement_wrong_account, message: "O extrato é de outra conta (banco 748, agência 0101, conta 12345-6)." } } }
+                incomplete: { value: { error: { code: statement_incomplete_period, month: "2026-11", message: "O extrato não cobre o mês inteiro de 11/2026: vai de 05/11/2026 a 30/11/2026." } } }
+                invalid: { value: { error: { code: statement_invalid, message: "Não foi possível ler o extrato: o arquivo passa de 5.000 lançamentos." } } }
+  /accounts/{id}/statements/{month}/balance:
+    put:
+      operationId: finance_statement_balance_set
+      description: >-
+        Types the balance printed on the statement for the month's last day, when the file has no ledger balance of that day (AC-10).
+        Owner, bank_statement:create or bank_statement:reconcile; open period; a statement must exist.
+      parameters: [ { $ref: '#/components/parameters/AccountId' }, { $ref: '#/components/parameters/Month' } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [balance_cents], properties: { balance_cents: { type: integer, format: int64 } } }, example: { balance_cents: 11880000 } } }
+      responses:
+        "200": { description: The reconciliation (same body as GET). , content: { application/json: { schema: { $ref: '#/components/schemas/ReconciliationResponse' } } } }
+        "404": { description: "not_found (no statement for the month)" }
+        "422": { description: "invalid (balance_cents over the cap; or the file already has the balance of the last day: field balance_cents); period_closed" }
+  /accounts/{id}/reconciliations/{month}:
+    get:
+      operationId: finance_reconciliation_get
+      description: >-
+        The statement summary, the balances, the three lists and the matches of (account, month). Owner, bank_statement:reconcile or
+        bank_statement:create; integration keys and the assistant never (memos are personal data). One bounded document, not paged
+        (at most 5.000 lines; 10.000 system rows, else reconciliation_too_large). Automatic matches are computed on each read.
+      parameters: [ { $ref: '#/components/parameters/AccountId' }, { $ref: '#/components/parameters/Month' } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/ReconciliationResponse' } } } }
+        "403": { description: forbidden }
+        "404": { description: "not_found (account)" }
+        "422": { description: "reconciliation_too_large; period_not_ended for a month not ended" }
+  /accounts/{id}/reconciliations/{month}/matches:
+    post:
+      operationId: finance_statement_match_create
+      description: >-
+        A manual match: 1 line to 1..50 transactions, or 1..50 lines to 1 transaction, with equal signed totals (ADR 0045 D6.2; Q-29).
+        Owner or bank_statement:reconcile; open period. An id already matched answers 409 already_matched (a resent request writes nothing).
+      parameters: [ { $ref: '#/components/parameters/AccountId' }, { $ref: '#/components/parameters/Month' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [line_ids, transaction_ids]
+              properties:
+                line_ids: { type: array, minItems: 1, maxItems: 50, items: { type: string, format: uuid } }
+                transaction_ids: { type: array, minItems: 1, maxItems: 50, items: { type: string, format: uuid } }
+            example: { line_ids: [ 0c000000-0000-4000-8000-000000000001 ], transaction_ids: [ 0d000000-0000-4000-8000-000000000001, 0d000000-0000-4000-8000-000000000002 ] }
+      responses:
+        "201": { description: The reconciliation after the match., content: { application/json: { schema: { $ref: '#/components/schemas/ReconciliationResponse' } } } }
+        "409": { description: already_matched }
+        "422":
+          description: "match_totals_differ; invalid (n:m, empty side, id of another statement/account/month or removed); period_closed"
+          content: { application/json: { example: { error: { code: match_totals_differ, message: "Os valores não batem: extrato R$ 1.200,00, sistema R$ 1.150,00." } } } }
+  /accounts/{id}/reconciliations/{month}/matches/{match_id}:
+    delete:
+      operationId: finance_statement_match_remove
+      description: >-
+        "Desfazer conciliação". For a manual match, match_id is its id and the match is deleted. For an automatic match, match_id is the
+        line's id: the pair is excluded from automatic matching while the statement lasts. Owner or bank_statement:reconcile; open period.
+      parameters:
+        - { $ref: '#/components/parameters/AccountId' }
+        - { $ref: '#/components/parameters/Month' }
+        - { name: match_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: The reconciliation after the undo., content: { application/json: { schema: { $ref: '#/components/schemas/ReconciliationResponse' } } } }
+        "404": { description: "not_found (no such match)" }
+        "422": { description: period_closed }
+  /accounts/{id}/close-settings:
+    patch:
+      operationId: finance_account_close_settings
+      description: >-
+        "Configurar fechamento" (owner only). statement_mode and the first month to close. Refused while the account has any live close,
+        and a switch to without_statement while an open month has a statement (close_settings_locked; Q-D2 (a)). Under Q-23 (b),
+        first_close_month after the company's earliest closed month answers first_close_month_after_company.
+      parameters: [ { $ref: '#/components/parameters/AccountId' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version]
+              properties:
+                statement_mode: { $ref: '#/components/schemas/StatementMode' }
+                first_close_month: { type: string, pattern: '^\d{4}-\d{2}$' }
+                version: { type: integer, description: "the settings version read (0 when the account still has the default)" }
+            example: { statement_mode: without_statement, first_close_month: "2026-10", version: 0 }
+      responses:
+        "200": { description: The account (with statement_mode, first_close_month, last_closed_month, close_settings_version). }
+        "403": { description: "forbidden (not the owner)" }
+        "409": { description: "conflict (version)" }
+        "422": { description: "close_settings_locked; first_close_month_after_company; invalid" }
+  /accounts/{id}/period-closes:
+    post:
+      operationId: finance_account_period_close
+      description: >-
+        Closes (account, month) (owner only). with_statement: no item in either "falta" list and difference 0; without_statement:
+        counted_balance_cents equal to the system balance. Order: month is the account's first month or month-1 is closed. When it is the
+        last required account, the month closes in the same commit (month_closed true). Publishes AccountPeriodClosed (and MonthClosed).
+      parameters: [ { $ref: '#/components/parameters/AccountId' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [month]
+              properties:
+                month: { type: string, pattern: '^\d{4}-\d{2}$' }
+                counted_balance_cents: { type: integer, format: int64, description: "required for without_statement; refused (invalid) for with_statement" }
+            examples:
+              bank: { value: { month: "2026-11" } }
+              cash: { value: { month: "2026-11", counted_balance_cents: 1320000 } }
+      responses:
+        "201":
+          description: The close.
+          content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/AccountPeriodClose' } } } } }
+        "403": { description: "forbidden (not the owner; integration key; assistant)" }
+        "409": { description: period_already_closed }
+        "422":
+          description: "period_not_reconciled (differences, difference_cents); counted_balance_differs; period_close_order; first_close_month_missing; period_not_ended; invalid"
+          content:
+            application/json:
+              examples:
+                differences: { value: { error: { code: period_not_reconciled, differences: 3, message: "Ainda há 3 diferenças." } } }
+                order: { value: { error: { code: period_close_order, month: "2026-10", message: "Feche 10/2026 desta conta antes." } } }
+  /accounts/{id}/period-closes/{month}/reopen:
+    post:
+      operationId: finance_account_period_reopen
+      description: >-
+        Reopens (account, month) and every later closed month of the account; every live month close from month on that required the
+        account reopens in the same commit (owner only). Owners are told by e-mail and WhatsApp. Publishes AccountPeriodReopened and one
+        MonthReopened (cause account_reopen) per month reopened.
+      parameters: [ { $ref: '#/components/parameters/AccountId' }, { $ref: '#/components/parameters/Month' } ]
+      requestBody: { $ref: '#/components/requestBodies/Reason' }
+      responses:
+        "200":
+          description: The reopened months.
+          content:
+            application/json:
+              example: { data: { account_months: [ "2026-10", "2026-11" ], company_months: [ "2026-10" ] } }
+        "403": { description: forbidden }
+        "409": { description: "period_not_closed (already reopened, or never closed)" }
+        "422": { description: "invalid (reason: 10 to 200 characters, no control characters)" }
+  /period-closes/months:
+    get:
+      operationId: finance_period_months
+      description: >-
+        The months of a year with their state (at most 12 rows, newest first; from the current month back to the oldest month any account
+        may close). Owner, account:read, the assistant (read).
+      parameters:
+        - { name: year, in: query, required: true, schema: { type: integer, minimum: 2000, maximum: 2100 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/MonthSummary' } } } }
+              example:
+                data:
+                  - { month: "2026-11", state: open, changed_after_close: false, required_accounts: 5, closed_accounts: 3 }
+                  - { month: "2026-10", state: closed, changed_after_close: true, required_accounts: 5, closed_accounts: 5 }
+  /period-closes/months/{month}:
+    get:
+      operationId: finance_period_month
+      description: >-
+        One month: its state, accounts, what it locks, marks and history. Owner, account:read, the assistant (read; history reasons omitted).
+        A future month answers 404.
+      parameters: [ { $ref: '#/components/parameters/Month' } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/MonthDetail' } } } } } }
+        "404": { description: "not_found (future month)" }
+  /period-closes/months/{month}/close:
+    post:
+      operationId: finance_month_close
+      description: '"Fechar mês" after a month was reopened alone (owner only). Every required account must be closed. Publishes MonthClosed (cause manual).'
+      parameters: [ { $ref: '#/components/parameters/Month' } ]
+      responses:
+        "200": { description: The month detail., content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/MonthDetail' } } } } } }
+        "403": { description: forbidden }
+        "409": { description: period_already_closed }
+        "422":
+          description: "month_accounts_open (open_accounts); period_not_ended"
+          content: { application/json: { example: { error: { code: month_accounts_open, open_accounts: [ { id: 0a000000-0000-4000-8000-000000000003, name: "Caixa da balança" } ], message: "Ainda há contas abertas neste mês: Caixa da balança." } } } }
+  /period-closes/months/{month}/reopen:
+    post:
+      operationId: finance_month_reopen
+      description: >-
+        "Reabrir mês" (owner only): lifts only this month's lock (fiscal, Funrural, payroll, offsets, intercompany, stock); its accounts
+        stay closed and later months are not reopened (Q-28 (a)). Owners are told. Publishes MonthReopened (cause month_reopen).
+      parameters: [ { $ref: '#/components/parameters/Month' } ]
+      requestBody: { $ref: '#/components/requestBodies/Reason' }
+      responses:
+        "200": { description: The month detail., content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/MonthDetail' } } } } } }
+        "403": { description: forbidden }
+        "409": { description: period_not_closed }
+        "422": { description: "invalid (reason)" }
+components:
+  parameters:
+    AccountId: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    Month: { name: month, in: path, required: true, schema: { type: string, pattern: '^\d{4}-\d{2}$' }, example: "2026-11" }
+  requestBodies:
+    Reason:
+      required: true
+      content:
+        application/json:
+          schema: { type: object, required: [reason], properties: { reason: { type: string, minLength: 10, maxLength: 200 } } }
+          example: { reason: "Nota de compra de outubro chegou atrasada." }
+  schemas:
+    StatementMode: { type: string, enum: [with_statement, without_statement] }
+    AccountState: { type: string, enum: [open, reconciled, closed, reopened] }
+    MonthState: { type: string, enum: [open, closed, reopened] }
+    Money: { type: integer, format: int64, description: cents }
+    StatementLine:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        posted_on: { type: string, format: date }
+        amount_cents: { $ref: '#/components/schemas/Money' }
+        memo: { type: string, description: personal data; never logged }
+        suggestions: { type: array, items: { type: string, format: uuid }, description: "candidate transaction ids when 2 or more (no automatic match)" }
+    SystemRow:
+      type: object
+      properties:
+        transaction_id: { type: string, format: uuid }
+        occurred_on: { type: string, format: date }
+        amount_cents: { $ref: '#/components/schemas/Money', description: "signed: in +, out -" }
+        origin: { type: string, enum: [manual, settlement, transfer, intercompany] }
+        description: { type: string }
+        partner_name: { type: [string, 'null'] }
+        counterpart_account_name: { type: [string, 'null'] }
+        category_name: { type: [string, 'null'] }
+        title_id: { type: [string, 'null'], format: uuid }
+    Match:
+      type: object
+      properties:
+        match_id: { type: string, format: uuid, description: "manual: the match's id; automatic: the line's id" }
+        kind: { type: string, enum: [automatic, manual] }
+        created_by_name: { type: [string, 'null'] }
+        created_at: { type: [string, 'null'], format: date-time }
+        lines: { type: array, items: { $ref: '#/components/schemas/StatementLine' } }
+        transactions: { type: array, items: { $ref: '#/components/schemas/SystemRow' } }
+    ListTotal: { type: object, properties: { count: { type: integer }, total_cents: { $ref: '#/components/schemas/Money' } } }
+    Reconciliation:
+      type: object
+      properties:
+        account: { type: object, properties: { id: { type: string, format: uuid }, name: { type: string }, kind: { type: string, enum: [bank, cash, card] } } }
+        month: { type: string, example: "2026-11" }
+        state: { $ref: '#/components/schemas/AccountState' }
+        statement_mode: { $ref: '#/components/schemas/StatementMode' }
+        statement:
+          type: [object, 'null']
+          properties:
+            id: { type: string, format: uuid }
+            uploaded_at: { type: string, format: date-time }
+            uploaded_by_name: { type: [string, 'null'] }
+            line_count: { type: integer }
+            period_start: { type: string, format: date }
+            period_end: { type: string, format: date }
+            balance_source: { type: [string, 'null'], enum: [file, typed, null] }
+            balance_typed_by_name: { type: [string, 'null'] }
+            retain_until: { type: string, format: date }
+            version: { type: integer }
+        balances:
+          type: object
+          properties:
+            as_of: { type: string, format: date }
+            statement_cents: { type: [integer, 'null'], format: int64 }
+            system_cents: { type: integer, format: int64 }
+            difference_cents: { type: [integer, 'null'], format: int64, description: statement - system }
+        matched: { type: array, items: { $ref: '#/components/schemas/Match' } }
+        matched_total: { $ref: '#/components/schemas/ListTotal' }
+        missing_in_system: { type: array, items: { $ref: '#/components/schemas/StatementLine' } }
+        missing_in_system_total: { $ref: '#/components/schemas/ListTotal' }
+        missing_in_statement: { type: array, items: { $ref: '#/components/schemas/SystemRow' } }
+        missing_in_statement_total: { $ref: '#/components/schemas/ListTotal' }
+        close: { oneOf: [ { $ref: '#/components/schemas/AccountPeriodClose' }, { type: 'null' } ] }
+        can_close:
+          type: object
+          description: The server's pre-check for the close button (the close itself re-checks under the lock).
+          properties:
+            ok: { type: boolean }
+            reason: { type: [string, 'null'], enum: [period_not_reconciled, statement_missing, statement_balance_missing, period_close_order, first_close_month_missing, period_not_ended, period_already_closed, null] }
+            differences: { type: [integer, 'null'] }
+            difference_cents: { type: [integer, 'null'], format: int64 }
+            month: { type: [string, 'null'], description: "for period_close_order: the month to close first" }
+    ReconciliationResponse: { type: object, properties: { data: { $ref: '#/components/schemas/Reconciliation' } } }
+    StatementUploadResponse:
+      type: object
+      properties:
+        data: { $ref: '#/components/schemas/Reconciliation' }
+        replaced: { type: boolean }
+        lines_read: { type: integer, description: lines stored (dated in the month) }
+        auto_matched: { type: integer }
+        dropped_matches:
+          type: array
+          description: manual matches dropped by a replace, listed once
+          items: { type: object, properties: { match_id: { type: string, format: uuid }, total_cents: { $ref: '#/components/schemas/Money' }, line_count: { type: integer } } }
+    AccountPeriodClose:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        account_id: { type: string, format: uuid }
+        month: { type: string }
+        closed_at: { type: string, format: date-time }
+        closed_by_name: { type: [string, 'null'] }
+        system_balance_cents: { $ref: '#/components/schemas/Money' }
+        compared_balance_cents: { $ref: '#/components/schemas/Money' }
+        compared_source: { type: string, enum: [ledger, typed, counted] }
+        month_closed: { type: boolean, description: true when this close also closed the month }
+    MonthSummary:
+      type: object
+      properties:
+        month: { type: string }
+        state: { $ref: '#/components/schemas/MonthState' }
+        changed_after_close: { type: boolean }
+        required_accounts: { type: integer }
+        closed_accounts: { type: integer }
+    MonthDetail:
+      type: object
+      properties:
+        month: { type: string }
+        state: { $ref: '#/components/schemas/MonthState' }
+        changed_after_close: { type: boolean, description: "Q-26 (a): marks of the live close; (b): marks of any close of the month" }
+        closed_at: { type: [string, 'null'], format: date-time }
+        closed_by_name: { type: [string, 'null'] }
+        locks: { type: object, properties: { stock: { type: boolean, description: "false until slice 2b ships (Q-21 (a)); the screen then shows the notice" } } }
+        marks:
+          type: array
+          items: { type: object, properties: { kind: { type: string, enum: [sefaz_cancellation] }, invoice_id: { type: string, format: uuid }, invoice_number: { type: [integer, 'null'] }, occurred_at: { type: string, format: date-time } } }
+        accounts:
+          type: array
+          items:
+            type: object
+            properties:
+              account: { type: object, properties: { id: { type: string, format: uuid }, name: { type: string }, kind: { type: string, enum: [bank, cash, card] }, removed: { type: boolean } } }
+              statement_mode: { $ref: '#/components/schemas/StatementMode' }
+              required: { type: boolean }
+              first_close_month: { type: [string, 'null'] }
+              last_closed_month: { type: [string, 'null'] }
+              state: { $ref: '#/components/schemas/AccountState' }
+              statement: { type: [object, 'null'], properties: { uploaded_at: { type: string, format: date-time }, uploaded_by_name: { type: [string, 'null'] } } }
+              difference_cents: { type: [integer, 'null'], format: int64 }
+        history:
+          type: array
+          description: newest first
+          items:
+            type: object
+            properties:
+              kind: { type: string, enum: [account_closed, account_reopened, month_closed, month_reopened, changed_after_close] }
+              at: { type: string, format: date-time }
+              by_name: { type: [string, 'null'] }
+              account_name: { type: [string, 'null'] }
+              reason: { type: [string, 'null'], description: "personal field; omitted (null) for the assistant" }
+              invoice_number: { type: [integer, 'null'] }
+    AccountReadAdditions:
+      description: Added to every account in GET /accounts, GET/PATCH /accounts/{id}.
+      type: object
+      properties:
+        statement_mode: { $ref: '#/components/schemas/StatementMode' }
+        first_close_month: { type: [string, 'null'] }
+        last_closed_month: { type: [string, 'null'] }
+        close_settings_version: { type: integer }
+    ErrorDetailAdditions:
+      description: Optional fields ErrorDetail gains (shared_kernel). period_closed carries scope, month and, for scope account, account_id.
+      type: object
+      properties:
+        scope: { type: string, enum: [account, month, intercompany] }
+        month: { type: string }
+        account_id: { type: string, format: uuid }
+        open_accounts: { type: array, items: { type: object, properties: { id: { type: string, format: uuid }, name: { type: string } } } }
+        differences: { type: integer }
+        difference_cents: { type: integer, format: int64 }
+      example:
+        error: { code: period_closed, scope: month, month: "2026-10", message: "O mês 10/2026 está fechado no financeiro. Para lançar ou corrigir nesse mês, o dono precisa reabrir o mês." }
