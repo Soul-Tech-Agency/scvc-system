@@ -1424,6 +1424,68 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn two_open_contracts_of_the_same_client_and_product_list_the_grain_once() {
+        let kit = Kit::new();
+        balance(
+            &kit,
+            kit.soybean.id,
+            Some(kit.producer),
+            Some(kit.harvest.id),
+            800,
+        );
+        kit.board_price(kit.soybean.id, "2026-01-01T12:00:00Z", 12_000);
+        service_contract(&kit, kit.producer, kit.soybean.id).await;
+        service_contract(&kit, kit.producer, kit.soybean.id).await;
+
+        let figures = capacity(&kit).await;
+
+        assert_eq!(
+            figures.service_clients,
+            [client(&kit, kit.producer, "João da Silva", "Soja", 800)]
+        );
+        assert_eq!(soybean_of(&figures, &kit), None);
+    }
+
+    #[tokio::test]
+    async fn a_service_clients_negative_balance_is_not_summed_into_the_list() {
+        let kit = Kit::new();
+        let producer = Some(kit.producer);
+        balance(&kit, kit.soybean.id, producer, Some(kit.harvest.id), 800);
+        balance(&kit, kit.soybean.id, producer, None, -300);
+        kit.board_price(kit.soybean.id, "2026-01-01T12:00:00Z", 12_000);
+        service_contract(&kit, kit.producer, kit.soybean.id).await;
+
+        let figures = capacity(&kit).await;
+
+        assert_eq!(
+            figures.service_clients,
+            [client(&kit, kit.producer, "João da Silva", "Soja", 800)]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_service_clients_other_product_without_a_lousa_is_still_missing() {
+        let kit = Kit::new();
+        let producer = Some(kit.producer);
+        balance(&kit, kit.soybean.id, producer, Some(kit.harvest.id), 800);
+        balance(&kit, kit.corn.id, producer, Some(kit.corn_harvest.id), 500);
+        kit.board_price(kit.soybean.id, "2026-01-01T12:00:00Z", 12_000);
+        service_contract(&kit, kit.producer, kit.soybean.id).await;
+
+        let figures = capacity(&kit).await;
+
+        assert_eq!(
+            figures.missing_board_prices,
+            [MissingBoardPrice {
+                product_id: kit.corn.id,
+                product_name: Some("Milho".to_string()),
+            }]
+        );
+        assert_eq!(figures.capacity, None);
+        assert_eq!(figures.service_clients.len(), 1);
+    }
+
+    #[tokio::test]
     async fn reads_the_company_data_only() {
         let kit = Kit::new();
         example(&kit);
