@@ -10,12 +10,13 @@ paths:
   /titles/{id}/not-charged/preview:
     post:
       operationId: finance_title_not_charged_preview
-      x-assistant: { class: full_read, label: Prévia de não cobrar, note: "allow-listed POST; owner check on the actor; privacy filter; preview_token null on an assistant connection (A12.4)" }
+      x-assistant: { class: full_read, label: Prévia de não cobrar, note: "allow-listed POST, no enricher; owner check on the actor; privacy filter; preview_token null on an assistant connection (A12.4, A12.7)" }
       tags: [finance]
       description: >-
         Writes nothing. Same checks as the register (amendment A2.2), then the preview of AC-5 and the preview_token to send on the register.
         With reverse_commission (slice N1d) also the commission block. On an assistant connection preview_token is null.
-        Before N1d, a title with a live commission answers 422 not_charged_commission_pending.
+        Before N1d, a title with a live commission answers 422 not_charged_commission_pending; purchase payables and fixation
+        receivables with a commission answer it also after N1d, until designed (A12.7). channel and assistant_connection_id come only from the authenticated actor.
       parameters: [ { $ref: '#/components/parameters/TitleId' } ]
       requestBody:
         required: true
@@ -278,7 +279,7 @@ components:
               description: With reverse_commission true; the broker's payable shrinks in place, never below settled.
               properties: { title_id: { type: string, format: uuid }, amount_before: { type: integer }, amount_after: { type: integer }, settled: { type: integer } }
             broker_debit_proposed: { type: [integer, 'null'], description: The paid excess proposed as a broker debit (confirmed later by a member). }
-        preview_token: { type: [string, 'null'], description: "HMAC (A11.5, A12.2, A12.4), 15 minutes; bound to company, actor, channel (session), titles, versions, open amounts, amount, date, reason, reverse_commission and the commission figures. null on an assistant connection." }
+        preview_token: { type: [string, 'null'], description: "HMAC (A11.5, A12.2, A12.4), 15 minutes; bound to company, actor, channel (session), titles, versions, open amounts, amount, date, reason, reverse_commission, commission.present, every commission_id with its status, the broker payable's title_id and version (also when reverse_commission is false), and the commission figures; recomputed after the locks (A12.7). null on an assistant connection." }
     TitleNotChargedFields:
       type: object
       description: >-
