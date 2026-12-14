@@ -1040,6 +1040,7 @@ pub struct DocumentsApiDoc;
         harvest_closing::ReopenHarvestClosingBody,
         receiving_capacity::AccountBalanceData,
         receiving_capacity::ThirdPartyGrainData,
+        receiving_capacity::ServiceClientData,
         receiving_capacity::ProductCapacityData,
         receiving_capacity::MissingBoardPriceData,
         receiving_capacity::PaymentTermsData,
