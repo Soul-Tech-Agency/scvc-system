@@ -1,6 +1,6 @@
 # ADR 0042 amendment: "Não cobrar" (#140), slices N1 (one company, item by item) and N2 (#78 inter-company titles, both companies at once)
 
-**Status:** **proposed (2026-12-14 night, America/Sao_Paulo)**, Software Architect. **Revision 2** (same night, review round 1 on `74130b9e`): section A11 wins over every earlier section where they differ. Track **Full** (money, two companies at once, owner-only writes, migrations). Reviews needed: Database Architect (A3, A6), Code Reviewer, QA [Security] (A4, A5: owner gates and the reopening of #78 AC-33 by the pair).
+**Status:** **proposed (2026-12-14 night, America/Sao_Paulo)**, Software Architect. **Revision 3:** the user's answers of 2026-12-14 (night, 4) to Z-1..Z-5 are folded in section A12, which wins over every earlier section. **Revision 2** (same night, review round 1 on `74130b9e`): section A11 wins over every earlier section where they differ. Track **Full** (money, two companies at once, owner-only writes, migrations). Reviews needed: Database Architect (A3, A6), Code Reviewer, QA [Security] (A4, A5: owner gates and the reopening of #78 AC-33 by the pair).
 **Amends:** ADR 0042 (`docs/adr/0042-shared-no-bank-settlement-and-waiver.md`; text as revised on `agent/adr0042r`, revision R): D1 (purpose names), D2 (rules), D3 (reports), D4.1, D4.4 (single-company "Não cobrar"), D5 (the pair, waiver kind only), D8.6 (the negative-balance read), D9 (which M1 migrations N1 builds). Where this amendment and ADR 0042 differ, **this amendment wins**. Reconciled with [ADR 0043](0043-part-money-sources-and-assistant-split.md) (section A8) and ADR 0037's R2 amendment (`agent/adr0037r2`).
 **Spec:** `docs/product/features/waive-charges.md` on `agent/po-waive` @ `6c87ad50` (rev 3: D-1..D-21, AC-1..AC-37, slices N0..N7, conflicts K-1..K-10, open W-2..W-10). **User decisions:** `docs/delivery/decisions.md` on `agent/delivery-1210`, "2026-12-14 (night)" and "(night, 2)".
 **Route contracts:** [0042-amendment-140-not-charged.openapi.yaml](0042-amendment-140-not-charged.openapi.yaml).
@@ -198,7 +198,7 @@ ADR 0042 D5.6's table, renamed: `POST /titles/{id}/not-charged` on an `intercomp
 
 Every backend slice: `backend-qa` + Code Reviewer in parallel; QA [Security] on N1b and N2b. `finance` has one owner at a time: N1a–N1c and N2a–N2b run before the #121 R2 integration branch resumes on the finance lane (the Maestro sequences; the R2 branch merges `main` after them).
 
-## A10. Perguntas para o usuário (pt-BR; o desenho serve para qualquer resposta)
+## A10. Perguntas para o usuário (pt-BR) — **respondidas em 2026-12-14 (night, 4)**; o que mudou está em A12
 
 - **Z-1 = W-2. Quando a Cerealista deixa de cobrar um lançamento manual, a Fazenda fecha a conta a pagar dela como "Perdoado pelo credor"?** (a) sim, o dono marca na conta a pagar, item por item, com motivo, sem mexer em banco; (b) não, fica em aberto; (c) converter em "Acerto entre companhias". **Recomendação: (a)** (fecha os dois lados sem pagamento falso).
 - **Z-2 = W-3. Entre as duas empresas, quem pode "não cobrar" e estornar?** (a) só quem é dono das duas; (b) o dono da empresa que tem a receber (a credora), agindo a partir dela (a partir da outra empresa, só quem é dono das duas). Consequências: com (a), se um dia as empresas deixarem de ter um dono em comum, ninguém mais consegue estornar; com (b), o dono da credora decide sozinho por uma baixa que também aparece nos livros da outra empresa, sem que o dono dela confirme; e, para não revelar quanto está em aberto na outra empresa, a prévia de quem não é dono das duas só diz se o valor cabe, com limite de prévias por minuto. **Recomendação: (a)**, porque mexe nos livros das duas empresas.
@@ -269,7 +269,7 @@ A test registers a not-charged amount and asserts it never appears in received, 
 
 ### A11.7 Who sees the reason (Sec L-2, L-3; Z-4)
 
-- Until the user answers Z-4, the default is (a): `not_charged[].reason` and `reversed.reason` are answered only to an owner, and on a sócio's title also to `shareholder_account:read`; `null` otherwise. The MCP drops both fields always.
+- **Superseded by A12.3** (the user's Z-4 answer): the reason is answered to whoever can read the title.
 - **Audit paths (L-3):** `personal_fields` of `finance.title.not_charged`, `_reverse`, `finance.intercompany_settlement.create`/`.reverse`: `/reason`, `/reversal_reason`, `/title/description`, `/partner_name`; `read_permission` = `shareholder_account:read` when the title's partner is a sócio. NC-16 asserts each path.
 
 ### A11.8 Small items (DBA F9; CR 2, 4, 6, 7, 9)
@@ -326,3 +326,62 @@ A test registers a not-charged amount and asserts it never appears in received, 
 - Status filter: a title closed only by "Não cobrar" is `status=not_charged` with W-8 (a) (not in `settled`), `status=settled` with W-8 (b); `not_charged=true` finds it either way.
 - `not_charged[]` answers `intercompany_settlement_id` and the purpose `intercompany_not_charged`.
 - `can_not_charge` and `can_not_charge_pair` (booleans, computed for the caller now; the pair one only on an open inter-company title, from the W-3 policy) let the screen hide the actions (AC-2, AC-13); the server still checks on every write.
+
+## A12. Revision 3: the user's answers (2026-12-14, night, 4) (wins over every earlier section)
+
+Source: `docs/delivery/decisions.md` on `agent/delivery-1210`, "2026-12-14 (night, 4) — #140 Z-answers". DBA, Code Reviewer and QA [Security] re-check only this section and the fragment's matching changes.
+
+### A12.1 Fixed choices (Z-1, Z-2, Z-3, item 6)
+
+- **W-2 (a):** `creditor_forgave` is in. N1a's `generalize_offsets` writes `offsets_purpose_check` with `('barter','encontro','not_charged','creditor_forgave')`; A2.1's payable branch and the expense report's `forgiven` block are built in N1; `not_charged_receivable_only` is withdrawn.
+- **W-3 (a):** `PairNotChargedPolicy::OwnerOfBoth` only; the (b) variant, its `fits: null` and its preview rate limit (A11.11 CR R-4) are withdrawn: every caller owns both, so `fits` is always a boolean. The consequence stays known to the user (no reversal after an ownership split).
+- **W-8 (a):** status `not_charged` ("Não cobrado") for a title closed only by "Não cobrar"; mixed closings are `settled` with the badge.
+- **W-9:** `REASON_MAX` = **200**, final; the CHECKs keep 200; the 500 variants of A6/A11.1 are withdrawn (the shared guard still accepts only 200).
+- **Item 6 (screen):** the dialog prefills the amount with the title's open amount (from the preview's `title.open_amount`) with a "Tudo" button, and leaves the date empty with a "Hoje" button. The API is unchanged: `amount` and `settled_on` stay required in the body.
+
+### A12.2 The commission, chosen at the moment (Z-5)
+
+- **Request:** `reverse_commission: boolean` (default `false`) on the preview and the register, accepted only when the title has a live commission. "The title's commission" = the live commission(s) whose origin is the title's origin (R2 rule (a): a `sale` title → the sale's commission; a `sale_allocation` title → the part's commission; legacy `sale` titles through R2's (S) links). A manual, fee, service or fixation title has none, and `reverse_commission: true` on it answers `invalid`. The dialog asks "Estornar a comissão também?" with "Não" preselected; the preview says `commission.present`.
+- **`true`:** in the **same transaction** as the "Não cobrar", the commission is reversed **in full** (the question is yes/no; the preview shows the figure), with R2's mechanics (§9.2, §12, §13.1 option 1, §13.2 option 1, §14.4):
+  - one `finance.commission_reversals` row (`reason_code` **`not_charged`**, a value added to `commission_reversals_reason_check` by content, a widening; `reason` = the "Não cobrar" reason), the commission's status `reversed`;
+  - the broker's brokerage payable **shrinks in place, audited** (`amount_before`/`amount_after`), never below what is settled on it;
+  - the part already paid above that floor becomes a **`broker_debit_proposals`** row, shown in the preview, confirmed or declined later by the member (R2 §10.3, §12.3), never applied automatically.
+- **Preview answer:** `commission: { present, commissions: [{ commission_id, broker_name, value, paid }], payable: { title_id, amount_before, amount_after, settled }, broker_debit_proposed }` (all null/empty when `present` is false or `reverse_commission` is false, except `present` and the commissions list).
+- **Token:** the HMAC (A11.5) also binds `reverse_commission` and the commission figures (value, payable amount, settled), so a changed commission answers 409 `preview_stale`.
+- **Undoing the "Não cobrar" never restores the commission.** A commission reversal is final (R2: a reversed commission never reopens). The reverse dialog says so ("A comissão estornada junto com este Não cobrar não volta.", proposed). If the owner wants to pay the broker again, it is a new payable to the broker, launched by hand. Proposal for the user only if they object: a later "relançar comissão" action.
+- **Audit:** the "Não cobrar" record carries the commission reversal, the payable's before/after and the broker-debit proposal.
+- **Dependency and order.** These mechanics (tables `commission_reversals`, `broker_debit_proposals`, the `reversed` status and its index swap, `Book::json`'s payable before/after) are R2's step 3, slice **1-0c1** (ADR 0043 §9.1), which ships only in the R2 release. N1 ships **before** R2 (the urgent items between the companies are manual titles, with no commission). So:
+  - **N1 refuses "Não cobrar" on a title that has a live commission**, 422 `not_charged_commission_pending` ("Esta conta tem comissão de corretor. O Não cobrar dela estará disponível junto com o estorno de comissões.", proposed), so the user's choice is never skipped silently; `reverse_commission` is not accepted yet (`deny_unknown_fields`).
+  - **New slice N1d** (finance lane, ½ day, after 1-0c1 is on `main`): accept `reverse_commission`, the preview's commission block, the token binding, the widening `not_charged` of `commission_reversals_reason_check`, the tests; lifts the 422.
+  - Rejected: a minimal commission-reversal path in N1. It would duplicate R2's tables and its approved status and index changes ahead of the R2 dry run the user requires.
+- **Tests:** "Não" → commission unchanged; "Sim" with an unpaid commission → reversal, payable shrinks, no proposal; "Sim" with a paid commission → payable at its settled floor, proposal of the excess shown in the preview and written; reversing the "Não cobrar" → commission still reversed; token changed `reverse_commission` → 409; before N1d, a title with a commission → 422 `not_charged_commission_pending`.
+
+### A12.3 Who sees the reason (Z-4; replaces A11.7's first bullet)
+
+- **Screens and API:** `not_charged[].reason` and `reversed.reason` are answered to whoever can read the title (`title:read`, owner always), like the title's description. No other gate.
+- **Audit:** `gateways-and-audit.md` requires every free text a user types to be in `personal_fields` (that is what anonymization at a partner's purge uses), so `/reason`, `/reversal_reason`, `/title/description` and `/partner_name` **stay** in `personal_fields`, and the record sets **`read_permission` = `title:read`**: an audit reader with `title:read` (and the owner) sees the reason; one with only `change_record:read` sees `"[restricted]"`, exactly as for whoever can't read the title on the screen. The sócio-specific `shareholder_account:read` of A11.7 is withdrawn.
+- **Logs:** the reason is never written to application logs or traces (it is free text); spans carry the title id and the amount only. A test checks the use case's log output has no reason.
+- **Assistant (reads):** the reason passes to the assistant through `finance_title_get`/`list` like the description, under the existing privacy filter (employee data dropped; a payroll title never reaches it, M-6 of ADR 0043).
+
+### A12.4 The assistant may build the preview, never apply (Z-4)
+
+- `finance_title_not_charged_preview` becomes an **allow-listed POST with class `full_read`** (it writes nothing), label "Prévia de não cobrar". The API checks the **actor** is an owner of the active company (the assistant acts as the member; a non-owner member's connection gets 403, as on the screen); the answer goes through the MCP privacy filter (employee and payroll data never pass). Its enricher shows the item, amount, what stays open, the reason, and the commission block.
+- **No token on an assistant connection.** A request carrying `assistant_connection_id` gets the preview with **`preview_token: null`**. The token (A11.5) also binds the **channel** (`session`), and the register refuses (409 `preview_stale`) any token whose channel is not `session`, and refuses outright (403) any request with an `assistant_connection_id`. So nothing the assistant receives can be used to apply.
+- `finance_title_not_charged_register`, `finance_offset_reverse`, and every pair route (preview included) stay **`closed`**. Only the owner applies, on the screen.
+- Tests: the assistant's preview answers `preview_token: null`; a session token replayed with an assistant connection → 403; a non-owner's connection → 403 on the preview; the preview's answer never carries employee data.
+
+### A12.5 Slices after the answers
+
+N1a, N1b1, N1b2, N1c as A9/A11.8 (with `creditor_forgave`, status `not_charged`, 200); **N1d** (A12.2, after R2's 1-0c1); N1-I also classes `finance_title_not_charged_preview` as `full_read` with its enricher (½ day more in N1-I, mcp tests of A12.4).
+
+### A12.6 Delta → change
+
+| Delta | Where |
+|---|---|
+| Z-1 W-2 (a) | A12.1; purpose list; `not_charged_receivable_only` withdrawn; fragment |
+| Z-2 W-3 (a) | A12.1; (b) policy, `fits: null` and rate limit withdrawn; fragment |
+| Z-3 status, 10–200 | A12.1; fragment |
+| Z-4 reason visibility | A12.3: `title:read`; audit `read_permission = title:read`; no logs; fragment |
+| Z-4 assistant preview | A12.4: `full_read` preview, owner check on the actor, privacy filter, no token on the assistant channel; fragment |
+| Z-5 commission per action | A12.2: `reverse_commission`, R2 mechanics, preview block, token binding, no automatic restore, N1d after 1-0c1, 422 until then; fragment |
+| Item 6 | A12.1 (screen only) |

@@ -1,7 +1,7 @@
 # OpenAPI 3.1 fragment for the ADR 0042 amendment #140 ("Não cobrar", slices N1 and N2), for the backend, MSW and the frontend.
 # Money in cents, dates ISO 8601. Synthetic ids, names and amounts only. Texts marked "proposed" go to the PO/designer.
 # Every write and preview here is owner-only (no permission grants it), refused to integration keys, and `closed` for the assistant.
-# REASON_MAX = 200 or 500 by the user's W-9. `creditor_forgave` exists only with W-2 (a). Status `not_charged` exists only with W-8 (a).
+# Revision 3 (user, 2026-12-14 night, 4): REASON_MAX = 200; creditor_forgave in; status not_charged; W-3 owner of both; the assistant may call the single-title preview (full_read, no token).
 openapi: 3.1.0
 info: { title: ADR 0042 amendment 140 not charged (fragment), version: 0.1.0 }
 tags:
@@ -10,9 +10,12 @@ paths:
   /titles/{id}/not-charged/preview:
     post:
       operationId: finance_title_not_charged_preview
-      x-assistant: { class: closed, label: Prévia de não cobrar }
+      x-assistant: { class: full_read, label: Prévia de não cobrar, note: "allow-listed POST; owner check on the actor; privacy filter; preview_token null on an assistant connection (A12.4)" }
       tags: [finance]
-      description: Writes nothing. Same checks as the register (amendment A2.2), then the preview of AC-5 and the preview_token to send on the register.
+      description: >-
+        Writes nothing. Same checks as the register (amendment A2.2), then the preview of AC-5 and the preview_token to send on the register.
+        With reverse_commission (slice N1d) also the commission block. On an assistant connection preview_token is null.
+        Before N1d, a title with a live commission answers 422 not_charged_commission_pending.
       parameters: [ { $ref: '#/components/parameters/TitleId' } ]
       requestBody:
         required: true
@@ -35,6 +38,7 @@ paths:
                   installments: [ { number: 1, due_on: "2026-11-30", open_amount: 120000, closes: 120000 } ]
                   settled_on: "2026-12-14"
                   reason: "Combinado com o dono: este serviço não será cobrado."
+                  commission: { present: false, commissions: [], payable: null, broker_debit_proposed: null }
                   preview_token: "eyJ0IjoiZXhhbXBsZSJ9.c3ludGhldGljLXNpZ25hdHVyZQ"
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
@@ -48,7 +52,7 @@ paths:
       x-assistant: { class: closed, label: Não cobrar }
       tags: [finance]
       description: >-
-        One title, one request (no batch). Owner only. Writes one offset (purpose not_charged on a receivable, creditor_forgave on a payable
+        One title, one request (no batch). Owner only, on a session (403 for a request with an assistant connection; a token whose channel is not session → 409 preview_stale). Writes one offset (purpose not_charged on a receivable, creditor_forgave on a payable
         with W-2 (a)) and its settlements over the open installments oldest due first; no account, no transaction. preview_token required:
         409 preview_stale when the title or the body changed since the preview. Never refused for the size of the amount.
       parameters: [ { $ref: '#/components/parameters/TitleId' } ]
@@ -97,11 +101,11 @@ paths:
       description: >-
         As built, plus: filter `not_charged=true` (titles with a live not_charged, creditor_forgave or intercompany_not_charged);
         per item `version`, `settled_amount` (money only, as TitleNotChargedFields says) and `not_charged_amount`.
-        Status filter of a title closed only by "Não cobrar": with W-8 (a) `status=not_charged` (it is not in `status=settled`);
-        with W-8 (b) `status=settled` (and `not_charged=true` narrows to them). A title closed by money and "Não cobrar" is `settled` in both.
+        A title closed only by "Não cobrar" is `status=not_charged` (not in `status=settled`); a title closed by money and "Não cobrar"
+        is `settled`, with not_charged_amount > 0; `not_charged=true` finds both.
       parameters:
         - { name: not_charged, in: query, required: false, schema: { type: boolean } }
-        - { name: status, in: query, required: false, schema: { type: string, description: "Existing values, plus `not_charged` with W-8 (a)." } }
+        - { name: status, in: query, required: false, schema: { type: string, description: "Existing values, plus `not_charged`." } }
       responses:
         '200':
           description: Added fields per item only.
@@ -136,7 +140,7 @@ paths:
       tags: [finance]
       description: >-
         Writes nothing. kind not_charged only (offset reserved for #131's encontro). title_id is an own inter-company title of the active
-        company; the mirror is found server-side. Caller per W-3 policy (owner of both, or owner of the creditor company); any other caller
+        company; the mirror is found server-side. Caller must own both companies (W-3 (a)); any other caller
         gets the same 403 as a non-owner. Answers both sides by company name only, and the preview_token.
       requestBody:
         required: true
@@ -196,7 +200,7 @@ paths:
       operationId: finance_intercompany_settlement_reverse
       x-assistant: { class: closed, label: Estornar não cobrado entre companhias }
       tags: [finance]
-      description: From either company, the W-3 policy (always also owner of the active company), reason ≥ 10 ≤ REASON_MAX; `version` is the active company's title version, the other title re-checked under its lock; both companies' rows reversed in one commit, all kept.
+      description: From either company, only an owner of both companies (W-3 (a)), reason ≥ 10 ≤ REASON_MAX; `version` is the active company's title version, the other title re-checked under its lock; both companies' rows reversed in one commit, all kept.
       parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
       requestBody:
         required: true
@@ -219,8 +223,8 @@ components:
       description: >-
         `invalid` on reason ("Escreva o motivo para não cobrar (pelo menos 10 caracteres).", proposed), settled_on ("A data não pode ser depois de hoje."),
         amount; `invalid` on settled_on before the title's issue date ("A data não pode ser antes da emissão da conta."); `not_charged_origin_excluded` ("Esta conta não pode deixar de ser cobrada (folha de pagamento ou guia de impostos).", proposed) (employee_payment, monthly_withholding, payroll); `offset_title_intercompany` ("Contas de acerto entre
-        companhias só deixam de ser cobradas pelas duas companhias juntas.", proposed); `not_charged_receivable_only` (a payable without W-2 (a));
-        `title_reversed`; `period_closed`; `settlement_exceeds_installment` ("O valor passa do que está em aberto.").
+        companhias só deixam de ser cobradas pelas duas companhias juntas.", proposed);
+        `title_reversed`; `period_closed`; `not_charged_commission_pending` (before N1d: "Esta conta tem comissão de corretor. O Não cobrar dela estará disponível junto com o estorno de comissões.", proposed); `settlement_exceeds_installment` ("O valor passa do que está em aberto.").
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
   schemas:
     Error:
@@ -235,11 +239,12 @@ components:
       properties:
         amount: { type: integer, minimum: 1 }
         settled_on: { type: string, format: date }
-        reason: { type: string, minLength: 10, maxLength: 200, description: "Trimmed (Unicode spaces too); 10..REASON_MAX; no control character. maxLength 500 if the user answers W-9 = 500." }
+        reason: { type: string, minLength: 10, maxLength: 200, description: "Trimmed (Unicode spaces too); 10..REASON_MAX; no control character (REASON_MAX = 200, final)." }
         version: { type: integer }
+        reverse_commission: { type: boolean, default: false, description: "Slice N1d (after R2 1-0c1). Only when the title has a live commission ('Estornar a comissão também?', Não preselected); true reverses it in full in the same transaction (A12.2)." }
     NotChargedPreview:
       type: object
-      required: [title, purpose, amount, open_after, installments, settled_on, reason, preview_token]
+      required: [title, purpose, amount, open_after, installments, settled_on, reason, commission, preview_token]
       properties:
         title:
           type: object
@@ -260,7 +265,20 @@ components:
           items: { type: object, properties: { number: { type: integer }, due_on: { type: string, format: date }, open_amount: { type: integer }, closes: { type: integer } } }
         settled_on: { type: string, format: date }
         reason: { type: string }
-        preview_token: { type: string, description: "HMAC (amendment A11.5), expires in 15 minutes; bound to company, actor, titles, versions, open amounts, amount, date and reason." }
+        commission:
+          type: object
+          required: [present, commissions, payable, broker_debit_proposed]
+          properties:
+            present: { type: boolean }
+            commissions:
+              type: array
+              items: { type: object, properties: { commission_id: { type: string, format: uuid }, broker_name: { type: string }, value: { type: integer }, paid: { type: integer } } }
+            payable:
+              type: [object, 'null']
+              description: With reverse_commission true; the broker's payable shrinks in place, never below settled.
+              properties: { title_id: { type: string, format: uuid }, amount_before: { type: integer }, amount_after: { type: integer }, settled: { type: integer } }
+            broker_debit_proposed: { type: [integer, 'null'], description: The paid excess proposed as a broker debit (confirmed later by a member). }
+        preview_token: { type: [string, 'null'], description: "HMAC (A11.5, A12.2, A12.4), 15 minutes; bound to company, actor, channel (session), titles, versions, open amounts, amount, date, reason, reverse_commission and the commission figures. null on an assistant connection." }
     TitleNotChargedFields:
       type: object
       description: >-
@@ -270,7 +288,7 @@ components:
         The screen's "Baixas" lists `settlements[]` with `not_charged: false` only.
       properties:
         version: { type: integer }
-        status: { type: string, description: "Existing enum; gains `not_charged` only with W-8 (a)." }
+        status: { type: string, description: "Existing enum plus `not_charged` (a title closed only by Não cobrar)." }
         settled_amount: { type: integer }
         not_charged_amount: { type: integer, description: Σ of the live not_charged / creditor_forgave / intercompany_not_charged settlements (display). }
         reversed_amount: { type: integer, description: "Σ of live reversal settlements (display); added with R2's slice 1-0b." }
@@ -280,7 +298,7 @@ components:
           description: true when the caller is an owner of the active company and the title is open, not inter-company, not reversed and of an allowed origin (and kind, per W-2). The screen hides "Não cobrar" otherwise.
         can_not_charge_pair:
           type: boolean
-          description: Only on an open inter-company title; true when the caller passes the W-3 policy now (owner of the active company and of the other, or of the creditor). Hides the pair action otherwise (AC-13). Answers no reason and nothing of the other company. Resolved once per distinct other company per request, never per row.
+          description: Only on an open inter-company title; true when the caller owns both companies now (W-3 (a)). Hides the pair action otherwise (AC-13). Answers no reason and nothing of the other company. Resolved once per distinct other company per request, never per row.
         installments:
           type: array
           description: The built installments, each with its not-charged share.
@@ -317,12 +335,12 @@ components:
               intercompany_settlement_id: { type: [string, 'null'], format: uuid, description: "The pair, for intercompany_not_charged (reverse it with /intercompany-settlements/{id}/reverse)." }
               amount: { type: integer }
               settled_on: { type: string, format: date }
-              reason: { type: [string, 'null'], description: "Only to an owner (and shareholder_account:read on a sócio's title); null otherwise; never to the assistant (Z-4 default)." }
+              reason: { type: string, description: "Answered to whoever can read the title (title:read); also to the assistant (A12.3)." }
               created_by_name: { type: string }
               created_at: { type: string, format: date-time }
               reversed:
                 type: [object, 'null']
-                properties: { by_name: { type: string }, at: { type: string, format: date-time }, reason: { type: [string, 'null'], description: Same audience as reason. } }
+                properties: { by_name: { type: string }, at: { type: string, format: date-time }, reason: { type: string, description: Same audience as reason. } }
     PairRequest:
       type: object
       additionalProperties: false
@@ -341,7 +359,7 @@ components:
       properties:
         company_name: { type: string }
         title_kind: { type: string, enum: [receivable, payable] }
-        fits: { type: [boolean, 'null'], description: "true when the amount fits what is open there; null under W-3 (b) for a caller who is not an owner of both (amendment A11.11)." }
+        fits: { type: boolean, description: true when the amount fits what is open there (every caller owns both, W-3 (a)). }
     PairSide:
       type: object
       required: [company_name, title_kind, description, amount, open_amount, open_after]
