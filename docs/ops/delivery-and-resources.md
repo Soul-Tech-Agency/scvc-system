@@ -82,14 +82,16 @@ Frontend (`frontend/`), what `frontend.yml` runs:
 1. `pnpm install --frozen-lockfile`
 2. `pnpm lint`
 3. `pnpm typecheck`
-4. `pnpm test -- --maxWorkers=2`
-5. `pnpm build`
+4. `pnpm test --maxWorkers=2` (not `pnpm test -- --maxWorkers=2`: pnpm passes the literal `--` on and Vitest ignores the worker limit)
+5. `NEXT_PUBLIC_API_URL=http://localhost:8080 pnpm build` (the build needs it, as in CI)
 6. `pnpm e2e --workers=2` (it builds into `.next`: one run at a time on the server; check `pgrep -f playwright` first).
 
 License gate, what `license-gate.yml` runs:
 1. `node --test .github/scripts/license-gate.test.mjs`
 2. In `backend/` and `desktop/scale-app/`: `cargo deny --config ../backend/deny.toml check licenses` (path to `backend/deny.toml` from that folder), then `cargo metadata --format-version 1 --locked > /tmp/<label>-metadata.json` and `node .github/scripts/license-gate.mjs cargo /tmp/<label>-metadata.json backend/deny.toml <label>` from the repository root.
 3. In `frontend/` and `desktop/scale-app/app/ui/`: `pnpm install --frozen-lockfile --ignore-scripts`, then `node <root>/.github/scripts/license-gate.mjs pnpm node_modules <root>/backend/deny.toml <label>`.
+
+On this server, the `desktop/scale-app/` cargo steps of the license gate need `RUSTUP_TOOLCHAIN=1.99.1`.
 
 Run only the parts the change touches during development (§6); the full list runs once, before the merge, and its results (command, revision, pass/fail counts) go in the PR body and in the delivery log entry.
 

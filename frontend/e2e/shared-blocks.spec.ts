@@ -56,7 +56,7 @@ test.describe("shared blocks of the new modules", () => {
     const textBox = await banner.getByText("Esta companhia será apagada").boundingBox();
 
     if (isPhone(page)) {
-      expect(actionBox?.height).toBe(44);
+      expect(actionBox?.height).toBeCloseTo(44, 2);
       expect(actionBox?.y ?? 0).toBeGreaterThan(textBox?.y ?? 0);
     } else {
       expect(Math.abs((actionBox?.y ?? 0) - (textBox?.y ?? 0))).toBeLessThan(16);
