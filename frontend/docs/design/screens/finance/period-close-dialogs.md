@@ -32,11 +32,12 @@ One shared rule for all: pending button shows `Spinner` and the "-ndo" label, bo
 
 The account and month are read-only text in the description; they come from the page, never typed. The replace notice appears only when the account already has a statement: `Alert` info "Este extrato troca o que já foi enviado. As conciliações feitas à mão continuam quando a linha for a mesma no novo arquivo." (S; AC-5). The confirm label is "Enviar extrato" or "Substituir extrato" (P) accordingly. Pending: "Enviando…".
 
-Result: toast "Extrato enviado." or "Extrato substituído." (S) and the reconciliation shows the counts: the page's description says "{n} lançamentos lidos · {m} conciliados sozinhos" for the first view after an upload (S, `Alert` success dismissible, `role="status"`).
+Result: toast "Extrato enviado." or "Extrato substituído." (S) and the reconciliation shows the counts: the page's description says "{n} lançamentos lidos · {m} conciliados sozinhos" for the first view after an upload (S, `Alert` success dismissible, `role="status"`). A member without `transaction:read` and `account:read` gets only the counts in the toast and does not go to the page (`reconciliation.md`, "Upload without the full permissions").
 
 | Error code | Text (the API's message is shown as it comes; these are the proposed texts) | Status |
 |---|---|---|
-| `statement_wrong_account` | "O extrato é de outra conta (banco {banco}, agência {agência}, conta {número})." | P (AC-2) |
+| `statement_wrong_account` | "O extrato é de outra conta (banco {banco}, agência {agência}, conta {número})." Without `account:read` the API sends only "O extrato é de outra conta." and the dialog shows it as it comes | P (AC-2) |
+| 409 `conflict` (close or reopen at the same time as another person, any dialog of this file) | `Alert` destructive "Outra pessoa mexeu neste fechamento ao mesmo tempo. Tente de novo." the dialog stays open and keeps the reason; the page refetches | P |
 | `statement_incomplete_period` | "O extrato não cobre o mês inteiro de {mm/aaaa}: vai de {dd/mm/aaaa} a {dd/mm/aaaa}." | P (AC-3) |
 | `statement_invalid` | "Não foi possível ler o extrato: {motivo}." | P (AC-4) |
 | `period_closed` | `PeriodLockNotice` (account) | P (AC-16) |
@@ -88,7 +89,7 @@ Call: `POST /accounts/{id}/period-closes` `{ month: "yyyy-MM", counted_balance_c
 
 "Isto também reabre" is computed from the status read: the account's later closed months, and each closed month of the company that required it (Q-7, AC-18). It is shown only when the list is not empty; each item is plain text. Texts: the heading "Isto também reabre:" (P), the items (S). Closing line "Os outros donos serão avisados por e-mail e WhatsApp, com o seu nome e o motivo." (P, AC-36). If the company has one owner only, the line is "Fica registrado quem reabriu e o motivo." (S). Buttons: "Cancelar" and "Reabrir conta" (P); pending "Reabrindo…"; toast "Conta reaberta." (S).
 
-Call: `POST /accounts/{id}/period-closes/{yyyy-MM}/reopen` `{ reason }` (`finance_account_period_reopen`). 404/409 where it was already reopened: info toast "Essa conta já tinha sido reaberta." (S) and the page refetches.
+Call: `POST /accounts/{id}/period-closes/{yyyy-MM}/reopen` `{ reason }` (`finance_account_period_reopen`). 404 where it was already reopened (a 409 `conflict` is the case above): info toast "Essa conta já tinha sido reaberta." (S) and the page refetches.
 
 ## 4. CloseMonthDialog: Fechar mês
 
@@ -107,7 +108,7 @@ Only for a month reopened alone (Q-9b); a month closes by itself otherwise. `Con
 | Como esta conta é conferida | `RadioGroup` of two bordered options: "Com extrato do banco" (hint "Você envia o extrato OFX todo mês.") · "Sem extrato" (hint "Você confere o saldo contado, como no caixa.") | none | yes | the account's current value; for a new setting `Bank` "Com extrato", `Cash` and `Card` "Sem extrato" (AC-35) | "Escolha como a conta é conferida." (S) | `statement_mode` |
 | Primeiro mês a fechar | `MonthInput` (7.5) | `mm/aaaa` | yes, before the first close | the current value; empty otherwise | "Informe o mês." · "Mês inválido. Use mm/aaaa." · the API's message when refused | `first_close_month` |
 
-Hint under the month: "Os meses antes deste ficam abertos e sem trava. Feche os seguintes em ordem." (S; with Q-23 (a): "…A conta só é exigida a partir deste mês." S). Both fields are disabled with a visible reason once the account has a closed month: "Não dá para mudar com meses fechados. Reabra a conta antes." (S). The disabled state also holds while a statement exists for "sem extrato" (the API decides; Q-D2 below). Buttons "Cancelar", "Salvar" (S); pending "Salvando…"; toast "Configuração salva." (S). Call `PATCH /accounts/{id}/close-settings` `{ statement_mode, first_close_month }` (`finance_account_close_settings`).
+Hint under the month, **pending Q-31** (two texts, one chosen by the answer; both S): under (a) (months before the first closed month stay locked while the account has a closed month; recommended): "Os meses antes deste também ficam travados enquanto a conta tiver mês fechado. Feche os seguintes em ordem."; under (b) (they stay free): "Os meses antes deste ficam abertos e sem trava. Feche os seguintes em ordem." The screen must not ship with either text until the user answers Q-31. With Q-23 (a), a second sentence is added: "A conta só é exigida a partir deste mês." (S). Both fields are disabled with a visible reason once the account has a closed month: "Não dá para mudar com meses fechados. Reabra a conta antes." (S). The disabled state also holds while a statement exists for "sem extrato" (the API decides; Q-D2 below). Buttons "Cancelar", "Salvar" (S); pending "Salvando…"; toast "Configuração salva." (S). Call `PATCH /accounts/{id}/close-settings` `{ statement_mode, first_close_month }` (`finance_account_close_settings`).
 
 The first month is the owner's choice after the production corrections (Q-8): the dialog adds a hint line "Escolha depois de acertar os lançamentos antigos." (S).
 

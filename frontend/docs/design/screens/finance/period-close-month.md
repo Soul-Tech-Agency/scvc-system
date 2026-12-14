@@ -72,8 +72,8 @@ How the mark clears (Q-26) is the API's: the page shows the mark when `changed_a
 |---|---|---|---|
 | Conta | name as a link to `/financeiro/fechamento/{aaaa-mm}/{conta_id}` and the type badge (Banco, Caixa, Cartão) under it on phones | left | `account.name`, `account.kind` |
 | Extrato | "Enviado em {dd/mm}" (with `FileText`), or "Falta enviar" (`warning`, `Clock`), or the badge "Sem extrato" for an account without a statement | left | `statement.uploaded_at`, `statement_mode` |
-| Diferença | `Money`, "—" when no statement or no balance yet; "R$ 0,00" with `CheckCircle2` when equal | right, `tabular-nums` | `difference` |
-| Estado | the account badge (6.28); for an account not required in this month: "Ainda não exigida" and, in the next line, "Entra no fechamento a partir de {mm/aaaa}." (S; only under Q-23 (a)) | left | `state`, `required`, `first_month` |
+| Diferença | `Money`, "—" when no statement or no balance yet; "R$ 0,00" with `CheckCircle2` when equal | right, `tabular-nums` | `difference_cents` (null: "—") |
+| Estado | the account badge (6.28); for an account not required in this month: "Ainda não exigida" and, in the next line, "Entra no fechamento a partir de {mm/aaaa}." (S; only under Q-23 (a)) | left | `state`, `required`, `first_close_month` |
 | (Ação) | one `outline` `sm` button by state | right | none |
 
 The button by state: Aberta with statement: "Conciliar"; Aberta without statement ("com extrato"): "Enviar extrato" (needs `bank_statement:create`); Aberta "sem extrato": "Conferir saldo"; Conciliada: "Fechar" (owner) or the line "Falta o dono fechar." (others, S); Fechada: "Ver"; Reaberta: "Conciliar" or "Conferir saldo". A removed account that is required (it had movement) shows its name with "(removida)" (S) and the same buttons. The row menu (`MoreHorizontal`, "Ações da conta {nome}") has: "Ver lançamentos do mês" (`transaction:read`, to `/financeiro/lancamentos?conta={id}&periodo=...` of that month), "Configurar fechamento" (owner), and, for a Fechada account, "Reabrir" (owner; `ReopenAccountDialog`).
@@ -130,6 +130,8 @@ None on the page. The month comes from the route; an invalid `{aaaa-mm}` shows "
 | No accounts required | `Empty` "Nenhuma conta exigida neste mês" (S), text "Nenhuma conta estava ativa em {mês por extenso}. Não há o que fechar." (S) |
 | Success | toasts of 6.28; the page shows the new state |
 | 422 `period_not_reconciled`, `period_close_order` | `Alert` destructive in the dialog with the API's message |
+| 409 `conflict` on a close or reopen (someone else changed the same month or account at the same time) | the dialog stays open, `Alert` destructive with the generic message "Outra pessoa mexeu neste fechamento ao mesmo tempo. Tente de novo." (P); the page refetches the month in the background, and the reason typed stays. A second press of the button sends the request again |
+| More than 20 bank accounts in a month | the API answers `difference_cents: null` and state Aberta for accounts it did not reconcile; the cell shows "—" and the button "Conciliar" (the account's own page has the figure) |
 
 ## Responsive
 
