@@ -83,6 +83,7 @@ async fn set_reason(pg: &PgWorld, id: Uuid, code: &str, note: Option<&str>) -> T
                 id,
                 reason: Some(code.to_string()),
                 note: note.map(str::to_string),
+                redo_ticket_id: None,
             },
         )
         .await
@@ -268,7 +269,12 @@ async fn a_unique_violation_on_the_episodes_rereads_and_evaluates_again_instead_
         } else {
             opened_at(Utc::now())
         };
-        Ok(PresenceVerdict { step, action: None })
+        Ok(PresenceVerdict {
+            step,
+            action: None,
+            events: Vec::new(),
+            repost: None,
+        })
     };
 
     let verdict = pg
@@ -295,6 +301,8 @@ async fn a_race_that_never_clears_answers_a_conflict_and_writes_nothing(pool: Pg
         Ok(PresenceVerdict {
             step: opened_at(existing),
             action: None,
+            events: Vec::new(),
+            repost: None,
         })
     };
 
@@ -415,6 +423,7 @@ async fn a_review_decision_is_saved_with_the_ticket_and_the_stock_event(pool: Pg
                 id: ticket.id(),
                 reason: Some("duplicate".to_string()),
                 note: None,
+                redo_ticket_id: None,
             },
         )
         .await
@@ -443,6 +452,7 @@ async fn a_review_decision_is_saved_with_the_ticket_and_the_stock_event(pool: Pg
                 id: ticket.id(),
                 reason: None,
                 note: None,
+                redo_ticket_id: None,
             },
         )
         .await
@@ -522,6 +532,7 @@ async fn the_list_filters_find_each_scale_state_once_and_the_review_oldest_first
                 id: kept.id(),
                 reason: None,
                 note: None,
+                redo_ticket_id: None,
             },
         )
         .await
@@ -608,6 +619,7 @@ async fn the_list_filters_find_each_scale_state_once_and_the_review_oldest_first
             .unwrap(),
         ScaleReviewSummary {
             removals: 2,
+            changes: 0,
             reasons_pending: 1
         }
     );

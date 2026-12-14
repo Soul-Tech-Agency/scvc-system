@@ -43,6 +43,18 @@ impl PurgeTicketUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("ticket"))?;
         ticket.ensure_purgeable()?;
+        if !self
+            .ticket_repository
+            .find_redos(actor.company_id(), ticket.id())
+            .await?
+            .is_empty()
+        {
+            return Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
+                code: "ticket_has_scale_history",
+                message: "Este ticket tem histórico da balança e não pode ser apagado de vez."
+                    .to_string(),
+            }));
+        }
         let labels = TicketLabels::load(&self.sources, actor.company_id(), &[&ticket]).await?;
         let aliases =
             TicketAliasMap::load(&self.sources.aliases, actor.company_id(), &[&ticket]).await?;

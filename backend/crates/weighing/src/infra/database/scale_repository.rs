@@ -8,12 +8,15 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::{corrupt, foreign_key_conflict};
-use crate::application::repositories::traits::scale_repository::ScaleRepository;
+use crate::application::repositories::traits::scale_repository::{
+    AutoReversalVolume, ScaleRepository,
+};
 use crate::enterprise::entities::scale::{Scale, ScaleRecord};
 
 macro_rules! select_scales {
     () => {
         "SELECT id, company_id, name, responsible_user_id, auto_resolve_since,
+                auto_resolve_enabled_by_user_id, auto_cap_notified_at,
                 presence_first_accepted_at, created_at, deleted_at
          FROM weighing.scales"
     };
@@ -26,6 +29,8 @@ struct ScaleRow {
     name: String,
     responsible_user_id: Uuid,
     auto_resolve_since: Option<DateTime<Utc>>,
+    auto_resolve_enabled_by_user_id: Option<Uuid>,
+    auto_cap_notified_at: Option<DateTime<Utc>>,
     presence_first_accepted_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
@@ -39,6 +44,8 @@ impl ScaleRow {
             name: self.name,
             responsible_user_id: self.responsible_user_id,
             auto_resolve_since: self.auto_resolve_since,
+            auto_resolve_enabled_by_user_id: self.auto_resolve_enabled_by_user_id,
+            auto_cap_notified_at: self.auto_cap_notified_at,
             presence_first_accepted_at: self.presence_first_accepted_at,
             created_at: self.created_at,
             deleted_at: self.deleted_at,
@@ -192,6 +199,81 @@ impl ScaleRepository for PgScaleRepository {
         .bind(id)
         .fetch_one(&self.pool)
         .await?)
+    }
+
+    async fn auto_reversal_volumes(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+        now: DateTime<Utc>,
+    ) -> Result<HashMap<Uuid, AutoReversalVolume>, RepositoryError> {
+        let rows: Vec<(Uuid, i64, i64, i64)> = sqlx::query_as(
+            "SELECT s.id,
+                    (SELECT count(*) FROM weighing.tickets t
+                     WHERE t.company_id = s.company_id AND t.scale_id = s.id
+                       AND t.second_weighing_at > $3 - interval '30 days'
+                       AND t.second_weighing_at <= $3),
+                    (SELECT count(DISTINCT (t.second_weighing_at AT TIME ZONE 'America/Sao_Paulo')::date)
+                     FROM weighing.tickets t
+                     WHERE t.company_id = s.company_id AND t.scale_id = s.id
+                       AND t.second_weighing_at > $3 - interval '30 days'
+                       AND t.second_weighing_at <= $3),
+                    (SELECT count(*) FROM weighing.ticket_scale_removal_events e
+                     JOIN weighing.ticket_scale_removals r ON r.id = e.episode_id
+                     JOIN weighing.tickets t ON t.id = r.ticket_id
+                     WHERE t.company_id = s.company_id AND t.scale_id = s.id
+                       AND e.kind = 'reversal_requested' AND e.actor_kind = 'system'
+                       AND e.at > $3 - interval '24 hours')
+                    + (SELECT count(*) FROM weighing.ticket_scale_changes g
+                       JOIN weighing.tickets t ON t.id = g.ticket_id
+                       WHERE t.company_id = s.company_id AND t.scale_id = s.id AND g.automatic
+                         AND g.reversal_requested_at > $3 - interval '24 hours')
+             FROM weighing.scales s
+             WHERE s.company_id = $1 AND s.id = ANY($2)",
+        )
+        .bind(company_id)
+        .bind(ids)
+        .bind(now)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, tickets, days_with_tickets, used_last_24h)| {
+                (
+                    id,
+                    AutoReversalVolume {
+                        tickets,
+                        days_with_tickets,
+                        used_last_24h,
+                    },
+                )
+            })
+            .collect())
+    }
+
+    async fn set_auto_reversal(
+        &self,
+        scale: &Scale,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let updated = sqlx::query(
+            "UPDATE weighing.scales
+             SET auto_resolve_since = $3, auto_resolve_enabled_by_user_id = $4
+             WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL",
+        )
+        .bind(scale.id())
+        .bind(scale.company_id())
+        .bind(scale.auto_resolve_since())
+        .bind(scale.auto_resolve_enabled_by_user_id())
+        .execute(&mut *tx)
+        .await?;
+        if updated.rows_affected() != 1 {
+            return Err(conflict());
+        }
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     async fn register(
@@ -356,6 +438,8 @@ mod tests {
                         name: "Invasora".to_string(),
                         responsible_user_id: Uuid::now_v7(),
                         auto_resolve_since: None,
+                        auto_resolve_enabled_by_user_id: None,
+                        auto_cap_notified_at: None,
                         presence_first_accepted_at: None,
                         created_at: matriz.created_at(),
                         deleted_at: None,

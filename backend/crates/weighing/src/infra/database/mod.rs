@@ -5,9 +5,12 @@ macro_rules! normalized_code {
     };
 }
 
+#[cfg(test)]
+mod auto_reversal_tests;
 pub mod company_data_repository;
 pub mod discount_alias_repository;
 pub mod export;
+pub mod field_changes;
 #[cfg(test)]
 mod migration_tests;
 pub mod participant_alias_repository;
@@ -15,8 +18,11 @@ pub mod participant_alias_repository;
 mod presence_tests;
 pub mod product_alias_repository;
 pub mod queries;
+#[cfg(test)]
+mod scale_change_tests;
 pub mod scale_repository;
 pub mod ticket_alerts;
+mod ticket_links;
 pub mod ticket_repository;
 
 use shared_kernel::{DomainError, RepositoryError};
@@ -55,7 +61,7 @@ pub(crate) mod testing {
     use std::sync::{Arc, Mutex};
 
     use async_trait::async_trait;
-    use chrono::{DateTime, Utc};
+    use chrono::{DateTime, NaiveDate, Utc};
     use shared_kernel::events::{ActionPerformed, Event, EventEnvelope, InboxEntry};
     use shared_kernel::{Caller, Page, PageRequest, RepositoryError, UseCaseError};
     use sqlx::PgPool;
@@ -63,7 +69,8 @@ pub(crate) mod testing {
 
     use crate::application::repositories::traits::scale_repository::ScaleRepository;
     use crate::application::repositories::traits::ticket_repository::{
-        Admission, Admit, AlertBatch, AwaitingScale, Decide, PresenceVerdict, Recorded, ScaleEvent,
+        Admission, Admit, AlertBatch, AutoReversalDigest, AwaitingScale, CapNotice, Decide,
+        DueRemoval, PresenceVerdict, Recorded, RedoView, RedoWrite, ReversalCap, ScaleEvent,
         ScaleReviewSummary, StockAnswer, TicketAliases, TicketFilter, TicketKey, TicketRepository,
     };
     use crate::application::usecases::fixtures::{World, integration};
@@ -71,6 +78,7 @@ pub(crate) mod testing {
     use crate::application::usecases::ticket::register::{
         RegisterTicketRequest, RegisterTicketUseCase,
     };
+    use crate::enterprise::entities::scale_redo::{RedoCandidate, ScaleRedo};
     use crate::enterprise::entities::scale_removal::ScaleRemoval;
     use crate::enterprise::entities::ticket::Ticket;
     use crate::infra::database::scale_repository::PgScaleRepository;
@@ -339,6 +347,124 @@ pub(crate) mod testing {
             self.rival_writes_first().await;
             self.inner
                 .save_scale_removal(ticket, removal, records)
+                .await
+        }
+
+        async fn save_scale_resolution(
+            &self,
+            ticket: &Ticket,
+            removal: &ScaleRemoval,
+            records: &[Recorded],
+            cap_notice: Option<CapNotice>,
+            reversal_cap: Option<ReversalCap>,
+        ) -> Result<(), RepositoryError> {
+            self.rival_writes_first().await;
+            self.inner
+                .save_scale_resolution(ticket, removal, records, cap_notice, reversal_cap)
+                .await
+        }
+
+        async fn scale_removals_due(
+            &self,
+            after: Option<DueRemoval>,
+            limit: i64,
+        ) -> Result<Vec<DueRemoval>, RepositoryError> {
+            self.inner.scale_removals_due(after, limit).await
+        }
+
+        async fn save_scale_change_resolution(
+            &self,
+            ticket: &Ticket,
+            records: &[Recorded],
+            cap_notice: Option<CapNotice>,
+            reversal_cap: Option<ReversalCap>,
+        ) -> Result<(), RepositoryError> {
+            self.rival_writes_first().await;
+            self.inner
+                .save_scale_change_resolution(ticket, records, cap_notice, reversal_cap)
+                .await
+        }
+
+        async fn scale_changes_due(
+            &self,
+            after: Option<DueRemoval>,
+            limit: i64,
+        ) -> Result<Vec<DueRemoval>, RepositoryError> {
+            self.inner.scale_changes_due(after, limit).await
+        }
+
+        async fn find_redos(
+            &self,
+            company_id: Uuid,
+            ticket_id: Uuid,
+        ) -> Result<Vec<RedoView>, RepositoryError> {
+            self.inner.find_redos(company_id, ticket_id).await
+        }
+
+        async fn find_open_redos(
+            &self,
+            company_id: Uuid,
+            ticket_ids: &[Uuid],
+        ) -> Result<Vec<RedoView>, RepositoryError> {
+            self.inner.find_open_redos(company_id, ticket_ids).await
+        }
+
+        async fn find_redo(
+            &self,
+            company_id: Uuid,
+            id: Uuid,
+        ) -> Result<Option<ScaleRedo>, RepositoryError> {
+            self.inner.find_redo(company_id, id).await
+        }
+
+        async fn redo_candidates(
+            &self,
+            old: &Ticket,
+            around: DateTime<Utc>,
+        ) -> Result<Vec<RedoCandidate>, RepositoryError> {
+            self.inner.redo_candidates(old, around).await
+        }
+
+        async fn redos_due(
+            &self,
+            since: DateTime<Utc>,
+            after: Option<DueRemoval>,
+            limit: i64,
+        ) -> Result<Vec<DueRemoval>, RepositoryError> {
+            self.inner.redos_due(since, after, limit).await
+        }
+
+        async fn save_redos(
+            &self,
+            company_id: Uuid,
+            ticket: Option<(&Ticket, &ScaleRemoval)>,
+            redos: &[RedoWrite],
+            records: &[Recorded],
+        ) -> Result<(), RepositoryError> {
+            self.rival_writes_first().await;
+            self.inner
+                .save_redos(company_id, ticket, redos, records)
+                .await
+        }
+
+        async fn auto_reversals_between(
+            &self,
+            day: NaiveDate,
+            from: DateTime<Utc>,
+            to: DateTime<Utc>,
+        ) -> Result<Vec<AutoReversalDigest>, RepositoryError> {
+            self.inner.auto_reversals_between(day, from, to).await
+        }
+
+        async fn record_auto_reversal_summary(
+            &self,
+            scale_id: Uuid,
+            day: NaiveDate,
+            action: &ActionPerformed,
+            event: &EventEnvelope,
+        ) -> Result<bool, RepositoryError> {
+            self.inner
+                .record_auto_reversal_summary(scale_id, day, action, event)
                 .await
         }
 

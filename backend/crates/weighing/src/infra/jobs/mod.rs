@@ -1,8 +1,11 @@
 use std::sync::Arc;
 
+use chrono::Utc;
 use shared_kernel::{Caller, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
+
+use crate::application::ports::ticket_link_directory::TicketLinkDirectory;
 
 use crate::application::usecases::ticket::alert_awaiting::{
     AlertAwaitingTicketsRequest, AlertAwaitingTicketsUseCase,
@@ -10,14 +13,67 @@ use crate::application::usecases::ticket::alert_awaiting::{
 use crate::application::usecases::ticket::dispatch_awaiting_alerts::{
     DispatchAwaitingAlertsRequest, DispatchAwaitingAlertsUseCase,
 };
+use crate::application::usecases::ticket::redo::{PairScaleRedosRequest, PairScaleRedosUseCase};
 use crate::application::usecases::ticket::repost_due::{
     RepostDueTicketsRequest, RepostDueTicketsUseCase,
 };
 use crate::application::usecases::ticket::request_stock::{
     RequestTicketStockRequest, RequestTicketStockUseCase,
 };
+use crate::application::usecases::ticket::resolve_scale_changes::{
+    ResolveScaleChangesRequest, ResolveScaleChangesUseCase,
+};
+use crate::application::usecases::ticket::resolve_scale_removals::{
+    ResolveScaleRemovalsRequest, ResolveScaleRemovalsUseCase,
+};
+use crate::application::usecases::ticket::summarize_auto_reversals::{
+    SummarizeAutoReversalsRequest, SummarizeAutoReversalsUseCase, previous_day,
+};
 use crate::infra::alias_readers;
+use crate::infra::database::scale_repository::PgScaleRepository;
 use crate::infra::database::ticket_repository::PgTicketRepository;
+
+pub async fn resolve_scale_removals(
+    pool: PgPool,
+    links: Arc<dyn TicketLinkDirectory>,
+    request_id: Option<Uuid>,
+) -> Result<usize, UseCaseError> {
+    let tickets = Arc::new(PgTicketRepository::new(pool.clone()));
+    let scales = Arc::new(PgScaleRepository::new(pool.clone()));
+    let caller = Caller::system(request_id);
+    let removals = ResolveScaleRemovalsUseCase::new(
+        tickets.clone(),
+        scales.clone(),
+        alias_readers(&pool),
+        links.clone(),
+    )
+    .handle(&caller, ResolveScaleRemovalsRequest)
+    .await?;
+    let changes =
+        ResolveScaleChangesUseCase::new(tickets.clone(), scales, alias_readers(&pool), links)
+            .handle(&caller, ResolveScaleChangesRequest)
+            .await?;
+    let paired = PairScaleRedosUseCase::new(tickets, alias_readers(&pool))
+        .handle(&caller, PairScaleRedosRequest)
+        .await?;
+    Ok(removals.data.len() + changes.data.len() + paired.data.len())
+}
+
+pub async fn summarize_scale_auto_reversals(
+    pool: PgPool,
+    request_id: Option<Uuid>,
+) -> Result<usize, UseCaseError> {
+    let usecase = SummarizeAutoReversalsUseCase::new(Arc::new(PgTicketRepository::new(pool)));
+    let response = usecase
+        .handle(
+            &Caller::system(request_id),
+            SummarizeAutoReversalsRequest {
+                day: previous_day(Utc::now()),
+            },
+        )
+        .await?;
+    Ok(response.data.len())
+}
 
 pub async fn request_ticket_stock(
     pool: PgPool,

@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::{
     ActionPerformed, EventEnvelope, InboxEntry, MissingProducer, MissingProduct,
 };
@@ -10,6 +10,7 @@ use uuid::Uuid;
 use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
+use crate::enterprise::entities::scale_redo::{RedoCandidate, ScaleRedo};
 use crate::enterprise::entities::scale_removal::ScaleRemoval;
 use crate::enterprise::entities::ticket::{PresenceStep, Ticket};
 use crate::enterprise::value_objects::awaiting_alert::AlertReason;
@@ -17,7 +18,7 @@ use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::normalized_name::NormalizedName;
 use crate::enterprise::value_objects::period::Period;
 use crate::enterprise::value_objects::plate::Plate;
-use crate::enterprise::value_objects::scale_review::ScaleReview;
+use crate::enterprise::value_objects::scale_review::{RedoStatus, ScaleReview};
 use crate::enterprise::value_objects::stock_status::StockStatus;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -133,9 +134,46 @@ impl Recorded {
     }
 }
 
+pub struct PresenceRepost {
+    pub ticket: Ticket,
+    pub removal: ScaleRemoval,
+    pub records: Vec<Recorded>,
+}
+
 pub struct PresenceVerdict {
     pub step: PresenceStep,
     pub action: Option<ActionPerformed>,
+    pub events: Vec<EventEnvelope>,
+    pub repost: Option<PresenceRepost>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReversalCap {
+    pub scale_id: Uuid,
+    pub limit: i64,
+    pub at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DueRemoval {
+    pub key: TicketKey,
+    pub detected_at: DateTime<Utc>,
+    pub episode_id: Uuid,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CapNotice {
+    pub scale_id: Uuid,
+    pub at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AutoReversalDigest {
+    pub company_id: Uuid,
+    pub scale_id: Uuid,
+    pub scale_name: String,
+    pub responsible_user_id: Uuid,
+    pub tickets: Vec<(Uuid, String)>,
 }
 
 pub type Decide<'a> = dyn Fn(&Ticket) -> Result<PresenceVerdict, UseCaseError> + Send + Sync + 'a;
@@ -143,7 +181,23 @@ pub type Decide<'a> = dyn Fn(&Ticket) -> Result<PresenceVerdict, UseCaseError> +
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ScaleReviewSummary {
     pub removals: i64,
+    pub changes: i64,
     pub reasons_pending: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RedoView {
+    pub ticket_id: Uuid,
+    pub redo: ScaleRedo,
+    pub other_scale_code: String,
+    pub difference_grams: i64,
+    pub other_removed_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RedoWrite {
+    pub redo: ScaleRedo,
+    pub read_as: Option<RedoStatus>,
 }
 
 pub type Admit<'a> = dyn Fn(&TicketAliases) -> Result<Admission, DomainError> + Send + Sync + 'a;
@@ -215,11 +269,13 @@ pub struct AwaitingScale {
 pub struct RemovalAnswer<'a> {
     pub removal: &'a ScaleRemoval,
     pub action: &'a ActionPerformed,
+    pub events: &'a [EventEnvelope],
 }
 
 pub struct StockAnswer<'a> {
     pub ticket: &'a Ticket,
     pub action: &'a ActionPerformed,
+    pub extra: &'a [Recorded],
     pub scale_removal: Option<RemovalAnswer<'a>>,
 }
 
@@ -294,6 +350,116 @@ pub trait TicketRepository: Send + Sync {
         removal: &ScaleRemoval,
         records: &[Recorded],
     ) -> Result<(), RepositoryError>;
+
+    async fn save_scale_resolution(
+        &self,
+        ticket: &Ticket,
+        removal: &ScaleRemoval,
+        records: &[Recorded],
+        cap_notice: Option<CapNotice>,
+        reversal_cap: Option<ReversalCap>,
+    ) -> Result<(), RepositoryError>;
+
+    async fn save_scale_change_resolution(
+        &self,
+        ticket: &Ticket,
+        records: &[Recorded],
+        cap_notice: Option<CapNotice>,
+        reversal_cap: Option<ReversalCap>,
+    ) -> Result<(), RepositoryError>;
+
+    /// Tickets of every company, not removed, whose change episode is
+    /// `open` with the stock not in flight; by `(detected_at, episode id)`
+    /// after `after`, at most `limit`.
+    async fn scale_changes_due(
+        &self,
+        after: Option<DueRemoval>,
+        limit: i64,
+    ) -> Result<Vec<DueRemoval>, RepositoryError>;
+
+    /// Every pair (rejected ones included) where the ticket is the old or
+    /// the new one, with the other ticket's code and the difference of the
+    /// final weights (new minus old), oldest first.
+    async fn find_redos(
+        &self,
+        company_id: Uuid,
+        ticket_id: Uuid,
+    ) -> Result<Vec<RedoView>, RepositoryError>;
+
+    /// The pairs not rejected of every ticket of a page, in one read; each
+    /// view names the ticket it was read for (`ticket_id`).
+    async fn find_open_redos(
+        &self,
+        company_id: Uuid,
+        ticket_ids: &[Uuid],
+    ) -> Result<Vec<RedoView>, RepositoryError>;
+
+    async fn find_redo(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<ScaleRedo>, RepositoryError>;
+
+    /// The tickets that may be the redo of `old`: same scale and direction,
+    /// not removed and not held by a deletion, received within 48 hours of
+    /// `around`, with the same producer and product aliases, not paired yet
+    /// and never rejected for `old`; oldest first.
+    async fn redo_candidates(
+        &self,
+        old: &Ticket,
+        around: DateTime<Utc>,
+    ) -> Result<Vec<RedoCandidate>, RepositoryError>;
+
+    /// Tickets of every company, not removed, with a deletion episode not
+    /// returned detected after `since` and no pair as the old ticket; by
+    /// `(detected_at, episode id)` after `after`, at most `limit`.
+    async fn redos_due(
+        &self,
+        since: DateTime<Utc>,
+        after: Option<DueRemoval>,
+        limit: i64,
+    ) -> Result<Vec<DueRemoval>, RepositoryError>;
+
+    /// Writes the pairs (new ones inserted, known ones updated while still
+    /// in the status they were read in) with their records, and the ticket's
+    /// deletion episode when given, in one transaction.
+    async fn save_redos(
+        &self,
+        company_id: Uuid,
+        ticket: Option<(&Ticket, &ScaleRemoval)>,
+        redos: &[RedoWrite],
+        records: &[Recorded],
+    ) -> Result<(), RepositoryError>;
+
+    /// Tickets of every company, not removed, whose deletion episode waits
+    /// for the resolver: `open` with the stock not in flight, or reversed by
+    /// the system and not yet checked for links after the reversal; by
+    /// `(detected_at, episode id)` after `after`, at most `limit`.
+    async fn scale_removals_due(
+        &self,
+        after: Option<DueRemoval>,
+        limit: i64,
+    ) -> Result<Vec<DueRemoval>, RepositoryError>;
+
+    /// Per scale, the tickets the system reversed automatically with
+    /// `reversed_at` in `[from, to)`, skipping the scales already summarized
+    /// for `day`.
+    async fn auto_reversals_between(
+        &self,
+        day: NaiveDate,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> Result<Vec<AutoReversalDigest>, RepositoryError>;
+
+    /// Records the summary of `day` for the scale with its audit and event;
+    /// `false` when it was already recorded (nothing written).
+    async fn record_auto_reversal_summary(
+        &self,
+        scale_id: Uuid,
+        day: NaiveDate,
+        action: &ActionPerformed,
+        event: &EventEnvelope,
+    ) -> Result<bool, RepositoryError>;
 
     async fn scale_review_summary(
         &self,

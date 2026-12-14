@@ -1,6 +1,6 @@
 use axum::Json;
 use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
@@ -12,11 +12,13 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::{WeighingState, present};
-use crate::application::repositories::traits::ticket_repository::ScaleReviewSummary;
+use crate::application::repositories::traits::ticket_repository::{RedoView, ScaleReviewSummary};
+use crate::application::usecases::ticket::decide_scale_change::DecideScaleChangeRequest;
 use crate::application::usecases::ticket::get::GetTicketRequest;
 use crate::application::usecases::ticket::keep_scale_removal::KeepScaleRemovalRequest;
 use crate::application::usecases::ticket::list::ListTicketsRequest;
 use crate::application::usecases::ticket::purge::PurgeTicketRequest;
+use crate::application::usecases::ticket::redo::RejectScaleRedoRequest;
 use crate::application::usecases::ticket::register::{
     ImportedCodeRequest, ImportedDiscountRequest, ImportedParticipantRequest, RegisterTicketRequest,
 };
@@ -32,12 +34,17 @@ use crate::application::usecases::ticket::set_scale_removal_reason::SetScaleRemo
 use crate::application::usecases::ticket::update::{
     DiscountChoice, ParticipantChoice, UpdateTicketRequest,
 };
-use crate::application::usecases::ticket::{TicketLabels, sees_balance_quantity};
+use crate::application::usecases::ticket::{
+    TicketLabels, sees_balance_quantity, sees_title_amounts,
+};
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
 use crate::enterprise::entities::scale::Scale;
+use crate::enterprise::entities::scale_change::ScaleChange;
+use crate::enterprise::entities::scale_redo::RedoCandidate;
 use crate::enterprise::entities::scale_removal::ScaleRemoval;
 use crate::enterprise::entities::ticket::Ticket;
+use crate::enterprise::entities::ticket_change::{CorrectionSource, FieldChange, FieldValue};
 use crate::enterprise::value_objects::awaiting_alert::valid_catch_up_id;
 use crate::enterprise::value_objects::deletion_reason::{DeletionReason, DeletionReasonCode};
 use crate::enterprise::value_objects::direction::Direction;
@@ -46,7 +53,11 @@ use crate::enterprise::value_objects::scale_review::{
     EventActor, EventActorKind, RemovalEventKind, RemovalOrigin, RemovalOutcome, ReviewReason,
     ScaleRemovalStatus,
 };
+use crate::enterprise::value_objects::scale_review::{RedoMatch, RedoStatus, ScaleChangeStatus};
 use crate::enterprise::value_objects::stock_status::StockStatus;
+use crate::enterprise::value_objects::ticket_link::{TicketLink, TicketLinkKind, TitleRole};
+use crate::enterprise::value_objects::weights::kilograms;
+use crate::infra::database::field_changes::value_json;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -163,6 +174,9 @@ pub struct RegisterTicketBody {
     #[serde(default)]
     #[schema(example = "balanca-1-9001-1")]
     event_id: Option<String>,
+    #[serde(default)]
+    #[schema(example = "2026-10-14T09:10:00-03:00")]
+    changed_at_scale_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Default, Deserialize, ToSchema)]
@@ -301,6 +315,24 @@ pub struct TicketDiscountData {
     weight_kg: String,
 }
 
+macro_rules! data_enum {
+    ($data:ident, $domain:ident, { $($variant:ident),+ $(,)? }) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+        #[serde(rename_all = "snake_case")]
+        pub enum $data {
+            $($variant),+
+        }
+
+        impl From<$domain> for $data {
+            fn from(value: $domain) -> Self {
+                match value {
+                    $($domain::$variant => $data::$variant),+
+                }
+            }
+        }
+    };
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct TicketCorrectionData {
     corrected_at: DateTime<Utc>,
@@ -312,6 +344,233 @@ pub struct TicketCorrectionData {
     reason: String,
     #[schema(example = json!(["tractor_plate"]))]
     fields: Vec<String>,
+    source: CorrectionSourceData,
+    #[schema(required = true)]
+    changes: Option<Vec<FieldChangeData>>,
+    #[schema(required = true)]
+    scale_change_id: Option<Uuid>,
+}
+
+data_enum!(CorrectionSourceData, CorrectionSource, {
+    User,
+    Scale,
+    ScaleTransport,
+    ScaleRedo,
+});
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct FieldChangeData {
+    #[schema(example = "gross_weight_kg")]
+    field: String,
+    #[schema(value_type = Object, example = json!("34300"))]
+    before: serde_json::Value,
+    #[schema(value_type = Object, example = json!("34180"))]
+    after: serde_json::Value,
+}
+
+fn alias_value(alias_id: Uuid, external_id: Option<&str>, name: Option<&str>) -> serde_json::Value {
+    serde_json::json!({ "alias_id": alias_id, "external_id": external_id, "name": name })
+}
+
+fn field_value(value: &FieldValue, labels: &TicketLabels) -> serde_json::Value {
+    let aliases = labels.aliases();
+    match value {
+        FieldValue::Product(Some(product)) => {
+            let alias = aliases.product(product.alias_id());
+            alias_value(
+                product.alias_id(),
+                alias.map(ProductAlias::external_id),
+                product.name().or(alias.and_then(ProductAlias::name)),
+            )
+        }
+        FieldValue::Participant(Some(participant)) => {
+            let alias = aliases.participant(participant.alias_id());
+            alias_value(
+                participant.alias_id(),
+                alias.map(ParticipantAlias::external_id),
+                alias.and_then(ParticipantAlias::name),
+            )
+        }
+        other => value_json(other),
+    }
+}
+
+fn field_changes(changes: &[FieldChange], labels: &TicketLabels) -> Vec<FieldChangeData> {
+    changes
+        .iter()
+        .map(|change| FieldChangeData {
+            field: change.field.clone(),
+            before: field_value(&change.before, labels),
+            after: field_value(&change.after, labels),
+        })
+        .collect()
+}
+
+data_enum!(ScaleChangeStatusData, ScaleChangeStatus, {
+    Open,
+    InReview,
+    Reverting,
+    Applied,
+    Declined,
+    Superseded,
+});
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ScaleChangeData {
+    id: Uuid,
+    status: ScaleChangeStatusData,
+    detected_at: DateTime<Utc>,
+    #[schema(required = true)]
+    changed_at_scale_at: Option<DateTime<Utc>>,
+    reasons: Vec<ScaleReviewReasonData>,
+    changes: Vec<FieldChangeData>,
+    links: Vec<TicketLinkData>,
+    automatic: bool,
+    #[schema(required = true)]
+    reversed_at: Option<DateTime<Utc>>,
+    #[schema(required = true)]
+    applied_at: Option<DateTime<Utc>>,
+    #[schema(required = true)]
+    resolved_at: Option<DateTime<Utc>>,
+    #[schema(required = true)]
+    resolved_by: Option<RemovalPersonData>,
+}
+
+impl ScaleChangeData {
+    fn new(change: &ScaleChange, labels: &TicketLabels, amounts_visible: bool) -> Self {
+        Self {
+            id: change.id(),
+            status: change.status().into(),
+            detected_at: change.detected_at(),
+            changed_at_scale_at: change.changed_at_scale_at(),
+            reasons: change
+                .reasons()
+                .iter()
+                .map(|&reason| reason.into())
+                .collect(),
+            changes: field_changes(change.changes(), labels),
+            links: change
+                .links()
+                .iter()
+                .map(|link| {
+                    if amounts_visible {
+                        TicketLinkData::new(link)
+                    } else {
+                        TicketLinkData::new(&link.without_amounts())
+                    }
+                })
+                .collect(),
+            automatic: change.automatic(),
+            reversed_at: change.reversed_at(),
+            applied_at: change.applied_at(),
+            resolved_at: change.resolved_at(),
+            resolved_by: change
+                .resolved_by_user_id()
+                .map(|user_id| RemovalPersonData {
+                    user_id,
+                    name: user_name(Some(user_id), labels),
+                }),
+        }
+    }
+}
+
+data_enum!(RedoStatusData, RedoStatus, { Suggested, Confirmed, Rejected });
+
+data_enum!(RedoMatchData, RedoMatch, {
+    ScaleCode,
+    TractorPlate,
+    FirstWeighingAt,
+    Manual,
+});
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RedoRoleData {
+    Old,
+    New,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ScaleRedoData {
+    id: Uuid,
+    role: RedoRoleData,
+    status: RedoStatusData,
+    other_ticket_id: Uuid,
+    #[schema(example = "1201")]
+    other_scale_code: String,
+    #[schema(example = "120")]
+    difference_kg: String,
+    matched_on: Vec<RedoMatchData>,
+    paired_at: DateTime<Utc>,
+    #[schema(required = true)]
+    confirmed_by: Option<RemovalActorData>,
+    #[schema(required = true)]
+    other_removed_at: Option<DateTime<Utc>>,
+    #[schema(required = true)]
+    rejected_at: Option<DateTime<Utc>>,
+    #[schema(required = true)]
+    rejected_by: Option<RemovalPersonData>,
+}
+
+impl ScaleRedoData {
+    fn new(ticket_id: Uuid, view: &RedoView, labels: &TicketLabels) -> Self {
+        let redo = &view.redo;
+        let old = redo.old_ticket_id() == ticket_id;
+        Self {
+            id: redo.id(),
+            role: if old {
+                RedoRoleData::Old
+            } else {
+                RedoRoleData::New
+            },
+            status: redo.status().into(),
+            other_ticket_id: if old {
+                redo.new_ticket_id()
+            } else {
+                redo.old_ticket_id()
+            },
+            other_scale_code: view.other_scale_code.clone(),
+            difference_kg: kilograms(view.difference_grams).to_string(),
+            matched_on: redo
+                .matched_on()
+                .iter()
+                .map(|&matched| matched.into())
+                .collect(),
+            paired_at: match redo.status() {
+                RedoStatus::Confirmed => redo.resolved_at().unwrap_or(redo.suggested_at()),
+                RedoStatus::Suggested | RedoStatus::Rejected => redo.suggested_at(),
+            },
+            confirmed_by: (redo.status() == RedoStatus::Confirmed).then(|| {
+                RemovalActorData::new(
+                    match redo.resolved_by_user_id() {
+                        Some(user_id) => EventActor::user(user_id),
+                        None => EventActor::system(),
+                    },
+                    labels,
+                )
+            }),
+            other_removed_at: view.other_removed_at,
+            rejected_at: (redo.status() == RedoStatus::Rejected)
+                .then(|| redo.resolved_at())
+                .flatten(),
+            rejected_by: (redo.status() == RedoStatus::Rejected)
+                .then(|| redo.resolved_by_user_id())
+                .flatten()
+                .map(|user_id| RemovalPersonData {
+                    user_id,
+                    name: user_name(Some(user_id), labels),
+                }),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ScaleRedoCandidateData {
+    ticket_id: Uuid,
+    #[schema(example = "1201")]
+    scale_code: String,
+    #[schema(example = "120")]
+    difference_kg: String,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -348,32 +607,99 @@ impl From<ScaleRemovalStatus> for ScaleRemovalStatusData {
     }
 }
 
-macro_rules! data_enum {
-    ($data:ident, $domain:ident, { $($variant:ident),+ $(,)? }) => {
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
-        #[serde(rename_all = "snake_case")]
-        pub enum $data {
-            $($variant),+
-        }
-
-        impl From<$domain> for $data {
-            fn from(value: $domain) -> Self {
-                match value {
-                    $($domain::$variant => $data::$variant),+
-                }
-            }
-        }
-    };
-}
-
 data_enum!(ScaleReviewReasonData, ReviewReason, {
     AutoOff,
     Backlog,
     InsufficientStock,
     StockRejected,
+    Linked,
+    DailyCap,
+    LinkedAfterReversal,
+    ProducerChange,
+    ProductChange,
+    CustomerChange,
+    DirectionChange,
+    ThirdPartyChange,
+    DateOtherHarvest,
+    HarvestUnknown,
 });
 
 data_enum!(RemovalOriginData, RemovalOrigin, { AppReport, Reconciliation });
+
+data_enum!(TicketLinkKindData, TicketLinkKind, {
+    Nfe,
+    Sale,
+    Withdrawal,
+    Purchase,
+    Freight,
+    ServiceContract,
+    HarvestClosing,
+    ClosedHarvest,
+    Title,
+});
+
+data_enum!(TitleRoleData, TitleRole, {
+    PurchasePayable,
+    SaleReceivable,
+    WithdrawalFee,
+    Other,
+});
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TicketLinkDetailData {
+    #[schema(required = true)]
+    contract_id: Option<Uuid>,
+    #[schema(required = true, example = "CT-7")]
+    contract_number: Option<String>,
+    fixation_ids: Vec<Uuid>,
+    #[schema(required = true)]
+    title_id: Option<Uuid>,
+    #[schema(required = true)]
+    title_role: Option<TitleRoleData>,
+    #[schema(required = true)]
+    title_amount_cents: Option<i64>,
+    #[schema(required = true)]
+    title_settled_cents: Option<i64>,
+    #[schema(required = true, example = "1520")]
+    number: Option<String>,
+    #[schema(required = true, example = "1")]
+    series: Option<String>,
+    #[schema(required = true, example = "authorized")]
+    status: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TicketLinkData {
+    kind: TicketLinkKindData,
+    #[schema(required = true, example = "CT-7")]
+    reference: Option<String>,
+    #[schema(required = true)]
+    record_id: Option<Uuid>,
+    #[schema(required = true)]
+    detail: Option<TicketLinkDetailData>,
+}
+
+impl TicketLinkData {
+    fn new(link: &TicketLink) -> Self {
+        Self {
+            kind: link.kind.into(),
+            reference: link.reference.clone(),
+            record_id: link.record_id,
+            detail: link.detail.as_ref().map(|detail| TicketLinkDetailData {
+                contract_id: detail.contract_id,
+                contract_number: detail.contract_number.clone(),
+                fixation_ids: detail.fixation_ids.clone(),
+                title_id: detail.title_id,
+                title_role: detail.title_role.map(Into::into),
+                title_amount_cents: detail.title_amount_cents,
+                title_settled_cents: detail.title_settled_cents,
+                number: detail.number.clone(),
+                series: detail.series.clone(),
+                status: detail.status.clone(),
+            }),
+        }
+    }
+}
 
 data_enum!(RemovalOutcomeData, RemovalOutcome, {
     Pending,
@@ -488,6 +814,7 @@ pub struct ScaleRemovalData {
     #[schema(required = true)]
     removed_by_scale_user: Option<String>,
     reasons: Vec<ScaleReviewReasonData>,
+    links: Vec<TicketLinkData>,
     #[schema(required = true)]
     reason: Option<DeletionReasonData>,
     #[schema(required = true, example = "Pesagem de calibração da balança")]
@@ -512,7 +839,12 @@ pub struct ScaleRemovalData {
 }
 
 impl ScaleRemovalData {
-    fn new(removal: &ScaleRemoval, labels: &TicketLabels, with_events: bool) -> Self {
+    fn new(
+        removal: &ScaleRemoval,
+        labels: &TicketLabels,
+        with_events: bool,
+        amounts_visible: bool,
+    ) -> Self {
         let reason_set_by = removal
             .reason()
             .map(|_| match removal.reason_set_by_user_id() {
@@ -531,6 +863,17 @@ impl ScaleRemovalData {
                 .reasons()
                 .iter()
                 .map(|&reason| reason.into())
+                .collect(),
+            links: removal
+                .links()
+                .iter()
+                .map(|link| {
+                    if amounts_visible {
+                        TicketLinkData::new(link)
+                    } else {
+                        TicketLinkData::new(&link.without_amounts())
+                    }
+                })
                 .collect(),
             reason: removal.reason().map(|reason| reason.code().into()),
             reason_note: removal
@@ -632,6 +975,17 @@ pub struct TicketData {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     scale_removals: Option<Vec<ScaleRemovalData>>,
+    #[schema(required = true)]
+    scale_change: Option<ScaleChangeData>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    scale_changes: Option<Vec<ScaleChangeData>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    scale_redos: Option<Vec<ScaleRedoData>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    scale_redo_candidates: Option<Vec<ScaleRedoCandidateData>>,
     created_at: DateTime<Utc>,
     #[schema(required = true)]
     deleted_at: Option<DateTime<Utc>>,
@@ -642,6 +996,7 @@ impl TicketData {
         ticket: &Ticket,
         labels: &TicketLabels,
         quantity_visible: bool,
+        amounts_visible: bool,
         with_history: bool,
     ) -> Self {
         let scale = labels.scale(ticket.scale_id());
@@ -740,6 +1095,11 @@ impl TicketData {
                         .map(str::to_string),
                     reason: correction.reason().to_string(),
                     fields: correction.fields().to_vec(),
+                    source: correction.source().into(),
+                    changes: correction
+                        .changes()
+                        .map(|changes| field_changes(changes, labels)),
+                    scale_change_id: correction.scale_change_id(),
                 })
                 .collect(),
             stock_status: stock.status().into(),
@@ -763,14 +1123,26 @@ impl TicketData {
             alerted_at: stock.alerted_at(),
             scale_removal: ticket
                 .latest_scale_removal()
-                .map(|removal| ScaleRemovalData::new(removal, labels, false)),
+                .map(|removal| ScaleRemovalData::new(removal, labels, false, amounts_visible)),
             scale_removals: with_history.then(|| {
                 ticket
                     .scale_removals()
                     .iter()
-                    .map(|removal| ScaleRemovalData::new(removal, labels, true))
+                    .map(|removal| ScaleRemovalData::new(removal, labels, true, amounts_visible))
                     .collect()
             }),
+            scale_change: ticket
+                .latest_scale_change()
+                .map(|change| ScaleChangeData::new(change, labels, amounts_visible)),
+            scale_changes: with_history.then(|| {
+                ticket
+                    .scale_changes()
+                    .iter()
+                    .map(|change| ScaleChangeData::new(change, labels, amounts_visible))
+                    .collect()
+            }),
+            scale_redos: None,
+            scale_redo_candidates: None,
             created_at: ticket.created_at(),
             deleted_at: ticket.deleted_at(),
         }
@@ -783,9 +1155,44 @@ pub struct TicketBody {
 }
 
 impl TicketBody {
+    fn with_redos(
+        mut self,
+        ticket: &Ticket,
+        redos: &[RedoView],
+        candidates: &[RedoCandidate],
+        labels: &TicketLabels,
+    ) -> Self {
+        self.data.scale_redos = Some(
+            redos
+                .iter()
+                .map(|view| ScaleRedoData::new(ticket.id(), view, labels))
+                .collect(),
+        );
+        self.data.scale_redo_candidates = Some(
+            candidates
+                .iter()
+                .map(|candidate| ScaleRedoCandidateData {
+                    ticket_id: candidate.ticket_id,
+                    scale_code: candidate.scale_code.clone(),
+                    difference_kg: kilograms(
+                        candidate.final_weight_grams - ticket.final_weight_grams(),
+                    )
+                    .to_string(),
+                })
+                .collect(),
+        );
+        self
+    }
+
     fn new(ticket: &Ticket, labels: &TicketLabels, actor: &Actor) -> Self {
         Self {
-            data: TicketData::new(ticket, labels, sees_balance_quantity(actor), true),
+            data: TicketData::new(
+                ticket,
+                labels,
+                sees_balance_quantity(actor),
+                sees_title_amounts(actor),
+                true,
+            ),
         }
     }
 }
@@ -833,6 +1240,7 @@ pub struct TicketListQuery {
 }
 
 const CATCH_UP_HEADER: &str = "x-scale-catch-up";
+const RETRY_AFTER: &str = "300";
 
 pub enum RegisterError {
     CatchUpHeader,
@@ -847,6 +1255,20 @@ impl IntoResponse for RegisterError {
                 "bad_request",
                 "Requisição inválida.",
             ),
+            RegisterError::UseCase(UseCaseError::Conflict {
+                code: "ticket_in_stock",
+                message,
+            }) => {
+                let mut response = UseCaseError::Conflict {
+                    code: "ticket_in_stock",
+                    message,
+                }
+                .into_response();
+                response
+                    .headers_mut()
+                    .insert(header::RETRY_AFTER, HeaderValue::from_static(RETRY_AFTER));
+                response
+            }
             RegisterError::UseCase(error) => error.into_response(),
         }
     }
@@ -878,7 +1300,7 @@ fn catch_up_id(actor: &Actor, headers: &HeaderMap) -> Result<Option<String>, Reg
     ),
     request_body(
         content = RegisterTicketBody,
-        description = "A finished ticket, as the scale automation sends it. Only `scale_id`, `external_id`, `scale_code`, `direction`, the two weights (whole kilograms), and the two weighing times (ISO 8601 with offset) are required. A plate keeps only its letters and digits, and one left empty is ignored. A product, participant, or discount without a code is ignored; one with a code and no name keeps its code, with `name` `null`. `third_party` absent is `false`. `event_id` is optional: the scale's unique id of this send (up to 200 characters, trimmed, no control characters), the same on every retry of the send and a new one for each new send; without it, a resend is told from a change by its content. Decimals (`measured_value`, `discount_percentage`, and a discount's `weight_kg`) may be numbers or strings; a discount's `weight_kg` has up to 3 decimal places (grams), sent exactly as the scale computed it"
+        description = "A finished ticket, as the scale automation sends it. `changed_at_scale_at` is optional: the time of the scale log's mark that announced a change, kept on the change it opens. Only `scale_id`, `external_id`, `scale_code`, `direction`, the two weights (whole kilograms), and the two weighing times (ISO 8601 with offset) are required. A plate keeps only its letters and digits, and one left empty is ignored. A product, participant, or discount without a code is ignored; one with a code and no name keeps its code, with `name` `null`. `third_party` absent is `false`. `event_id` is optional: the scale's unique id of this send (up to 200 characters, trimmed, no control characters), the same on every retry of the send and a new one for each new send; without it, a resend is told from a change by its content. Decimals (`measured_value`, `discount_percentage`, and a discount's `weight_kg`) may be numbers or strings; a discount's `weight_kg` has up to 3 decimal places (grams), sent exactly as the scale computed it"
     ),
     responses(
         (status = 201, description = "The ticket, created; its codes became aliases of the scale, and it went to the stock (`requested`), waits for links (`awaiting_links`), or never goes (`skipped`)", body = TicketBody),
@@ -887,7 +1309,7 @@ fn catch_up_id(actor: &Actor, headers: &HeaderMap) -> Result<Option<String>, Reg
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `ticket:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such scale in the company, or it was removed (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The ticket was removed (`ticket_conflict`); a resend that changes a field that moves the stock while the ticket is `requested`, `posted`, or `reversal_requested` (`ticket_in_stock`); an `event_id` the scale already applied, sent with other data (`event_id_reused`); or a write at the same time (`conflict`)", body = ErrorBody),
+        (status = 409, description = "The ticket was removed (`ticket_conflict`); a resend that changes a field that moves the stock while the ticket is `requested`, `posted`, or `reversal_requested` (`ticket_in_stock`, with `Retry-After: 300`: the fields that do not move the stock are applied at once and the others wait in the ticket's `scale_change` for the system or a person); an `event_id` the scale already applied, sent with other data (`event_id_reused`); or a write at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "Invalid data (`invalid`, with `field`, such as `discounts.0.weight_kg` for a discount weight that is negative or has more than 3 decimal places, or `event_id` blank, with a control character, or above 200 characters), also on a resend, which then changes nothing", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -943,6 +1365,7 @@ pub async fn register(
                 third_party: body.third_party.unwrap_or(false),
                 event_id: body.event_id,
                 catch_up_id,
+                changed_at_scale_at: body.changed_at_scale_at,
             },
         )
         .await
@@ -1009,11 +1432,29 @@ pub async fn list(
         )
         .await?;
     let quantity_visible = sees_balance_quantity(&actor);
+    let amounts_visible = sees_title_amounts(&actor);
     Ok(Json(TicketListBody {
         data: response
             .data
             .iter()
-            .map(|ticket| TicketData::new(ticket, &response.labels, quantity_visible, false))
+            .map(|ticket| {
+                let mut data = TicketData::new(
+                    ticket,
+                    &response.labels,
+                    quantity_visible,
+                    amounts_visible,
+                    false,
+                );
+                data.scale_redos = Some(
+                    response
+                        .redos
+                        .iter()
+                        .filter(|view| view.ticket_id == ticket.id())
+                        .map(|view| ScaleRedoData::new(ticket.id(), view, &response.labels))
+                        .collect(),
+                );
+                data
+            })
             .collect(),
         meta: response.meta,
     }))
@@ -1044,11 +1485,14 @@ pub async fn get(
         .get_ticket
         .handle(&actor, GetTicketRequest { id })
         .await?;
-    Ok(Json(TicketBody::new(
-        &response.data,
-        &response.labels,
-        &actor,
-    )))
+    Ok(Json(
+        TicketBody::new(&response.data, &response.labels, &actor).with_redos(
+            &response.data,
+            &response.redos,
+            &response.redo_candidates,
+            &response.labels,
+        ),
+    ))
 }
 
 #[utoipa::path(
@@ -1297,7 +1741,7 @@ pub struct PresenceBody {
         description = "What the scale automation saw. `present` and `observed_at` (ISO 8601 with an offset, by the scale PC's clock) are required. `removed_at_scale_at` (ISO 8601 with an offset) is optional and only with `present: false`. `source` (optional: `log`, `absence` or `reconciliation`) tells how the app found it; `reconciliation` gives the episode the origin `reconciliation`, anything else `app_report`. `backlog: true` marks a notice of the app's first reconciliation (it goes to review). Reports are ordered by `observed_at`: one not after the last accepted report changes nothing. A report up to 5 minutes ahead of the server is clamped to the server's clock; more is `clock_skew`; before the ticket's arrival minus 5 minutes is `invalid`"
     ),
     responses(
-        (status = 204, description = "Accepted, including a repeat and a report that changed nothing. A `present: false` opens a deletion episode (at most one not returned per ticket), which goes to review (`in_review`) with its reasons (`auto_off`, `backlog`); a `present: true` closes it (`returned`). Nothing else of the ticket changes"),
+        (status = 204, description = "Accepted, including a repeat and a report that changed nothing. A `present: false` opens a deletion episode (at most one not returned per ticket): to review (`in_review`) with its reasons (`auto_off`, `backlog`), or `open` for the automatic reversal when the scale's switch is on and no reason applies; a `present: true` closes it (`returned`), and a ticket the system reversed automatically is reposted to the stock. Nothing else of the ticket changes"),
         (status = 400, description = "Malformed request or path (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `ticket:create` (`forbidden`)", body = ErrorBody),
@@ -1346,6 +1790,7 @@ pub struct ScaleRemovalReasonBody {
     reason: Option<String>,
     #[schema(example = "Pesagem de calibração da balança")]
     note: Option<String>,
+    redo_ticket_id: Option<Uuid>,
 }
 
 #[utoipa::path(
@@ -1384,8 +1829,111 @@ pub async fn set_scale_removal_reason(
                 id,
                 reason: body.reason,
                 note: body.note,
+                redo_ticket_id: body.redo_ticket_id,
             },
         )
+        .await?;
+    Ok(Json(TicketBody::new(
+        &response.data,
+        &response.labels,
+        &actor,
+    )))
+}
+
+#[utoipa::path(
+    post,
+    path = "/tickets/{id}/scale-change/apply",
+    operation_id = "weighing_ticket_scale_change_apply",
+    tag = "weighing",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The ticket's id")),
+    responses(
+        (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
+        (status = 200, description = "\"Aplicar alteração\": a `posted` ticket is reverted by the user and its change is `reverting` (the server applies the stored `changes` as \"Corrigido pela balança\" and reposts it with its pinned harvest when the stock answers); a ticket out of the stock has the change applied at once and sent to the stock again; the change becomes `applied` and its version becomes the scale's last sent version", body = TicketBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `ticket:update`, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such ticket in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The ticket was changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The ticket has no change in review (`scale_change_not_in_review`); it is `requested` (`ticket_not_posted`); it is \"Excluído na balança\" (`ticket_removed_at_scale`); or the stored version breaks a rule of the ticket (`invalid`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn apply_scale_change(
+    State(usecases): WeighingState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<TicketBody>, UseCaseError> {
+    let response = usecases
+        .apply_scale_change
+        .handle(&actor, DecideScaleChangeRequest { id })
+        .await?;
+    Ok(Json(TicketBody::new(
+        &response.data,
+        &response.labels,
+        &actor,
+    )))
+}
+
+#[utoipa::path(
+    post,
+    path = "/tickets/{id}/scale-change/decline",
+    operation_id = "weighing_ticket_scale_change_decline",
+    tag = "weighing",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The ticket's id")),
+    responses(
+        (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
+        (status = 200, description = "\"Manter versão do sistema\": the change is `declined` and the ticket stays as it is; the import answers 200, unchanged, to that version of the scale", body = TicketBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `ticket:update`, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such ticket in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The ticket was changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The ticket has no change in review (`scale_change_not_in_review`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn decline_scale_change(
+    State(usecases): WeighingState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<TicketBody>, UseCaseError> {
+    let response = usecases
+        .decline_scale_change
+        .handle(&actor, DecideScaleChangeRequest { id })
+        .await?;
+    Ok(Json(TicketBody::new(
+        &response.data,
+        &response.labels,
+        &actor,
+    )))
+}
+
+#[utoipa::path(
+    post,
+    path = "/scale-redos/{id}/reject",
+    operation_id = "weighing_scale_redo_reject",
+    tag = "weighing",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The pair's id (`scale_redos[].id`)")),
+    responses(
+        (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
+        (status = 200, description = "\"Não é este\" / \"Desfazer ligação\": the pair is `rejected` (never suggested again); answers the old ticket (the one deleted at the scale)", body = TicketBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `ticket:update`, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such pair in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The pair was changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The pair is already rejected (`scale_redo_not_open`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn reject_scale_redo(
+    State(usecases): WeighingState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<TicketBody>, UseCaseError> {
+    let response = usecases
+        .reject_scale_redo
+        .handle(&actor, RejectScaleRedoRequest { id })
         .await?;
     Ok(Json(TicketBody::new(
         &response.data,
@@ -1430,6 +1978,7 @@ pub async fn keep_scale_removal(
                 id,
                 reason: body.reason,
                 note: body.note,
+                redo_ticket_id: body.redo_ticket_id,
             },
         )
         .await?;
@@ -1476,6 +2025,7 @@ pub async fn revert_scale_removal(
                 id,
                 reason: body.reason,
                 note: body.note,
+                redo_ticket_id: body.redo_ticket_id,
             },
         )
         .await?;
@@ -1571,6 +2121,25 @@ mod tests {
         ] {
             assert!(serde_json::from_value::<UpdateTicketBody>(unknown).is_err());
         }
+    }
+
+    #[test]
+    fn a_resend_held_as_a_change_answers_409_with_retry_after_300_and_other_conflicts_without_it() {
+        let held = RegisterError::UseCase(UseCaseError::Conflict {
+            code: "ticket_in_stock",
+            message: "Desfaça o lançamento do ticket no estoque antes de reenviá-lo.".to_string(),
+        })
+        .into_response();
+        let other = RegisterError::UseCase(UseCaseError::Conflict {
+            code: "ticket_conflict",
+            message: "x".to_string(),
+        })
+        .into_response();
+
+        assert_eq!(held.status(), StatusCode::CONFLICT);
+        assert_eq!(held.headers()[header::RETRY_AFTER], "300");
+        assert_eq!(other.status(), StatusCode::CONFLICT);
+        assert!(other.headers().get(header::RETRY_AFTER).is_none());
     }
 
     #[test]
