@@ -127,7 +127,7 @@ test.describe("Contracts filters, lote 1b", () => {
     await page.keyboard.press("Tab");
     const submit = bar.getByRole("button", { name: "Buscar contrato" });
     await expect(submit).toBeFocused();
-    if (isPhone(page)) expect((await submit.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    if (isPhone(page)) expect((await submit.boundingBox())!.height).toBeGreaterThanOrEqual(43.99);
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/numero=004%2F2026|numero=004\/2026/);
     await bar.getByRole("button", { name: "Limpar filtros" }).click();

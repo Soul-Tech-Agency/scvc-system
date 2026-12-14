@@ -84,7 +84,7 @@ Frontend (`frontend/`), what `frontend.yml` runs:
 3. `pnpm typecheck`
 4. `pnpm test --maxWorkers=2` (not `pnpm test -- --maxWorkers=2`: pnpm passes the literal `--` on and Vitest ignores the worker limit)
 5. `NEXT_PUBLIC_API_URL=http://localhost:8080 pnpm build` (the build needs it, as in CI)
-6. `pnpm e2e --workers=2` (it builds into `.next`: one run at a time on the server; check `pgrep -f playwright` first).
+6. `pnpm e2e --workers=2` (it builds into `.next`: one run at a time on the server; check `pgrep -f playwright` first). Build first (`NEXT_PUBLIC_API_URL=http://localhost:8080 pnpm build`), start it (`pnpm start --port <E2E_PORT>`) so Playwright reuses that server, then `E2E_PORT=<E2E_PORT> pnpm e2e`, and stop the server at the end: a cold build on this server takes longer than Playwright's 240 s webServer timeout.
 
 License gate, what `license-gate.yml` runs:
 1. `node --test .github/scripts/license-gate.test.mjs`

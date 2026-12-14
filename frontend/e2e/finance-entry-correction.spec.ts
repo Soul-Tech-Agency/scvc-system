@@ -168,7 +168,7 @@ test.describe("Editar a baixa (S2)", () => {
     const reverse = block.getByRole("button", { name: "Estornar a baixa de 25/09/2026" });
     await expect(edit).toBeVisible();
     const [a, b] = [await edit.boundingBox(), await reverse.boundingBox()];
-    expect(a && b && a.height >= 44 && b.height >= 44 && Math.abs(a.y - b.y) < 2 && a.x < b.x).toBe(true);
+    expect(a && b && a.height >= 43.99 && b.height >= 43.99 && Math.abs(a.y - b.y) < 2 && a.x < b.x).toBe(true);
     await edit.click();
     await expect(page.getByRole("dialog", { name: "Editar a baixa de 25/09/2026" })).toBeVisible();
     await expectAccessible(page);

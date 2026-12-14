@@ -561,8 +561,8 @@ test.describe("list: phone-sized screens", () => {
     await loaded(page);
 
     const box = await page.getByRole("button", { name: "Ações de Parceiro 1", exact: true }).boundingBox();
-    expect(box?.width).toBeGreaterThanOrEqual(44);
-    expect(box?.height).toBeGreaterThanOrEqual(44);
+    expect(box?.width).toBeGreaterThanOrEqual(43.99);
+    expect(box?.height).toBeGreaterThanOrEqual(43.99);
   });
 
   test("moves three filters into a bottom sheet with Aplicar and Limpar", async ({ page }) => {

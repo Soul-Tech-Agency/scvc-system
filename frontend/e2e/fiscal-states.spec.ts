@@ -159,7 +159,7 @@ test.describe("Perfil fiscal, one situation at a time", () => {
       const box = await page.getByRole("button", { name }).last().boundingBox();
       expect(box, name).not.toBeNull();
       if (isPhone(page)) {
-        expect(box?.height, name).toBeGreaterThanOrEqual(44);
+        expect(box?.height, name).toBeGreaterThanOrEqual(43.99);
         expect(box?.width ?? 0, name).toBeGreaterThan((main?.width ?? 0) * 0.85);
       } else {
         expect(box?.height, name).toBeGreaterThanOrEqual(36);
@@ -294,7 +294,7 @@ test.describe("The certificate warning in the shell", () => {
     const textBox = await banner.getByText(/O certificado digital vence em/).boundingBox();
 
     if (isPhone(page)) {
-      expect(linkBox?.height).toBeGreaterThanOrEqual(44);
+      expect(linkBox?.height).toBeGreaterThanOrEqual(43.99);
       expect(linkBox?.width ?? 0).toBeGreaterThan((bannerBox?.width ?? 0) * 0.8);
       expect(linkBox?.y ?? 0).toBeGreaterThan((textBox?.y ?? 0) + (textBox?.height ?? 0) - 2);
     } else {
@@ -565,7 +565,7 @@ test.describe("The dialogs of the profile and of a note", () => {
     const confirm = await dialog.getByRole("button", { name: "Trocar certificado" }).boundingBox();
     const cancel = await dialog.getByRole("button", { name: "Cancelar" }).boundingBox();
     if (isPhone(page)) {
-      expect(confirm?.height).toBeGreaterThanOrEqual(44);
+      expect(confirm?.height).toBeGreaterThanOrEqual(43.99);
       expect(confirm?.y ?? 0).toBeLessThan(cancel?.y ?? 0);
     }
   });

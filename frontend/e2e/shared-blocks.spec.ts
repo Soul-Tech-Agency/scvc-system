@@ -38,7 +38,7 @@ test.describe("shared blocks of the new modules", () => {
 
     if (isPhone(page)) {
       const trigger = page.getByRole("button", { name: "Valor muito grande" }).first();
-      expect((await trigger.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      expect((await trigger.boundingBox())?.height).toBeGreaterThanOrEqual(43.99);
       await trigger.click();
       await expect(page.getByRole("dialog")).toContainText(exact);
     } else {

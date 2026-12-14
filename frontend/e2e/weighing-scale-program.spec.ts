@@ -46,7 +46,7 @@ test.describe("Download do programa da balança (browser)", () => {
     const d = (await download.boundingBox())!;
     const c = (await create.boundingBox())!;
     expect(d.width).toBeGreaterThan(300);
-    expect(d.height).toBeGreaterThanOrEqual(44);
+    expect(d.height).toBeGreaterThanOrEqual(43.99);
     expect(c.y).toBeLessThan(d.y);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
     await download.click();

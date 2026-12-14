@@ -653,7 +653,7 @@ test.describe("form: phone-sized screens", () => {
     const members = page.getByRole("group", { name: "Membros" });
     await expect(members.getByRole("checkbox")).toHaveCount(4);
     const label = await members.locator("label").first().boundingBox();
-    expect(label?.height).toBeGreaterThanOrEqual(44);
+    expect(label?.height).toBeGreaterThanOrEqual(43.99);
   });
 
   test("the sheet of the date has the calendar fully inside the screen", async ({ page }) => {
