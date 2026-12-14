@@ -101,11 +101,17 @@ An **offset** (compensação) of a barter settles a receivable and a payable of 
 | Rule | Source |
 |---|---|
 | Every charge or debt recorded may be waived: a receivable of any origin (manual, a quirera charge, the withdrawal's drying and cleaning fee, a service statement, a shortfall charge, a sale, a fixation), a balance between two companies of the same owner (the inter-company titles, `docs/intercompany-payments.md`), and a partner's grain debt (`inventory`, #127) | user, 2026-12-14 |
-| Only an owner waives, with a required reason (1 to 200 characters); no permission grants it | user, 2026-12-14 (#127 Q-4); length ADR 0042 N-3 |
-| A waiver moves no account and never edits or deletes the charge: it is a no-bank settlement (ADR 0042 D1), shown as "Não cobrado: {valor} · {motivo} · {quem}, {data}"; it is undone only by its reversal, with a reason, and the reversal stays visible | user, 2026-12-12 (append-only) and 2026-12-14 |
+| Only an owner waives; no permission grants it | user, 2026-12-14 (#127 Q-4) |
+| The owner's choice, **item by item**: nothing is waived automatically, in a batch, or by kind, origin or amount | user, 2026-12-14 night |
+| The reason is mandatory and written by the user: at least 10 characters (maximum open, W-9; recommended 200). It is shown on the title, on the statement where the item appears, and in the audit | user, 2026-12-14 night |
+| No limit by amount: a large waiver is never refused and the system never decides; a preview with the amount (open now, waived, left open) comes before the confirmation. The amount is still at most what is open | user, 2026-12-14 night |
+| A waiver moves no account and never edits or deletes the charge: it is a no-bank settlement (ADR 0042 D1), shown as "Não cobrado: {valor} · {motivo} · {quem}, {data}". It is undone only by its reversal, with a reason, and the reversal stays visible | user, 2026-12-12 (append-only) and 2026-12-14 night |
+| Between the companies, "Não cobrar" is only for the Fazenda ↔ Cerealista items, chosen item by item. The direction of an item is never inferred only from the company where it is recorded: a Fazenda payable "pago pela Cerealista" is the Fazenda's debt to the Cerealista. It becomes a #78 inter-company payment (`docs/intercompany-payments.md`) after a read-only preview and "pode aplicar", and only then is it waived or charged | user, 2026-12-14 night |
+| Quirera is charged in grain, never in money, and waived per negative balance of the residue product, with a reason (`inventory`, #127) | user, 2026-12-14 night |
+| A sócio's loan, his corn purchase of 2026-09-23, his grain debt and his quirera are entries in his sócio current account (#128), never waived or offset here | user, 2026-12-14 night, 2 |
 | Partial allowed: part waived, the rest stays open (or is paid) | user, 2026-12-11 (#131 I-4) |
 | A waived balance between companies leaves the expense in the company that used it | user, 2026-12-11 (#131 I-1) |
-| Sócios pay no storage, cleaning or drying fee; a quirera charge to a sócio is allowed and waivable like any receivable | user, 2026-12-14 |
+| Sócios never pay a storage, cleaning or drying fee, whatever #123's switch says; quirera may be charged to them | user, 2026-12-14 night, 2 |
 | Existing data: a release changes nothing; the Cerealista ↔ Fazenda balances are waived only after the user's "pode aplicar" on a read-only report | user, 2026-12-14 |
 
 Not user decisions (ADR 0042 defaults): the reversal is the owner's too; titles of origin `employee_payment` and `monthly_withholding` are never waived; between companies, an owner of both acts (Pending 3).

@@ -1,51 +1,74 @@
 # "Não cobrar": waive any charge or debt (Cerealista ↔ Fazenda first)
 
-**Status:** specified (user request of 2026-12-14, **urgent** for Cerealista ↔ Fazenda); W-1 to W-9 open; S0 needs none of them · **Backlog:** #140 (number after #139 proposed by `agent/po-alloc`; the Maestro confirms) · **Track:** Full (money, two companies at once, permissions, a migration) · **Modules:** `finance` (titles, settlements, the no-bank settlement, inter-company titles, reports, export, audit), `inventory` (grain debts, through #127), `party`/`auth` (owners), `mcp`, frontend · **Company kinds:** both (`GrainMerchant` and `Farm`); the two-company case needs a common owner · **Design:** [ADR 0042](../../adr/0042-shared-no-bank-settlement-and-waiver.md) D1–D5 (proposed, DBA and QA [Security] approved the design 2026-12-11) already designs "Não cobrar"; this spec is the product view of all its entry points and the fast path for the urgent case.
+**Status:** specified, revision 3 (2026-12-14 night, after the S0 report and the user's two rounds of decisions); W-2, W-3, W-4, W-5, W-7 to W-10 open · **Backlog:** #140 (number after #139 proposed by `agent/po-alloc`; the Maestro confirms) · **Track:** Full (money, two companies at once, permissions, a migration) · **Modules:** `finance` (titles, settlements, the no-bank settlement, inter-company payments and titles, reports, export, audit), `inventory` (grain debts and quirera balances, through #127), `party`/`auth` (owners), `mcp`, frontend · **Company kinds:** both (`GrainMerchant` and `Farm`); the two-company case needs a common owner · **Design:** [ADR 0042](../../adr/0042-shared-no-bank-settlement-and-waiver.md) D1–D5 (proposed; DBA and QA [Security] approved the design 2026-12-11) already designs "Não cobrar"; this spec is the product view of every entry point and of the order the user chose.
 
-**Rules linked, not copied:** [finance, Não cobrar](../../../backend/crates/finance/docs/titles-and-settlements.md#waiving-a-charge-or-debt-140) (the user's decisions, written in this change), [titles and settlements](../../../backend/crates/finance/docs/titles-and-settlements.md), [intercompany payments](../../../backend/crates/finance/docs/intercompany-payments.md), [categories and report](../../../backend/crates/finance/docs/categories-and-report.md), [expense report](../../../backend/crates/finance/docs/expense-report.md), [receiving capacity](../../../backend/crates/finance/docs/receiving-capacity.md), [sócio's position](../../../backend/crates/finance/docs/shareholder-position.md), [inventory, Stock and owners](../../../backend/crates/inventory/CLAUDE.md). **Related specs (other branches):** [inventory-reality](inventory-reality.md) #127 (`agent/po-inventory`: grain debts, AC-6, AC-12, AC-13, Q-4, Q-5, Q-6), [partner-current-account](partner-current-account.md) #128 (`agent/po-socio`: E-12, C-11, AC-30), [intercompany-balances](intercompany-balances.md) #131 (`agent/po-socio`: AC-8 to AC-10, AC-11, Q-1, Q-6), [offset-settlement](offset-settlement.md) #126 (`agent/po-offset`), [shared-company-accounts](shared-company-accounts.md) #78.
+**Rules linked, not copied:** [finance, Waiving a charge or debt](../../../backend/crates/finance/docs/titles-and-settlements.md#waiving-a-charge-or-debt-140) (the user's decisions, written in this change), [titles and settlements](../../../backend/crates/finance/docs/titles-and-settlements.md), [intercompany payments](../../../backend/crates/finance/docs/intercompany-payments.md), [sharing links](../../../backend/crates/finance/docs/sharing-links.md), [input purchases](../../../backend/crates/finance/docs/input-purchases.md), [categories and report](../../../backend/crates/finance/docs/categories-and-report.md), [expense report](../../../backend/crates/finance/docs/expense-report.md), [receiving capacity](../../../backend/crates/finance/docs/receiving-capacity.md), [sócio's position](../../../backend/crates/finance/docs/shareholder-position.md), [inventory, Stock and owners](../../../backend/crates/inventory/CLAUDE.md). **Related specs (other branches):** [inventory-reality](inventory-reality.md) #127 (`agent/po-inventory`: AC-6, AC-10, AC-12, AC-13, residue S5, Q-4 to Q-6), [partner-current-account](partner-current-account.md) #128 (`agent/po-socio`: E-12, C-11, AC-30, P-2), [intercompany-balances](intercompany-balances.md) #131 (`agent/po-socio`: AC-7 to AC-11, Q-1, Q-6, Q-7), [offset-settlement](offset-settlement.md) #126 (`agent/po-offset`: Q-17), [shared-company-accounts](shared-company-accounts.md) #78.
 
 Labels: **[decided]** the user said it · **[ADR]** ADR 0042's design, not a user decision · **[pending W-n]** recommended, waits for the user · **[proposal]** the PO's.
 
-Privacy: the producers the user named are written here only as labels (P1, P2), as #127 does; names and balances stay in the conversation and in the read-only report, never in the repository.
+Privacy: people are written here only as labels: **S1** is the sócio who owns the Fazenda (in his CPF), **P1, P2** are producers. Names, balances and the S0 output stay in the conversation, never in the repository. Slices are named **N0 to N7** so they never mix with the sócio's label.
 
 ## Problem
 
 The user (2026-12-14): "toda cobrança ou dívida lançada (quirera, dívida de grão de produtor, conta que uma empresa paga pela outra) precisa ter a opção 'não cobrar'. A da Cerealista com a Fazenda é urgente."
 
-Today nothing can be closed without money: a receivable closes only with a settlement that moves an account (or a barter offset), a grain debt (a negative balance) only with a sale or a correction transfer, and an inter-company balance (#78) only with an ordinary settlement in each company. So a debt the owner decided not to charge stays open forever, inflating "A receber", the receiving capacity and the positions, or someone records a fake bank payment, which falsifies "Caixa" and the bank reconciliation.
+Today nothing can be closed without money:
+- a receivable closes only with a settlement that moves an account, or with a barter offset;
+- a grain debt (a negative balance) closes only with a sale or a correction transfer;
+- an inter-company balance (#78) closes only with an ordinary settlement in each company.
 
-Who has it: the owner (decides what to forgive), the office and finance (see debts that will never be paid), the accountant (Lucro Real at the Cerealista: how a forgiven debt is booked).
+So a debt the owner decided not to charge stays open forever. It inflates "A receber", the receiving capacity and the positions. Or someone records a fake bank payment, which falsifies "Caixa" and the bank reconciliation.
 
-## What exists and what is reused
+Who has it: the owner (decides what to forgive), the office and finance (they see debts that will never be paid), the accountant (Lucro Real at the Cerealista: how a forgiven debt is booked).
 
-| Kind of charge or debt (user's words) | Where it lives today | How it is waived | Spec / design |
+## What the S0 report found (2026-12-14)
+
+The read-only report (`docs/ops/checks/waive-s0-intercompany.sql`, `agent/waive-s0` 8ad81e2b) found every shape, mixed, which answers W-1. Its output stays out of the repository; the figures below are only the user's own examples.
+
+| Shape | What it is | The user's examples | Here |
 |---|---|---|---|
-| A "conta que uma empresa paga pela outra" | (a) #78 inter-company titles ("Acerto entre companhias", a receivable in the payer, a payable in the other), or (b) manual titles naming the other company's partner record, or (c) only an expense in the company that paid (no title) | (a) one "Não cobrar" writing both companies (`intercompany_waiver`); (b) a waiver in each company (W-2); (c) nothing to waive (W-1) | ADR 0042 D5; #131 AC-8 |
-| Quirera, fees, services (money) | a manual receivable (quirera today), the withdrawal's drying and cleaning fee, a service statement, a shortfall charge | "Não cobrar" on the existing receivable; for a charge a person launches, also "Não cobrar" in the launch dialog | ADR 0042 D4.1, D4.2 |
-| Grain debt of a producer (P1, P2) or a sócio | a negative balance in `inventory` (ADR 0013/0031) | "Deixar de cobrar": a "Dívida perdoada" transfer from the company's own stock | #127 S3 (AC-12, AC-13); ADR 0042 D4.3 |
-| Quirera as grain | possibly a negative balance of the residue product (#127 F7) | as a grain debt, if the residue product joins the list (W-6) | #127 S5 |
+| (a) #78 inter-company titles | "Acerto entre companhias": a receivable in the paying company, a payable in the other | — | waived in both companies at once (N2) |
+| (b) manual titles between the companies | a receivable or payable naming the other side's partner record. The Cerealista's record of S1 is linked to the Fazenda; the user confirmed the link stays (D-15) | the L200 maintenance (R$ 1.405,00) and the São Luiz item (R$ 133,00): may be waived | waived per item where recorded (N1) |
+| (c) expenses one company paid for the other | four Fazenda payables described "pago pela Cerealista" (R$ 533,50 in total), open in the Fazenda: the Fazenda's debts to the Cerealista, not the other way round (D-16) | — | converted into #78 inter-company payments after a preview, then waived or charged per item (N3) |
+| — | the loan (R$ 170.570,45) and the corn purchase of 2026-09-23 (R$ 120.011,40) | stay **charged**; both become entries in S1's sócio current account, which holds the R$ 50.559,05 balance (D-18) | not a waiver and not an encontro; outside #140 (see "The loan and the corn purchase") |
+| — | input-purchase title `01a26515-…` (R$ 2.212,20, "NF … Ticket 1096"), apparently on the wrong partner | check it and preview a correction; apply nothing | see "The input purchase on the wrong partner" |
+| quirera | charged **in grain only**, never in money: 299 sc in 7 negative balances of the corn residue product, 192 sc of them S1's (D-17) | — | the other partners' balances (about 107 sc) may be waived per balance with a reason (N5), after the items between the companies; S1's 192 sc go to his sócio account (D-21), outside #140 |
+
+The search term "Bandeirantes" leaves S0: it is the city in the bank statements, not the Fazenda.
 
 ## Decisions that apply (user)
 
 | # | Decision | Source |
 |---|---|---|
-| D-1 | Every charge or debt recorded may be waived ("não cobrar"): quirera, producers' grain debts, a bill one company pays for another. The Cerealista ↔ Fazenda case is urgent. | 2026-12-14 evening, group G "New" |
+| D-1 | Every charge or debt recorded may be waived ("não cobrar"): quirera, producers' grain debts, a bill one company pays for another. | 2026-12-14 evening |
 | D-2 | Only the owner forgives, with a reason. | #127 Q-4 (a), accepted 2026-12-14 |
 | D-3 | A waived grain debt is recorded as a quantity, with the day's lousa as its reference value, in a report; no money title. | #127 Q-5 (a), accepted 2026-12-14 |
-| D-4 | A grain-debt charge or waiver is refused when the company's own stock lacks the grain. | #127 Q-6 (a), accepted 2026-12-14 (group G "as recommended") |
+| D-4 | A grain-debt charge or waiver is refused when the company's own stock lacks the grain. | #127 Q-6 (a), accepted 2026-12-14 |
 | D-5 | Money rows are append-only: a correction is a reversal plus new entries; reversals are shown, never deleted. | 2026-12-12 |
-| D-6 | Sócios pay no storage, cleaning or drying fees; quirera may be charged to them. | 2026-12-14, group E |
+| D-6 | Sócios pay no storage, cleaning or drying fees; quirera may be charged to them. | 2026-12-14 evening |
 | D-7 | Partial: settle part, waive part, leave the rest open (between companies). | #131 I-4, 2026-12-11 |
-| D-8 | The expense stays in the company that used it, whatever happens to the balance. | #131 I-1, I-3 (c), 2026-12-11 |
-| D-9 | Existing data: nothing changes at release; the Cerealista ↔ Fazenda case is applied only after the user's "pode aplicar" on a read-only report. | Maestro's task, 2026-12-14 |
+| D-8 | The expense stays in the company that used it. | #131 I-1, I-3 (c), 2026-12-11 |
+| D-9 | Existing data: nothing changes at release; every data change waits for the user's "pode aplicar" on a read-only preview. | 2026-12-14 |
+| D-10 | "Não cobrar" is the **owner's choice, item by item**: nothing is waived automatically or by kind of item. | 2026-12-14 night |
+| D-11 | The reason is **mandatory, written by the user, at least 10 characters**, shown on the title, on the statement and in the audit. | 2026-12-14 night |
+| D-12 | A waiver is undone by a reversal with a reason; nothing is deleted. | 2026-12-14 night |
+| D-13 | No limit by amount: the system never blocks a large waiver and never decides for the user; it shows a **preview with the amount** before the confirmation. | 2026-12-14 night |
+| D-14 | Priority: first "Não cobrar" per item for the items between the companies (#78 inter-company titles, manual titles, expenses one company paid for the other); then quirera in grain. | 2026-12-14 night |
+| D-15 | The Fazenda belongs to S1 (his CPF); the link between S1's partner record and the Fazenda is correct and stays. | 2026-12-14 night |
+| D-16 | The direction of an item between the companies is never inferred only from the company where it is recorded. | 2026-12-14 night |
+| D-17 | Quirera is charged in grain, never in money; "Não cobrar" applies per balance, with a reason. | 2026-12-14 night (W-6 answered) |
+| D-18 | The corn purchase of 2026-09-23 (R$ 120.011,40) and the loan (R$ 170.570,45) are entries in S1's sócio current account (#128); the balance of R$ 50.559,05 stays in his account. There is **no** encontro de contas between the Cerealista and the Fazenda for this. (Replaces the first night's wording "offset in an encontro de contas".) | 2026-12-14 night, 2 |
+| D-19 | "Não cobrar" between the companies is only for the Fazenda ↔ Cerealista items (L200, São Luiz and others), chosen item by item with a reason. | 2026-12-14 night, 2 |
+| D-20 | Sócios never pay storage, cleaning or drying, whatever the #123 switch says; quirera may be charged to them. | 2026-12-14 night, 2 |
+| D-21 | S1's current account also receives his grain debt (about 3.006 sc of corn at R$ 60,00/saca, less the opening quantity the user will give, #127 Q-23) and his 192 sc of corn residue (quirera). | 2026-12-14 night, 2 |
 
 ## User stories
 
-- **US-1** As the owner, I want to mark what the Cerealista paid for the Fazenda (or the other way round) as "não cobrar", wholly or in part, with my reason, so that the balance between my two companies shows what we really agreed and no fake payment is needed.
-- **US-2** As the owner, I want "Não cobrar" on any open receivable (quirera, a fee, a service, a manual charge), so that a charge I gave up on stops counting as money to receive.
-- **US-3** As the owner, I want to launch a charge already marked "Não cobrar", so that the history shows what was due and that I chose not to charge it.
-- **US-4** As the owner, I want to stop charging a producer's grain debt with a reason, so that the stock adds up and the loss is traceable.
-- **US-5** As the owner or the accountant, I want every waiver shown apart in the titles, the reports and the positions, with who, when and why, and undone only by a visible reversal, so that nothing is hidden or lost.
+- **US-1** As the owner, I want to choose, item by item and with a preview of the amount, what one of my companies paid for the other that I won't charge, so that the balance between them shows what we agreed and no fake payment is needed.
+- **US-2** As the owner, I want the Fazenda's bills that the Cerealista paid to become an inter-company balance after I see a preview, so that each company's books show who paid and who owes.
+- **US-3** As the owner, I want "Não cobrar" on any open receivable, so that a charge I gave up on stops counting as money to receive.
+- **US-4** As the owner, I want to stop charging a quirera or grain balance with a reason, so that the stock adds up and the loss is traceable.
+- **US-5** As the owner or the accountant, I want every waiver shown apart in the titles, the statements, the reports and the audit, with who, when and why, and undone only by a visible reversal, so that nothing is hidden or lost.
 
 ## Acceptance criteria
 
@@ -53,111 +76,227 @@ Texts users read are pt-BR; texts marked (proposed) wait for the user's or the d
 
 ### 1. The contract, the same for every kind
 
-- **AC-1** [decided D-1; ADR D4] Given any waiver, then the charge or debt shows "Não cobrado: {valor ou sc} · {motivo} · {quem}, {data}" in its detail and history; nothing of the original charge is edited or deleted ([finance, Waiving a charge or debt](../../../backend/crates/finance/docs/titles-and-settlements.md#waiving-a-charge-or-debt-140)).
-- **AC-2** [decided D-2] Given a member who is not an owner of the company, then the "Não cobrar" action and its reversal are hidden; through the API they answer 403 `forbidden` and write nothing; an integration key gets 403. No permission grants it ([ADR D4.4](../../adr/0042-shared-no-bank-settlement-and-waiver.md)).
-- **AC-3** [ADR D2.2–D2.4] Given the dialog, then: the amount (or quantity) is above 0 and at most what is open ("O valor passa do que está em aberto."); the date is typed, today or earlier ("A data não pode ser depois de hoje."), never prefilled from a due date; the reason is required, 1 to 200 characters ("Informe o motivo para não cobrar."). Each failure writes nothing.
-- **AC-4** [decided D-5; ADR D2.5, D2.6] Given a waiver, then it is never edited (`PATCH /settlements/{id}` answers 422 "Esta baixa é um Não cobrar e não pode ser editada. Estorne o Não cobrar para refazê-lo." (proposed)), and "Estornar" asks a reason ("Informe o motivo do estorno.", proposed), reverses the whole waiver in one operation, opens the amount again, and keeps both the waiver and its reversal in the history: "Não cobrado: R$ {valor} · {motivo} · {quem}, {data} — Estornado por {quem} em {data}: {motivo}" (proposed).
-- **AC-5** [ADR D2.7] Given a receivable with a live waiver, when someone cancels or reverts its origin through `finance` (a manual title's removal, a withdrawal's cancel), then it is refused: "Estorne o Não cobrar primeiro." (proposed).
-- **AC-6** [ADR D2.1] Given any waiver, then no account moves: no transaction, the accounts' balances and statements and the receiving capacity's "Caixa" are unchanged, and no receipt (comprovante) is asked for.
+- **AC-1** [decided D-1, D-11; ADR D4] Given any waiver, then the charge or debt shows "Não cobrado: {valor ou sc} · {motivo} · {quem}, {data}". It appears:
+  - in the title's detail and history;
+  - on the statement where the item appears (the position between the companies, the sócio's position, "Dívidas de grão");
+  - in the audit.
 
-### 2. A receivable of one company: quirera, fees, services, manual charges (S1)
+  Nothing of the original charge is edited or deleted ([finance, Waiving a charge or debt](../../../backend/crates/finance/docs/titles-and-settlements.md#waiving-a-charge-or-debt-140)).
+- **AC-2** [decided D-2] Given a member who is not an owner of the company, then the "Não cobrar" action and its reversal are hidden. Through the API they answer 403 `forbidden` and write nothing; an integration key gets 403 too. No permission grants them ([ADR D4.4](../../adr/0042-shared-no-bank-settlement-and-waiver.md)).
+- **AC-3** [decided D-10] Given any list of charges or debts, then "Não cobrar" acts on **one** item at a time. There is no batch, no "select all", no rule by kind, origin or amount, and no job or event that waives anything.
+- **AC-4** [decided D-11; pending W-9 for the maximum] Given the dialog, then:
+  - the reason is required, written by the user, at least 10 and at most 200 characters, with no control character: "Escreva o motivo para não cobrar (pelo menos 10 caracteres)." (proposed);
+  - the date is typed, today or earlier ("A data não pode ser depois de hoje."), never prefilled from a due date;
+  - the amount (or quantity) is above 0 and at most what is open in that item ("O valor passa do que está em aberto.").
 
-- **AC-7** Given an open manual receivable "Quirera" of R$ 1.200,00 of producer P1 [illustrative], when the owner chooses "Não cobrar", types R$ 1.200,00, the date and "Acordo na entrega da safra", and confirms, then the receivable has nothing open and shows status "Não cobrado" [pending W-8]; "A receber" and the receiving capacity's "A receber" fall by R$ 1.200,00. With R$ 200,00 instead, R$ 1.000,00 stays "Em aberto" and the title shows the waived part.
-- **AC-8** [ADR D2.2] Given a receivable with several installments, then the waiver covers the open installments oldest due date first.
-- **AC-9** [ADR D4.1; user 2026-12-11, #127 rule 2] Given a receivable created by the system with no one launching it (the withdrawal's drying and cleaning fee, a service statement, an approved shortfall charge), then "Não cobrar" is available on the existing receivable; the withdrawal or statement itself is unchanged (its fee and its service-contract exemption stay as history).
-- **AC-10** [decided D-6] Given a sócio, then a quirera receivable to him is charged and waived as any receivable; his withdrawals create no fee (#123); a fee receivable created before #123 is waived one by one, each with its reason.
-- **AC-11** [ADR D2.8] Given a title of origin `employee_payment` or `monthly_withholding` (salaries, the month's withheld tax), then "Não cobrar" is not offered and the API answers 422 (text proposed by the Architect at build).
+  Each failure writes nothing.
+- **AC-5** [decided D-13] Given the dialog filled in, then before anything is written a preview shows:
+  - the item (description, partner or company, date), its amount and what is open now;
+  - the amount not charged and what stays open;
+  - between companies, both companies' sides;
+  - the reason.
 
-### 3. At launch (S3)
+  Only "Confirmar" writes. No amount, however large, is refused or needs anything beyond this preview.
+- **AC-6** [decided D-5, D-12; ADR D2.5, D2.6] Given a waiver, then:
+  - it is never edited: `PATCH /settlements/{id}` answers 422 "Esta baixa é um Não cobrar e não pode ser editada. Estorne o Não cobrar para refazê-lo." (proposed);
+  - "Estornar" asks a reason under AC-4's rule ("Escreva o motivo do estorno (pelo menos 10 caracteres).", proposed), reverses the whole waiver in one operation, and opens the amount again;
+  - both the waiver and its reversal stay in the history: "Não cobrado: R$ {valor} · {motivo} · {quem}, {data} — Estornado por {quem} em {data}: {motivo}" (proposed).
+- **AC-7** [ADR D2.7] Given a receivable with a live waiver, when someone cancels or reverts its origin through `finance`, then it is refused: "Estorne o Não cobrar primeiro." (proposed).
+- **AC-8** [ADR D2.1] Given any waiver, then no account moves: there is no transaction, and the accounts' balances and statements and the receiving capacity's "Caixa" are unchanged. No receipt (comprovante) is asked for.
 
-- **AC-12** [ADR D4.2] Given the owner launching a manual receivable (a quirera charge), when they tick "Não cobrar" and type the reason, then the receivable and its full waiver are recorded in **one** operation; the history shows the charge and that it was not charged. A non-owner who sends the waiver gets 403 and **nothing** is written, not even the charge. Each later launching dialog (#127 S6 per-ticket charge, #84 shortfall approval, #98) adds the same option with the same rule.
+### 2. Between the companies, one item at a time (N1, N2: first priority, D-14)
 
-### 4. The debtor's side of one company [pending W-2] (S1, only if W-2 (a))
+- **AC-9** [decided D-10, D-13] Given the Cerealista holding an open manual receivable "Manutenção L200" of R$ 1.405,00 on S1's partner record (the record linked to the Fazenda), when the owner chooses "Não cobrar", types R$ 1.405,00, the date and a reason, sees the preview and confirms, then:
+  - nothing stays open on the receivable;
+  - it shows status "Não cobrado" [pending W-8];
+  - "A receber" falls by R$ 1.405,00.
 
-- **AC-13** [pending W-2 (a)] Given the Fazenda holding a manual payable to the Cerealista's partner record (shape (b) of the table above), when the Fazenda's owner chooses "Dívida perdoada pelo credor" (proposed) on that payable, with amount, date and reason, then it is closed for that amount with no account moving, shown "Perdoado pelo credor: R$ {valor} · {motivo} · {quem}, {data}" (proposed), with the same rules as AC-1 to AC-6. The Fazenda's expense, its category and its plantio don't change (D-8).
+  The same applies to the São Luiz item (R$ 133,00). With a part only, the rest stays "Em aberto" and the title shows the waived part.
+- **AC-10** [pending W-2 (a)] Given the Fazenda holding the mirror manual payable to the Cerealista's partner record, when the Fazenda's owner chooses "Dívida perdoada pelo credor" (proposed) on it, with amount, date and reason, then it is closed for that amount with no account moving. It shows "Perdoado pelo credor: R$ {valor} · {motivo} · {quem}, {data}" (proposed), and AC-1 to AC-8 apply. The Fazenda's expense, category and plantio don't change (D-8).
+- **AC-11** [decided D-1, D-8; ADR D5] Given a #78 payment, for example the Cerealista paid R$ 8.000,00 of the Fazenda's diesel with its offered account, which created the Cerealista's receivable and the Fazenda's payable "Acerto entre companhias", linked [illustrative]. When an owner of both companies [pending W-3] chooses "Não cobrar" on either title, types the amount, the date and the reason, sees the preview of both sides and confirms, then:
+  - in **one** operation, with no account moving, both titles get a waiver of that amount, linked;
+  - both titles show the "Não cobrado" line;
+  - the diesel stays the Fazenda's expense, in its reports and its plantio cost;
+  - the Cerealista's reports and accounts don't change.
+- **AC-12** [decided D-7] Given that balance, then waiving a part and leaving the rest open (or paying it later) is valid. An amount above what is open on **either** side is refused, saying which side and never the other company's figure: "O valor passa do que está em aberto nesta companhia." / "... na outra companhia." (proposed).
+- **AC-13** [pending W-3 (a)] Given a person who owns only one of the two companies, then the AC-11 action is hidden, and the API answers 403 with the same answer as for a non-owner.
+- **AC-14** [ADR D5.5; pending W-3] Given a waiver between the companies, when an owner of both reverses it with a reason, from either company, then both sides are reversed together and both titles open again. Once the two companies stop sharing an owner, nobody can reverse it (a consequence the user should know).
+- **AC-15** [ADR D5.6] Given an inter-company title, then every single-company path refuses it and writes nothing: the AC-9 "Não cobrar", an encontro, a barter, a settlement correction. Text: "Contas de acerto entre companhias só deixam de ser cobradas pelas duas companhias juntas." (proposed). Only AC-11 waives them.
 
-### 5. Between two companies of the same owner (#78 inter-company titles) (S2)
+### 3. An expense one company paid for the other becomes an inter-company balance (N3)
 
-- **AC-14** [decided D-1, D-8; ADR D5] Given the Cerealista paid R$ 8.000,00 of the Fazenda's diesel with the Cerealista's offered account (#78: the Cerealista's receivable and the Fazenda's payable "Acerto entre companhias", linked) [illustrative], when an owner of both companies [pending W-3] chooses "Não cobrar" on either of the two titles, types R$ 8.000,00, the date and the reason, and confirms, then in **one** operation, with no account moving, the Cerealista's receivable and the Fazenda's payable each get a waiver of R$ 8.000,00, linked; both titles show "Não cobrado: R$ 8.000,00 · {motivo} · {quem}, {data}"; the diesel stays the Fazenda's expense, in its reports and its plantio cost; the Cerealista's reports and accounts don't change.
-- **AC-15** [decided D-7] Given that R$ 8.000,00, then R$ 3.000,00 not charged and R$ 5.000,00 left open (or paid later) is valid; a waiver above what is open on **either** side is refused, saying which side ("O valor passa do que está em aberto nesta companhia." / "... na outra companhia.", proposed), never the other company's figure.
-- **AC-16** [pending W-3 (a)] Given a person who is an owner of only one of the two companies, then the action is hidden and the API answers 403 with the same answer as a non-owner (no hint about the other company).
-- **AC-17** [ADR D5.5; pending W-3] Given a waiver between the companies, when an owner of both reverses it with a reason, from either company, then both sides are reversed together and both titles open again. After the two companies stop sharing an owner, nobody can reverse it (ADR D5.5, consequence to know).
-- **AC-18** [ADR D5.6] Given an inter-company title, then every single-company path (the AC-7 "Não cobrar", an encontro, a barter, a settlement correction) refuses it with nothing written: "Contas de acerto entre companhias só deixam de ser cobradas pelas duas companhias juntas." (proposed); only AC-14 waives them.
+For the four Fazenda payables described "pago pela Cerealista" (R$ 533,50, D-16) and any other item the user confirms of this kind, in either direction.
 
-### 6. Grain debts (S4, = #127 S3)
+- **AC-16** [decided D-9, D-16] Given such an item, then a **read-only preview** shows, before any change:
+  - the open payable (company, description, date, amount);
+  - the direction, as the user confirms it ("A Fazenda deve à Cerealista"), never inferred only from where the item is recorded;
+  - the paying company's matching outflow, if one is recorded there (account, date, amount, lançamento or settled payable);
+  - whether that account is offered to the other company (#78, [sharing links](../../../backend/crates/finance/docs/sharing-links.md));
+  - the result after the conversion.
 
-- **AC-19** [decided D-2, D-3, D-4; #127 AC-12, AC-13] Given an open grain debt of producer P2 [illustrative: 50,00 sc of corn, harvest 2025/26], when the owner chooses "Deixar de cobrar", types the quantity (at most the open debt) and the reason (1 to 200 characters, ADR N-3), and confirms, then one "Dívida perdoada" transfer of that quantity from the company's own stock to P2 in the debt's harvest is recorded, with no sale and no title; the debt list ("Dívidas de grão") shows the waiver with who, when, the reason and the reference value at the lousa of the day; the company's own stock falls by that quantity (the company's loss). When the company's own stock of that product and harvest lacks the quantity, it is refused and nothing is written (#127 AC-10 text).
-- **AC-20** [#127 AC-13] Given a grain-debt waiver, then it is undone only by reversing its transfer, by an owner, with the reversal kept in the history.
-- **AC-21** [pending W-6] Given a negative balance of the residue product (quirera in grain), then it is listed and waived as AC-19.
+  Nothing changes until the user's "pode aplicar" on that preview.
+- **AC-17** [decided D-5, D-8; #78] Given "pode aplicar" on an item, then the conversion is the #78 payment of that payable, as `POST /intercompany-payments` already does ([intercompany payments](../../../backend/crates/finance/docs/intercompany-payments.md), "What one commit writes"):
+  - the Fazenda's payable is settled with kind `intercompany` on the real payment date;
+  - the Cerealista's account gets the `Out`;
+  - the Cerealista gets an inter-company receivable and the Fazenda an inter-company payable, linked.
 
-### 7. Reports, balances and positions
+  When the Cerealista had already recorded that outflow as its own expense, that record is **reversed first**, with a reason ("Convertido em acerto entre companhias", proposed). So the account is never debited twice, and the expense leaves the Cerealista's reports and stays the Fazenda's (D-8). How the two steps run is W-10.
+- **AC-18** Given a converted item, then the user decides per item whether to waive it (AC-11) or leave it to charge; the conversion itself waives nothing.
+- **AC-19** Given the conversion done, then:
+  - the Cerealista's account balance is what it was (when its outflow existed) or now matches the bank (when it didn't);
+  - the Fazenda's expense and plantio costs are unchanged;
+  - a second read-only run shows exactly the expected rows and nothing else.
 
-- **AC-22** [ADR D3] Given waivers in a period, then the category report shows them apart as "Não cobrado" (`waived`), never inside "Recebido"/"Pago"; the expense report never counts a waiver; inter-company titles stay out of both reports, as today (#78).
-- **AC-23** Given the titles list, then a filter "Não cobrado" [pending W-8] lists titles with a live waiver; the totals "Em aberto" and "Vencido" exclude waived amounts; each title's detail lists its waivers and reversals (AC-4).
-- **AC-24** [#128 S0 `not_charged`] Given a sócio's position, then his waived receivables and grain debts appear under "Não cobrado", each with amount or quantity, reason, who and when, never in any sum.
-- **AC-25** [#131 AC-11] Given the position between the companies ("Acerto entre companhias", #131 S2), then its "Não cobrado" list shows each waiver (amount, who, when, reason), and the net position excludes it.
-- **AC-26** [decided D-3] Given grain-debt waivers in a period, then a report "Dívidas de grão perdoadas" lists partner, product, harvest, quantity (kg and sc), the lousa of the day and the reference value, who and the reason, with totals per product (proposed layout: the designer).
-- **AC-27** [ADR D2.10] Given the company export, then `baixas.csv` types waivers "Não cobrado" and "Não cobrado entre companhias", and the offsets file carries the reason, who, the reversal and its reason.
+### 4. Receivables of one company: fees, services, manual charges (N1, N4)
 
-### 8. Audit and assistant
+- **AC-20** [ADR D4.1, D2.2] Given any open receivable (manual, the withdrawal's drying and cleaning fee, a service statement, an approved shortfall charge, a sale, a fixation), then "Não cobrar" works as AC-9, over the open installments oldest due date first. The origin operation itself is unchanged: a withdrawal's fee and its service-contract exemption stay as history.
+- **AC-21** [decided D-6, D-20] Given a sócio, then none of his withdrawals creates a storage, cleaning or drying fee, whether or not the #123 switch is on. This is the user's rule; whether #123's per-company switch stays is the #123 PO's to align. A fee receivable created for a sócio before that is waived one by one, each with its reason.
+- **AC-22** [ADR D2.8] Given a title of origin `employee_payment` or `monthly_withholding`, then "Não cobrar" is not offered, and the API answers 422 (text proposed by the Architect at build).
+- **AC-23** [ADR D4.2] Given the owner launching a manual receivable, when they tick "Não cobrar" and write the reason, then the receivable and its full waiver are recorded in **one** operation, after the AC-5 preview. A non-owner who sends the waiver gets 403, and **nothing** is written, not even the receivable.
 
-- **AC-28** [ADR D2.9, D5.7] Given a waiver or its reversal, then it is audited with who, when, the title or debt, the amount or quantity, the date, and the reason and reversal reason as personal fields; the partner is the subject; between companies, one record in each company, each with its own ids and only the other company's name.
-- **AC-29** [pending W-5] Given the AI assistant, then it reads the "Não cobrado" data of titles and positions within its read permissions; it never applies a waiver: a launch preview carrying a waiver is refused (ADR D4.2), and the waiver routes are `closed` until W-5 is answered.
+### 5. Quirera in grain and grain debts (N5: second priority, D-14)
 
-### 9. Data in production
+- **AC-24** [decided D-2, D-3, D-10, D-17; #127 AC-12, AC-13] Given an open negative balance of a partner (quirera, the corn residue product, or a grain product), when the owner chooses "Deixar de cobrar" on **that** balance, types the quantity (at most the balance) and a reason (AC-4), sees the preview and confirms, then:
+  - the preview showed the partner, product, harvest, quantity in kg and sc, the lousa of the day and the reference value;
+  - one "Dívida perdoada" transfer of that quantity, from the company's own stock to the partner in the balance's harvest, is recorded, with no sale and no title;
+  - "Dívidas de grão" shows it with who, when, the reason and the reference value;
+  - the company's own stock falls by that quantity.
+- **AC-25** [decided D-4; pending W-4] Given the company's own stock of that product and harvest below the quantity, then the waiver is refused and nothing is written (#127 AC-10). **This blocks quirera:** residue never enters the company's stock today (#127 F7), so the company's own quirera balance is about 0, and every quirera waiver is refused until W-4 is answered.
+- **AC-26** [#127 AC-13] Given a grain or quirera waiver, then only an owner undoes it, by reversing its transfer with a reason, and the reversal stays in the history.
+- **AC-27** [decided D-17] Given "Dívidas de grão", then the list includes the residue product's negative balances.
+- **AC-27a** [decided D-21] Given S1's quirera (192 sc) and grain debt, then they are not waived through #140: they become entries in his sócio current account (#128). Their "Deixar de cobrar" stays available to the owner as for any balance (#128 AC-30), but the user's decision is to charge them into the account.
 
-- **AC-30** [decided D-9] Given the release, then no existing title, settlement, offset, transaction, stock movement or balance changes; existing barter offsets read as barter.
-- **AC-31** [decided D-9] Given the Cerealista ↔ Fazenda case, then before any waiver a **read-only** report lists, per direction ("A Cerealista deve à Fazenda" / "A Fazenda deve à Cerealista"), every open item with its shape ((a) inter-company title, (b) manual title naming the other company's partner record, (c) an expense with no title), date, description, amount and open amount, with totals; nothing is applied until the user says "pode aplicar" on that report. After applying, the open totals fall by exactly the waived total, and "Caixa", the accounts, the expense and category reports and the plantio costs are the same as before (a second read-only run proves it).
+### 6. Reports, balances and positions (N6)
 
-## Slices (thin, each usable end to end)
+- **AC-28** [ADR D3] Given waivers in a period, then:
+  - the category report shows them apart as "Não cobrado", never inside "Recebido" or "Pago";
+  - the expense report never counts a waiver;
+  - inter-company titles stay out of both reports, as today (#78).
+- **AC-29** Given the titles list, then a filter "Não cobrado" [pending W-8] lists the titles with a live waiver, and the totals "Em aberto" and "Vencido" exclude waived amounts.
+- **AC-30** [#128 S0 `not_charged`] Given S1's position (sócio), then his waived receivables and quirera or grain balances appear under "Não cobrado", each with amount or quantity, reason, who and when, never in any sum.
+- **AC-31** [#131 AC-11] Given the position between the companies ("Acerto entre companhias", #131 S2), then its "Não cobrado" list shows each waiver, and the net excludes it.
+- **AC-32** [decided D-3] Given grain or quirera waivers in a period, then a report "Dívidas perdoadas" lists partner, product, harvest, quantity (kg and sc), the lousa of the day, the reference value, who and the reason, with totals per product.
+- **AC-33** [ADR D2.10] Given the company export, then `baixas.csv` types waivers "Não cobrado" and "Não cobrado entre companhias", with the reason, who, the reversal and its reason.
+
+### 7. Audit and assistant
+
+- **AC-34** [decided D-11; ADR D2.9, D5.7] Given a waiver, a conversion or a reversal, then it is audited with who, when, the title or balance, the amount or quantity, the date, the reason and the reversal reason. The partner is the subject. The reasons are shown to whoever may read the record, and hidden from a reader who has only `change_record:read`, like every personal field. Between companies, each company gets its own record, with its own ids and only the other company's name.
+- **AC-35** [pending W-5] Given the AI assistant, then it reads the "Não cobrado" data within its read permissions. It never applies a waiver or a conversion: a launch preview carrying a waiver is refused (ADR D4.2), and the waiver and conversion routes are `closed`.
+
+### 8. Data in production
+
+- **AC-36** [decided D-9] Given the release, then no existing title, settlement, offset, transaction, stock movement or balance changes, and existing barter offsets read as barter.
+- **AC-37** [decided D-9, D-10] Given an item of the S0 report, then it is waived or converted only by the owner's own action on that item, after "pode aplicar" (W-7). Afterwards the open totals fall by exactly what was waived. "Caixa", the accounts and the reports change only as AC-8, AC-17 and AC-19 say, and a second read-only run proves it.
+
+## The loan and the corn purchase (D-18): decided, outside #140
+
+The user first spoke of an "encontro de contas" between the loan (R$ 170.570,45) and the corn purchase of 2026-09-23 (R$ 120.011,40). That wording met #126 Q-17 (a sócio's encontro only in his current account) and #128 P-2 (that purchase goes to his current account). On the second round the user chose the current-account reading (D-18), so the contradiction is gone:
+- both become entries in S1's sócio current account (#128; ADR 0042 D7 `ledger`, with no bank payment);
+- his account holds the R$ 50.559,05 balance, still charged;
+- there is no encontro between the Cerealista and the Fazenda, no #126 encontro, and no waiver;
+- the same account receives his grain debt (about 3.006 sc at R$ 60,00/saca, less the opening quantity the user will give) and his 192 sc of quirera (D-21).
+
+So this item leaves #140. The #128 PO writes it into the current account's spec (P-2 confirmed, the loan as a debit, the quirera as an entry: its price per saca is open for #128). It waits for #128 S1+ and, in production, for the user's "pode aplicar". To confirm from S0 for #128: that both titles are the Cerealista's, on S1's partner record.
+
+## The input purchase on the wrong partner (preview only)
+
+Title `01a26515-…` (R$ 2.212,20, "NF … Ticket 1096") looks attached to the wrong partner. The Maestro is writing a separate read-only query that shows:
+- the purchase, its items, its payable and its settlements;
+- the note and the ticket;
+- the partner it should have.
+
+The current rules allow only one correction path ([input purchases](../../../backend/crates/finance/docs/input-purchases.md); a generated title never changes its partner, [titles and settlements](../../../backend/crates/finance/docs/titles-and-settlements.md)):
+1. reverse the purchase's entries in `inventory`, only while the stock still has them;
+2. `finance` cancels the purchase and removes its unsettled payable, or keeps both marked `Reverted` when the payable has settlements (those are reversed first);
+3. register the purchase again with the right supplier.
+
+The preview shows these steps and their effects. **Nothing is applied** without the user's "pode aplicar". This is not a waiver and is not part of #140's build.
+
+## Slices (each usable end to end, in the user's order, D-14)
 
 | # | Slice | ACs | Size | Depends on | State |
 |---|---|---|---|---|---|
-| **S0** | **Read-only report Cerealista ↔ Fazenda** (no code: a read-only query run by the Maestro, the result to the user in the conversation, never in the repository) | AC-31 (report part) | 2 to 3 h | nothing | ready |
-| **S1** | **"Não cobrar" on a title of one company** (urgent path when S0 finds shape (b)): ADR 0042 M1 schema (`generalize_offsets`, `validate_offsets`, already approved Q-A), purpose `waiver`, `POST /waivers`, the reversal, the guards, the labels, the report split; the title's "Não cobrar" dialog, badge and "Estornar" | AC-1 to AC-11, AC-22, AC-23, AC-27, AC-28, AC-29 (closed), AC-30; AC-13 if W-2 (a) | backend 1 day; frontend 1 day in parallel (MSW); designer ½ day before | ADR 0042 M1 (without M1a's encontro); `finance` free; W-2, W-8 | specified |
-| **S2** | **"Não cobrar" between the two companies** (urgent path when S0 finds shape (a)): the pair waiver only (`intercompany_waiver`, ADR 0042 D5 without the encontro and without the position) | AC-14 to AC-18, AC-28 | backend 1 day after S1's schema; frontend ½ day | S1's migration; W-3; QA [Security] on D5 | specified |
-| S3 | "Não cobrar" at launch on a manual receivable | AC-12 | ½ day backend, ½ day frontend | S1 | specified |
-| S4 | Grain-debt waiver | AC-19 to AC-21, AC-26 | per #127 | #127 S2 (the debt list), its ADR (M-3) | = #127 S3 |
-| S5 | Positions show "Não cobrado" | AC-24, AC-25 | small | S1/S2; #131 S2 | specified |
-| S6 | The assistant (per W-5) | AC-29 | small | S1, S2 | specified |
-| APPLY | Apply the urgent case | AC-31 (apply part) | minutes to 1 h | S0's "pode aplicar"; S1 or S2 in production; W-7 | blocked by D-9 |
-
-**The fastest path for the urgent case:** S0 today, then **S1** if the balances are manual titles (shape (b)), **S1's migration + S2** if they are #78 inter-company titles (shape (a); about 1½ days of backend, not 1); nothing to build if they are only expenses with no title (shape (c), W-1). S1 and S2 are the only new code; S3 to S6 follow.
+| N0 | The S0 report | — | — | — | done (2026-12-14) |
+| **N1** | **"Não cobrar" per item on a title of one company** (manual titles between the companies first, then any receivable). Backend: ADR 0042 M1's schema (`generalize_offsets`, `validate_offsets`, approved as Q-A), purpose `waiver`, `POST /waivers` with the AC-5 preview, the reversal, the guards, the labels, the report split. Screens: the dialog, the preview, the badge, "Estornar". The payable side only if W-2 (a) | AC-1 to AC-10, AC-20 to AC-22, AC-28, AC-29, AC-33, AC-34, AC-35 (closed), AC-36 | backend 1 day; frontend 1 day in parallel (MSW); designer ½ day first | ADR 0042 M1 without M1a's encontro; `finance` free; W-2, W-8, W-9 | specified |
+| **N2** | **"Não cobrar" between the two companies** (#78 inter-company titles): the pair waiver only (`intercompany_waiver`, ADR 0042 D5 without the encontro and the position) | AC-11 to AC-15, AC-34 | backend 1 day after N1's schema; frontend ½ day | N1's migration; W-3; QA [Security] on D5 | specified |
+| **N3** | **An expense paid for the other company becomes an inter-company balance**: the read-only preview, then the conversion of the items the user approves | AC-16 to AC-19, AC-37 | preview 2–3 h (read-only); the apply as W-10 says | #78 in production (S0 found #78 settlements); the account offered; W-10 | specified |
+| N4 | "Não cobrar" at launch on a manual receivable | AC-23 | ½ day backend, ½ day frontend | N1 | specified |
+| N5 | Quirera in grain and grain debts | AC-24 to AC-27, AC-32 | per #127 | #127 S2 (the list) and its ADR (M-3); W-4 | = #127 S3, plus the residue product |
+| N6 | The positions show "Não cobrado" | AC-30, AC-31 | small | N1/N2; #131 S2 | specified |
+| N7 | The assistant, per W-5 | AC-35 | small | N1, N2 | specified |
+| APPLY | The user's items, one by one | AC-37 | per W-7 | N1/N2/N3 in production; "pode aplicar" | blocked by D-9 |
+| — | Loan, corn purchase, S1's grain debt and quirera into his current account (D-18, D-21) | — | — | #128 S1+ | outside #140 (#128) |
+| — | Input purchase on the wrong partner | — | — | the Maestro's read-only query; "pode aplicar" | outside #140 |
 
 ## Out of scope
 
-- Moving past expenses booked in the company that paid to the company that used them (#131 Q-7: no change now).
-- The accountant's booking of a waiver (A-1): a later rule on the reports, never a change of these rows.
-- Waiving a company's own debt to a third party (a supplier, an employee, the government), except AC-13 if W-2 (a).
-- Encontro de contas (#126) and the encontro between companies (#131 AC-7): same mechanism, own specs.
-- A batch "Não cobrar" of many titles at once (W-7 option (c)).
+- Moving other past expenses that were booked in the company that paid (#131 Q-7: no change now). Only the items the user approves in N3 move.
+- The accountant's booking of a waiver (#131 A-1).
+- Waiving a company's own debt to a third party (a supplier, an employee, the government), except AC-10 if W-2 (a).
+- Encontro de contas (#126), the encontro between companies (#131 AC-7), and the sócio's current account (#128 S1+).
+- Any batch or automatic waiver (D-10).
 
 ## Open questions (for the user, in pt-BR)
 
-1. **W-1 — Como estão lançadas hoje as contas que a Cerealista pagou pela Fazenda (e vice-versa)?** | Opções: (a) pelo "Pagar com conta de outra companhia" (gera "Acerto entre companhias" nas duas); (b) como conta a receber/a pagar manual, com a outra empresa cadastrada como parceiro; (c) só como despesa na empresa que pagou, sem conta a receber; (d) misturado. | **Recomendação:** não precisa responder de cabeça: o relatório somente-leitura (S0) mostra exatamente quais existem; você só confirma. Se for (c), não há o que "não cobrar": a despesa já ficou com quem pagou.
-2. **W-2 — No caso (b), a Fazenda (devedora) também precisa fechar a conta a pagar dela sem pagamento?** | Opções: (a) sim: o dono marca "Dívida perdoada pelo credor" na conta a pagar, com motivo, sem mexer em banco (nova regra, só dono); (b) não: só a Cerealista deixa de cobrar e a conta a pagar da Fazenda fica em aberto; (c) converter esses lançamentos em "Acerto entre companhias" e usar o caminho entre empresas. | **Recomendação: (a)**, só para o dono e com motivo: fecha os dois lados sem pagamento falso. (b) deixa a Fazenda com uma dívida que ninguém vai cobrar; (c) mexe em lançamentos existentes (reverter e relançar), mais lento e mais arriscado.
-3. **W-3 — Entre as duas empresas, quem pode "não cobrar" e estornar?** | Opções: (a) só quem é dono das duas; (b) o dono da empresa credora; (c) uma permissão que o dono concede. | **Recomendação: (a)**: muda os livros das duas empresas ao mesmo tempo. Consequência: se um dia as empresas deixarem de ter um dono em comum, ninguém consegue estornar esses "não cobrar" (ficam como histórico).
-4. **W-4 — Para dívidas de grão (P1, P2): confirma que "deixar de cobrar" é recusado quando o estoque próprio da Cerealista não tem o grão (decisão de 14/12, #127 Q-6 (a))?** | Opções: (a) confirma: primeiro registrar as entradas que faltam (o milho está −94,8 t no total); (b) permitir o estoque próprio ficar negativo só para o "deixar de cobrar". | **Recomendação: (a)**. Aviso: enquanto as entradas de milho que faltam não forem lançadas, o "deixar de cobrar" de milho pode ser recusado.
-5. **W-5 — O assistente (IA) pode "não cobrar"?** | Opções: (a) não: só lê o que foi não cobrado; (b) prepara a prévia e o dono confirma na tela (como a fusão de parceiros decidida em 14/12); (c) faz com confirmação, só para o dono. | **Recomendação: (a) agora (S1 e S2 saem mais rápido), (b) depois.** (c) não: é dar dinheiro, decisão do dono na tela.
-6. **W-6 — A quirera é cobrada em dinheiro ou em grão?** | Opções: (a) em dinheiro: uma conta a receber (é o que existe hoje); (b) em grão: o saldo negativo do produto "quirera/resíduo" do produtor; (c) os dois casos existem. | **Recomendação:** o relatório S0 mostra quais existem; se (b) ou (c), a lista "Dívidas de grão" passa a incluir o produto do resíduo, e "deixar de cobrar" vale igual.
-7. **W-7 — Como aplicar o caso Cerealista ↔ Fazenda depois do "pode aplicar"?** | Opções: (a) você (dono) clica "Não cobrar" em cada item na tela, já com o sistema novo; (b) um script auditado aplica a lista aprovada de uma vez, em seu nome, com o motivo que você der (como a conta de teste do ticket 658); (c) um botão "Não cobrar em lote" na tela. | **Recomendação: (a)** se forem até uns 20 itens; (b) se forem muitos. (c) é mais trabalho de tela e fica para depois.
-8. **W-8 — Como uma conta não cobrada aparece na lista?** | Opções: (a) um status próprio "Não cobrado" (e filtro), e "Recebido" só quando entrou dinheiro; (b) "Quitado" com um selo "Não cobrado: R$ x". | **Recomendação: (a)** quando a conta foi fechada só por "não cobrar"; se parte foi paga e parte não cobrada, "Quitado" com o selo. Assim ninguém confunde perdão com recebimento.
-9. **W-9 — Texto do motivo obrigatório:** "Informe o motivo para não cobrar." e o selo "Não cobrado: {valor} · {motivo} · {quem}, {data}". | Opções: aprovar / ajustar. | **Recomendação:** aprovar (são os mesmos do #131 e do #128).
+Already answered by the S0 decisions: W-1 (os itens estão lançados de forma mista), W-6 (quirera em grão), W-9's minimum (10 caracteres) and W-11 (empréstimo e compra de milho vão para a conta corrente de S1, decided 2026-12-14 night, 2).
 
-**For the accountant (through the user; doesn't block building):** A-1 of #131: how a waived balance between the two companies is booked (creditor: loss or donation; debtor: revenue from debt forgiveness, PIS/COFINS, IRPJ/CSLL), and the same for a waived receivable of a producer.
+1. **W-2 — Quando a Cerealista deixa de cobrar um lançamento manual, a Fazenda também fecha a conta a pagar dela, sem pagamento, como "Dívida perdoada pelo credor"?**
+   - Opções:
+     - (a) sim: o dono da Fazenda marca na conta a pagar, item por item, com motivo, sem mexer em banco;
+     - (b) não: a conta a pagar da Fazenda fica em aberto;
+     - (c) converter esses lançamentos em "Acerto entre companhias" (como os "pago pela Cerealista") e usar o "Não cobrar" entre empresas.
+   - **Recomendação: (a)**. Fecha os dois lados sem pagamento falso e é rápido. Com (b), a Fazenda fica com uma dívida que ninguém vai cobrar. (c) é mais correto contabilmente, mas cada item vira estorno e relançamento; vale só para os poucos casos que você escolher.
+2. **W-3 — Entre as duas empresas, quem pode "não cobrar" e estornar?**
+   - Opções: (a) só quem é dono das duas; (b) o dono da empresa credora; (c) uma permissão que o dono concede.
+   - **Recomendação: (a)**, porque muda os livros das duas empresas ao mesmo tempo. Consequência: se um dia as empresas deixarem de ter um dono em comum, ninguém mais consegue estornar.
+3. **W-4 — Quirera dos outros parceiros (cerca de 107 sc; os 192 sc de S1 vão para a conta corrente dele): o "deixar de cobrar" tira a quantidade do estoque próprio da Cerealista, e a regra de 14/12 recusa quando o estoque próprio não tem o grão. Hoje a quirera nunca entra no estoque da Cerealista, então todo "não cobrar" de quirera seria recusado. Como fazer?**
+   - Opções:
+     - (a) primeiro fazer a quirera da limpeza entrar no estoque próprio (#127 S5), e só depois deixar de cobrar;
+     - (b) permitir que o estoque próprio de quirera fique negativo, só para o "deixar de cobrar";
+     - (c) só para a quirera, o "deixar de cobrar" zera o saldo do parceiro sem tirar do estoque próprio, registrado como perda, com o motivo.
+   - **Recomendação: (a)** se o #127 S5 vier logo, porque mantém o estoque real. Se a quirera for urgente, (c), só para o produto de resíduo. (b) mostra um estoque negativo, que é fisicamente impossível.
+4. **W-5 — O assistente (IA) pode "não cobrar" ou converter?**
+   - Opções: (a) não, só lê o que foi não cobrado; (b) prepara a prévia e o dono confirma na tela; (c) faz, com confirmação, só para o dono.
+   - **Recomendação: (a) agora, (b) depois.** É escolha do dono, item por item, então a confirmação fica na tela.
+5. **W-7 — Como aplicar os itens do relatório depois do "pode aplicar"?**
+   - Opções: (a) você (dono) clica em cada item na tela, com o motivo de cada um; (b) um script auditado aplica a sua lista, item por item, com o motivo que você escreveu para cada um.
+   - **Recomendação: (a)**: é a sua escolha item por item, como decidiu. (b) só se a lista for longa, e mesmo assim com um motivo seu por item.
+6. **W-8 — Como uma conta não cobrada aparece na lista?**
+   - Opções: (a) um status próprio "Não cobrado", com filtro, e "Recebido" só quando entrou dinheiro; (b) "Quitado" com um selo "Não cobrado: R$ x".
+   - **Recomendação: (a)** quando a conta foi fechada só por "não cobrar". Se parte foi paga e parte não cobrada, "Quitado" com o selo.
+7. **W-9 — Tamanho máximo do motivo (o mínimo de 10 já está decidido).** O #127 previa 500 caracteres; os outros motivos do financeiro usam 200.
+   - Opções: 200 / 500.
+   - **Recomendação: 200**, igual em tudo. Textos para aprovar: "Escreva o motivo para não cobrar (pelo menos 10 caracteres)." e o selo "Não cobrado: {valor} · {motivo} · {quem}, {data}".
+8. **W-10 — Os quatro "pago pela Cerealista" (R$ 533,50): como converter em acerto entre companhias depois do "pode aplicar"?**
+   - Opções:
+     - (a) já, com o que existe: para cada item, estornar a saída que a Cerealista lançou (se lançou) e, na Fazenda, usar "Pagar com conta de outra companhia" na data real; o Maestro guia e você confirma cada passo;
+     - (b) construir uma ação "Converter em acerto entre companhias" que faz os dois passos de uma vez.
+   - **Recomendação: (a)** para estes quatro itens pequenos, sem código novo; (b) só se aparecerem muitos casos assim.
+
+**For the accountant (through the user; doesn't block building):**
+- how a waived balance between the two companies is booked (creditor: loss or donation; debtor: revenue from debt forgiveness);
+- the same for a waived receivable of a producer and for waived quirera;
+- whether the open loan to S1 (or to the Fazenda in his CPF) has any tax effect.
 
 ## Conflicts with module docs, ADRs and specs (reported, not settled here)
 
 | # | Where | Today | This request |
 |---|---|---|---|
-| K-1 | [ADR 0042 D4.1](../../adr/0042-shared-no-bank-settlement-and-waiver.md) | single-company "Não cobrar" only on a **receivable** | the debtor's payable (W-2 (a), AC-13) needs `waiver` on a payable too: the Architect |
-| K-2 | [finance glossary](../../../backend/crates/finance/docs/glossary.md), [service contracts](../../../backend/crates/finance/docs/service-contracts.md) | "waiver" already names #84's withdrawal-fee exemption (`WithdrawalWaiverAllocation`, `WaiverShortfallCharge`, `waived_quantity`) | ADR 0042 names "Não cobrar" `waiver` (`POST /waivers`, purpose `waiver`): two meanings of one word in one module; the Architect may rename one (e.g. `not_charged`) before M1 is built |
-| K-3 | #131 Q-1, Q-6 (`agent/po-socio`) | open in the spec; not found in `docs/delivery/decisions.md` | ADR 0042 builds on their recommendations as defaults; asked again as W-3 in case the 12-14 "as recommended" did not cover them |
-| K-4 | #127 AC-12 (`agent/po-inventory`) | reason 1 to 500 characters | 200 (ADR N-3); the #127 PO aligns it |
-| K-5 | ADR 0042 status | proposed; M1 "nowhere yet" (board: B3/R2 also needs M1's schema) | S1 builds M1's schema without M1a's encontro and author columns: the Maestro sequences it in `finance` with ADR 0041/R2, the Architect confirms the split |
-| K-6 | #78 in production | the docs describe it as built; production runs `build/first-round` 53779c41 | whether shape (a) can exist in production at all: S0 answers it |
-| K-7 | #127 D-4 (Q-6 (a)) vs D-1 | waiving a grain debt needs own stock | corn's own stock is short in the system (#127 F1): some grain-debt waivers will be refused until the missing entries exist (W-4) |
+| K-1 | [ADR 0042 D4.1](../../adr/0042-shared-no-bank-settlement-and-waiver.md) | "Não cobrar" in one company only on a **receivable** | the Fazenda's payable (W-2 (a), AC-10) needs `waiver` on a payable: the Architect |
+| K-2 | [finance glossary](../../../backend/crates/finance/docs/glossary.md), [service contracts](../../../backend/crates/finance/docs/service-contracts.md) | "waiver" already names #84's withdrawal-fee exemption | ADR 0042 names "Não cobrar" `waiver` (`POST /waivers`): the Architect may rename one before M1 is built |
+| K-3 | #131 Q-1, Q-6 | open in the spec; not in `decisions.md` | ADR 0042 uses their recommendations as defaults; asked again as W-3 |
+| K-4 | #127 AC-12 and ADR 0042 D2.4 | reason 1 to 500 characters (#127), 1 to 200 (ADR) | the user set at least 10 (D-11); the maximum is W-9 (recommended 200); the #127 PO and the Architect align |
+| K-5 | ADR 0042 status | proposed; M1 not built (#121 R2/B3 also needs M1's schema) | N1 builds M1's schema without M1a: the Maestro sequences `finance`, the Architect confirms the split |
+| K-6 | #126 Q-17 and #128 P-2 vs the first night's "encontro de contas" wording | a sócio's encontro only in his current account; the 2026-09-23 purchase goes there | **resolved** by D-18 (night, 2): both go into S1's current account, with no encontro. The #128 PO records it; the quirera's price per saca in that account is open for #128 |
+| K-10 | #123 (`shareholder-withdrawals-fee-free.md`): a per-company switch, off by default | the sócio fee-free rule applies only when the switch is on | D-20: sócios never pay storage, cleaning or drying, whatever the switch says. The #123 PO aligns it (keep the switch on everywhere, or remove it) |
+| K-7 | #127 Q-6 (a) (D-4) vs D-17 | a grain waiver needs the company's own stock | residue never enters own stock (#127 F7), so every quirera waiver is refused: W-4 |
+| K-8 | ADR 0042 D8.6 `find_negative_grain_balances` | `Grain` products only | quirera is a residue product: "Dívidas de grão" must include it (AC-27), and the sócio's position too if S1's 192 sc are to show there: the Architect |
+| K-9 | ADR 0042 D2.4, the audit's personal fields | the reason is hidden from a reader who has only `change_record:read` | D-11 says "shown in the audit": read here as shown to whoever may read the record; the user confirms if a wider audience was meant |
 
 ## Ready for
 
-S0 now (the Maestro, read-only). After W-1 to W-3, W-8: the Software Architect (K-1, K-2, K-5: the S1/S2 split of ADR 0042 M1 and D5), `ux-ui-designer` (the "Não cobrar" and "Estornar" dialogs, the badge and status, the history lines), then `backend-dev` (`Owns: finance`) for S1 and S2.
+1. **The Maestro, now:** N3's read-only preview and the input-purchase preview.
+2. **The Software Architect:** K-1, K-2, K-5 and K-8, and the N1/N2 split of ADR 0042. The `#128` PO: D-18 and D-21 in the current-account spec.
+3. **`ux-ui-designer`:** the dialog with its preview, the badge and status, "Estornar", and the history lines.
+4. **`backend-dev` (`Owns: finance`):** N1 and N2, after W-2, W-3, W-8 and W-9.
+5. **N5 (quirera):** after W-4 and #127 S2.
