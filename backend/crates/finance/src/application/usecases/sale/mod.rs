@@ -90,3 +90,6 @@ pub fn label_ids<'a>(actor: &Actor, sales: impl Iterator<Item = &'a Sale>) -> La
     }
     ids
 }
+
+#[cfg(test)]
+mod real_cases;
