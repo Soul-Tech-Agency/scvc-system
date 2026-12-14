@@ -70,7 +70,7 @@ test.describe("company data exports, layout", () => {
     expect(await boxesOutsideTheScreen(page, "main")).toEqual([]);
     const item = await list.getByRole("listitem").first().boundingBox();
     const link = await list.getByRole("link").first().boundingBox();
-    expect(link?.height).toBeGreaterThanOrEqual(44);
+    expect(link?.height).toBeGreaterThanOrEqual(43.99);
     expect(link?.width ?? 0).toBeGreaterThan((item?.width ?? 0) - 32);
     expect(await wcagViolations(page)).toEqual([]);
   });

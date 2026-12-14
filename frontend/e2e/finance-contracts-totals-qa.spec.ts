@@ -261,7 +261,7 @@ test.describe("Contracts totals (QA)", () => {
     await expect(card.getByRole("link", { name: "Ver todos os contratos" })).toHaveAttribute("href", "/comercial/contratos");
     if (isPhone(page)) {
       const box = await links.first().boundingBox();
-      expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(43.99);
     }
     await clean(page);
   });

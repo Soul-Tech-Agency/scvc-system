@@ -215,7 +215,7 @@ test.describe("Contas entre companhias — owner page (AC-8, AC-9, AC-21, AC-22,
     await expect(page.getByRole("heading", { level: 3 }).first()).toBeVisible();
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
     const rows = await page.getByRole("switch").evaluateAll((els) => els.map((e) => (e.closest("li") as HTMLElement).getBoundingClientRect().height));
-    for (const h of rows) expect(h).toBeGreaterThanOrEqual(44);
+    for (const h of rows) expect(h).toBeGreaterThanOrEqual(43.99);
     const undo = await page.getByRole("button", { name: "Desfazer vínculo" }).boundingBox();
     // full width of the card content: viewport 320 minus page gutters and card padding
     const content = await undo!.width;

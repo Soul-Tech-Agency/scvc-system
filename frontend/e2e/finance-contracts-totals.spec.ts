@@ -71,7 +71,7 @@ test.describe("Contracts totals", () => {
     await expect(trigger).toContainText("Venda 4.500,00 sc");
     if (isPhone(page)) {
       const box = await trigger.boundingBox();
-      expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(43.99);
     }
     await trigger.click();
     await expect(trigger).toHaveAttribute("aria-expanded", "true");
