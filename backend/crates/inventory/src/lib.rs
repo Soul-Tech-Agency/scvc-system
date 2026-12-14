@@ -9,13 +9,14 @@ pub use application::ports::company_directory::CompanyDirectory;
 pub use application::ports::harvest_closing_directory::HarvestClosingDirectory;
 pub use application::ports::membership_directory::MembershipDirectory;
 pub use application::ports::partner_directory::PartnerDirectory;
-pub use application::queries::balance::{BalanceKey, GrainBalanceSummary};
+pub use application::queries::balance::{BalanceKey, GrainBalanceSummary, PartnerBalanceSummary};
 pub use application::queries::harvest::HarvestSummary;
 pub use application::queries::product::ProductSummary;
 pub use application::usecases::movement::register::BatchLimits;
 pub use infra::database::export::export_company;
 pub use infra::database::queries::{
-    find_balances, find_grain_balances, find_harvests, find_negative_grain_balances, find_products,
+    find_balances, find_grain_balances, find_harvests, find_negative_grain_balances,
+    find_negative_partner_balances, find_products,
 };
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, router};

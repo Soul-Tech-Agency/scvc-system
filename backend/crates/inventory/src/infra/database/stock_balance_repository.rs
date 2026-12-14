@@ -133,7 +133,9 @@ mod tests {
     use shared_kernel::value_objects::MovementKind;
 
     use super::*;
-    use crate::application::queries::balance::{BalanceKey, GrainBalanceSummary};
+    use crate::application::queries::balance::{
+        BalanceKey, GrainBalanceSummary, PartnerBalanceSummary,
+    };
     use crate::application::repositories::traits::harvest_repository::HarvestRepository;
     use crate::application::repositories::traits::movement_repository::{
         MovementRecords, MovementRepository, NegativeBalance,
@@ -145,12 +147,15 @@ mod tests {
     use crate::enterprise::entities::product::Product;
     use crate::enterprise::value_objects::movement::line_cost::LineCost;
     use crate::enterprise::value_objects::movement::origin::MovementOrigin;
+    use crate::enterprise::value_objects::product::category::ProductCategory;
+    use crate::enterprise::value_objects::product::measurement_unit::MeasurementUnit;
+    use crate::enterprise::value_objects::product::sub_items::FeedType;
     use crate::infra::database::harvest_repository::PgHarvestRepository;
     use crate::infra::database::movement_repository::PgMovementRepository;
     use crate::infra::database::product_repository::PgProductRepository;
     use crate::infra::database::queries::{
         find_balances, find_grain_balances, find_harvests, find_negative_grain_balances,
-        find_products,
+        find_negative_partner_balances, find_products,
     };
     use crate::infra::database::testing::{action, migrate};
 
@@ -600,6 +605,179 @@ mod tests {
             ]
         );
         assert!(none.is_empty());
+    }
+
+    struct PartnerDebts {
+        company_id: Uuid,
+        soybean: Product,
+        cracked_corn: Product,
+        diesel: Product,
+        current: Option<Uuid>,
+        marco: Uuid,
+        carlos: Uuid,
+        joao: Uuid,
+    }
+
+    async fn partner_debts(pool: &PgPool) -> PartnerDebts {
+        migrate(pool).await;
+        let company_id = Uuid::now_v7();
+        let products = PgProductRepository::new(pool.clone());
+        let soybean = soybean(company_id);
+        let diesel = diesel(company_id);
+        let cracked_corn = Product::new(
+            company_id,
+            "Quirera de milho",
+            ProductCategory::AnimalFeed(FeedType::CrackedCorn),
+            MeasurementUnit::Kilogram,
+        )
+        .unwrap();
+        let other = crate::application::usecases::fixtures::soybean(Uuid::now_v7());
+        for product in [&soybean, &diesel, &cracked_corn, &other] {
+            products
+                .register(product, &action(product.id()))
+                .await
+                .unwrap();
+        }
+        let harvest = soybean_harvest(company_id);
+        PgHarvestRepository::new(pool.clone())
+            .register(&harvest, &action(harvest.id()))
+            .await
+            .unwrap();
+        let (marco, carlos, joao) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let current = Some(harvest.id());
+        insert_balance(pool, company_id, soybean.id(), marco, None, -6_000).await;
+        insert_balance(pool, company_id, soybean.id(), marco, current, -180_000).await;
+        insert_balance(pool, company_id, soybean.id(), carlos, current, 60_000).await;
+        insert_balance(pool, company_id, soybean.id(), joao, current, -9_000).await;
+        insert_balance(pool, company_id, cracked_corn.id(), marco, None, -15_000).await;
+        insert_balance(pool, company_id, diesel.id(), joao, None, -1_000).await;
+        insert_balance(pool, other.company_id(), other.id(), marco, None, -3_000).await;
+        PartnerDebts {
+            company_id,
+            soybean,
+            cracked_corn,
+            diesel,
+            current,
+            marco,
+            carlos,
+            joao,
+        }
+    }
+
+    fn debt(
+        product: &Product,
+        category: &str,
+        owner_id: Uuid,
+        harvest_id: Option<Uuid>,
+        quantity: i64,
+    ) -> PartnerBalanceSummary {
+        PartnerBalanceSummary {
+            product_id: product.id(),
+            category: category.to_string(),
+            owner_id,
+            harvest_id,
+            quantity,
+        }
+    }
+
+    fn in_product_order(mut groups: Vec<Vec<PartnerBalanceSummary>>) -> Vec<PartnerBalanceSummary> {
+        groups.sort_by_key(|group| group[0].product_id);
+        groups.into_iter().flatten().collect()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn negative_partner_balances_of_every_partner_are_every_category_in_the_company_in_order(
+        pool: PgPool,
+    ) {
+        let debts = partner_debts(&pool).await;
+        let mut soybean_current = vec![
+            debt(
+                &debts.soybean,
+                "grain",
+                debts.marco,
+                debts.current,
+                -180_000,
+            ),
+            debt(&debts.soybean, "grain", debts.joao, debts.current, -9_000),
+        ];
+        soybean_current.sort_by_key(|balance| balance.owner_id);
+        soybean_current.push(debt(&debts.soybean, "grain", debts.marco, None, -6_000));
+
+        let found = find_negative_partner_balances(&pool, debts.company_id, None)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            found,
+            in_product_order(vec![
+                soybean_current,
+                vec![debt(
+                    &debts.cracked_corn,
+                    "animal_feed",
+                    debts.marco,
+                    None,
+                    -15_000
+                )],
+                vec![debt(&debts.diesel, "fuel", debts.joao, None, -1_000)],
+            ])
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn negative_partner_balances_of_asked_owners_include_their_residue_debts(pool: PgPool) {
+        let debts = partner_debts(&pool).await;
+
+        let found = find_negative_partner_balances(
+            &pool,
+            debts.company_id,
+            Some(&[debts.marco, debts.carlos]),
+        )
+        .await
+        .unwrap();
+        let none = find_negative_partner_balances(&pool, debts.company_id, Some(&[]))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            found,
+            in_product_order(vec![
+                vec![
+                    debt(
+                        &debts.soybean,
+                        "grain",
+                        debts.marco,
+                        debts.current,
+                        -180_000
+                    ),
+                    debt(&debts.soybean, "grain", debts.marco, None, -6_000),
+                ],
+                vec![debt(
+                    &debts.cracked_corn,
+                    "animal_feed",
+                    debts.marco,
+                    None,
+                    -15_000
+                )],
+            ])
+        );
+        assert!(none.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn negative_grain_balances_leave_out_the_residue_and_other_categories(pool: PgPool) {
+        let debts = partner_debts(&pool).await;
+
+        let found =
+            find_negative_grain_balances(&pool, debts.company_id, &[debts.marco, debts.joao])
+                .await
+                .unwrap();
+
+        assert!(
+            found
+                .iter()
+                .all(|balance| balance.product_id == debts.soybean.id())
+        );
+        assert_eq!(found.len(), 3);
     }
 
     #[sqlx::test(migrations = false)]
