@@ -88,6 +88,8 @@ The inline buttons need `participant_alias:update`; without it the cell only sta
 
 ## Row actions
 
+**#127 (S1):** a producer code can be marked "Não é depositante" (a carrier's or a buyer's code that must never be the owner of a load): the badge in "Papel", the menu item "Marcar como não depositante" / "Desmarcar não depositante", the filter "Marca" and its confirmation are in `owner-vs-destination.md`, section 1.
+
 | Item | Visible when | Call |
 |---|---|---|
 | Vincular / Trocar vínculo | owner or `participant_alias:update` | opens `link-alias-dialog.md` (same as the inline button) |

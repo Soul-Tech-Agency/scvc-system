@@ -46,6 +46,7 @@ Entries defined by the stock and audit specs (backlog #4 and #5); both groups se
 | Estoque | Movimentos | `/estoque/movimentos` | `ArrowLeftRight` | `movement:read` |
 | Estoque | Produtos | `/estoque/produtos` | `Package` | `product:read` |
 | Estoque | Safras | `/estoque/safras` | `Sprout` | `harvest:read` |
+| Estoque | Dívidas de grão (#127, `screens/inventory/grain-debts.md`; right after Saldos in the order of the group) | `/estoque/dividas-de-grao` | `PackageMinus` | `stock_balance:read` |
 | Auditoria | Alterações | `/auditoria/alteracoes` | `History` | `change_record:read` |
 | Auditoria | Requisições | `/auditoria/requisicoes` | `Activity` | `request_record:read` |
 

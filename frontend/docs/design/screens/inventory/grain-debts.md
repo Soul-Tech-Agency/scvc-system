@@ -1,0 +1,231 @@
+# Dívidas de grão (#127, S2 to S4)
+
+**Route:** `/estoque/dividas-de-grao` (`?aba=abertas|historico`, `produto`, `dono`, `safra`, `periodo`, `de`, `ate`, `pagina`) · **Layout:** App · **Users:** the owner (decides: charge, "Não cobrar"), the office clerk (charges, pays with grain), the manager (reads) · **Permission to open:** owner or `stock_balance:read` · **Actions:** "Cobrar" and "Abater com o saldo" need owner or `movement:create` (Q-8 (a)); "Não cobrar" and its estorno are the owner's only (Q-4 (a)) · **Company kinds:** both (any company that stores partners' grain) · **Sidebar:** Estoque > "Dívidas de grão" (`navigation.md`) · **Status:** proposed; texts marked (proposed) wait for the user
+
+Feature: `docs/product/features/inventory-reality.md` (AC-6 to AC-15, decisions Q-3 to Q-8), the generic "Não cobrar" in `docs/product/features/waive-charges.md` (#140, AC-19 to AC-21, AC-26). Rules: `backend/crates/inventory/docs/stock-balances.md` (Grain debts), `transfers-and-reversals.md`. Patterns: `design-system.md` 6.1, 6.2, 6.5, 6.6, 6.9, 6.26, 7.1, 7.2, 8, 9. The three dialogs are in `grain-debt-actions.md`. Related: `negative-balance.md` (the notice and the badge on Saldos), `stock-balances.md`.
+
+Privacy: the examples use P1 and P2, never a real person's name.
+
+## Purpose
+
+A partner who took out more grain than he had has a negative balance. The business calls it a **dívida de grão**: grain the company gave and has not yet been paid for, in money or in grain. This screen is the home of those debts: the owner sees who owes how much of what, and decides one thing per debt:
+
+- **Cobrar**: sell the grain to him at a price per saca the owner types (a receivable is created).
+- **Não cobrar**: give it up, with a reason; it becomes a loss of the company (owner only).
+- **Abater com o saldo**: he has grain in another harvest; move it over to cover the debt.
+- or wait: a delivery in the debt's own harvest covers it with no action.
+
+It is not a place to register stock: entries, tickets, and transfers keep their screens. A debt is never edited; every decision leaves a line in the history and is undone only by an estorno.
+
+```mermaid
+flowchart LR
+    A[Dívida em aberto] --> B{Decisão}
+    B -->|Cobrar| C[Dialog: quantidade e preço] --> D[Venda do estoque da companhia + conta a receber]
+    B -->|Não cobrar, só dono| E[Dialog: quantidade e motivo] --> F[Perda da companhia, sem conta]
+    B -->|Abater com o saldo| G[Dialog: de qual safra] --> H[Correção do mesmo dono]
+    B -->|Esperar| I[Entrega na mesma safra cobre sozinha]
+    D --> J[Histórico: Cobrada]
+    F --> K[Histórico: Não cobrada]
+    H --> L[Histórico: Quitada com grão]
+    J -.estorno.-> A
+    K -.estorno do dono.-> A
+```
+
+## Layout
+
+Desktop:
+
+```
++------------------------------------------------------------------------------------------+
+| Dívidas de grão                                                                          |
+| 3 dívidas em aberto                                                                      |
+| Parceiros que tiraram mais grão do que tinham. Cada dívida pode ser cobrada, deixada de  |
+| cobrar ou abatida com o grão que ele tem em outra safra.                                 |
+|                                                                                          |
+| (!) O total de Milho no sistema está negativo (−1.580,00 sc). Falta registrar entradas   |
+|     (estoque anterior ao sistema ou grão vindo da fazenda): confira antes de decidir     |
+|     sobre as dívidas.                                                                    |
+|                                                                                          |
+| Por produto                                                                              |
+| +--------------------------------------------------------------------------------------+ |
+| | Produto   Devido em aberto      Estoque total no sistema                             | |
+| | Milho     3.306,00 sc           (!) −1.580,00 sc  (−94.800 kg)                        | |
+| | Soja        120,00 sc                  2.796,00 sc (167.760 kg)                        | |
+| +--------------------------------------------------------------------------------------+ |
+|                                                                                          |
+| [ Em aberto (3) ] [ Histórico ]                                                          |
+| [ Produto: Todos v ] [ Dono: Todos v ] [ Safra: Todas v ]               Limpar filtros   |
+| +--------------------------------------------------------------------------------------+ |
+| | Dono               Produto · Safra          Deve            Situação                   | |
+| |--------------------------------------------------------------------------------------| |
+| | P1                 Milho · Milho 2025/26    300,00 sc       [Em aberto]                | |
+| |                                             (18.000 kg)     [ Cobrar ]  [ ... ]       | |
+| | P2                 Soja · Soja 2025/26      120,00 sc       [Em aberto]                | |
+| |                                             (7.200 kg)      [ Cobrar ]  [ ... ]       | |
+| | S1 [Sócio]         Milho · Milho 2025/26  3.006,00 sc       [Em aberto]                | |
+| |                                             (180.360 kg)    [ Ver na conta do sócio ] [...] |
+| +--------------------------------------------------------------------------------------+ |
+| 1-3 de 3                                                                                 |
++------------------------------------------------------------------------------------------+
+```
+
+The numbers above are illustrative. The menu `[ ... ]` of an open debt: "Abater com o saldo de outra safra", "Não cobrar" (owner only, `text-destructive`, after a `Separator`), "Ver saldo" (to `/estoque/saldos?produto=&dono=&safra=`, `stock_balance:read`), "Ver movimentos" (`/estoque/movimentos?produto=&dono=&safra=`, `movement:read`).
+
+Tab "Histórico":
+
+```
+| [ Em aberto (3) ] [ Histórico ]                                                          |
+| [ Período: Todo o período v ] [ Produto: Todos v ] [ Dono: Todos v ] [ Ação: Todas v ]   |
+| +--------------------------------------------------------------------------------------+ |
+| | Quando       Dono   Produto · Safra       Ação              Quantidade   Valor       | |
+| |--------------------------------------------------------------------------------------| |
+| | 10/12/2026   P1     Milho · Milho 2025/26 [Cobrada]         100,00 sc    R$ 6.000,00 | |
+| |              por Ana  R$ 60,00 / sc · conta a receber         (6.000 kg)  [Estornar]  | |
+| | 09/12/2026   P2     Soja · Soja 2025/26   [Não cobrada]      50,00 sc    ref. R$ 3.100,00 | |
+| |              por Dono 1   «Acordo na entrega da safra» · lousa R$ 62,00 / sc [Estornar]| |
+| | 08/12/2026   P1     Milho · Milho 2025/26 [Quitada com grão]  40,00 sc    —          | |
+| |              por Ana  de Milho 2024/25 para Milho 2025/26                              | |
+| +--------------------------------------------------------------------------------------+ |
+```
+
+Phone (360 px): the summary "Por produto" is one block per product (product as the heading, then two labelled pairs). The tabs share the width. Filters: "Produto" and the tab's main control inline, the rest in the "Filtros" sheet (6.26). Each debt is a list item: "{dono}" and the situation badge on the first line, "Milho · Milho 2025/26" below in `text-muted-foreground`, "Deve 300,00 sc (18.000 kg)" on its own line, the button "Cobrar" full width at 44 px, the menu button (44 px, with the word "Mais") beside it. A history entry is a list item: date and action badge, the owner, the quantity and value, the detail text below, "Estornar" full width.
+
+## Components
+
+`PageHeader` (no primary button: debts are not created here, they appear when a balance goes below zero), `Alert` (`warning`, the negative total), `Table` (the per-product summary), `Tabs` (two panels of one page: `aba`; arrow keys), `FilterBar` (`ProductCombobox`, `PartnerCombobox`, `HarvestSelect`, `PeriodFilter`, `Select`, "Limpar filtros", the "Filtros" `Sheet` on phones, 6.26), `DataTable` with `mobileRow` and the pager, `Badge` (6.9), `Quantity`, `Money`, `DateTime`, `Button`, `DropdownMenu`, the dialogs of `grain-debt-actions.md`, `ConfirmDialog`, `Empty`, `Skeleton`, `RequirePermission`.
+
+## The summary "Por produto"
+
+One row per product that has an open debt or a negative total, read with the list's company-wide data, whatever the filters say (so a filter never hides the warning).
+
+| Column | Content | Alignment | API field (proposed) |
+|---|---|---|---|
+| Produto | the product's name | left | `product_name` |
+| Devido em aberto | `Quantity` in sc with the kilos in parentheses; sum of the open debts of the product (AC-6) | right, `tabular-nums` | `open_quantity` |
+| Estoque total no sistema | `Quantity`, **signed**: the sum of every balance of the product in the company (own stock and partners', positive and negative; AC-7). When below zero: `text-warning`, "−", icon `TriangleAlert` with the hidden text "negativo" | right, `tabular-nums` | `system_total_quantity` |
+
+The `Alert` (warning, `role="status"`) above it appears for each product whose total is below zero, one per product (AC-7): title none; text **"O total de {produto} no sistema está negativo (−{x} sc). Falta registrar entradas (estoque anterior ao sistema ou grão vindo da fazenda): confira antes de decidir sobre as dívidas."** (proposed; the spec's text said "cobrar ou perdoar"; "decidir sobre as dívidas" avoids the second word, which the screen does not use). The alert does not block any action: the server refuses a charge or a "Não cobrar" that the company's own stock cannot cover (AC-10), and the dialogs say so.
+
+For a product that is not grain the unit of the product is used in place of "sc" (L, un, kg); "Cobrar" is offered only for grain (the price is per saca, AC-8): for another product's debt the row has "Abater com o saldo" and "Não cobrar" only (see Questions Q-D1).
+
+## Filters
+
+Default: tab "Em aberto", no filter, sorted by the largest debt first (the API's order, proposed: `quantity` descending, then owner name), 20 per page.
+
+| Control | Label (the closed control says it) | Options | URL | API parameter (proposed) |
+|---|---|---|---|---|
+| Aba | "Em aberto (n)" / "Histórico"; the count from the list's `meta.total` of the open tab | the two | `aba` (`abertas` default, `historico`) | none |
+| Produto | "Produto: Todos" | `ProductCombobox`, first option "Todos os produtos" | `produto` | `product_id` |
+| Dono | "Dono: Todos" | `PartnerCombobox`, first option "Todos os donos" | `dono` | `owner_id` |
+| Safra | "Safra: Todas" | `HarvestSelect`, first option "Todas as safras" (the open tab; the harvest of the debt) | `safra` | `harvest_id` |
+| Período (history) | "Período: Todo o período" | the presets of 6.2 plus "Todo o período"; default Todo o período (the history is short and a charge from last month must not hide); on the date of the action | `periodo`, `de`, `ate` | `from`, `to` |
+| Ação (history) | "Ação: Todas" | Todas; Cobrada; Não cobrada; Quitada com grão | `acao` | `action` (`charged`, `waived`, `paid_with_grain`) |
+
+A change goes back to page 1; "Limpar filtros" puts the defaults back. Each tab keeps its own filters in the URL.
+
+## Columns, open debts
+
+| Column | Content | Alignment | API field (proposed) |
+|---|---|---|---|
+| Dono | the partner's name, as a link to `/parceiros/{id}` (`partner:read`; plain text otherwise); "Parceiro removido" when `owner_name` is `null`; the badge **Sócio** (`outline` neutral, `UserRound`) after the name when he is a sócio | left | `owner_id`, `owner_name`, `owner_is_shareholder` |
+| Produto · Safra | the product and the harvest, "Sem safra" when none | left | `product_name`, `harvest_name` |
+| Deve | `Quantity` in sc, the kilos under it. The number carries no minus: the column header says the direction (a debt is "o que ele deve"; the minus is on Saldos) | right, `tabular-nums` | `open_quantity` |
+| Situação | badge **Em aberto** (`warning`, `TriangleAlert`). A debt partly charged or waived stays "Em aberto" for what is left; the history shows the parts | left | `status` |
+| (Ações) | see "Row actions" | right | — |
+
+## Columns, history
+
+| Column | Content | Alignment | API field (proposed) |
+|---|---|---|---|
+| Quando | `DateTime` of the decision; under it "por {nome}" ("Ex-membro" when the user is gone) | left | `occurred_at`, `user_name` |
+| Dono | as above | left | `owner_name` |
+| Produto · Safra | as above | left | `product_name`, `harvest_name` |
+| Ação | the badge (below); under it the detail in `text-muted-foreground`: Cobrada "R$ 60,00 / sc · conta a receber" (the second half is a link to `/financeiro/contas-a-receber/{title_id}` with `title:read`); Não cobrada "«{motivo}»" (2 lines, full text in a `Tooltip` and in the history of the record) and "lousa R$ 62,00 / sc" when there was one; Quitada com grão "de {safra} para {safra}" | left | `action`, `price_per_sack`, `title_id`, `reason`, `board_price_per_sack` |
+| Quantidade | `Quantity` in sc, kilos under it | right, `tabular-nums` | `quantity` |
+| Valor | Cobrada: `Money`, the receivable. Não cobrada: `Money` of the reference value (quantity × the lousa of the day) prefixed "ref." with the hidden text "valor de referência, não lançado"; "—" when there was no lousa that day. Quitada com grão: "—" | right, `tabular-nums` | `value`, `reference_value` |
+| (Ações) | "Estornar" (see below) | right | — |
+
+A waived entry is also written the way #140 writes every waiver, in the detail and in the Auditoria view: **"Não cobrado: {x} sc · {motivo} · {quem}, {data}"** (`waive-charges.md` AC-1). On the history row the pieces are in separate cells; the same sentence is the row's hidden description.
+
+### Badges (6.9, `patterns-badges.md`)
+
+| Word | Variant | Icon | Meaning |
+|---|---|---|---|
+| Em aberto | `warning` | `TriangleAlert` | grain owed, no decision yet |
+| Cobrada | `info` | `Receipt` | sold to the partner; a receivable exists (it may or may not be paid: that is finance's) |
+| Não cobrada | `outline` neutral | `Ban` | given up; the company's loss. Feminine because the subject is "a dívida". The shared sentence "Não cobrado: …" follows #140 |
+| Quitada com grão | `success` | `CheckCircle2` | covered by grain, by a delivery in the same harvest or by "Abater" |
+
+The status "Perdoada" of the feature spec is shown as **Não cobrada**, so the same word is on the button, the badge, and the reports (#140); see Q-D2.
+
+## Row actions
+
+The menu button is named "Ações da dívida de {dono}, {produto}, {safra}".
+
+| Item | Visible when | What it does |
+|---|---|---|
+| Cobrar (inline button, `outline`) | owner or `movement:create`; the owner is not a sócio; the product is grain | opens the dialog "Cobrar" |
+| Ver na conta do sócio (inline `outline` button, replaces "Cobrar") | the owner is a sócio; the permission and the route are #128's (see Q-D3) | goes to the sócio's position in #128; until #128 is posted it shows the debt at a reference price and posts nothing (AC-15). The tooltip: "A dívida de sócio é cobrada pela conta do sócio." |
+| Abater com o saldo de outra safra | owner or `movement:create` | opens the dialog "Abater" |
+| Não cobrar | the company's owner only; hidden for everyone else (AC-12); `text-destructive`, after a `Separator` | opens the dialog "Não cobrar" |
+| Ver saldo, Ver movimentos | with the permission each needs | goes to the list, filtered |
+
+Without any action permission the row has only the links; the page works read-only (`stock_balance:read`).
+
+## Estorno (history)
+
+- **Cobrada:** "Estornar" (owner or `movement:create`, as the charge). `ConfirmDialog` `simple`, title "Estornar a cobrança de {x} sc de {produto}?". Body (proposed): "As {x} sc voltam para o estoque da companhia e a dívida de {dono} volta a ficar em aberto por essa quantidade. A conta a receber sem baixa é removida. Se ela já tem baixa, é mantida e fica como «Desfeita»: estorne antes as baixas." Confirm "Estornar" (`destructive`; pending "Estornando…"). No reason (6.5, the sale estorno takes none). Call: reverses the charge's transfer, `POST /movements/{id}/reverse` (`inventory`, as `movement.md`). Success toast "Cobrança estornada." If the receivable has a settlement: an `Alert` in the dialog with the API's message and the link "Ver a conta a receber".
+- **Não cobrada:** "Estornar" for the **owner only** (AC-13); a `Dialog` (it has a field) titled "Estornar o «Não cobrar» de {x} sc?" with the field **Motivo do estorno** (`Textarea`, required, 1 to 200 characters: "Informe o motivo do estorno." (proposed in #140 AC-4)); the body: "A dívida de {dono} volta a ficar em aberto por {x} sc e o estoque da companhia recebe essas sacas de volta. O «Não cobrar» e este estorno ficam no histórico." Confirm "Estornar" (`destructive`). Success toast "«Não cobrar» estornado." The reason and the date go to the audit as personal fields.
+- **Quitada com grão:** "Estornar" (owner or `movement:create`): `ConfirmDialog` `simple`, title "Estornar o abatimento de {x} sc?", body "As {x} sc voltam para {safra de origem} e a dívida em {safra da dívida} volta a ficar em aberto." Call as above (a `Correction` is undone by another correction, `movement.md`: "Uma correção se desfaz com outra correção"; the API decides the call, Q-D6).
+- A line already reversed shows the badge **Estornado** (`secondary`, `Undo2`) in place of the button, and the original keeps its badge.
+- A debt "paid by delivery in the same harvest" (no action) has no history line of its own unless the API sends one (AC-14 says it does, "Quitada com grão"); it shows without "Estornar" and with the detail "entrega no ticket {código}" (a link to the ticket, `ticket:read`).
+
+## Actions
+
+| Action | What it does | Call (proposed; the routes do not exist yet, the Architect confirms) |
+|---|---|---|
+| Open the list; tab; filter; page | changes the URL, then the query | `GET /grain-debts?status=open&product_id=&owner_id=&harvest_id=&page=&per_page=` → `{ data, meta }`; `GET /grain-debts/summary` for "Por produto"; the history `GET /grain-debts/history?action=&from=&to=&…` |
+| Cobrar, Não cobrar, Abater | the three dialogs | `grain-debt-actions.md` |
+| Estornar | the confirmations above | reverses the transfer of the line |
+
+A debt has no id of its own: it is the balance `owner × product × harvest`, so the calls carry the three ids. After any success the list, the summary, and the shell's negative-balance counts are fetched again.
+
+## States and texts
+
+| State | What the user sees |
+|---|---|
+| Loading, first | the real header; skeleton of the summary (2 rows); the tabs without counts; 8 skeleton rows (5 list items on a phone) |
+| Loading, again | rows at `opacity-60`, `aria-busy` |
+| Empty, open (none at all) | `Empty`, icon `CircleCheck`, title "Nenhuma dívida de grão em aberto", text "Nenhum parceiro está devendo grão agora. Quando um saldo ficar abaixo de zero, ele aparece aqui.", button "Ver o histórico" (`outline`) |
+| Empty, open, filtered | `SearchX`, "Nada encontrado", "Nenhuma dívida corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.", "Limpar filtros" |
+| Empty, history | `History`, "Nenhuma decisão registrada", "Quando uma dívida for cobrada, não cobrada ou abatida, ela aparece aqui." |
+| Error | `Alert` destructive with the API's message and "Tentar de novo"; the summary and the list fail alone (the summary's failure draws one line "Não foi possível ver os totais." with "Tentar de novo" and the list works) |
+| No permission | `ForbiddenState` |
+| An action refused | the dialog's own states (`grain-debt-actions.md`) |
+| Success | the toasts of each dialog and estorno; the list is read again; focus as below |
+
+## Responsive
+
+360 px as in the layout; the summary and the items are blocks. From 768 px the table shows all columns; between 768 and 1023 px "Produto · Safra" goes under the owner's name in the first column. The inline "Cobrar" is `h-11` below 768 px, `h-9` above. The history's "Valor" and "Quantidade" merge into one column "Quantidade e valor" between 768 and 1023 px (quantity on top).
+
+## Accessibility
+
+- `h1` "Dívidas de grão" (`<title>` "Dívidas de grão · {APP_NAME}"); tables with the captions "Total por produto", "Dívidas de grão em aberto", "Histórico das dívidas de grão".
+- The negative total is "−" (U+2212), an icon with the hidden text "negativo", and the `Alert` sentence: never color alone. The "Deve" cell has the hidden prefix "deve ".
+- The tabs: `role="tablist"`; each name includes the count ("Em aberto, 3").
+- The buttons are named by the verb and the debt: "Cobrar: P1, Milho, Milho 2025/26". The menu as above.
+- After a decision that makes the row leave the list, a polite status says what happened and what is left ("Dívida de P1 cobrada. Restam 2 dívidas em aberto.") and focus goes to the next row's first action, else to the tab, else to the page heading.
+- Targets 44 px on phones; the Estorno dialog returns focus to the history row's button, or to the tab when the row is gone.
+
+## Acceptance criteria covered
+
+`inventory-reality.md`: AC-6 (the list, the totals per product, the history), AC-7 (the negative total warning), AC-8 to AC-10 (through the dialog), AC-12, AC-13 (hidden for non-owners, the history line, the estorno), AC-14 (the history line "Quitada com grão"), AC-15 (the sócio row). `waive-charges.md`: AC-19, AC-20, AC-26 (the history of waivers; the period report of #140 AC-26 is this tab filtered by "Não cobrada", plus an export: Q-D5).
+
+## Questions
+
+- **Q-D1.** Does the list hold the negative balances of every product (diesel, seed) or only grain? The feature calls them "grain debts" and prices per saca, but the negative balances of any product exist since #72. **Recommended:** list every product, offer "Cobrar" only for grain (as designed above); the other kinds are decided one by one with "Abater" or "Não cobrar". Options: only grain / every product, "Cobrar" for grain only (recommended).
+- **Q-D2.** Name of the waived status: the feature says "Perdoada", #140 says "Não cobrado". **Recommended:** "Não cobrada" on the badge and "Não cobrado: …" in the shared sentence (as above).
+- **Q-D3.** The route and permission of the sócio's position (#128) for the link "Ver na conta do sócio". Until it exists the row shows the button disabled with "Disponível com a conta do sócio." **Recommended:** disabled until #128's screen is built.
+- **Q-D4.** The reason's length: #127 AC-12 says 500, #140 (ADR N-3) says 200. This spec uses 200 with a counter "{n}/200" (K-4 of #140: the PO aligns).
+- **Q-D5.** The period report "Dívidas de grão perdoadas" of #140 AC-26 (totals per product, reference values): the history tab filtered by "Não cobrada" with the totals under the table would serve; a print or CSV is not designed. **Recommended:** the tab now, an export later.
+- **Q-D6.** What undoes "Quitada com grão" (a `Correction` back)? The estorno is designed as a confirmation; the Architect says whether the API reverses the transfer or registers the opposite one.

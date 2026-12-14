@@ -87,6 +87,8 @@ An `Alert` (`warning`, `role="status"`) between the header and the filters, with
 | Awaiting links | the count is above 0 and the list is not already filtered to that situation | "{n} tickets aguardam vínculo e ainda não entraram no estoque." ("1 ticket aguarda vínculo e ainda não entrou no estoque.") | "Ver tickets" (sets `situacao=awaiting_links&periodo=todos`); "Vincular códigos" (to `/balanca/codigos/participantes`, only with `participant_alias:read` or `product_alias:read`) |
 | Rejected | the count is above 0 and the list is not already filtered to that situation | "{n} tickets foram recusados pelo estoque." ("1 ticket foi recusado pelo estoque.") | "Ver tickets" (sets `situacao=rejected&periodo=todos`) |
 
+**#127 (S1):** a third line "Dono a confirmar" (tickets of exit held because their producer is a code marked "Não é depositante"), the sub-filter "Motivo" of "Situação: Aguardando vínculo", and the second badge in the "Situação" cell are in `owner-vs-destination.md`, section 3; the line "Awaiting links" then counts only the tickets that wait for a link.
+
 When both counts are 0 the strip is not drawn. The table waits for the two counts before it leaves the skeleton, so the page does not move under the finger once it appears. This strip is the in-app side of the alerts: the same tickets are what make the system send the WhatsApp warning to the scale's responsible after 24 hours (`weighing` Alerts); the screen never says a message was delivered.
 
 ## Filters

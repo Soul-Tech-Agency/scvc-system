@@ -50,6 +50,8 @@ Any balance of a **partner** (producer or sócio) can be below zero, whatever th
 - **Row action (not built; after the hotfix):** "Registrar transferência" (needs `movement:create`; shown only on a negative row), above "Registrar movimento". Link: `/estoque/movimentos/novo?tipo=transfer&produto={id}&destino={dono}&safra={id}&quantidade={|saldo| in the product's base unit}` (no `safra` for a product that is not grain). It needs the preset of section 6.
 - The sentence "A balance is never negative" in the criteria of that page is replaced by "Only a partner's balance can be negative, for any product (#72, amendment 2026-11-15)".
 
+**#127:** the page `grain-debts.md` ("Dívidas de grão", `/estoque/dividas-de-grao`) is where the owner decides each debt (cobrar, não cobrar, abater). The notice above gets a second button, **"Ver dívidas de grão"** (`outline`, `sm`; with `stock_balance:read`; to `/estoque/dividas-de-grao`), and the row action "Registrar transferência" of a partner's negative balance of **grain** is joined by "Ver dívida de grão" (proposed). A negative balance of the company's own residue (`cleaning-residue.md`, section 4) adds a second paragraph to the notice.
+
 ## 3. The home card (`/`, "Resumo")
 
 Card **"Saldos negativos"** (`h3`, a `section` with `aria-labelledby`) in the "Precisa de atenção" grid, one column, after "Contratos sem via assinada" and the contracts-totals card. Data: `GET /stock-balances?negative=true&per_page=1`, the count is `meta.total`; **the card shows only a count** (the list is one click away), so it needs no name and no quantity.

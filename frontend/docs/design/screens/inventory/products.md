@@ -71,6 +71,7 @@ The default view is every product, newest first (the API's order), 20 per page. 
 | Action | What it does | Call |
 |---|---|---|
 | Novo produto (`product:create`) | goes to `/estoque/produtos/novo` | none |
+| Resíduo da limpeza (#127; grain merchant only; a second `outline` button in the header beside "Novo produto", an item of the menu on a phone) | goes to `/estoque/residuo-da-limpeza` (`cleaning-residue.md`) | none |
 | Search, filter, page | change the URL, then the query | `GET /products?page=&per_page=&search=&category=&subcategory=` (`inventory_product_list`) → `{ data: [{ id, name, category, subcategory, unit, created_at, deleted_at }], meta }`, newest first; `search` matches the name without accents or case. A 422 `invalid` for a category or sub-item the API does not know is a toast |
 | Limpar filtros | clears `busca`, `categoria`, and `tipo`, goes to page 1 | same list call |
 

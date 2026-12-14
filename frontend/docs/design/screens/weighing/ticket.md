@@ -160,6 +160,8 @@ One block, always first. Its title is the situation's word (as in 6.9), with the
 | Desfazendo no estoque | "O estoque está desfazendo o lançamento. Costuma levar poucos segundos." plus 6.13 | none |
 | Lançamento desfeito | "O ticket não conta mais no estoque. Corrija o que for preciso e relance o ticket." | "Relançar no estoque" (`default`) |
 
+**#127 (S1, S5):** an outbound ticket whose producer is a code marked "Não é depositante" waits in **Aguardando vínculo** with the badge **Dono a confirmar**, the item "Falta:" with the feature's text and the button "Corrigir produtor"; a posted outbound ticket shows the pairs "Destino" and "Transportadora" (`owner-vs-destination.md`, section 2). An inbound ticket with an impurity discount shows "Resíduo gerado", or the notice "Resíduo não lançado: defina o produto do resíduo de {produto}.", and the badge "Impureza" in Descontos (`inventory/cleaning-residue.md`, section 3).
+
 A ticket that is **No estoque** with `stock_negative_balance` also shows the alert "Saldo do produtor negativo" (with or without the quantity, by `stock_balance:read`) and its buttons: `inventory/negative-balance.md`, section 1.
 
 A ticket that is **No estoque** and has a `stock_rejection` is one whose last reversal the stock refused (it went back to `posted`). The block then adds an `Alert` (destructive) inside it: "Não foi possível desfazer o lançamento." + the cause for a reversal (table below).

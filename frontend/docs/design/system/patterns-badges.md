@@ -61,6 +61,19 @@ A record that was reversed carries the extra badge `Estornado` (`secondary`, `Un
 
 A ticket that came back at the scale (`returned`) shows no badge; its history says it.
 
+**Owner, grain debts and residue** (#127; `screens/weighing/owner-vs-destination.md`, `screens/inventory/grain-debts.md`, `screens/inventory/cleaning-residue.md`):
+
+| Badge | Variant | Icon | API value | When |
+|---|---|---|---|---|
+| Dono a confirmar | `warning` | `UserRoundSearch` | `awaiting_links` with the reason `owner_to_confirm` | an outbound ticket whose producer is a code marked "Não é depositante"; beside Aguardando vínculo, never replacing it |
+| Não é depositante | `outline` neutral | `UserRoundX` | `not_depositor` of a participant code | the code is a carrier's or a buyer's; in the participants list, the ticket's participant table, and the producer picker |
+| Impureza | `outline` neutral | `Recycle` | `impurity` of a discount | a discount code that feeds the cleaning residue; in the ticket's Descontos |
+| Em aberto | `warning` | `TriangleAlert` | debt `open` | grain owed, no decision yet |
+| Cobrada | `info` | `Receipt` | debt `charged` | sold to the partner, a receivable exists |
+| Não cobrada | `outline` neutral | `Ban` | debt `waived` | given up with a reason (the owner's loss); the sentence beside it is "Não cobrado: {x} sc · {motivo} · {quem}, {data}" (#140) |
+| Quitada com grão | `success` | `CheckCircle2` | debt `paid_with_grain` | covered by a delivery or by "Abater" |
+| Sócio | `outline` neutral | `UserRound` | the owner of a debt is a sócio | in the grain debts list: his debt is charged through his current account |
+
 The two marks of a ticket are `outline` neutral badges that sit beside the situation and never replace it: **Corrigido** (`PencilLine`; the ticket has at least one correction) and **Avulsa** (`Truck`; pesagem avulsa). A third mark, **Peso do estoque** (`outline` neutral, `Warehouse`), sits beside the label of the row of the weights table whose weight the stock uses ("Peso final", or "Peso líquido" for a ticket posted before the final-weight rule; `screens/weighing/ticket.md`). It is a word with an icon and never replaces a situation. The icons of the transitional statuses are static (no spin), so nothing moves under reduced motion.
 
 **Finance** (contas, operations, contracts). The words are the business's; every badge has an icon.

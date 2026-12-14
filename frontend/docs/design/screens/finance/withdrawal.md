@@ -102,6 +102,8 @@ One block, always first; its title is the situation's word with the hidden prefi
 | Taxa | `Money` with `per="sc"`; "—" while Sem taxa | `charge.fee_per_sack` |
 | Valor | `Money` | `charge.value` |
 | Origem | "Ticket {ticket_scale_code}" (a link with `ticket:read`) or "Saída manual" (no `ticket_id`) | `ticket_id`, `ticket_scale_code` |
+| Destino (#127) | the buyer of the load (a link to `/parceiros/{id}` with `partner:read`); "—" when none | `counterparty_name` |
+| Transportadora (#127) | the carrier of the ticket; "—" when none | `carrier_name` (proposed) |
 
 ### No financeiro e no estoque
 

@@ -44,6 +44,10 @@ Contact change, audit, and stock (backlog #2, #4, #5):
 | Safras | `/estoque/safras` | `screens/inventory/harvests.md` |
 | Cadastrar ou editar safra | `/estoque/safras/nova`, `/estoque/safras/{id}` | `screens/inventory/harvest-form.md` |
 | Custos da safra | `/estoque/safras/{id}/custos` | `screens/inventory/harvest-costs.md` |
+| Dívidas de grão (#127) | `/estoque/dividas-de-grao` | `screens/inventory/grain-debts.md` |
+| Cobrar, Não cobrar e Abater uma dívida de grão (dialogs, #127) | none (`/estoque/dividas-de-grao`) | `screens/inventory/grain-debt-actions.md` |
+| Resíduo da limpeza (settings, the mark "É impureza", the ticket's residue, #127) | `/estoque/residuo-da-limpeza` | `screens/inventory/cleaning-residue.md` |
+| Dono e destino da carga (the mark "Não é depositante", "Dono a confirmar", Destino and Transportadora, #127) | changes to existing screens | `screens/weighing/owner-vs-destination.md` |
 
 The scale (backlog #6, #7, #8), grain merchants only:
 

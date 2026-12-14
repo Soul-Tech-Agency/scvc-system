@@ -51,7 +51,7 @@ The default view is the last 30 days, newest registered first (the API's order),
 | Dono | "Dono: Todos" | `PartnerCombobox` with "Todos os donos" and "Estoque da companhia" first; matches a movement with a line of that owner | `dono` (an id, or `companhia`) | `owner_id`, or `company_stock=true` for "Estoque da companhia" (never both; Q17) |
 | Safra | "Safra: Todas" | `HarvestSelect` with "Todas as safras" and "Sem safra"; matches a movement with a line in that harvest | `safra` (an id, or `sem-safra`) | `harvest_id`, or `without_harvest=true` for "Sem safra" (never both; Q17) |
 | Usado na safra | "Usado na safra: Todas" | `HarvestSelect`; the harvest an exit or loss of a supply was used in | `usada_na_safra` (an id) | `used_in_harvest_id` |
-| (chip) Origem | "Origem: Ticket" (or "Compra", "Compra de insumo", "Aplicação no talhão", "Fechamento de safra", "Estorno", "Manual") with an `X` | none; it appears only when the page is opened from a record that has movements (a ticket, a purchase) | `origem`, `origem_id` | `origin`, `origin_id` |
+| (chip) Origem | "Origem: Ticket" (or "Resíduo da limpeza" (#127, a link to the ticket like "Ticket"), "Compra", "Compra de insumo", "Aplicação no talhão", "Fechamento de safra", "Estorno", "Manual") with an `X` | none; it appears only when the page is opened from a record that has movements (a ticket, a purchase) | `origem`, `origem_id` | `origin`, `origin_id` |
 
 A change in a filter goes back to page 1. "Limpar filtros" clears every filter and the chip, and puts the period back to Últimos 30 dias. A page opened with `origem_id` has no period (the whole history of that record), as in 6.2.
 

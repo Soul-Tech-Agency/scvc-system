@@ -47,6 +47,8 @@ After the owner turns on "Umidade" (code 1), its row reads `( o) Sim` with the s
 
 Phone (360 px): the search, and "Balança" and "Umidade" below it (up to two filters stay inline); each discount is a list item: the name on the first line, "código 1 · Balança da matriz" below in `text-muted-foreground`, and a last line with the label "É umidade" at the left and the switch with "Sim" or "Não" at the right (the whole line is a 44 px target). No actions button.
 
+**#127 (S5):** a second column "É impureza" (the same switch, never together with "É umidade"), the filter "Impureza", the toasts, and the combined notice (one `Alert` when a mark is missing) are in `inventory/cleaning-residue.md`, section 1. The layout and the Components below describe the page before it.
+
 ## Components
 
 `PageHeader` (no actions), `SectionNav`, `Alert` (`info`, the not-marked notice), `FilterBar` (`SearchInput`, `Select`, "Limpar filtros"), `DataTable` with `mobileRow` and the pager, `Switch` (with the word "Sim" or "Não" beside it), `Empty`, `Skeleton`, `RequirePermission`.

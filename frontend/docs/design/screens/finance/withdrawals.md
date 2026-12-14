@@ -92,6 +92,8 @@ A change in any filter goes back to page 1. "Limpar filtros" clears them and the
 | Situação | the badge of 6.9 (Sem taxa, Taxa definida, Não cobrada, Desfeita); beside it **Isenta pelo contrato** (`outline` neutral, `FileSignature`) when all the sacas were waived, or **Isenção parcial** (same look) and "{isenta} sc isentas" under the quantity when part was (#84 W1, `service-contract-waiver.md` section 4) | left | `status`, `waived_quantity`, `charged_quantity` |
 | (Ações) | `MoreHorizontal` menu | right | — |
 
+**#127 (S1), Destino:** a column **Destino** (the buyer's name, "Transportadora: {nome}" under it) from 1024 px, and the two lines under the date below it; "Destino: —" when there is no buyer. See `weighing/owner-vs-destination.md`, section 5.
+
 ## Row actions
 
 The menu button is named "Ações da retirada de {produtor}".
