@@ -904,3 +904,39 @@ Canonical: `docs/adr/0037-sale-allocations-r2-append-only.md` on agent/adr0037r2
 - **B2 foreign key approved (user, 2026-12-13):** `offsets_sale_company_fkey` (migrations `20261211120000` NOT VALID and `20261211120100` validate, `agent/b2-finance`) may ship.
 - **ADR 0037 R2 §13.1 (user):** option 1. When a commission is reversed, the broker's payable shrinks in place, audited (amount before/after), never below its settled amount; the excess paid becomes a broker-debit proposal. Rejected: option 2 (partial `reversal` offset on the payable).
 - **ADR 0037 R2 §13.2 (user):** option 1. New stored commission status `reversed` ("Estornada"); `commissions_origin_key` is replaced by a unique index that also excludes `reversed` (new index first, old one dropped in a later migration, §10.5). The index swap is approved by the user. Rejected: option 2 (status derived from `commission_reversals`).
+
+## 2026-12-14 (evening) — answers to the consolidated question list (user)
+
+The user accepted every recommendation of groups A–I of the Maestro's consolidated list (contract-reconciliation spec Q-1..Q-19 on agent/po-alloc 8a67b559; questions-2026-12-10.md sections A–F; board "Open with the user"; 12-13 wave items), with the changes below. Each owner PO writes them into the canonical docs.
+
+**Group A, contract reconciliation (#137–#139, docs/product/features/contract-reconciliation.md):**
+- A-1: the duplicate test receivable of ticket 658 (title 01a274e9-…, R$ 36.639,50) is removed once, by an audited script, after "pode aplicar". No delete button is built.
+- A-3: for old contracts, "Gerar a diferença" never creates a new receivable: their money is already in the bank balance. (The button stays for new operations only.)
+- A-7 (and E-12): Funrural is computed only when the purchase has the producer's invoice (NF do produtor). A purchase "S/ Nota" has no Funrural. Same rule for grain bought from a sócio.
+- A-18: the R$ 100.973,55 Cevamix (CTR2610) is not the Cerealista's: it is Marco Filho's; CTR2610 loads stay producer withdrawals, not Cerealista sales. Same for HIPERAGRO-I. The PIONEIRO contract stays out of the system for now. The sheet and the loads of each aggregated payment: the user sends them next.
+- Rest of A as recommended: reversal ("Estornado") as the general rule; link existing lançamentos (never re-point/alter them); one receivable may cover parts of several sales; a part paid with existing money earns its commission; reverse settlements before moving a part (transfer later); priced purchase may change contract while no settlement/Funrural collected; NF per part only for system-issued notes for now; same CNPJ root per partner; no default document ever (a single document shows prefilled); "no principal" does not cover payment accounts or phones; one partner per contract (read-only check first); drop sequence approved with no drop approved now; undoing a merge restores what existed and lists later records; the assistant only previews a merge, the owner applies on screen; old settlements/fixations get a CNPJ only when certain, else "Não informado"; delivery order: assistant + priced sales first, then existing money, partner documents in parallel.
+
+**Group B (12-13 wave):** all as recommended (titles filter "Venda" lists allocation receivables; link money values with `title:read`, owner always; the four proposed texts approved; warn on double counting "Pago em nome do sócio"; no title-purge screen; B4: unallocated filter excludes producer sales, freed fixation quantity returns to the contract, suggestion permission = contract read, commission of unsettled shares reversed with a kept reversal, warn before a price PATCH ends allocations). B-7: #87 slice 2 (Typst dependencies) when the build queue is light.
+
+**Group C (production):** C-2: #84 release B after 2 days of stable production counted from the 12-13/14 deploy. C-4: the Maestro builds the scale-app 0.1.1 installer on the server (as recommended). C-5: cameras stay at the end of the queue, waiting for the lawyer. Rest as recommended.
+
+**Group D (#126):** as recommended.
+
+**Group E (#128 sócio account):** as recommended, plus:
+- E-12: Funrural on a sócio's grain only with the producer's invoice (as A-7).
+- P-2: yes, move Dr. Marco's old bills to his sócio account, including the corn sale of 2026-09-23, settled against his debt with no bank payment.
+- Dr. Marco's grain debt is priced at R$ 60,00/saca.
+- Carlos's R$ 50.000,00 is the Cerealista's debt to him: an "Aporte" in Carlos's sócio account. How it is recorded today: the user answers separately.
+- Sócios pay no storage, cleaning or drying fees; quirera may be charged to sócios.
+
+**Group F (#129 close):** as recommended except F-15, which the Maestro's summary misstated. The user's rule of 2026-12-10 stands: when all accounts close, the month closes and also locks fiscal/Funrural, stock and payroll, not only Funrural. If stock does not fit v1, say so and make it the next slice; the rule does not change.
+
+**Group G (#127 inventory):** as recommended, plus:
+- G-14: follow the split rule: fill contracts in sequence, close one and the rest goes to the next; with no next contract, allow with a warning (replaces the "refuse over-delivery" recommendation).
+- G-18 (Porto, charge at intake vs exit): not answered yet; asked again.
+- G-24: Soja received in November 2026 belongs to Soja verão 2025/26, not 2026/27 (not harvested yet). Confirm the harvest in the data.
+- New: every charge or debt recorded (quirera, producers' grain debt such as Célio and Helton, a bill one company pays for another) needs a "não cobrar" (waive) option. The Cerealista ↔ Fazenda case is urgent.
+
+**Group H:** as recommended. H-5: employees and the time clock never go to the assistant, not even under full access (confirms P-016; supersedes the 2026-10-28 full-access reading).
+
+**Group I:** I-1: "#71 crédito do cliente" is the customer credit of ADR 0024.
