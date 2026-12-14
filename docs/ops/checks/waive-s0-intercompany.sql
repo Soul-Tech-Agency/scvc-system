@@ -2,17 +2,22 @@
 -- every open item between the Cerealista and the Fazenda, per direction and shape, and whether
 -- quirera is charged in money (titles) or in grain (negative balances of a quirera product).
 --
--- How to run (a role that can read the party, finance and inventory schemas; psql 12 or later).
+-- How to run (psql 12 or later), with a read-only role that can read the party, finance and
+-- inventory schemas. Do not run it during a deploy or a migration. Keep the password off the
+-- command line: use ~/.pgpass (mode 0600), PGPASSWORD set in the environment, or a service entry
+-- (service=<name> in ~/.pg_service.conf); the connection string below then carries no password.
 -- The two company ids are required; the two term lists are optional:
 --   psql -X -v ON_ERROR_STOP=1 \
 --     -v cerealista_id=<uuid of the Cerealista in party.companies> \
 --     -v fazenda_id=<uuid of the Fazenda in party.companies> \
---     -v termos_fazenda='<words naming the Fazenda, comma separated>' \
---     -v termos_cerealista='<words naming the Cerealista, comma separated>' \
---     -f docs/ops/checks/waive-s0-intercompany.sql "$DATABASE_URL"
+--     -v termos_fazenda='Fazenda,Faz.,<nome curto>' \
+--     -v termos_cerealista='Cerealista,<nome curto>' \
+--     -f docs/ops/checks/waive-s0-intercompany.sql "service=<name>"
 --   termos_fazenda is searched (case-insensitive, as a plain substring) in the descriptions of the
 --   Cerealista's expenses, termos_cerealista in the Fazenda's; each one left out or empty means the
---   other company's name. They only feed shape (c) and the "candidate" partner list.
+--   other company's name. They only feed shape (c) and the "candidate" partner list. Accents are
+--   not ignored: pass short terms the way they are written in the descriptions (with or without
+--   accents, both forms when in doubt), comma separated.
 --
 -- The output lists ids, dates, amounts, descriptions and the names of the two companies' partner
 -- records: it is for the user's eyes only. Send it in the conversation, never into the repository.
@@ -40,7 +45,8 @@
 --       payment id). Each company settles its own title, so the two open amounts may differ.
 --   (b) manual receivables and payables naming the other company's partner record.
 --   (c) an expense in the company that paid, with no title between the companies: live payables
---       (not inter-company, not naming the other company's partner record) and live manual
+--       (not inter-company, not naming the other company's partner record, with no live
+--       settlement of kind 'intercompany': one paid through #78 is shape (a)) and live manual
 --       outgoing lançamentos whose description contains one of the terms. Found by text only: the
 --       user confirms each one. Valor is what was spent; there is nothing open to waive (W-1 (c)).
 --   (d) for information: generated titles (purchase, sale, withdrawal, ...) naming the other
@@ -62,6 +68,7 @@
 
 \set QUIET on
 \pset footer off
+\pset pager off
 \pset null ''
 
 \if :{?cerealista_id}
@@ -279,6 +286,11 @@ items AS (
     AND t.origin NOT IN ('intercompany_receivable', 'intercompany_payable')
     AND NOT EXISTS (SELECT 1 FROM other_partners op
                     WHERE op.id = t.partner_id AND op.company_id = t.company_id)
+    AND NOT EXISTS (SELECT 1 FROM finance.settlements st
+                    WHERE st.title_id = t.id
+                      AND st.company_id = t.company_id
+                      AND st.kind = 'intercompany'
+                      AND st.deleted_at IS NULL)
     AND EXISTS (SELECT 1 FROM terms tm
                 WHERE tm.company_id = t.company_id AND position(tm.term IN lower(t.description)) > 0)
 
