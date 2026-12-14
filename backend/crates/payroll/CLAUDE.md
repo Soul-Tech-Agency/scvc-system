@@ -67,6 +67,7 @@ payroll:create  payroll:read  payroll:update  payroll_summary:read
 |---|---|---|
 | `docs/import-template.md` | the CSV template, detection, limits, mapping and problems | changing the import |
 | `docs/data-export.md` | the `folha/` files of the company export | changing a table or the export |
+| `docs/period-close.md` | what a month closed in the financeiro (#129, decided, not built) locks here | recording a run or a version of a past competência |
 
 ## Pending (do not implement until defined)
 
@@ -74,3 +75,4 @@ Both items wait on the accountant (user, 2026-11-27): the user asks; no code is 
 
 1. The DCTFWeb/DARF and FGTS Digital revenue codes: seeded empty until the PO brings the October/2026 guide composition (A3-S).
 2. The farm's code for the 13th advance (A5-1).
+3. **#129, Q-24 (user):** whether attaching or replacing the accountant's PDF of a run whose competência is in a month closed in the financeiro is allowed (it changes no figure) or locked (`docs/period-close.md`).
