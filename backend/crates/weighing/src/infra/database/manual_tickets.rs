@@ -42,36 +42,39 @@ pub async fn resolve_manual(
     choices: &ManualChoices,
 ) -> Result<TicketAliases, RepositoryError> {
     let now = Utc::now();
-    let product_code = choices.product_id.to_string();
-    sqlx::query(
-        "INSERT INTO weighing.product_aliases AS a
-           (id, company_id, scale_id, external_id, name, normalized_name, product_id, created_at)
-         VALUES ($1, $2, $3, $4, NULL, '', $5, $6)
-         ON CONFLICT (scale_id, external_id) DO UPDATE
-         SET product_id = EXCLUDED.product_id
-         WHERE a.product_id IS DISTINCT FROM EXCLUDED.product_id",
-    )
-    .bind(Uuid::now_v7())
-    .bind(choices.company_id)
-    .bind(scale_id)
-    .bind(&product_code)
-    .bind(choices.product_id)
-    .bind(now)
-    .execute(&mut *conn)
-    .await?;
-    let product = sqlx::query_as::<_, ProductAliasRow>(
-        "SELECT id, company_id, scale_id, external_id, name, product_id, no_stock, created_at
-         FROM weighing.product_aliases
-         WHERE scale_id = $1 AND external_id = $2 AND company_id = $3
-         FOR SHARE",
-    )
-    .bind(scale_id)
-    .bind(&product_code)
-    .bind(choices.company_id)
-    .fetch_optional(&mut *conn)
-    .await?
-    .map(ProductAliasRow::into_alias)
-    .transpose()?;
+    let mut product = None;
+    if let Some(product_id) = choices.product_id {
+        let product_code = product_id.to_string();
+        sqlx::query(
+            "INSERT INTO weighing.product_aliases AS a
+               (id, company_id, scale_id, external_id, name, normalized_name, product_id, created_at)
+             VALUES ($1, $2, $3, $4, NULL, '', $5, $6)
+             ON CONFLICT (scale_id, external_id) DO UPDATE
+             SET product_id = EXCLUDED.product_id
+             WHERE a.product_id IS DISTINCT FROM EXCLUDED.product_id",
+        )
+        .bind(Uuid::now_v7())
+        .bind(choices.company_id)
+        .bind(scale_id)
+        .bind(&product_code)
+        .bind(product_id)
+        .bind(now)
+        .execute(&mut *conn)
+        .await?;
+        product = sqlx::query_as::<_, ProductAliasRow>(
+            "SELECT id, company_id, scale_id, external_id, name, product_id, no_stock, created_at
+             FROM weighing.product_aliases
+             WHERE scale_id = $1 AND external_id = $2 AND company_id = $3
+             FOR SHARE",
+        )
+        .bind(scale_id)
+        .bind(&product_code)
+        .bind(choices.company_id)
+        .fetch_optional(&mut *conn)
+        .await?
+        .map(ProductAliasRow::into_alias)
+        .transpose()?;
+    }
 
     let mut wanted: Vec<(&'static str, String, Option<Uuid>, bool)> = choices
         .partners

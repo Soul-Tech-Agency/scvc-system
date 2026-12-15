@@ -403,7 +403,7 @@ async fn companies_number_apart_a_failure_leaves_no_gap_and_a_purged_number_neve
             &ManualChoices {
                 company_id: pg.company_id(),
                 user_id: Uuid::now_v7(),
-                product_id: pg.world.soybean,
+                product_id: Some(pg.world.soybean),
                 partners: vec![(PartnerType::Producer, pg.world.marco)],
                 own_stock: false,
             },
@@ -1007,4 +1007,26 @@ async fn another_company_never_reaches_a_manual_ticket(pool: PgPool) {
     );
     let files = export_company(&pool, other.company_id()).await.unwrap();
     assert!(!file(&files, "balanca/tickets.csv").contains(&ticket.id().to_string()));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_source_document_starting_like_a_formula_is_exported_as_text(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    for document in ["=1+1", "@SOMA"] {
+        create(
+            &pg,
+            RegisterManualTicketRequest {
+                source_document: Some(document.to_string()),
+                ..skipped(&pg)
+            },
+        )
+        .await;
+    }
+
+    let files = export_company(&pool, pg.company_id()).await.unwrap();
+
+    let tickets = file(&files, "balanca/tickets.csv");
+    assert!(tickets.lines().any(|line| line.contains(";'=1+1;")));
+    assert!(tickets.lines().any(|line| line.contains(";'@SOMA;")));
+    assert!(!tickets.lines().any(|line| line.contains(";=1+1;")));
 }

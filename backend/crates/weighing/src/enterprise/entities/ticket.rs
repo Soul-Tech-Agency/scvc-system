@@ -20,7 +20,9 @@ use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::discount_values::{
     DiscountPercentage, DiscountWeight, MeasuredValue,
 };
-use crate::enterprise::value_objects::manual_ticket::{ManualTicketData, TicketOrigin};
+use crate::enterprise::value_objects::manual_ticket::{
+    ManualTicketData, SourceDocument, TicketOrigin,
+};
 use crate::enterprise::value_objects::negative_balance::NegativeBalance;
 use crate::enterprise::value_objects::participant_link::ParticipantLink;
 use crate::enterprise::value_objects::plate::Plate;
@@ -1805,6 +1807,48 @@ impl Ticket {
         })
     }
 
+    pub fn correct_manual(
+        &mut self,
+        user_id: Uuid,
+        reason: Reason,
+        changes: TicketChanges,
+        source_document: Option<Option<SourceDocument>>,
+    ) -> Result<bool, DomainError> {
+        if self.held_by_scale_removal() {
+            return Err(rule("ticket_removed_at_scale", REMOVED_AT_SCALE));
+        }
+        let mut edited = self.edit(changes)?;
+        if let (Some(document), TicketOrigin::Manual(manual)) =
+            (source_document, &mut edited.next.origin)
+            && manual.source_document != document
+        {
+            let text = |document: &Option<SourceDocument>| {
+                FieldValue::Text(
+                    document
+                        .as_ref()
+                        .map_or_else(String::new, |document| document.text().to_string()),
+                )
+            };
+            edited.changes.push(FieldChange::new(
+                "source_document",
+                text(&manual.source_document),
+                text(&document),
+            ));
+            manual.source_document = document;
+        }
+        self.apply_edit(
+            Amendment::User(user_id, reason.as_str()),
+            edited,
+            IN_STOCK_CORRECTION,
+        )?
+        .ok_or_else(|| {
+            rule(
+                "ticket_unchanged",
+                "A correção não altera nenhum campo do ticket.",
+            )
+        })
+    }
+
     #[cfg(test)]
     pub fn resend(
         &mut self,
@@ -2004,11 +2048,21 @@ impl Ticket {
         changes: TicketChanges,
         in_stock: &str,
     ) -> Result<Option<bool>, DomainError> {
+        let edited = self.edit(changes)?;
+        self.apply_edit(amendment, edited, in_stock)
+    }
+
+    fn apply_edit(
+        &mut self,
+        amendment: Amendment<'_>,
+        edited: Edited,
+        in_stock: &str,
+    ) -> Result<Option<bool>, DomainError> {
         let Edited {
             mut next,
             changes,
             moves,
-        } = self.edit(changes)?;
+        } = edited;
         if changes.is_empty() {
             return Ok(None);
         }

@@ -328,7 +328,7 @@ impl RegisterManualTicketUseCase {
         let choices = ManualChoices {
             company_id,
             user_id,
-            product_id: draft.product_id,
+            product_id: Some(draft.product_id),
             partners: draft.partners.clone(),
             own_stock: draft.own_stock,
         };

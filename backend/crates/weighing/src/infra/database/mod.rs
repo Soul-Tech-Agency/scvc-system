@@ -308,6 +308,13 @@ pub(crate) mod testing {
             self.inner.register_manual(choices, admit).await
         }
 
+        async fn manual_aliases(
+            &self,
+            choices: &ManualChoices,
+        ) -> Result<TicketAliases, RepositoryError> {
+            self.inner.manual_aliases(choices).await
+        }
+
         async fn duplicates(
             &self,
             company_id: Uuid,

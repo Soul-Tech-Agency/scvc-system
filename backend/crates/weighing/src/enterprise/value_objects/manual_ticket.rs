@@ -11,6 +11,7 @@ pub const MANUAL_REASON_OTHER_MAX_CHARS: usize = 200;
 pub const MANUAL_GROSS_CONFIRM_FROM_KG: i32 = 60_000;
 pub const MANUAL_GROSS_MAX_KG: i32 = 100_000;
 pub const MANUAL_MAX_TRAILER_PLATES: usize = 5;
+const MANUAL_MAX_TRAILER_PLATE_ENTRIES: usize = 20;
 pub const WEIGHT_CONFIRMATION_REQUIRED: &str = "weight_confirmation_required";
 const SOURCE_DOCUMENT_MAX_CHARS: usize = 200;
 const NUMBER_PREFIX: &str = "M-";
@@ -246,6 +247,9 @@ pub fn check_not_future(
 }
 
 pub fn manual_trailer_plates(inputs: &[String]) -> Result<Vec<Plate>, DomainError> {
+    if inputs.len() > MANUAL_MAX_TRAILER_PLATE_ENTRIES {
+        return Err(too_many_plates());
+    }
     let plates: Vec<Plate> = inputs
         .iter()
         .map(|input| Plate::parse("trailer_plates", input))
@@ -254,12 +258,13 @@ pub fn manual_trailer_plates(inputs: &[String]) -> Result<Vec<Plate>, DomainErro
         .flatten()
         .collect();
     if plates.len() > MANUAL_MAX_TRAILER_PLATES {
-        return Err(invalid(
-            "trailer_plates",
-            "Informe no máximo 5 placas da carreta.",
-        ));
+        return Err(too_many_plates());
     }
     Ok(plates)
+}
+
+fn too_many_plates() -> DomainError {
+    invalid("trailer_plates", "Informe no máximo 5 placas da carreta.")
 }
 
 #[cfg(test)]
@@ -473,6 +478,21 @@ mod tests {
         let mut with_blank = five;
         with_blank.push(" - ".to_string());
         assert_eq!(manual_trailer_plates(&with_blank).unwrap().len(), 5);
+    }
+
+    #[test]
+    fn more_than_20_entries_are_refused_before_any_is_parsed() {
+        let blanks = vec![" - ".to_string(); 20];
+        assert!(manual_trailer_plates(&blanks).unwrap().is_empty());
+        let mut many = blanks;
+        many.push("Q".repeat(201));
+        assert_eq!(
+            field_of(manual_trailer_plates(&many).unwrap_err()),
+            (
+                "trailer_plates",
+                "Informe no máximo 5 placas da carreta.".to_string()
+            )
+        );
     }
 
     #[test]

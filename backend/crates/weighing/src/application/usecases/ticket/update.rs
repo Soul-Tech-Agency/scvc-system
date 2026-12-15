@@ -5,20 +5,27 @@ use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::PartnerType;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::{
     TicketAliasMap, TicketLabels, TicketSources, personal_fields, stock_requested, ticket_json,
 };
-use crate::application::repositories::traits::ticket_repository::TicketRepository;
-use crate::application::usecases::unique;
+use crate::application::repositories::traits::ticket_repository::{
+    ManualChoices, TicketAliases, TicketRepository,
+};
+use crate::application::usecases::{rule, unique};
 use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::ticket::{
     Discount, Participant, ParticipantChange, Ticket, TicketChanges, TicketProduct,
 };
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::discount_values::{DiscountWeight, weight_field};
+use crate::enterprise::value_objects::manual_ticket::{
+    SourceDocument, WEIGHT_CONFIRMATION_MESSAGE, WEIGHT_CONFIRMATION_REQUIRED, check_manual_gross,
+    check_not_future, manual_trailer_plates, needs_weight_confirmation,
+};
+use crate::enterprise::value_objects::participant_link::ParticipantLink;
 use crate::enterprise::value_objects::plate::Plate;
 use crate::enterprise::value_objects::reason::Reason;
 
@@ -49,6 +56,11 @@ pub struct UpdateTicketRequest {
     pub participants: Vec<ParticipantChoice>,
     pub discounts: Option<Vec<DiscountChoice>>,
     pub third_party: Option<bool>,
+    pub product_id: Option<Uuid>,
+    pub partners: Option<Vec<(PartnerType, Option<Uuid>)>>,
+    pub own_stock: Option<bool>,
+    pub source_document: Option<Option<String>>,
+    pub weight_confirmed: Option<bool>,
 }
 
 pub struct UpdateTicketResponse {
@@ -84,8 +96,16 @@ impl UpdateTicketUseCase {
             .ok_or(UseCaseError::NotFound("ticket"))?;
         let reason = Reason::new(&request.reason)?;
         let previous = ticket.clone();
-        let changes = self.changes(&ticket, request).await?;
-        let moves_stock = ticket.correct(user_id, reason, changes)?;
+        let moves_stock = if ticket.manual().is_some() {
+            let (changes, source_document) = self
+                .manual_changes(actor, user_id, &ticket, request)
+                .await?;
+            ticket.correct_manual(user_id, reason, changes, source_document)?
+        } else {
+            refuse_manual_fields(&request)?;
+            let changes = self.changes(&ticket, request).await?;
+            ticket.correct(user_id, reason, changes)?
+        };
 
         let aliases = TicketAliasMap::load(
             &self.sources.aliases,
@@ -116,6 +136,151 @@ impl UpdateTicketUseCase {
             data: ticket,
             labels,
         })
+    }
+
+    async fn manual_changes(
+        &self,
+        actor: &Actor,
+        user_id: Uuid,
+        ticket: &Ticket,
+        request: UpdateTicketRequest,
+    ) -> Result<(TicketChanges, Option<Option<SourceDocument>>), UseCaseError> {
+        refuse_scale_fields(&request)?;
+        let tractor_plate = match request.tractor_plate {
+            None => None,
+            Some(None) => Some(None),
+            Some(Some(plate)) => Some(Plate::parse("tractor_plate", &plate)?),
+        };
+        let trailer_plates = request
+            .trailer_plates
+            .as_deref()
+            .map(manual_trailer_plates)
+            .transpose()?;
+        let source_document = request
+            .source_document
+            .map(|document| SourceDocument::parse(document.as_deref()))
+            .transpose()?;
+        let now = Utc::now();
+        if let Some(gross) = request
+            .gross_weight_kg
+            .filter(|gross| *gross != ticket.gross_weight_kg())
+        {
+            check_manual_gross(gross)?;
+            if needs_weight_confirmation(gross, request.weight_confirmed.unwrap_or(false)) {
+                return Err(UseCaseError::FieldRule {
+                    code: WEIGHT_CONFIRMATION_REQUIRED,
+                    field: "gross_weight_kg",
+                    message: WEIGHT_CONFIRMATION_MESSAGE.to_string(),
+                });
+            }
+        }
+        if let Some(at) = request.second_weighing_at {
+            check_not_future("second_weighing_at", at, now)?;
+        }
+        if let Some(at) = request.first_weighing_at {
+            check_not_future("first_weighing_at", at, now)?;
+        }
+
+        let company_id = actor.company_id();
+        let current = TicketAliasMap::load(&self.sources.aliases, company_id, &[ticket]).await?;
+        let producer = manual_producer(
+            current.links(ticket).producer,
+            &request.partners,
+            request.own_stock,
+        )?;
+        if let Some(product_id) = request.product_id {
+            let product = self
+                .sources
+                .products
+                .find(company_id, &[product_id])
+                .await?
+                .into_iter()
+                .find(|product| product.id == product_id)
+                .ok_or(UseCaseError::NotFound("product"))?;
+            if !product.measured_in_kilograms {
+                return Err(rule(
+                    "product_not_in_kilograms",
+                    "O ticket só aceita produto medido em quilos.",
+                ));
+            }
+        }
+        let roles: Vec<(PartnerType, Option<Uuid>)> = request
+            .partners
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(partner_type, _)| *partner_type != PartnerType::Producer)
+            .chain(producer.map(|link| (PartnerType::Producer, link.partner_id())))
+            .collect();
+        for partner_id in roles.iter().filter_map(|(_, id)| *id) {
+            if !self.sources.partners.exists(company_id, partner_id).await? {
+                return Err(UseCaseError::NotFound("partner"));
+            }
+        }
+        let choices = ManualChoices {
+            company_id,
+            user_id,
+            product_id: request.product_id,
+            partners: roles
+                .iter()
+                .filter_map(|(partner_type, id)| id.map(|id| (*partner_type, id)))
+                .collect(),
+            own_stock: producer.is_some_and(|link| link.own_stock()),
+        };
+        let aliases = if choices.product_id.is_some() || !roles.is_empty() {
+            self.ticket_repository.manual_aliases(&choices).await?
+        } else {
+            TicketAliases::default()
+        };
+        let missing = || UseCaseError::NotFound("manual_alias");
+        let product = match request.product_id {
+            None => None,
+            Some(_) => Some(Some(TicketProduct::new(
+                None,
+                aliases.product.as_ref().ok_or_else(missing)?.id(),
+            )?)),
+        };
+        let mut participants = Vec::new();
+        for (partner_type, partner_id) in roles {
+            let own_stock = partner_type == PartnerType::Producer
+                && producer.is_some_and(|link| link.own_stock());
+            let participant = if own_stock {
+                Some(OWN_STOCK_CODE.to_string())
+            } else {
+                partner_id.map(|id| id.to_string())
+            }
+            .map(|code| -> Result<Participant, UseCaseError> {
+                let alias = aliases
+                    .participant(partner_type, &code)
+                    .ok_or_else(missing)?;
+                Ok(Participant::new(partner_type, None, alias.id())?)
+            })
+            .transpose()?;
+            participants.push(ParticipantChange {
+                partner_type,
+                participant,
+            });
+        }
+
+        Ok((
+            TicketChanges {
+                scale_code: None,
+                direction: request
+                    .direction
+                    .map(|direction| direction.parse::<Direction>())
+                    .transpose()?,
+                tare_weight_kg: request.tare_weight_kg,
+                gross_weight_kg: request.gross_weight_kg,
+                first_weighing_at: request.first_weighing_at,
+                second_weighing_at: request.second_weighing_at,
+                tractor_plate,
+                trailer_plates,
+                product,
+                participants,
+                discounts: None,
+                third_party: None,
+            },
+            source_document,
+        ))
     }
 
     async fn changes(
@@ -272,6 +437,86 @@ impl UpdateTicketUseCase {
     }
 }
 
+const REGISTRY_CHOICES: &str = "Escolha o produto e os participantes do cadastro.";
+const MANUAL_ONLY: &str = "Este campo é só do ticket manual.";
+const OWN_STOCK_CODE: &str = "own_stock";
+
+fn invalid(field: &'static str, message: &str) -> UseCaseError {
+    UseCaseError::Domain(DomainError::Invalid {
+        field,
+        message: message.to_string(),
+    })
+}
+
+fn refuse_scale_fields(request: &UpdateTicketRequest) -> Result<(), UseCaseError> {
+    if request.scale_code.is_some() {
+        return Err(invalid("scale_code", "O número do ticket manual não muda."));
+    }
+    if request.third_party.is_some() {
+        return Err(invalid("third_party", "Ticket manual não é pesagem avulsa."));
+    }
+    if request.product.is_some() {
+        return Err(invalid("product", REGISTRY_CHOICES));
+    }
+    if !request.participants.is_empty() {
+        return Err(invalid("participants", REGISTRY_CHOICES));
+    }
+    if request.discounts.is_some() {
+        return Err(invalid("discounts", REGISTRY_CHOICES));
+    }
+    Ok(())
+}
+
+fn refuse_manual_fields(request: &UpdateTicketRequest) -> Result<(), UseCaseError> {
+    let fields = [
+        ("product_id", request.product_id.is_some()),
+        ("partners", request.partners.is_some()),
+        ("own_stock", request.own_stock.is_some()),
+        ("source_document", request.source_document.is_some()),
+        ("weight_confirmed", request.weight_confirmed.is_some()),
+    ];
+    match fields.into_iter().find(|(_, sent)| *sent) {
+        Some((field, _)) => Err(invalid(field, MANUAL_ONLY)),
+        None => Ok(()),
+    }
+}
+
+/// The producer a manual correction leaves, when it touches it: a partner
+/// or the company's own stock, never both and never neither. `None` when
+/// the correction leaves the producer as it is.
+fn manual_producer(
+    current: ParticipantLink,
+    partners: &Option<Vec<(PartnerType, Option<Uuid>)>>,
+    own_stock: Option<bool>,
+) -> Result<Option<ParticipantLink>, UseCaseError> {
+    let chosen = partners.as_ref().and_then(|partners| {
+        partners
+            .iter()
+            .find(|(partner_type, _)| *partner_type == PartnerType::Producer)
+            .map(|(_, id)| *id)
+    });
+    if chosen.is_none() && own_stock.is_none() {
+        return Ok(None);
+    }
+    let partner = match chosen {
+        Some(partner) => partner,
+        None if own_stock == Some(true) => None,
+        None => current.partner_id(),
+    };
+    let own = match own_stock {
+        Some(own) => own,
+        None => chosen.flatten().is_none() && current.own_stock(),
+    };
+    match (partner, own) {
+        (Some(id), false) => Ok(Some(ParticipantLink::Partner(id))),
+        (None, true) => Ok(Some(ParticipantLink::OwnStock)),
+        _ => Err(invalid(
+            "partners.producer",
+            "Escolha o produtor ou o estoque próprio.",
+        )),
+    }
+}
+
 #[cfg(test)]
 impl UpdateTicketRequest {
     pub fn new(id: Uuid, reason: &str) -> Self {
@@ -290,6 +535,11 @@ impl UpdateTicketRequest {
             participants: Vec::new(),
             discounts: None,
             third_party: None,
+            product_id: None,
+            partners: None,
+            own_stock: None,
+            source_document: None,
+            weight_confirmed: None,
         }
     }
 }

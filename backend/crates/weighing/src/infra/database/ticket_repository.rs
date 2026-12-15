@@ -1973,6 +1973,17 @@ impl TicketRepository for PgTicketRepository {
         Ok(admission.ticket)
     }
 
+    async fn manual_aliases(
+        &self,
+        choices: &ManualChoices,
+    ) -> Result<TicketAliases, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let scale = ensure_manual(&mut tx, choices.company_id, choices.user_id).await?;
+        let aliases = manual_tickets::resolve_manual(&mut tx, scale.id(), choices).await?;
+        tx.commit().await?;
+        Ok(aliases)
+    }
+
     async fn duplicates(
         &self,
         company_id: Uuid,

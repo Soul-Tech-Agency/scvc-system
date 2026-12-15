@@ -210,7 +210,7 @@ pub type Admit<'a> = dyn Fn(&TicketAliases) -> Result<Admission, DomainError> + 
 pub struct ManualChoices {
     pub company_id: Uuid,
     pub user_id: Uuid,
-    pub product_id: Uuid,
+    pub product_id: Option<Uuid>,
     pub partners: Vec<(PartnerType, Uuid)>,
     pub own_stock: bool,
 }
@@ -385,6 +385,11 @@ pub trait TicketRepository: Send + Sync {
         choices: &ManualChoices,
         admit: &AdmitManual<'_>,
     ) -> Result<Ticket, RepositoryError>;
+
+    /// The manual aliases of the choices, created already linked when
+    /// missing (the correction of a manual ticket).
+    async fn manual_aliases(&self, choices: &ManualChoices)
+    -> Result<TicketAliases, RepositoryError>;
 
     /// Tickets of the company not removed, scale or manual, in `direction`,
     /// with that tractor plate and a second weighing on `day` (Brasília):
