@@ -145,6 +145,7 @@ Production: build/first-round = main 3c31c945 (PR #14 merged 2026-12-14: scale B
 | I-K8 negative partner balances (any category) | QA verified, reviewed | agent/ik8 df3774f1 | backend-qa, CR APPROVED | next integration batch (StockDirectory port + app adapter) |
 | e2e 44 px tolerance + runbook | reviewed | agent/fe-lists 8574afa6 | frontend-qa APPROVED | merged into int-scale-fe |
 | Contract reconciliation spec (#137–#139) | specified | agent/po-alloc dc8ca074 | — | U-6b (user) |
+| #139 3-A1 partner documents (schema + backfill) | implemented; Security approved (F-1 release condition) | agent/p3a1 03f3c703 | release only together with 3-A2-party (Security F-1: no write path keeps the copies in sync until 3-A2) | backend-qa, CR+DBA running |
 | ADR 0043 (part money sources, assistant split) + ADR 0044 (partner documents) | approved | agent/arch-alloc 828c298e | DBA, CR, Security APPROVED (2 rounds) | slices per §9 after B2 on main; 1-G2 waits U-6b |
 | #140 Não cobrar spec / ADR 0042 amendment | approved | agent/po-waive d15ca492; agent/arch-alloc (amendment A1–A12) | DBA, CR, Security APPROVED | build N1a→N1b1→N1b2→N1c; N1d after R2 1-0c1 |
 | #140 N1a (offset migrations, guard, purpose) | reviewed, fixes pending | agent/n1a e738aece (on B2 + main) | Security APPROVED (L-1); CR+DBA APPROVED WITH CHANGES (collation-independent CHECK, guard completeness); backend-qa running | fixes after backend-qa |
