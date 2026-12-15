@@ -1,6 +1,6 @@
 # ADR 0046: Inventory matches reality (#127, slices S1 to S5)
 
-**Status:** proposed (2026-12-14 night, America/Sao_Paulo), Software Architect. **Revision 4** (2026-12-15, the user's EST-03: a reversed charge's receivable is never removed; section R4 wins over every earlier section). **Revision 3** (2026-12-15, round 2 text fixes on `f0f17b78`, section R3, edits in place). **Revision 2** (2026-12-15, review round 1 on `f04f0ca1`): section R2 at the end wins over every earlier section where they differ; Q_res, Q_s1, Q_other are production figures kept in the user's conversation, never here (I-1). Track **Full** (stock ledger, money, owner-only writes, events between three modules, migrations). Reviews needed: Database Architect (D2, D5, D7, D9), Code Reviewer, QA [Security] (D3.4 owner gate, D3.6 preview token, D8 company isolation and assistant).
+**Status:** proposed (2026-12-14 night, America/Sao_Paulo), Software Architect. **Revision 5** (2026-12-15, R4 review fixes, section R5 wins over R4 where they differ). **Revision 4** (2026-12-15, the user's EST-03: a reversed charge's receivable is never removed; section R4 wins over every earlier section). **Revision 3** (2026-12-15, round 2 text fixes on `f0f17b78`, section R3, edits in place). **Revision 2** (2026-12-15, review round 1 on `f04f0ca1`): section R2 at the end wins over every earlier section where they differ; Q_res, Q_s1, Q_other are production figures kept in the user's conversation, never here (I-1). Track **Full** (stock ledger, money, owner-only writes, events between three modules, migrations). Reviews needed: Database Architect (D2, D5, D7, D9), Code Reviewer, QA [Security] (D3.4 owner gate, D3.6 preview token, D8 company isolation and assistant).
 **Spec:** `docs/product/features/inventory-reality.md` rev 3 (`agent/po-inventory` @ `48711267`): AC-1 to AC-23a, decisions Q-1 to Q-27, the night decisions (quirera in grain, S1's opening quantity, sócio fees always), open Q-30. **Not here:** S6/S7 (blocked by Q-18), the data fixes DF-1..DF-8 (operational runs, AC-32..AC-35; D10 only states what they need from this design).
 **Screens:** `frontend/docs/design/screens/inventory/grain-debts.md`, `grain-debt-actions.md`, `cleaning-residue.md`, `screens/weighing/owner-vs-destination.md` (`agent/ux-inventory` @ `8b922c39`); their questions are answered in D11.
 **Aligned with:** ADR 0042 amendment #140 "Não cobrar" (`agent/arch-alloc` @ `11f0925d`: reason 10–200, owner only, preview with an HMAC token, reversal with a reason, `find_negative_partner_balances` of A5, slice I-K8 on `agent/ik8`); #128 sócio current account (`agent/po-socio` @ `ccbdfac6`: D-7, AC-15..AC-19, AC-30, AC-33, G-2, G-3); ADR 0013 and ADR 0031 (negative balances), ADR 0032 (manual reversals), ADR 0034 (W1 shortfall), ADR 0008 (ticket redo). The #129 period close (ADR 0045, written in parallel) decides how a closed month blocks stock movements; every write here is a stock movement and follows it with no special case.
@@ -633,3 +633,67 @@ Either way G2 still waits for R2-Q1 (R3.1). Invariants: GD-9 now reads "a charge
 | EST-03 "never removed" | R4.2.1 full `reversal`, new `reason_code`; GD-9, GD-14 |
 | EST-03 "settlements first" | R4.2.2 pre-check, 422; R4.2.3 race → `Reverted` + worklist |
 | Order | R4.4; R4-Q1 |
+
+## R5. Revision 5: review of R4 on `c2d485b2` (CR and DBA approved with changes; wins over R4 where they differ)
+
+### R5.1 A waiver's or an offset's reversal is never retried forever (CR 1)
+
+On `main`, `finance` matches the `Reversal` of a `Grain` transfer as "reverses an exit or a sale" and answers `NotFound("sale")` when no sale exists, so the event would be retried forever for a `DebtWaived` (or `grain_debt` `Correction`) reversal.
+- `MovementRegistered` gains `reverses_transfer_purpose: Option<TransferPurpose>` (additive, `#[serde(default)]`; set on every `Reversal` of a `Transfer`, from the reversed movement), besides `grain_debt_action_id` (D2.3).
+- `finance` answers **Ignored** for a `Reversal` whose `reverses_transfer_purpose` is `debt_waived` or `correction`, **before** the `NotFound` fallback. An old event without the field keeps today's path (no `DebtWaived` exists before this release).
+- Test: a waiver's reversal (and an offset's) is applied once, `finance` writes nothing, the inbox records it, no retry.
+
+### R5.2 The race is decided in `finance`, under the title lock (DBA 1)
+
+`inventory`'s pre-check (R4.2.2) is **advisory** (it gives the user the 422 early). The decision is taken in `finance`'s event transaction:
+1. lock the charge's title `FOR UPDATE` (D2.11, `id` order with any other title of the transaction);
+2. re-evaluate `has_live_settlement_except_reversal` on the locked rows;
+3. none → full `reversal` (`grain_debt_charge_reversed`), sale `Canceled`; some → the title stays as it is, sale `Reverted` (R2 worklist).
+A settlement register racing it locks the same title: it either sees the title retired (422 `title_reversed`) or commits first and the event takes branch 3b. Concurrency test (many runs): settlement register vs event application ends in exactly one of those two outcomes; never a deletion, never a stuck event.
+
+### R5.3 Undoing the late settlement retires the title (CR 3)
+
+When a settlement is removed (estorno da baixa, "Estornar o Não cobrar", or any other undo of a settlement) on a title whose sale is a **`Reverted` grain-debt charge** (R5.5's marker), and after it no live settlement except `reversal` remains, the **same use case**, in the same transaction and under the title lock, retires the title with a full `reversal` (`grain_debt_charge_reversed`) and sets the sale `Canceled`. Test: race → sale `Reverted` → reverse the settlement → title "Estornado", sale `Canceled`, nothing deleted.
+
+### R5.4 `created_by` of the reversal (CR 4, DBA 4)
+
+Chosen: `MovementRegistered` gains `actor_user_id: Option<Uuid>` (additive), set by every movement a user starts (routes) and `None` for system ones. For `grain_debt_charge_reversed`, `created_by` = that field (the member who reversed the charge); `NULL` when absent. Text for ADR 0042's owner (R5.6) amends D2.R 3 accordingly; every other `reason_code` keeps `NULL` for events.
+
+### R5.5 Fail closed: no path deletes a charge's receivable (DBA 2)
+
+- **Marker in `finance`'s own data:** M-F1 is no longer "none": `finance.sales.grain_debt_action_id UUID NULL` (additive, nullable; set only by G3a's typed-price branch; partial index `WHERE grain_debt_action_id IS NOT NULL`, `CONCURRENTLY`). Every decision below reads this column, never the event's optional fields.
+- **Today's soft-delete branch of step 5 refuses** when the sale has `grain_debt_action_id`: it returns an error (`UseCaseError::Rule`, logged with the sale id) instead of setting `deleted_at`. Under option (B) this branch is never reached (the inventory route refuses first, R5.7); under (A) G3b's branch handles the event before it.
+- **Manual title routes:** `DELETE /titles/{id}` and `POST /titles/{id}/purge` accept only `manual` titles today (`finance` titles doc); the developer confirms it in G3a and GD-14 includes both routes on a charge's title (422, nothing changed). If either accepts a `sale` title, G3a adds the refusal.
+- **GD-14 (strengthened):** after **every** scenario (reversal with and without settlements, the race both ways, the late settlement undone, an event missing the new fields, the two manual routes), a database assertion: the charge's title exists, `deleted_at IS NULL`, and the company's title count is unchanged.
+
+### R5.6 Text for ADR 0042's owner (D2.R, D9.R) (CR 5, DBA 3)
+
+To be folded into ADR 0042 by its owner (this ADR changes nothing there by itself):
+- **D2.R 1, full reversal, titles allowed:** add "a `sale` receivable of a grain-debt charge (`sales.grain_debt_action_id` set) whose charge transfer was reversed (#127, ADR 0046 R4/R5)".
+- **D2.R 3 table:** add `grain_debt_charge_reversed` | "Cobrança da dívida de grão estornada". Add: "`created_by` = the event's `actor_user_id` for `grain_debt_charge_reversed`; `NULL` for the other event codes."
+- **D9.R `offsets_reason_code_check`:** the list gains `grain_debt_charge_reversed`, by a migration of its own: `add_offsets_reason_code_grain_debt_charge` (in G3b), versioned **after** R2 1-0a's `add_offsets_reversal_purpose`:
+  - guard: D9.R's full-text guard (`finance.assert_offsets_checks_known()`, #140 A11.1), whose accepted set for this CHECK becomes every combination of the base list ± `commission_reversed` (ADR 0037 §13 option 2) ± `grain_debt_charge_reversed`;
+  - proof before the change: `SELECT count(*) FROM finance.offsets WHERE (<new expression>) IS NOT TRUE` = 0;
+  - drop and re-add the CHECK `NOT VALID`; `VALIDATE` in the **next** migration;
+  - down: refuses while any row has `reason_code = 'grain_debt_charge_reversed'`, then restores the previous text by content;
+  - tests: both orders against S-P's widening and #140 N1d's `commission_reversals` widening (and with/without `commission_reversed`), up and down, the guard passing at each step.
+
+### R5.7 Slices (CR 2, DBA 5) — replaces R4.4's rows
+
+| Slice | Content | Depends on |
+|---|---|---|
+| **G3a** | typed-price branch of step 3 (only with `grain_debt_action_id` + origin `grain_debt`, R2.7), `sales.grain_debt_action_id` (M-F1), the fail-closed refusal of the soft-delete branch (R5.5), `find_shareholder_ids`, `find_board_prices_in_effect`, `find_sale_titles_by_movement`, the **Ignored** branch for `debt_waived`/`correction` reversals (R5.1); confirms the manual title routes | I-0 (with `reverses_transfer_purpose` and `actor_user_id`); ships **with G2** |
+| **G3b** | step-5 branch (R5.2), the late-settlement retirement (R5.3), `add_offsets_reason_code_grain_debt_charge` + validate (R5.6), `find_charge_title_state` | R2 1-0a, 1-0b1, 1-0b2 on `main` |
+| G2 | as before; with option **(B)** the charge-reversal path answers 422 `grain_debt_charge_reversal_unavailable` **in the inventory route, before any write**, until G3b is on `main` (then the pre-check of R4.2.2 replaces it); with option (A), G2 ships with G3b | G1, R1, R2-Q1, R4-Q1 |
+
+### R5.8 Finding → change
+
+| Finding | Change |
+|---|---|
+| CR 1 | R5.1; test |
+| CR 2, DBA 5 | R5.7 G3a/G3b; (B)'s 422 in the inventory route |
+| CR 3 | R5.3; test |
+| CR 4, DBA 4 | R5.4 `actor_user_id` |
+| CR 5, DBA 3 | R5.6 text for ADR 0042 and the migration |
+| DBA 1 | R5.2 decision under the title lock; concurrency test |
+| DBA 2 | R5.5 `sales.grain_debt_action_id`, fail-closed branch, GD-14 on the database, manual routes |
