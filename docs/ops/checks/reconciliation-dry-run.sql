@@ -14,17 +14,20 @@
 --   4. BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY: the views are copied into their
 --      temp tables (one snapshot, each computed once), then every RC block reads them;
 --   5. ROLLBACK. Temporary objects vanish with the session.
--- Needs only CONNECT and TEMPORARY on the database and SELECT on finance, weighing and inventory.
+-- Run it off-peak. Needs only CONNECT and TEMPORARY on the database and SELECT on the tables and
+-- columns the README lists. search_path is pg_catalog, pg_temp: every table is schema-qualified.
 -- Nothing is written outside pg_temp. Every input is a psql variable interpolated as a quoted
 -- literal (:'name'); every view filters company_id = :'company_id'; text patterns go through
--- pg_temp.like_escape before ILIKE.
+-- pg_temp.like_escape before ILIKE, and contract codes through pg_temp.regex_escape before a regex.
 --
--- Variables (-v name=value):
+-- Variables (-v name=value, or \set lines in a private file passed with -f before this one):
 --   company_id               required, the company's uuid
 --   produto                  default milho   (contracts in scope: product name contains it)
 --   safra                    default 2026    (and harvest name or season contains it)
 --   tolerancia_centavos      default 100     (RC-3 amount rule: ± R$ 1,00)
 --   janela_dias              default 60      (RC-3 date rule: 0..N days after the load)
+--   dias_ticket              default 1       (RC-1c warning: ticket date vs sheet date differ by more)
+--   fuso                     default America/Sao_Paulo (the ticket's local date)
 --   excluir_contratos        default empty   (RC-7: system contract uuids, comma separated)
 --   excluir_codigos_planilha default empty   (RC-7: sheet contract codes, comma separated)
 --   excluir_tickets          default empty   (RC-7: ticket codes, comma separated)
@@ -34,6 +37,7 @@
 --   contratos_venda.csv, saida.csv, fixacoes.csv, pagamentos_agregados.csv, mapa_contratos.csv
 
 \set ON_ERROR_STOP on
+\set AUTOCOMMIT on
 \set QUIET on
 \pset footer off
 \pset null '-'
@@ -58,6 +62,14 @@
 \if :{?janela_dias}
 \else
 \set janela_dias 60
+\endif
+\if :{?dias_ticket}
+\else
+\set dias_ticket 1
+\endif
+\if :{?fuso}
+\else
+\set fuso America/Sao_Paulo
 \endif
 \if :{?excluir_contratos}
 \else
@@ -88,6 +100,7 @@
 \set r8_titulo ''
 \endif
 
+SET search_path = pg_catalog, pg_temp;
 SET statement_timeout = '60s';
 SET lock_timeout = '2s';
 SET idle_in_transaction_session_timeout = '600s';
@@ -100,6 +113,9 @@ SELECT :'company_id'::uuid AS company_id,
        :'safra'::text AS safra,
        :'tolerancia_centavos'::bigint AS tolerance,
        :'janela_dias'::int AS window_days,
+       :'dias_ticket'::int AS ticket_days,
+       (now() AT TIME ZONE :'fuso') IS NOT NULL AS time_zone_valid,
+       :'fuso'::text AS time_zone,
        COALESCE(regexp_split_to_array(NULLIF(btrim(:'excluir_contratos'), ''), '\s*,\s*')::uuid[], '{}') AS excluded_contracts,
        COALESCE(regexp_split_to_array(NULLIF(upper(btrim(:'excluir_codigos_planilha')), ''), '\s*,\s*'), '{}') AS excluded_codes,
        COALESCE(regexp_split_to_array(NULLIF(btrim(:'excluir_tickets'), ''), '\s*,\s*'), '{}') AS excluded_tickets,
@@ -109,17 +125,21 @@ CREATE FUNCTION pg_temp.like_escape(value text) RETURNS text
 LANGUAGE sql IMMUTABLE STRICT
 AS $$ SELECT replace(replace(replace(value, '\', '\\'), '%', '\%'), '_', '\_') $$;
 
+CREATE FUNCTION pg_temp.regex_escape(value text) RETURNS text
+LANGUAGE sql IMMUTABLE STRICT
+AS $$ SELECT regexp_replace(value, '([]\\^$.*+?(){}|/[-])', '\\\1', 'g') $$;
+
 CREATE FUNCTION pg_temp.sacks(grams numeric) RETURNS numeric
 LANGUAGE sql IMMUTABLE
 AS $$ SELECT round(grams / 60000.0, 2) $$;
 
 CREATE TEMP TABLE dr_sheet_contracts_raw (
-  linha int, codigo text, comprador text, produto text, safra text, sacas text, preco_saca text,
+  linha int, codigo text, produto text, safra text, sacas text, preco_saca text,
   tipo_preco text, entrega_inicio text, entrega_fim text, recebimento_previsto text,
   valor_recebido text, status text
 );
 CREATE TEMP TABLE dr_sheet_loads_raw (
-  linha int, data text, comprador text, kg text, sacas text, ticket text, contrato text,
+  linha int, data text, kg text, sacas text, ticket text, contrato text,
   preco_saca text, valor text, forma_pagto text, vencimento text, pago_em text, status text
 );
 CREATE TEMP TABLE dr_sheet_fixations_raw (
@@ -135,7 +155,7 @@ CREATE TEMP TABLE dr_map_raw (codigo_planilha text, numero_sistema text);
 \copy pg_temp.dr_map_raw FROM 'mapa_contratos.csv' WITH (FORMAT csv, HEADER MATCH)
 
 CREATE TEMP TABLE dr_sheet_contracts AS
-SELECT linha, upper(btrim(codigo)) AS code, comprador AS sheet_buyer,
+SELECT linha, upper(btrim(codigo)) AS code,
        round(sacas::numeric * 60000)::bigint AS grams,
        round(NULLIF(preco_saca, '')::numeric * 100)::bigint AS price_cents,
        tipo_preco, NULLIF(entrega_inicio, '')::date AS delivery_from, NULLIF(entrega_fim, '')::date AS delivery_until,
@@ -145,7 +165,6 @@ SELECT linha, upper(btrim(codigo)) AS code, comprador AS sheet_buyer,
 CREATE TEMP TABLE dr_sheet_loads (
   linha int PRIMARY KEY,
   load_date date NOT NULL,
-  sheet_buyer text,
   grams bigint NOT NULL CHECK (grams > 0),
   sacas numeric,
   ticket text NOT NULL CHECK (ticket ~ '^[0-9]{1,9}$'),
@@ -156,7 +175,7 @@ CREATE TEMP TABLE dr_sheet_loads (
   status text
 );
 INSERT INTO pg_temp.dr_sheet_loads
-SELECT linha, data::date, comprador, round(kg::numeric * 1000)::bigint, NULLIF(sacas, '')::numeric, btrim(ticket),
+SELECT linha, data::date, round(kg::numeric * 1000)::bigint, NULLIF(sacas, '')::numeric, btrim(ticket),
        NULLIF(upper(btrim(contrato)), ''),
        round(NULLIF(preco_saca, '')::numeric * 100)::bigint,
        round(NULLIF(valor, '')::numeric * 100)::bigint,
@@ -268,7 +287,8 @@ WITH candidates AS (
   UNION ALL
   SELECT k.code, 2, c.id
     FROM pg_temp.dr_codes k
-    JOIN pg_temp.dr_contracts c ON c.notes ILIKE '%' || pg_temp.like_escape(k.code) || '%'
+    JOIN pg_temp.dr_contracts c
+      ON c.notes ~* ('(^|[^[:alnum:]])' || pg_temp.regex_escape(k.code) || '($|[^[:alnum:]])')
   UNION ALL
   SELECT s.code, 3, c.id
     FROM pg_temp.dr_sheet_contracts s
@@ -297,22 +317,24 @@ CREATE TEMP VIEW dr_ticket_match_v AS
 WITH codes AS (
   SELECT DISTINCT ticket FROM pg_temp.dr_sheet_loads
 ), by_scale_code AS (
-  SELECT k.ticket, t.id
+  SELECT k.ticket, t.id, t.second_weighing_at
     FROM codes k
     JOIN weighing.tickets t ON t.company_id = :'company_id' AND t.deleted_at IS NULL AND t.scale_code = k.ticket
 ), by_external AS (
-  SELECT k.ticket, t.id
+  SELECT k.ticket, t.id, t.second_weighing_at
     FROM codes k
     JOIN weighing.tickets t ON t.company_id = :'company_id' AND t.deleted_at IS NULL AND t.external_id = k.ticket
    WHERE NOT EXISTS (SELECT 1 FROM by_scale_code b WHERE b.ticket = k.ticket)
 ), found AS (
-  SELECT ticket, id, 'codigo' AS rule FROM by_scale_code
+  SELECT ticket, id, second_weighing_at, 'codigo' AS rule FROM by_scale_code
   UNION ALL
-  SELECT ticket, id, 'id_balanca' FROM by_external
+  SELECT ticket, id, second_weighing_at, 'id_balanca' FROM by_external
 )
 SELECT k.ticket, min(f.rule) AS rule, count(f.id) AS found,
-       CASE WHEN count(f.id) = 1 THEN min(f.id::text)::uuid END AS ticket_id
+       CASE WHEN count(f.id) = 1 THEN min(f.id::text)::uuid END AS ticket_id,
+       CASE WHEN count(f.id) = 1 THEN min((f.second_weighing_at AT TIME ZONE p.time_zone)::date) END AS ticket_date
   FROM codes k
+  CROSS JOIN pg_temp.dr_params p
   LEFT JOIN found f ON f.ticket = k.ticket
  GROUP BY k.ticket;
 CREATE TEMP TABLE dr_ticket_match AS SELECT * FROM pg_temp.dr_ticket_match_v WITH NO DATA;
@@ -335,19 +357,24 @@ WITH base AS (
          row_number() OVER (PARTITION BY l.ticket ORDER BY l.linha) AS seq,
          count(*) OVER (PARTITION BY l.ticket) AS parts_in_ticket,
          cm.contract_id, cm.rule_name AS contract_rule, cm.found AS contracts_found, cm.numbers AS contract_numbers,
-         tm.ticket_id, tm.rule AS ticket_rule, tm.found AS tickets_found,
+         cm.rule AS contract_rule_number,
+         tm.ticket_id, tm.rule AS ticket_rule, tm.found AS tickets_found, tm.ticket_date,
          ts.sale_id, ts.sales, ts.live_sales, ts.statuses,
-         p.excluded_contracts, p.excluded_codes, p.excluded_tickets
+         p.excluded_contracts, p.excluded_codes, p.excluded_tickets, p.ticket_days,
+         sc.rows AS sheet_contract_rows, sc.grams AS sheet_contract_grams, sc.price_cents AS sheet_contract_price
     FROM pg_temp.dr_sheet_loads l
     CROSS JOIN pg_temp.dr_params p
     LEFT JOIN pg_temp.dr_contract_match cm ON cm.code = l.code
+    LEFT JOIN (SELECT code, count(*) AS rows, min(grams) AS grams, min(price_cents) AS price_cents
+                 FROM pg_temp.dr_sheet_contracts GROUP BY code) sc ON sc.code = l.code
     LEFT JOIN pg_temp.dr_ticket_match tm ON tm.ticket = l.ticket
     LEFT JOIN pg_temp.dr_ticket_sales ts ON ts.ticket = l.ticket
    WHERE l.code IS NOT NULL
 )
 SELECT b.linha, b.load_date, b.ticket, b.seq, b.parts_in_ticket, b.grams, b.sacas, b.code, b.contract_rule,
+       b.ticket_rule, b.ticket_date,
        b.contract_id, c.number AS contract_number, c.in_scope, c.pricing, c.price_per_sack AS contract_price,
-       b.price_cents AS sheet_price, b.value_cents AS sheet_value, b.sheet_buyer, b.paid_on, b.status AS sheet_status,
+       b.price_cents AS sheet_price, b.value_cents AS sheet_value, b.paid_on, b.status AS sheet_status,
        b.ticket_id, b.sale_id, s.status AS sale_status, s.buyer_id, s.quantity AS sale_grams, s.sold_on,
        CASE WHEN c.pricing = 'fixed' THEN round(b.grams::numeric * c.price_per_sack / 60000)::bigint END AS value_cents,
        array_remove(ARRAY[
@@ -355,6 +382,10 @@ SELECT b.linha, b.load_date, b.ticket, b.seq, b.parts_in_ticket, b.grams, b.saca
               THEN 'excluido' END,
          CASE WHEN b.contracts_found IS NULL OR b.contracts_found = 0 THEN 'contrato_nao_encontrado' END,
          CASE WHEN b.contracts_found > 1 THEN 'contrato_ambiguo' END,
+         CASE WHEN b.sheet_contract_rows > 1 THEN 'codigo_duplicado_na_aba_contratos' END,
+         CASE WHEN b.contract_rule_number IN (1, 2, 3) AND b.sheet_contract_rows = 1
+                   AND (c.quantity <> b.sheet_contract_grams OR c.price_per_sack IS DISTINCT FROM b.sheet_contract_price)
+              THEN 'contrato_nao_confere' END,
          CASE WHEN b.tickets_found = 0 THEN 'ticket_nao_encontrado' END,
          CASE WHEN b.tickets_found > 1 THEN 'ticket_ambiguo' END,
          CASE WHEN b.tickets_found = 1 AND b.sales = 0 THEN 'venda_nao_encontrada' END,
@@ -368,6 +399,9 @@ SELECT b.linha, b.load_date, b.ticket, b.seq, b.parts_in_ticket, b.grams, b.saca
                                     WHERE cb.company_id = :'company_id' AND cb.contract_id = c.id AND cb.partner_id = s.buyer_id)
               THEN 'comprador_diferente' END,
          CASE WHEN c.id IS NOT NULL AND NOT c.in_scope THEN 'contrato_fora_do_escopo' END,
+         CASE WHEN c.id IS NOT NULL AND b.sheet_contract_rows IS NULL THEN 'contrato_sem_linha_na_aba_contratos' END,
+         CASE WHEN b.ticket_rule = 'id_balanca' AND b.tickets_found = 1 THEN 'ticket_pelo_id_da_balanca' END,
+         CASE WHEN b.ticket_date IS NOT NULL AND abs(b.ticket_date - b.load_date) > b.ticket_days THEN 'data_ticket_diferente' END,
          CASE WHEN c.pricing = 'to_be_fixed' THEN 'contrato_a_fixar' END,
          CASE WHEN c.pricing = 'fixed' AND b.price_cents IS NOT NULL AND b.price_cents <> c.price_per_sack THEN 'preco_planilha_diferente' END
        ], NULL) AS warnings
@@ -488,19 +522,28 @@ CREATE TEMP TABLE dr_group_choice AS SELECT * FROM pg_temp.dr_group_choice_v WIT
 
 CREATE TEMP VIEW dr_part_choice_v AS
 WITH ranked AS (
-  SELECT p.linha, g.group_key, g.priority, gc.choice,
+  SELECT p.linha, g.group_key, g.members, gc.complete_candidates, gc.choice,
          row_number() OVER (PARTITION BY p.linha ORDER BY g.priority, g.group_key) AS rn
     FROM pg_temp.dr_parts p
     JOIN pg_temp.dr_groups g ON p.linha = ANY (g.members)
     JOIN pg_temp.dr_group_choice gc ON gc.group_key = g.group_key
-   WHERE gc.choice IS NOT NULL AND p.value_cents IS NOT NULL
+   WHERE gc.complete_candidates >= 1 AND p.value_cents IS NOT NULL
 ), first AS (
-  SELECT linha, group_key, choice FROM ranked WHERE rn = 1
+  SELECT linha, group_key, members, complete_candidates, choice FROM ranked WHERE rn = 1
+), partial AS (
+  SELECT f.group_key
+    FROM first f
+   WHERE EXISTS (SELECT 1 FROM unnest(f.members) m(linha)
+                  WHERE NOT EXISTS (SELECT 1 FROM first o WHERE o.linha = m.linha AND o.group_key = f.group_key))
 ), contested AS (
-  SELECT choice FROM first GROUP BY choice HAVING count(DISTINCT group_key) > 1
+  SELECT choice FROM first WHERE choice IS NOT NULL GROUP BY choice HAVING count(DISTINCT group_key) > 1
 )
-SELECT f.linha, f.group_key, split_part(f.choice, '|', 1) AS source, split_part(f.choice, '|', 2)::uuid AS money_id,
-       EXISTS (SELECT 1 FROM contested k WHERE k.choice = f.choice) AS contested
+SELECT f.linha, f.group_key,
+       split_part(f.choice, '|', 1) AS source, NULLIF(split_part(f.choice, '|', 2), '')::uuid AS money_id,
+       CASE WHEN f.complete_candidates > 1 THEN 'ambiguo_varios_candidatos'
+            WHEN f.group_key IN (SELECT group_key FROM partial) THEN 'ambiguo_grupo_parcial'
+            WHEN f.choice IN (SELECT choice FROM contested) THEN 'ambiguo_dinheiro_disputado'
+       END AS reason
   FROM first f;
 CREATE TEMP TABLE dr_part_choice AS SELECT * FROM pg_temp.dr_part_choice_v WITH NO DATA;
 
@@ -513,7 +556,7 @@ WITH chosen AS (
     JOIN pg_temp.dr_parts p ON p.linha = pc.linha
     LEFT JOIN pg_temp.dr_transaction_pool x ON pc.source = 'lancamento' AND x.id = pc.money_id
     LEFT JOIN pg_temp.dr_title_pool t ON pc.source = 'conta_a_receber' AND t.id = pc.money_id
-   WHERE NOT pc.contested
+   WHERE pc.reason IS NULL
 ), ordered AS (
   SELECT c.*,
          COALESCE(sum(c.value_cents) OVER (PARTITION BY c.money_id ORDER BY c.load_date, c.linha
@@ -534,13 +577,12 @@ SELECT p.linha, p.ticket, p.seq, p.contract_number, p.contract_id, p.sale_id, p.
        pr.source, pr.money_id, COALESCE(pr.used, 0) AS used, COALESCE(pr.received, 0) AS received,
        COALESCE(pr.used, 0) - COALESCE(p.value_cents, 0) AS difference,
        CASE WHEN pr.linha IS NOT NULL THEN CASE pr.source WHEN 'lancamento' THEN 'existing_transactions' ELSE 'existing_titles' END
-            WHEN EXISTS (SELECT 1 FROM pg_temp.dr_part_choice pc WHERE pc.linha = p.linha AND pc.contested)
-              OR EXISTS (SELECT 1 FROM pg_temp.dr_groups g JOIN pg_temp.dr_group_choice gc ON gc.group_key = g.group_key
-                          WHERE p.linha = ANY (g.members) AND gc.complete_candidates > 1) THEN 'ambiguo'
+            WHEN pc.reason IS NOT NULL THEN pc.reason
             WHEN p.value_cents IS NULL THEN 'sem_valor'
             ELSE 'sem_dinheiro_encontrado' END AS proposal
   FROM pg_temp.dr_parts p
-  LEFT JOIN pg_temp.dr_proposal pr ON pr.linha = p.linha;
+  LEFT JOIN pg_temp.dr_proposal pr ON pr.linha = p.linha
+  LEFT JOIN pg_temp.dr_part_choice pc ON pc.linha = p.linha;
 CREATE TEMP TABLE dr_part_result AS SELECT * FROM pg_temp.dr_part_result_v WITH NO DATA;
 
 CREATE TEMP VIEW dr_contract_figures_v AS
@@ -658,6 +700,7 @@ SELECT a.id AS conta_id, a.name AS conta, a.kind AS tipo,
 \echo
 \echo '== RC-1a contratos da planilha: como cada código foi achado no sistema'
 SELECT s.linha, s.code AS codigo_planilha, pg_temp.sacks(s.grams) AS sacas_planilha, s.price_cents AS preco_planilha_centavos,
+       (SELECT count(*) FROM pg_temp.dr_sheet_contracts d WHERE d.code = s.code) > 1 AS codigo_duplicado,
        m.rule_name AS regra, m.found AS achados, m.numbers AS contratos_sistema, c.in_scope AS no_escopo,
        pg_temp.sacks(c.quantity) AS sacas_sistema, c.price_per_sack AS preco_sistema_centavos,
        CASE WHEN c.id IS NULL THEN NULL
@@ -678,7 +721,7 @@ SELECT c.number AS contrato, c.product AS produto, c.harvest AS safra, pg_temp.s
 \echo '== RC-1c cada carga da planilha e a parte que viraria (bloqueios impedem a proposta; avisos não)'
 SELECT l.linha, l.load_date AS data, l.ticket, l.seq || '/' || l.parts_in_ticket AS parte, l.sacas, l.grams AS gramas,
        l.code AS contrato_planilha, l.contract_number AS contrato, l.contract_rule AS regra_contrato,
-       l.sale_status AS status_venda, l.sale_grams AS gramas_venda,
+       l.ticket_rule AS regra_ticket, l.ticket_date AS data_ticket, l.sale_status AS status_venda, l.sale_grams AS gramas_venda,
        (SELECT string_agg(c.number, ' ' ORDER BY c.number) FROM pg_temp.dr_active_allocations a
           JOIN pg_temp.dr_contracts c ON c.id = a.contract_id WHERE a.sale_id = l.sale_id) AS partes_hoje,
        l.value_cents AS valor_parte_centavos, l.sheet_value AS valor_planilha_centavos,
@@ -749,6 +792,17 @@ HAVING bool_or(c.kind = 'dia' AND c.amount_ok AND c.date_ok)
  ORDER BY c.ref_date, c.money_id;
 
 \echo
+\echo '== RC-3c tickets do pagamentos_agregados.csv que não viraram parte (fora da planilha, sem contrato ou bloqueados): conferir a lista'
+SELECT a.grupo, a.ticket,
+       CASE WHEN NOT EXISTS (SELECT 1 FROM pg_temp.dr_sheet_loads l WHERE l.ticket = a.ticket) THEN 'ticket_fora_da_planilha'
+            WHEN NOT EXISTS (SELECT 1 FROM pg_temp.dr_loads l WHERE l.ticket = a.ticket) THEN 'carga_sem_contrato'
+            ELSE 'carga_bloqueada: ' || (SELECT string_agg(DISTINCT b, ' ') FROM pg_temp.dr_loads l, unnest(l.blockers) b WHERE l.ticket = a.ticket)
+       END AS motivo
+  FROM pg_temp.dr_aggregated a
+ WHERE NOT EXISTS (SELECT 1 FROM pg_temp.dr_parts p WHERE p.ticket = a.ticket)
+ ORDER BY a.grupo, a.ticket;
+
+\echo
 \echo '== RC-4 cada conta a receber ou lançamento proposto: valor, já usado, proposto agora, não alocado depois (negativo = erro, deve ser nenhum)'
 SELECT pr.source AS fonte, pr.money_id AS id,
        COALESCE(x.amount, t.amount) AS valor, COALESCE(x.used, t.linked) AS ja_usado,
@@ -776,7 +830,8 @@ SELECT r.linha, r.ticket, r.seq AS parte, r.contract_number AS contrato, pg_temp
  ORDER BY r.linha;
 
 \echo
-\echo '== RC-5b o que não casou: partes sem dinheiro proposto (o usuário escolhe na tela ou manda a lista de cargas)'
+\echo '== RC-5b o que não casou, por motivo: ambiguo_varios_candidatos (mais de um completo no primeiro grupo com candidato),'
+\echo '   ambiguo_grupo_parcial (o grupo escolhido não vale para todas as suas partes), ambiguo_dinheiro_disputado, sem_valor, sem_dinheiro_encontrado'
 SELECT r.proposal AS motivo, count(*) AS partes, sum(r.value_cents) AS valor_centavos
   FROM pg_temp.dr_part_result r
  WHERE r.proposal NOT IN ('existing_transactions', 'existing_titles')
@@ -820,23 +875,26 @@ SELECT x.id, x.occurred_on AS data, x.direction AS sentido, x.amount AS valor, x
  WHERE x.company_id = :'company_id' AND x.id = ANY (p.excluded_transactions)
  ORDER BY x.id;
 
-SELECT count(*) AS rc7_ids_informados_nao_achados_deve_ser_0
-  FROM pg_temp.dr_params p
-  CROSS JOIN LATERAL unnest(p.excluded_transactions || p.excluded_contracts) AS u(id)
- WHERE NOT EXISTS (SELECT 1 FROM finance.transactions x WHERE x.company_id = :'company_id' AND x.id = u.id)
-   AND NOT EXISTS (SELECT 1 FROM finance.contracts c WHERE c.company_id = :'company_id' AND c.id = u.id);
+\echo
+\echo '== RC-7c valores de exclusão informados que não existem (todos devem ser 0)'
+SELECT (SELECT count(*) FROM unnest(p.excluded_contracts) u(id)
+         WHERE NOT EXISTS (SELECT 1 FROM finance.contracts c
+                            WHERE c.company_id = :'company_id' AND c.id = u.id AND c.kind = 'sale' AND c.deleted_at IS NULL)) AS contratos_nao_achados,
+       (SELECT count(*) FROM unnest(p.excluded_transactions) u(id)
+         WHERE NOT EXISTS (SELECT 1 FROM finance.transactions x WHERE x.company_id = :'company_id' AND x.id = u.id)) AS lancamentos_nao_achados,
+       (SELECT count(*) FROM unnest(p.excluded_tickets) u(code)
+         WHERE NOT EXISTS (SELECT 1 FROM pg_temp.dr_sheet_loads l WHERE l.ticket = u.code)) AS tickets_fora_da_planilha,
+       (SELECT count(*) FROM unnest(p.excluded_codes) u(code)
+         WHERE NOT EXISTS (SELECT 1 FROM pg_temp.dr_codes k WHERE k.code = u.code)) AS codigos_fora_da_planilha
+  FROM pg_temp.dr_params p;
 
 \echo
-\echo '== TOTAIS (as identidades devem dar true)'
-SELECT (SELECT count(*) FROM pg_temp.dr_part_result) AS partes,
-       (SELECT sum(value_cents) FROM pg_temp.dr_part_result) AS valor_partes,
-       (SELECT sum(used) FROM pg_temp.dr_part_result) AS dinheiro_usado,
-       (SELECT sum(difference) FROM pg_temp.dr_part_result) AS diferencas,
-       (SELECT COALESCE(sum(used), 0) FROM pg_temp.dr_part_result) = (SELECT COALESCE(sum(used), 0) FROM pg_temp.dr_proposal) AS usado_bate_com_rc4,
-       (SELECT COALESCE(sum(used) - sum(COALESCE(value_cents, 0)), 0) FROM pg_temp.dr_part_result)
-         = (SELECT COALESCE(sum(difference), 0) FROM pg_temp.dr_part_result) AS diferenca_bate,
-       (SELECT count(*) FROM pg_temp.dr_sheet_loads WHERE code IS NOT NULL)
-         = (SELECT count(*) FROM pg_temp.dr_loads) AS toda_carga_com_contrato_listada;
+\echo '== TOTAIS das partes (conferir com RC-2, RC-4 e RC-5b)'
+SELECT count(*) AS partes,
+       count(*) FILTER (WHERE proposal IN ('existing_transactions', 'existing_titles')) AS partes_com_proposta,
+       sum(value_cents) AS valor_partes, sum(used) AS dinheiro_usado, sum(received) AS recebido, sum(difference) AS diferencas,
+       (SELECT count(*) FROM pg_temp.dr_loads WHERE cardinality(blockers) > 0) AS cargas_bloqueadas
+  FROM pg_temp.dr_part_result;
 
 SELECT (:'r8_titulo' <> '') AS run_rc8 \gset
 \echo
