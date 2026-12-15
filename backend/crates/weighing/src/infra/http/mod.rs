@@ -44,7 +44,6 @@ use crate::application::usecases::scale::set_auto_reversal::SetScaleAutoReversal
 use crate::application::usecases::scale::update::UpdateScaleUseCase;
 use crate::application::usecases::scale_program::get::GetScaleProgramUseCase;
 use crate::application::usecases::ticket::check_duplicates::CheckManualDuplicatesUseCase;
-use crate::application::usecases::ticket::register_manual::RegisterManualTicketUseCase;
 use crate::application::usecases::ticket::decide_scale_change::{
     DecideScaleChangeUseCase, ScaleChangeDecision,
 };
@@ -54,6 +53,7 @@ use crate::application::usecases::ticket::list::ListTicketsUseCase;
 use crate::application::usecases::ticket::purge::PurgeTicketUseCase;
 use crate::application::usecases::ticket::redo::RejectScaleRedoUseCase;
 use crate::application::usecases::ticket::register::RegisterTicketUseCase;
+use crate::application::usecases::ticket::register_manual::RegisterManualTicketUseCase;
 use crate::application::usecases::ticket::remove::RemoveTicketUseCase;
 use crate::application::usecases::ticket::report_presence::ReportScalePresenceUseCase;
 use crate::application::usecases::ticket::repost::RepostTicketUseCase;
@@ -3490,7 +3490,12 @@ mod tests {
         let creator = As::Member(&["manual_ticket:create"]);
 
         let (status, created) = api
-            .call(creator, Method::POST, "/manual-tickets", Some(manual_body(&api)))
+            .call(
+                creator,
+                Method::POST,
+                "/manual-tickets",
+                Some(manual_body(&api)),
+            )
             .await;
         assert_eq!(status, StatusCode::CREATED, "{created}");
         let data = &created["data"];
@@ -3509,7 +3514,10 @@ mod tests {
         assert!(data["product"]["name"].is_null());
         assert_eq!(data["product"]["product_name"], "Soja");
         assert!(data["participants"][0]["external_id"].is_null());
-        assert_eq!(data["participants"][0]["partner_name"], "Marco Antonio da Silva");
+        assert_eq!(
+            data["participants"][0]["partner_name"],
+            "Marco Antonio da Silva"
+        );
         assert_eq!(
             data["manual"],
             json!({
@@ -3526,12 +3534,22 @@ mod tests {
 
         let id = data["id"].as_str().unwrap();
         let (_, shown) = api
-            .call(As::Member(&["ticket:read"]), Method::GET, &format!("/tickets/{id}"), None)
+            .call(
+                As::Member(&["ticket:read"]),
+                Method::GET,
+                &format!("/tickets/{id}"),
+                None,
+            )
             .await;
         assert_eq!(shown["data"]["manual"], data["manual"]);
 
         let (status, list) = api
-            .call(As::Member(&["ticket:read"]), Method::GET, "/tickets?origin=manual", None)
+            .call(
+                As::Member(&["ticket:read"]),
+                Method::GET,
+                "/tickets?origin=manual",
+                None,
+            )
             .await;
         assert_eq!(status, StatusCode::OK, "{list}");
         assert_eq!(list["meta"]["total"], 1);
@@ -3561,7 +3579,12 @@ mod tests {
             As::Key(&["ticket:create", "manual_ticket:create"]),
         ] {
             let (status, _) = api
-                .call(who, Method::POST, "/manual-tickets", Some(manual_body(&api)))
+                .call(
+                    who,
+                    Method::POST,
+                    "/manual-tickets",
+                    Some(manual_body(&api)),
+                )
                 .await;
             assert_eq!(status, StatusCode::FORBIDDEN);
         }
@@ -3583,7 +3606,12 @@ mod tests {
         let mut heavy = manual_body(&api);
         heavy["gross_weight_kg"] = json!(60000);
         let (status, refused) = api
-            .call(As::Owner, Method::POST, "/manual-tickets", Some(heavy.clone()))
+            .call(
+                As::Owner,
+                Method::POST,
+                "/manual-tickets",
+                Some(heavy.clone()),
+            )
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(refused["error"]["code"], "weight_confirmation_required");
@@ -3636,7 +3664,12 @@ mod tests {
     async fn the_alias_routes_never_reach_a_manual_alias(pool: PgPool) {
         let api = api(&pool).await;
         let (_, created) = api
-            .call(As::Owner, Method::POST, "/manual-tickets", Some(manual_body(&api)))
+            .call(
+                As::Owner,
+                Method::POST,
+                "/manual-tickets",
+                Some(manual_body(&api)),
+            )
             .await;
         let product = created["data"]["product"]["alias_id"].as_str().unwrap();
         let producer = created["data"]["participants"][0]["alias_id"]

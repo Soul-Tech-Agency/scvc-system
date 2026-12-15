@@ -8,7 +8,9 @@ use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::awaiting_alert::{Clock, system_clock};
-use super::{TicketAliasMap, TicketLabels, TicketSources, personal_fields, stock_requested, ticket_json};
+use super::{
+    TicketAliasMap, TicketLabels, TicketSources, personal_fields, stock_requested, ticket_json,
+};
 use crate::application::ports::closed_harvests::ClosedHarvests;
 use crate::application::repositories::traits::ticket_repository::{
     Admission, ManualChoices, ManualSlot, TicketRepository,
@@ -110,7 +112,11 @@ fn shape(request: &RegisterManualTicketRequest) -> Result<ManualDraft, DomainErr
         own_stock: request.own_stock,
         gross_weight_kg: request.gross_weight_kg,
         tare_weight_kg: request.tare_weight_kg,
-        first_weighing_at: moment(request.first_weighing_at.unwrap_or(request.second_weighing_at)),
+        first_weighing_at: moment(
+            request
+                .first_weighing_at
+                .unwrap_or(request.second_weighing_at),
+        ),
         second_weighing_at: moment(request.second_weighing_at),
         tractor_plate,
         trailer_plates,
@@ -371,7 +377,12 @@ impl RegisterManualTicketUseCase {
             return Err(rule("product_not_in_kilograms", NOT_IN_KILOGRAMS));
         }
         for (_, partner_id) in &draft.partners {
-            if !self.sources.partners.exists(company_id, *partner_id).await? {
+            if !self
+                .sources
+                .partners
+                .exists(company_id, *partner_id)
+                .await?
+            {
                 return Err(UseCaseError::NotFound("partner"));
             }
         }
@@ -922,7 +933,10 @@ mod tests {
             "/participants/0/name",
             "/participants/1/name",
         ] {
-            assert!(action.personal_fields.contains(&field.to_string()), "{field}");
+            assert!(
+                action.personal_fields.contains(&field.to_string()),
+                "{field}"
+            );
         }
         let mut subjects = action.subject_ids.clone();
         subjects.sort();

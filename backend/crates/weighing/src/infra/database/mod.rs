@@ -11,9 +11,9 @@ pub mod company_data_repository;
 pub mod discount_alias_repository;
 pub mod export;
 pub mod field_changes;
-mod manual_tickets;
 #[cfg(test)]
 mod manual_ticket_tests;
+mod manual_tickets;
 #[cfg(test)]
 mod migration_tests;
 pub mod participant_alias_repository;
@@ -81,8 +81,6 @@ pub(crate) mod testing {
     use crate::application::repositories::traits::ticket_repository::{
         AdmitManual, Duplicates, ManualChoices,
     };
-    use crate::enterprise::value_objects::direction::Direction;
-    use crate::enterprise::value_objects::plate::Plate;
     use crate::application::usecases::fixtures::{World, integration};
     use crate::application::usecases::ticket::TicketSources;
     use crate::application::usecases::ticket::register::{
@@ -91,6 +89,8 @@ pub(crate) mod testing {
     use crate::enterprise::entities::scale_redo::{RedoCandidate, ScaleRedo};
     use crate::enterprise::entities::scale_removal::ScaleRemoval;
     use crate::enterprise::entities::ticket::Ticket;
+    use crate::enterprise::value_objects::direction::Direction;
+    use crate::enterprise::value_objects::plate::Plate;
     use crate::infra::database::scale_repository::PgScaleRepository;
     use crate::infra::database::ticket_repository::PgTicketRepository;
 

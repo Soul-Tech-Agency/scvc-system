@@ -1558,35 +1558,37 @@ mod tests {
                  Peso final (kg);Peso lançado no estoque (kg);Placa do cavalo;Placas da carreta;\
                  Id do código do produto;Produto;Pesagem avulsa;Situação no estoque;\
                  Id do movimento do estoque;Recusa do estoque;Id da safra;Último aviso em;\
-                 Corrigido;Recebido em;Removido em"
+                 Corrigido;Recebido em;Removido em;Origem;Número manual;\
+                 Motivo do ticket manual;Nº do documento de origem;Lançado por"
                     .to_string(),
                 format!(
                     "{};{m};1001;48213;Entrada;03/03/2026 08:41;03/03/2026 09:12;32500;14500;\
                      18000;540,5;17459,5;17459,5;ABC1D23;DEF2G34, HIJ3K45;{};SOJA;Não;No estoque;\
-                     {};;{};;Sim;03/03/2026 09:13;",
+                     {};;{};;Sim;03/03/2026 09:13;;Balança;;;;",
                     s.posted, s.soy, s.movement, s.harvest
                 ),
                 format!(
                     "{};{m};1002;48214;Saída;04/03/2026 23:10;04/03/2026 23:30;22000;10000;\
-                     12000;0;12000;;;;;;Sim;Fora do estoque;;;;;Sim;04/03/2026 23:31;",
+                     12000;0;12000;;;;;;Sim;Fora do estoque;;;;;Sim;04/03/2026 23:31;;\
+                     Balança;;;;",
                     s.third
                 ),
                 format!(
                     "{};{m};1003;48215;Saída;06/03/2026 09:00;06/03/2026 09:30;45000;15000;\
                      30000;0;30000;30000;GHI3H45;;{};SOJA;Não;Recusado pelo estoque;;\
-                     Saldo insuficiente;;;Não;06/03/2026 09:31;",
+                     Saldo insuficiente;;;Não;06/03/2026 09:31;;Balança;;;;",
                     s.rejected, s.soy
                 ),
                 format!(
                     "{};{m};1004;48216;Entrada;07/03/2026 09:00;07/03/2026 09:20;30000;14000;\
                      16000;0;16000;;;;{};SOJA;Não;Lançamento desfeito;;;;;Não;07/03/2026 09:21;\
-                     08/03/2026 09:00",
+                     08/03/2026 09:00;Balança;;;;",
                     s.reverted, s.soy
                 ),
                 format!(
                     "{};{m};1005;48217;Entrada;09/03/2026 09:00;09/03/2026 09:40;40000;12000;\
                      28000;0;28000;;;;{};;Não;Aguardando vínculo;;;;10/03/2026 10:00;Sim;\
-                     09/03/2026 09:41;",
+                     09/03/2026 09:41;;Balança;;;;",
                     s.awaiting, s.nameless_product
                 ),
             ])
@@ -1955,7 +1957,7 @@ mod tests {
             format!(
                 "{ticket};{scale};'-1001;'+48213;Entrada;03/03/2026 08:41;03/03/2026 09:12;\
                  32500;14500;18000;540;17460;;'@ABC1D23;'=DEF2G34, HIJ3K45;{soy};'=SOJA;Não;\
-                 Aguardando vínculo;;;;;Sim;03/03/2026 09:13;"
+                 Aguardando vínculo;;;;;Sim;03/03/2026 09:13;;Balança;;;;"
             )
         );
         assert_eq!(
@@ -2065,7 +2067,7 @@ mod tests {
             format!(
                 "{ticket};{scale};1;1;Entrada;03/03/2026 08:41;03/03/2026 09:12;2147483647;1;\
                  2147483646;2147483645,999;0,001;2147483646;;;;;Não;Fora do estoque;;;;;Não;\
-                 03/03/2026 09:13;"
+                 03/03/2026 09:13;;Balança;;;;"
             )
         );
         assert_eq!(

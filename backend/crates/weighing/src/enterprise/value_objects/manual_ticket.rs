@@ -42,10 +42,7 @@ impl ManualReason {
             Some(_) => return Err(invalid("reason", "Motivo inválido.")),
         };
         if text.is_some() {
-            return Err(invalid(
-                "reason_text",
-                "Só o motivo \"Outro\" tem texto.",
-            ));
+            return Err(invalid("reason_text", "Só o motivo \"Outro\" tem texto."));
         }
         Ok(reason)
     }
@@ -399,13 +396,16 @@ mod tests {
             field_of(ManualReason::parse(Some("other"), Some("   ")).unwrap_err()),
             ("reason_text", "Explique o motivo.".to_string())
         );
-        for text in ["Balança da\nmatriz", "Balança\tda matriz", "Balança\u{7}matriz"] {
+        for text in [
+            "Balança da\nmatriz",
+            "Balança\tda matriz",
+            "Balança\u{7}matriz",
+        ] {
             assert_eq!(
                 field_of(ManualReason::parse(Some("other"), Some(text)).unwrap_err()),
                 (
                     "reason_text",
-                    "O motivo não pode ter quebra de linha nem caracteres de controle."
-                        .to_string()
+                    "O motivo não pode ter quebra de linha nem caracteres de controle.".to_string()
                 )
             );
         }
@@ -425,7 +425,9 @@ mod tests {
 
     #[test]
     fn a_source_document_is_trimmed_and_keyed_by_its_letters_and_digits() {
-        let document = SourceDocument::parse(Some("  Doc 000.123/Á ")).unwrap().unwrap();
+        let document = SourceDocument::parse(Some("  Doc 000.123/Á "))
+            .unwrap()
+            .unwrap();
         assert_eq!(document.text(), "Doc 000.123/Á");
         assert_eq!(document.key(), "doc000123a");
         assert_eq!(SourceDocument::parse(Some("   ")).unwrap(), None);

@@ -13,25 +13,16 @@ use crate::enterprise::value_objects::normalized_name::NormalizedName;
 
 #[async_trait]
 impl DiscountAliasRepository for FakeStore {
-    async fn find_by_id(
-        &self,
-        company_id: Uuid,
-        id: Uuid,
-    ) -> Result<Option<DiscountAlias>, RepositoryError> {
-        Ok(self
-            .discount_aliases()
-            .into_iter()
-            .find(|alias| alias.company_id() == company_id && alias.id() == id))
-    }
-
     async fn find_scale_alias(
         &self,
         company_id: Uuid,
         id: Uuid,
     ) -> Result<Option<DiscountAlias>, RepositoryError> {
-        Ok(DiscountAliasRepository::find_by_id(self, company_id, id)
-            .await?
-            .filter(|alias| !self.is_manual_scale(alias.scale_id())))
+        Ok(self.discount_aliases().into_iter().find(|alias| {
+            alias.company_id() == company_id
+                && alias.id() == id
+                && !self.is_manual_scale(alias.scale_id())
+        }))
     }
 
     async fn find_many(

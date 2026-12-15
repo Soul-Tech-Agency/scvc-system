@@ -1077,9 +1077,7 @@ impl TicketData {
         with_history: bool,
     ) -> Self {
         let manual = ticket.manual();
-        let scale = labels
-            .scale(ticket.scale_id())
-            .filter(|_| manual.is_none());
+        let scale = labels.scale(ticket.scale_id()).filter(|_| manual.is_none());
         let aliases = labels.aliases();
         let stock = ticket.stock();
         let code = |external_id: &str| manual.is_none().then(|| external_id.to_string());

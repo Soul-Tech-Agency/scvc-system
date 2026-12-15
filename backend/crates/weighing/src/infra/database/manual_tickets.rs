@@ -207,8 +207,7 @@ pub async fn load_manual(
                 row.ticket_id,
                 ManualTicketData {
                     number: row.number,
-                    reason: ManualReason::restore(&row.reason, row.reason_text)
-                        .map_err(corrupt)?,
+                    reason: ManualReason::restore(&row.reason, row.reason_text).map_err(corrupt)?,
                     source_document,
                     created_by_user_id: row.created_by_user_id,
                     via_assistant: row.via_assistant,

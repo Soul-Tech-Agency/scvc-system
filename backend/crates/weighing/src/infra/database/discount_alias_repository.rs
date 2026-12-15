@@ -72,23 +72,6 @@ impl PgDiscountAliasRepository {
 
 #[async_trait]
 impl DiscountAliasRepository for PgDiscountAliasRepository {
-    async fn find_by_id(
-        &self,
-        company_id: Uuid,
-        id: Uuid,
-    ) -> Result<Option<DiscountAlias>, RepositoryError> {
-        sqlx::query_as::<_, DiscountAliasRow>(concat!(
-            select_aliases!(),
-            " WHERE company_id = $1 AND id = $2"
-        ))
-        .bind(company_id)
-        .bind(id)
-        .fetch_optional(&self.pool)
-        .await?
-        .map(DiscountAliasRow::into_alias)
-        .transpose()
-    }
-
     async fn find_scale_alias(
         &self,
         company_id: Uuid,
@@ -229,7 +212,7 @@ mod tests {
         }
         let repository = PgDiscountAliasRepository::new(pool.clone());
         let mut alias = repository
-            .find_by_id(company_id, ids[0])
+            .find_scale_alias(company_id, ids[0])
             .await
             .unwrap()
             .unwrap();
@@ -246,7 +229,7 @@ mod tests {
 
         assert!(
             repository
-                .find_by_id(company_id, ids[0])
+                .find_scale_alias(company_id, ids[0])
                 .await
                 .unwrap()
                 .unwrap()

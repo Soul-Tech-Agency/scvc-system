@@ -15,12 +15,6 @@ pub struct DiscountAliasFilter {
 
 #[async_trait]
 pub trait DiscountAliasRepository: Send + Sync {
-    async fn find_by_id(
-        &self,
-        company_id: Uuid,
-        id: Uuid,
-    ) -> Result<Option<DiscountAlias>, RepositoryError>;
-
     /// The alias only when it belongs to a physical scale: the alias routes
     /// never reach a manual ticket's alias (ADR 0049 D3).
     async fn find_scale_alias(

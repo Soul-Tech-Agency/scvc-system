@@ -329,9 +329,7 @@ async fn the_manual_tickets_table_refuses_rows_out_of_shape(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn the_down_file_refuses_while_a_manual_scale_exists_and_is_clean_without_one(
-    pool: PgPool,
-) {
+async fn the_down_file_refuses_while_a_manual_scale_exists_and_is_clean_without_one(pool: PgPool) {
     let pg = PgWorld::new(pool.clone()).await;
     create(&pg, manual(&pg)).await;
 
@@ -457,8 +455,20 @@ async fn the_manual_scale_is_never_found_through_the_scale_flows(pool: PgPool) {
     assert_eq!(page.total, 1);
     assert!(page.items.iter().all(|scale| scale.id() != hidden.id()));
     let company = pg.company_id();
-    assert!(scales.find_by_id(company, hidden.id()).await.unwrap().is_none());
-    assert!(scales.find_any(company, hidden.id()).await.unwrap().is_none());
+    assert!(
+        scales
+            .find_by_id(company, hidden.id())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        scales
+            .find_any(company, hidden.id())
+            .await
+            .unwrap()
+            .is_none()
+    );
     assert!(
         scales
             .find_many(company, &[hidden.id()])
@@ -542,7 +552,10 @@ async fn manual_aliases_stay_out_of_the_alias_routes_but_the_ticket_reads_them(p
     let ticket = create(&pg, manual(&pg)).await;
     let participants = PgParticipantAliasRepository::new(pool.clone());
     let products = PgProductAliasRepository::new(pool.clone());
-    let manual_producer = ticket.participant(PartnerType::Producer).unwrap().alias_id();
+    let manual_producer = ticket
+        .participant(PartnerType::Producer)
+        .unwrap()
+        .alias_id();
     let manual_product = ticket.product().unwrap().alias_id();
     let page = PageRequest::new(None, None).unwrap();
     let company = pg.company_id();
@@ -594,7 +607,9 @@ async fn manual_aliases_stay_out_of_the_alias_routes_but_the_ticket_reads_them(p
     assert_eq!(links.producer.partner_id(), Some(pg.world.marco));
     assert!(shown.labels.scale(ticket.scale_id()).is_none());
     assert_eq!(
-        shown.labels.user_name(ticket.manual().unwrap().created_by_user_id),
+        shown
+            .labels
+            .user_name(ticket.manual().unwrap().created_by_user_id),
         None
     );
 }
@@ -884,9 +899,7 @@ fn file(entries: &[ExportEntry], path: &str) -> String {
 }
 
 #[sqlx::test(migrations = false)]
-async fn the_export_carries_the_origin_and_keeps_the_manual_scale_out_of_the_scales(
-    pool: PgPool,
-) {
+async fn the_export_carries_the_origin_and_keeps_the_manual_scale_out_of_the_scales(pool: PgPool) {
     let pg = PgWorld::new(pool.clone()).await;
     pg.import(pg.request()).await;
     let ticket = create(
@@ -981,7 +994,10 @@ async fn another_company_never_reaches_a_manual_ticket(pool: PgPool) {
             .unwrap()
             .is_empty()
     );
-    let producer = ticket.participant(PartnerType::Producer).unwrap().alias_id();
+    let producer = ticket
+        .participant(PartnerType::Producer)
+        .unwrap()
+        .alias_id();
     assert!(
         PgParticipantAliasRepository::new(pool.clone())
             .find_by_id(other.company_id(), producer)

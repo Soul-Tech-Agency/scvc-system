@@ -13,15 +13,16 @@ use uuid::Uuid;
 use super::discount_alias_repository::DiscountAliasRow;
 use super::field_changes::{changes_from_json, changes_json};
 use super::manual_tickets;
-use super::scale_repository::ensure_manual;
 use super::participant_alias_repository::ParticipantAliasRow;
 use super::product_alias_repository::ProductAliasRow;
+use super::scale_repository::ensure_manual;
 use super::ticket_links::{links_from_json, links_json};
 use super::{INBOX, corrupt, foreign_key_conflict, like_pattern, ticket_alerts};
 use crate::application::repositories::traits::ticket_repository::{
-    Admission, Admit, AdmitManual, AlertBatch, AutoReversalDigest, AwaitingScale, CapNotice, Decide,
-    DueRemoval, Duplicates, ManualChoices, ManualSlot, PresenceVerdict, Recorded, RedoView, RedoWrite, ReversalCap, ScaleEvent, ScaleReviewSummary,
-    StockAnswer, TicketAliases, TicketFilter, TicketKey, TicketRepository,
+    Admission, Admit, AdmitManual, AlertBatch, AutoReversalDigest, AwaitingScale, CapNotice,
+    Decide, DueRemoval, Duplicates, ManualChoices, ManualSlot, PresenceVerdict, Recorded, RedoView,
+    RedoWrite, ReversalCap, ScaleEvent, ScaleReviewSummary, StockAnswer, TicketAliases,
+    TicketFilter, TicketKey, TicketRepository,
 };
 use crate::enterprise::entities::scale_change::{ScaleChange, ScaleChangeRecord};
 use crate::enterprise::entities::scale_redo::{RedoCandidate, ScaleRedo, ScaleRedoRecord};
