@@ -1,4 +1,5 @@
-# OpenAPI 3.1 fragment for ADR 0046 (#127 S1 to S5): grain debts, owner vs destination, cleaning residue.
+# OpenAPI 3.1 fragment for ADR 0046 (#127 S1 to S7): grain debts, owner vs destination, cleaning residue, per-ticket service charge, receipts.
+# Revision 9 (2026-12-15): S6/S7 (ADR section R9): service contract billing_mode/charge_on/per_ticket_category_id, nullable delivery_until, per_ticket statements, /receipts.
 # Quantities in grams, money in cents, dates ISO 8601. Synthetic ids, names and figures only. Texts marked "proposed" go to the PO/designer.
 # Every route works in the active company only; an id of another company answers 404. Integration keys get 403 on every grain-debt write.
 # Revision 6 (2026-12-15): release_waiting_tickets accepted; POST /movements use_grain_debt_route built (R2-Q4 decided).
@@ -10,7 +11,7 @@ info: { title: ADR 0046 inventory reality (fragment), version: 0.1.0 }
 tags:
   - { name: inventory, description: Dívidas de grão e resíduo da limpeza }
   - { name: weighing, description: Não é depositante, impureza, resíduo do ticket }
-  - { name: finance, description: Destino e transportadora na retirada }
+  - { name: finance, description: Destino e transportadora na retirada; cobrança por ticket; receber do cliente }
 paths:
   /grain-debts:
     get:
@@ -390,6 +391,133 @@ paths:
       responses:
         '403': { description: "`forbidden`: an assistant connection on a grain_debt movement", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { description: "`movement_not_reversible` (`use_grain_debt_route`, `not_reversible`, `already_reversed`), `grain_debt_charge_has_settlements`, `grain_debt_charge_reversal_unavailable` (Rev 4)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /service-contracts:
+    post:
+      operationId: finance_service_contract_register
+      tags: [finance]
+      description: >-
+        Rev 9 (R9.2), existing route (GrainMerchant). New body fields: billing_mode (statement default | per_ticket), per_ticket_category_id (required for per_ticket),
+        delivery_until nullable for per_ticket only. charge_on (entry default | exit) is accepted only from slice S6x; before it, 400 unknown field.
+        per_ticket lines: per_sack or per_ton only. Same fields on get/list; PATCH refuses a change of billing_mode or charge_on.
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ServiceContractAdditions' }
+            example: { billing_mode: per_ticket, per_ticket_category_id: "0c000000-0000-4000-8000-000000000001", delivery_until: null }
+      responses:
+        '409': { description: "`service_contract_per_ticket_exists` (one open per-ticket table per client and product), existing `service_contract_number_in_use`", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: "`invalid` (charge_on on a statement contract; per_ticket_category_id shape; delivery_until required for statement), `per_ticket_moisture_pricing`, `service_contract_billing_mode_fixed` (PATCH), `category_kind_mismatch`", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /service-statements:
+    get:
+      operationId: finance_service_statement_list
+      tags: [finance]
+      description: Rev 9, existing route. New filter kind (statement | per_ticket); each item answers kind, charged_ticket_id, charged_ticket_code, ticket_changed_after_billing.
+      parameters:
+        - { name: kind, in: query, schema: { type: string, enum: [statement, per_ticket] } }
+      responses:
+        '200': { description: Statements, content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/ServiceStatementAdditions' } } } } } } }
+    post:
+      operationId: finance_service_statement_confirm
+      tags: [finance]
+      description: Rev 9, existing route (and /service-statements/preview). On a per_ticket contract → 422 per_ticket_contract_no_statement ("Esta tabela cobra cada ticket sozinha; não há medição.", proposed).
+      responses:
+        '422': { $ref: '#/components/responses/Error' }
+  /service-statements/{id}/reverse:
+    post:
+      operationId: finance_service_statement_reverse
+      tags: [finance]
+      description: >-
+        Rev 9, existing route. On a per_ticket statement → 422 per_ticket_statement_reverse ("A cobrança de um ticket é estornada desfazendo o ticket na balança.
+        Para não cobrar, use «Não cobrar» na conta a receber.", proposed). A per-ticket charge is retired as "Estornado" only by the ticket's reversal (R9.5), never removed.
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '422': { $ref: '#/components/responses/Error' }
+  /receipts/preview:
+    post:
+      operationId: finance_receipt_preview
+      x-assistant: { class: read, label: Prévia de recebimento do cliente }
+      tags: [finance]
+      description: "Rev 9 (R9.4, AC-30). Owner or settlement:create. Plans the amount over the partner's open service_statement receivables, oldest due date first, then oldest ticket. Writes nothing."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/ReceiptRequest' } } }
+      responses:
+        '200':
+          description: The plan.
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: '#/components/schemas/ReceiptPlan' } } }
+              example:
+                data:
+                  total_open: 135000
+                  remaining_open: 45000
+                  plan:
+                    - { title_id: "0d000000-0000-4000-8000-000000000001", installment_number: 1, description: "Limpeza de Soja · ticket 1001 em 01/11/2026", due_on: "2026-11-01", open_before: 30000, amount: 30000, open_after: 0 }
+                    - { title_id: "0d000000-0000-4000-8000-000000000002", installment_number: 1, description: "Limpeza de Soja · ticket 1002 em 08/11/2026", due_on: "2026-11-08", open_before: 45000, amount: 45000, open_after: 0 }
+                    - { title_id: "0d000000-0000-4000-8000-000000000003", installment_number: 1, description: "Limpeza de Soja · ticket 1003 em 15/11/2026", due_on: "2026-11-15", open_before: 60000, amount: 15000, open_after: 45000 }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { description: "`invalid`, `receipt_exceeds_open` (\"O valor passa do total em aberto ({total}).\"), `receipt_nothing_open`", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /receipts:
+    post:
+      operationId: finance_receipt_register
+      x-assistant: { class: closed }
+      tags: [finance]
+      description: "Rev 9 (R9.4). Owner or settlement:create; integration key 403. One receipt, one Payment settlement per planned installment (each with its transaction), one transaction under the titles' locks."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/ReceiptRequest' }
+                - type: object
+                  required: [expected_plan]
+                  properties:
+                    expected_plan:
+                      type: array
+                      items: { type: object, required: [title_id, installment_number, amount], properties: { title_id: { type: string, format: uuid }, installment_number: { type: integer }, amount: { type: integer } } }
+      responses:
+        '201': { description: The receipt, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Receipt' } } } } } }
+        '409': { description: "`receipt_changed` (\"As cobranças mudaram desde a prévia. Confira e tente de novo.\")", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: "as the preview", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    get:
+      operationId: finance_receipt_list
+      x-assistant: { class: read, label: Listar recebimentos }
+      tags: [finance]
+      description: Owner or title:read.
+      parameters:
+        - { name: partner_id, in: query, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/PerPage' }
+      responses:
+        '200': { description: Receipts, content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Receipt' } }, meta: { $ref: '#/components/schemas/Meta' } } } } } }
+  /receipts/{id}:
+    get:
+      operationId: finance_receipt_get
+      x-assistant: { class: read, label: Ver recebimento }
+      tags: [finance]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200': { description: The receipt, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Receipt' } } } } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /receipts/{id}/reverse:
+    post:
+      operationId: finance_receipt_reverse
+      x-assistant: { class: closed }
+      tags: [finance]
+      description: "Rev 9 (AC-31). Owner or settlement:delete. Removes every settlement of the receipt with its transaction (estorno da baixa), keeps the receipt with reversed_at."
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200': { description: The reversed receipt, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Receipt' } } } } } }
+        '422': { description: "`receipt_reversed`", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /settlements/{id}:
+    delete:
+      operationId: finance_settlement_remove
+      tags: [finance]
+      description: Rev 9, existing route (also PATCH). On a settlement with receipt_id → 422 settlement_in_receipt ("Esta baixa faz parte de um recebimento. Estorne o recebimento inteiro.", proposed), error.receipt_id.
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '422': { $ref: '#/components/responses/Error' }
 components:
   parameters:
     Page: { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
@@ -570,3 +698,57 @@ components:
       properties:
         destination_name: { type: [string, 'null'] }
         carrier_name: { type: [string, 'null'] }
+    ServiceContractAdditions:
+      type: object
+      properties:
+        billing_mode: { type: string, enum: [statement, per_ticket], default: statement }
+        charge_on: { type: string, enum: [entry, exit], default: entry, description: "per_ticket only; accepted from slice S6x; never changed after register" }
+        per_ticket_category_id: { type: [string, 'null'], format: uuid }
+        delivery_until: { type: [string, 'null'], format: date, description: "null only for per_ticket (open-ended)" }
+    ServiceStatementAdditions:
+      type: object
+      properties:
+        kind: { type: string, enum: [statement, per_ticket] }
+        charged_ticket_id: { type: [string, 'null'], format: uuid }
+        charged_ticket_code: { type: [string, 'null'] }
+        ticket_changed_after_billing: { type: boolean, description: "per_ticket: the charged movement was reversed while the title had a settlement (R9.5)" }
+    ReceiptRequest:
+      type: object
+      additionalProperties: false
+      required: [partner_id, account_id, amount, received_on]
+      properties:
+        partner_id: { type: string, format: uuid }
+        account_id: { type: string, format: uuid }
+        amount: { type: integer, minimum: 1, description: cents }
+        received_on: { type: string, format: date }
+    ReceiptPlan:
+      type: object
+      properties:
+        total_open: { type: integer }
+        remaining_open: { type: integer }
+        plan:
+          type: array
+          items:
+            type: object
+            properties:
+              title_id: { type: string, format: uuid }
+              installment_number: { type: integer }
+              description: { type: string }
+              due_on: { type: string, format: date }
+              open_before: { type: integer }
+              amount: { type: integer }
+              open_after: { type: integer }
+    Receipt:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        partner_id: { type: string, format: uuid }
+        partner_name: { type: [string, 'null'] }
+        account_id: { type: string, format: uuid }
+        amount: { type: integer }
+        received_on: { type: string, format: date }
+        settlements:
+          type: array
+          items: { type: object, properties: { settlement_id: { type: string, format: uuid }, title_id: { type: string, format: uuid }, installment_number: { type: integer }, amount: { type: integer } } }
+        reversed_at: { type: [string, 'null'], format: date-time }
+        reversed_by_name: { type: [string, 'null'] }
