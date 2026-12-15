@@ -1686,3 +1686,54 @@ async fn a_title_whose_not_charged_was_reversed_can_still_be_removed() {
 
     assert!(kit.store.state().titles[0].is_removed());
 }
+
+#[tokio::test]
+async fn removing_a_fixation_whose_receivable_not_charged_was_reversed_is_refused() {
+    use crate::application::usecases::fixation::remove::{
+        RemoveFixationRequest, RemoveFixationUseCase,
+    };
+
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let contract = kit.contract(
+        ContractKind::Sale,
+        1_000,
+        Pricing::ToBeFixed,
+        PaymentModality::OnFixation,
+        None,
+        None,
+    );
+    let fixation = kit.fixation(&contract, 100, 13_000, "2026-03-10");
+    let title = title_with(
+        &kit,
+        TitleKind::Receivable,
+        TitleOrigin::Fixation(fixation.id()),
+        &[9_000],
+    );
+    let saved = preview_and_register(&kit, &owner, &title, 9_000).await;
+    reverse(
+        &kit,
+        &owner,
+        offsets(&kit)[0].id(),
+        "Lançado por engano.",
+        saved.version(),
+    )
+    .await
+    .unwrap();
+    let commits = kit.store.commits();
+
+    let removed = RemoveFixationUseCase::new(kit.repositories.clone())
+        .handle(&owner, RemoveFixationRequest { id: fixation.id() })
+        .await
+        .map(|_| ());
+
+    assert_code(removed, "title_has_offset_history");
+    assert_eq!(kit.store.commits(), commits);
+    assert!(
+        kit.store
+            .live_titles()
+            .iter()
+            .any(|stored| stored.id() == title.id())
+    );
+    assert_eq!(kit.store.state().settlements.len(), 1);
+}
