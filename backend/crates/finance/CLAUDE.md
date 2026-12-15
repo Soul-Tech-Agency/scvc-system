@@ -82,7 +82,7 @@ service_contract:create  service_contract:read  service_contract:update  service
 service_statement:create  service_statement:read  service_statement:delete
 ```
 
-Decided, not built: `bank_statement:create` and `bank_statement:reconcile` (names proposed, `docs/period-close.md`, #129), `price:negotiate` (`docs/stock-and-pricing.md`, #97), `drying_fee_table:update` and `drying_fee_override:update` (`docs/purchases-sales-withdrawals.md`, Withdrawal, #98).
+Decided, not built: `bank_statement:create` and `bank_statement:reconcile` (`docs/period-close.md`, #129; granted only by an owner, never on integration keys), `price:negotiate` (`docs/stock-and-pricing.md`, #97), `drying_fee_table:update` and `drying_fee_override:update` (`docs/purchases-sales-withdrawals.md`, Withdrawal, #98).
 
 `service_*` and `contract:*` grant nothing on each other's contracts; `service_statement:delete` is a statement's reverse (see `docs/service-contracts.md`).
 
@@ -118,4 +118,4 @@ Each topic file lists its own tables; `finance.inbox` is in `docs/integration.md
 
 1. **Funrural not withheld (accountant A1, open):** whether a producer "na folha" still has the SENAR withheld, whether a CNPJ producer never has withholding, other cases. PO recommendation if SENAR stays due: a second tax in the registry. Nothing changes until the answer (`docs/withholdings.md`).
 2. **PIS/COFINS on service revenue (accountant A4, open):** on the service contracts' revenue (#84) and the drying fee; asked with the NFS-e (fiscal Pending 5). Revenue only, no tax (S18), until then.
-3. **Period close (#129, `docs/period-close.md`; spec `period-close.md` Q-21 to Q-26), open:** Q-21 whether the month close ships before the stock lock (slice 2b); Q-22 the exact list of titles, contracts, fixations, sales and withdrawals left open in a closed month; Q-23 whether an account whose first month to close is after M is required for M; Q-25 when the statements' 5 years start; Q-26 whether "Alterado após o fechamento" clears on close again. Waiting for the user's sample Sicredi OFX and CSV (no sensitive data): the OFX fixes the account-digit comparison, the CSV its layout (slice 3).
+3. **Period close (#129, `docs/period-close.md`):** every question is answered (2026-12-15). Waiting only for the user's sample Sicredi OFX and CSV (no sensitive data): the OFX fixes the account-digit comparison (AC-2), the CSV its layout (slice 3).
