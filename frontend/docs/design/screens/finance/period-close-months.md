@@ -81,7 +81,7 @@ As above. The year `Select` is full width on a phone, 44 px.
 
 - Table `caption` "Meses do fechamento, do mais recente para o mais antigo" (S); the month link has the accessible name "Abrir novembro de 2026" (S).
 - State is a word with an icon; "2 de 4" is read as "2 de 4 contas fechadas" through hidden text.
-- Focus after changing the year goes to the table's first row link; a polite status says "{n} meses." (S).
+- Focus after changing the year goes to the table's first row link; a polite status says "{n} meses." (singular: "1 mês.") (S).
 
 ## Acceptance criteria covered
 
