@@ -12,9 +12,11 @@
 -- from this output; the fix runs only through the application's use cases, after the user's
 -- "pode aplicar" (plan: docs/ops/fixes/ticket-1096-2026-12.md).
 --
--- How to run (psql 12 or later), with a read-only role that can read the party, inventory,
--- weighing and finance schemas. Do not run it during a deploy or a migration. Keep the password
--- off the command line: ~/.pgpass (mode 0600) or a service entry (service=<name>).
+-- How to run (psql 12 or later), on the user's own machine (never on the agent server), as the
+-- dedicated read-only role scvc_dryrun_1096, whose CREATE ROLE, minimum grants, read-only and log
+-- settings and drop step are in docs/ops/fixes/ticket-1096-2026-12.md (Técnico, Prévia). Do not
+-- run it during a deploy or a migration. Keep the password off the command line: ~/.pgpass
+-- (mode 0600) or a service entry (service=<name>). Write the output straight to a 0600 file.
 --   psql -X -v ON_ERROR_STOP=1 \
 --     -v company_id=<uuid of the Cerealista in party.companies> \
 --     -v farm_company_id=<uuid of the Fazenda in party.companies> \
@@ -24,9 +26,11 @@
 --   A missing or invalid variable, a ticket code matching more than one ticket, or a ticket not of
 --   this company stops the script with a message and exit code 3 before anything else is read.
 --
--- The output lists ids, names, amounts and descriptions: it is for the user's eyes only. Send it
--- in the conversation, never into the repository. Partner documents (CPF/CNPJ) are compared,
--- never printed.
+-- The output lists ids, names, amounts and descriptions: it is for the user's eyes only. It stays
+-- in a mode 0600 file on the user's machine, never in the repository or on the agent server.
+-- Paste into the conversation only the sections and columns the plan names (ids, scale codes and
+-- figures, never people's or companies' names). Partner documents (CPF/CNPJ) are compared, never
+-- printed.
 --
 -- Read-only: one BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY (every section reads
 -- the same snapshot), closed by ROLLBACK; a stop raises inside that transaction, so it ends rolled
@@ -35,8 +39,9 @@
 -- Quantities in kg (grams / 1000); amounts in R$ (cents / 100).
 -- Every read of the Cerealista is filtered by company_id. The Fazenda (farm_company_id) is read
 -- only when a party.company_links row joins the two companies (the Fazenda as farm, this company
--- as grain merchant) AND both have a common active owner (the same user, role owner, not removed,
--- in party.members of both). Otherwise every Fazenda section prints "Fazenda não lida" and
+-- as grain merchant) AND both have a common active owner (the same user, not removed in
+-- party.users, role owner and not removed in party.members of both, the Fazenda not removed in
+-- party.companies). Otherwise every Fazenda section prints "Fazenda não lida" and
 -- nothing of it is read.
 --
 -- Terms:
@@ -152,11 +157,13 @@ SELECT EXISTS (SELECT 1 FROM party.companies c WHERE c.id = :'farm_company_id'::
                  AND l.grain_merchant_company_id = :'company_id'::uuid) AS fazenda_ligada,
        EXISTS (SELECT 1
                FROM party.members a
+               JOIN party.users u ON u.id = a.user_id AND u.deleted_at IS NULL
                JOIN party.members b
                  ON b.user_id = a.user_id
                 AND b.company_id = :'farm_company_id'::uuid
                 AND b.role = 'owner'
                 AND b.deleted_at IS NULL
+               JOIN party.companies o ON o.id = b.company_id AND o.deleted_at IS NULL
                WHERE a.company_id = :'company_id'::uuid
                  AND a.role = 'owner'
                  AND a.deleted_at IS NULL) AS dono_em_comum \gset
