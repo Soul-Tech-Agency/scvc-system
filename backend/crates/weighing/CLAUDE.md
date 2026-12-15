@@ -108,5 +108,4 @@ A ticket's `register` record has no subjects when its participants are linked to
 
 ## Pending (do not implement until defined)
 
-- Manual ticket (#132), Q-14 (manual): the length of the "Outro" text of the reason (blocks S1).
 - Manual ticket (#132), Q-16 (manual): who registers the discount kinds of manual tickets (blocks S2).
