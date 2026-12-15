@@ -995,3 +995,17 @@ Production checks the user ran through the assistant (not the .sql files):
 1. Ticket 1096: outbound 180 kg (3 sc) soybean seed to P3, 2026-11-17, posted; its title is a manual receivable of R$ 2.212,20 in the Cerealista, open, no NF, partner matches the ticket. The description says the seed is the Fazenda's while the title sits in the Cerealista: to check.
 2. Inter-company: 3 records (São Luiz R$ 133,00; L200 maintenance R$ 1.405,00; an NFS-e of R$ 2.000,00, reversed). The W-10 bills (R$ 533,50) are not among them.
 3. R2-Q6, negative partner balances (Cerealista): corn ~3.010 sc (S1 3.006,35; two producers ~3,7); corn residue 299 sc in 7 partners (S1 192); soybean residue 303,67 sc in 4 partners; soybean of a logistics company −28.622,67 sc (24.221,67 in Soja verão 2026/27 + 4.401 sem safra) — investigate first: likely its inbound soybean was not posted in its name.
+
+## 2026-12-15 (later) — answers and production facts (user)
+
+- **U-6b (ADR 0043):** (b) — append-only for the contract change: a new installment when the withholding grows, a partial reversal with reason `withholding_left_month` when it shrinks; no edit of the guide.
+- **Q-31 (estoque):** "Abater com o saldo" (partner's own grain from another harvest) stays with the stock-movement permission.
+- **Soja verão 2026/27 start date:** still to be given (the user left it blank).
+- **G-18:** still on hold with the user.
+- **Readings confirmed:** a partner's quirera enters the Cerealista's own stock first; "zerar como perda" only on the user's explicit request. Confirming the "Não cobrar" preview counts as the user's confirmation of the broker debit.
+- **Scale app 0.1.1:** confirmed working in production; tickets 1148–1156 arrived 2026-12-11 ~09:05, and 1157–1167 too (latest 2026-12-14).
+- **Redeploy of 2026-12-14 (3c31c945):** the user is checking.
+- **Logistics partner's negative soybean (−28.622 sc):** the user found the cause — soybean of a depositor (P-Porto) enters under its own scale code (owner = the depositor) but leaves under two buyers' scale codes that are linked to the logistics partner as producer. The depositor's balance grows and the logistics partner's goes negative. The depositor is the owner withdrawing; the buyers are only the destination. Owner-vs-destination case (#127 S1): prioritize it and propose the fix with a preview first.
+- **Accountant items:** the user takes them.
+- **Screen texts:** the user asked for the single review page.
+- **OFX:** the second file received is the same one-fee July sample, now with the real account number (kept in the gitignored inbox, never committed); the fuller month and the CSV are still awaited.
