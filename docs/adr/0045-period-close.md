@@ -1,11 +1,11 @@
 # ADR 0045: Bank reconciliation and period close (#129, slices 1, 2 and 2b)
 
-**Status:** **proposed, Revision 3 (2026-12-15)**: round 2 approved (QA [Security]) and approved with changes (DBA, Code Reviewer), text items folded; Revision 2 and Revision 1 kept as record. Software Architect (arch-close). Track **Full** (money, locks across five modules, an upload of personal data, owner-only actions). Reviews next: Database Architect (D4, D12), Code Reviewer, QA [Security] (D5, D9, D10).
+**Status:** **proposed, Revision 4 (2026-12-15)**: the Sicredi OFX sample folded into D5 (R4.1, R4.2) and every user question answered (R4.3); round 2 approved (QA [Security]) and approved with changes (DBA, Code Reviewer), text items folded in Revision 3; Revisions 1 to 3 kept as record. Software Architect (arch-close). Track **Full** (money, locks across five modules, an upload of personal data, owner-only actions). Reviews next: Database Architect (D4, D12), Code Reviewer, QA [Security] (D5, D9, D10).
 **Spec:** `docs/product/features/period-close.md` (decisions 1 to 6 of 2026-12-10, Q-1..Q-20 of 2026-12-14, AC-1..AC-41). **Rules:** `backend/crates/finance/docs/period-close.md`; `crates/{fiscal,inventory,payroll}/docs/period-close.md`; `crates/weighing/docs/stock.md` ("A closed month"); `crates/farming/docs/applications.md`; `crates/finance/docs/withholdings.md` (`held_period_closed`); `crates/finance/docs/intercompany-payments.md`.
 **Screens:** `frontend/docs/design/screens/finance/{reconciliation,period-close-months,period-close-month,period-close-dialogs,period-lock}.md`.
 **Contract fragment:** `docs/adr/0045-period-close.openapi.yaml`.
 **Builds on:** ADR 0022 (finance corrections, lock order C4), ADR 0025 (intercompany), ADR 0028 (withholding competence lock order), ADR 0032 D8 (the accepted harvest-closing race, which this ADR does **not** reuse), ADR 0008 Delta 1 (scale review queue, for the date-change row only).
-**Open with the user:** Q-21..Q-26 (spec) and Q-27..Q-35, Q-D2, Q-D3 (one list at the end of Revision 2). Every decision below fits either answer; where an answer changes code, the switch is named.
+**Answered by the user (2026-12-15):** Q-21, Q-22 (fech.), Q-23 (fech.), Q-24..Q-27, Q-28 (fech.)..Q-30 (fech.), Q-31..Q-35, Q-D2, Q-D3, all as recommended (R4.3). Nothing is open with the user; the fuller Sicredi month and the CSV are awaited for fixtures and slice 3. Every decision below fits either answer; where an answer changes code, the switch is named.
 
 ## Context
 
@@ -771,7 +771,88 @@ These go to the designer, who owns `frontend/docs/design/`:
 | `reconciliation.md` | the full page needs `transaction:read` and `account:read` besides the statement permissions (R2.9 F1); `suggestions_truncated` ("Mais de 10 sugestões") |
 | `period-close-month.md` | a close or reopen may answer 409 `conflict` (R3.2): refetch and show the generic message |
 
+## Revision 4 (2026-12-15): the Sicredi sample and the user's answers
+
+**Inputs:**
+- The user's Sicredi OFX sample and format notes: `docs/adr/0045-samples/` (`sicredi-2026-07-single-fee.ofx`, `README.md`).
+- The user's answers of 2026-12-15 (`docs/delivery/questions-2026-12-15.md` §6; `docs/delivery/decisions.md`, "answers to questions-2026-12-15.md"): every recommendation accepted.
+
+This is a text revision with no review round. Where it differs from D5, D5.2 to D5.4, or R2.9 F5 and Parser, R4.1 wins.
+
+### R4.1 The Sicredi OFX format (amends D5)
+
+What the sample shows, and the rule the parser follows for each point:
+
+| Point | Sample | Rule |
+|---|---|---|
+| Header | OFX 1.02 SGML: `OFXHEADER:100`, `DATA:OFXSGML`, `VERSION:102`, `ENCODING:USASCII`, `CHARSET:1252`, `COMPRESSION:NONE`; LF line ends; a blank line before `<OFX>` | The header lines are `KEY:VALUE` up to the first blank line, with LF or CRLF. `OFXHEADER:100` and `DATA:OFXSGML` are required, and `VERSION` must be `1xx`. `COMPRESSION` other than `NONE` is refused. A file starting with `<?xml` is OFX 2.x (D5.2's XML path). Anything else is `statement_invalid`, "o arquivo não é um OFX" |
+| Tags | every tag closed (`<CODE>0</CODE>`), although SGML allows open leaves | The SGML reader accepts both closed and open leaf tags with the same result. Aggregates (`<STMTTRN>`, `<BANKACCTFROM>`, `<LEDGERBAL>`…) must be closed. Depth counts aggregates only (R2.9 Parser) |
+| Charset | `CHARSET:1252` with `ENCODING:USASCII` (bytes above 0x7F mean Windows-1252) | The accepted list: `CHARSET` `1252` or `ISO-8859-1` (both decoded as Windows-1252 with `encoding_rs::WINDOWS_1252`, the WHATWG superset); `ENCODING:UTF-8` with `CHARSET` `NONE` or `UTF-8` (strict UTF-8, where an invalid sequence is refused). Every other charset or encoding answers `statement_invalid`, "codificação não suportada ({charset})". The charset name in the message comes from a fixed list of known names, otherwise it reads "desconhecida", so file text is never echoed. Decoding produces UTF-8 before any tag is read |
+| Dates | `DTPOSTED`, `DTSTART`, `DTEND`, `DTSERVER` as `20260727000000[-3:GMT]`; `DTASOF` `20260731000000` with no offset | The format is `YYYYMMDD[HHMMSS[.XXX]][ [±H[.MM][:NAME]] ]`. **The business date is the date in Brasília** (America/Sao_Paulo). With an offset, the instant is converted to Brasília and its date taken; for `-3` this is the written date. **Without an offset, the digits are read as Brasília local time.** This departs from the OFX default of GMT, on purpose: Sicredi's `DTASOF` means the 31st, not the 30th at 21:00. An impossible date (`20260230`), or an offset outside −12..+14, is `statement_invalid`, "data inválida na linha {n}" |
+| Period | `DTSTART 20260701000000[-3:GMT]`, `DTEND 20260731000000[-3:GMT]` | They are compared **by date**, so `DTEND` at 00:00 of M's last day covers M (D5.4). `DTEND` on the 30th of a 31-day month is `statement_incomplete_period` |
+| Ledger balance | `BALAMT 395` (no decimals), `DTASOF` the month's last day | The balance used is the ledger balance (`ledger`) when `DTASOF`'s date (rule above) is M's last day (D5.4): R$ 395,00 for 07/2026 |
+| Amounts | `BALAMT` `395`; `TRNAMT` `-52.00` (2 decimals, minus for debits) | One grammar for both: optional sign, digits, and optionally `.` or `,` followed by 1 or 2 digits. So `395` is 39 500 cents, `395.5` is 39 550, and `-52.00` is −5 200. Refused (`statement_invalid`, "valor inválido na linha {n}"): thousands separators (`1.234,56`), 3 or more decimals, no digits, overflow of the R$ 100 bilhões cap. **The sign comes from `TRNAMT`, never from `TRNTYPE`**, which is read and ignored. A zero `TRNAMT` is skipped and counted (D5.2) |
+| `FITID`, `REFNUM` | equal (`22948916623`) | `FITID` is required (`statement_invalid`, "lançamento sem identificador na linha {n}") and is **the dedupe key**. Within one file, a second `STMTTRN` with the same `FITID`, date and amount is a duplicate: dropped and counted in `duplicates` of the upload answer. The same `FITID` with another date or amount is `statement_invalid`, "identificador repetido com outro valor na linha {n}". `REFNUM` is read and not stored. D5.5's kept-match key (`fitid`, `posted_on`, `amount`) is unchanged |
+| `MEMO` | `CESTA DE RELACIONAMENTO-          ` (trailing spaces and a trailing hyphen) | **Stored as received** (amends D5.2's "trimmed"). Only the safety cleaning applies: control, `Cf`, `Zl` and `Zp` characters removed, NFC, cut to 255 characters. A derived **`memo_display`**, the trailing whitespace and hyphens removed and the leading whitespace trimmed (`CESTA DE RELACIONAMENTO`), is what the screens show and what every comparison by memo uses. Automatic matching (D6.2) does not compare memos; the comparisons by memo are slice 3's CSV line identity and slice 4's "Lançar" description. It is computed on read, not stored |
+| Other fields | `CURDEF BRL`; `STATUS/CODE 0`; `ACCTTYPE CHECKING`; no `BRANCHID` | `CURDEF` other than `BRL` is `statement_invalid`, "o extrato não está em reais". A `STMTTRNRS/STATUS/CODE` other than `0` is `statement_invalid`, "o banco informou erro no arquivo". `ACCTTYPE` is not used |
+| Account identity | `BANKID 748`; **no `BRANCHID`**; `ACCTID` 16 zeros (masked) | `BANKID` must equal `bank_code` (digits, leading zeros removed). **Without `BRANCHID`**, `ACCTID` is compared with the account's `number` and with `branch` + `number` concatenated (digits only, leading zeros removed on both sides), with and without the check digit. R2.9 F5 applies: exact match first, then a variant only when exactly one live account of the company matches. An `ACCTID` that is empty or all zeros after normalization is `statement_invalid`, so the masked sample itself is refused at upload. **To confirm** on the fuller month the user will send (not a question): whether Sicredi's 16 digits are cooperative + account; the rule above already accepts that shape |
+
+### R4.2 Parser tests (S1-A1; the sample becomes a fixture)
+
+S1-A1 copies `sicredi-2026-07-single-fee.ofx` into `crates/finance/tests/fixtures/ofx/` and builds the others from it, each a few bytes away. Every test runs on the pure parser, with no database.
+
+| # | Test | Expected |
+|---|---|---|
+| P1 | the sample as is (parse only, identity not checked) | bank `748`; period 01/07/2026 to 31/07/2026; 1 line: 27/07/2026, −5 200 cents, `fitid` `22948916623`, `memo` stored with its 10 trailing spaces and hyphen, `memo_display` `CESTA DE RELACIONAMENTO`; ledger balance 39 500 cents as of 31/07/2026, used for 07/2026 |
+| P2 | the sample at upload (identity checked) | `statement_invalid`: `ACCTID` all zeros |
+| P3 | the sample with a synthetic `ACCTID` (e.g. `0000000101234567`) against accounts `{branch 0101, number 23456-7}`, `{number 1234567}`, `{number 34567}`, and two accounts that both match a variant | exact match passes; concatenation passes; a variant with exactly one match passes; a variant with two matches, and no match, give `statement_wrong_account` |
+| P4 | a byte 0xC7 in a `MEMO` under `CHARSET:1252` | decoded `Ç`; stored as UTF-8 |
+| P5 | `CHARSET:ISO-8859-1`; `ENCODING:UTF-8`+`CHARSET:NONE`; `CHARSET:437`; invalid UTF-8 under `ENCODING:UTF-8` | pass, pass, refused, refused |
+| P6 | the same file with open leaf tags; with CRLF line ends | the same result as P1 |
+| P7 | dates `20260727`, `20260727000000`, `20260727000000.000[-3:GMT]`, `20260727020000[0:GMT]`, `20260728020000[0:GMT]`, `20260230000000`, `20260727000000[-15:GMT]` | 27/07, 27/07, 27/07, **26/07** (02:00 UTC is 23:00 of the 26th in Brasília), 27/07, refused, refused |
+| P8 | `DTEND 20260730…` in 07/2026; no `DTSTART` | `statement_incomplete_period`; `statement_invalid` |
+| P9 | `BALAMT` `395`, `395.5`, `395,50`, `-12`, `1.234,56`, `395.505`, `99999999999999` | 39 500; 39 550; 39 550; −1 200; refused; refused; refused (cap) |
+| P10 | `TRNAMT` `0.00`; `TRNTYPE CREDIT` with `TRNAMT -52.00` | skipped and counted; −5 200 (the sign from `TRNAMT`) |
+| P11 | two `STMTTRN` with the same `FITID`, date and amount; the same `FITID` with another amount; no `FITID` | one line stored and `duplicates: 1`; refused; refused |
+| P12 | `MEMO` of 300 characters; with a U+202E and a U+0007 | stored cut to 255; both characters removed |
+| P13 | no `LEDGERBAL`; `DTASOF` of 30/07 | `ledger_balance` null; typed balance needed (D5.4) |
+| P14 | `CURDEF USD`; `STATUS/CODE 2000` in `STMTTRNRS`; `COMPRESSION:Z` | refused, each with its message |
+| P15 | 5 000 and 5 001 `STMTTRN`; a value of 1 025 bytes; aggregate depth 33; a `<!DOCTYPE` in an OFX 2.x file | pass, then refused at each limit (D5.2, R2.9 Parser) |
+| P16 | every refusal message above | contains no memo, `FITID`, `ACCTID` or amount from the file, only the line number |
+| P17 | the fuzz target and the proptest over arbitrary bytes, seeded with P1 and P6 | never panics; never allocates beyond the input's bound |
+
+The account-digit test (AC-2) uses synthetic numbers only (P3). When the fuller month and the CSV arrive, they become further fixtures, with no rule change unless they show a new shape.
+
+### R4.3 The user's answers (2026-12-15) and what each one fixes
+
+Every question below is **answered**. The codes repeated in other features carry the suffix "(fech.)", as the user asked.
+
+| Question | Answer | What it fixes in this ADR |
+|---|---|---|
+| Q-21 | release the month close before the stock lock, with the notice "Neste mês o estoque ainda não fica travado." | slice 2 ships with `STOCK_LOCK_ACTIVE = false` (D7.7); slice 2b flips it and applies to the months already closed |
+| Q-22 (fech.) | free in a closed month: titles without settlement, contracts, fixations, cancellations without settlement; the barter offset locks | D3's "not locked" list as written; S2-A4 adds `check_month` on the sale's month to the barter offset's create and reversal (D7.5) |
+| Q-23 (fech.) | an account is not required before its first month | `ACCOUNT_REQUIRED_FROM_FIRST_MONTH = true` (R2.13); `first_close_month_after_company` is not built |
+| Q-24 | allow the accountant's PDF in a closed month | no guard on `POST /payroll/runs/{id}/documents` or its remove (D7.4) |
+| Q-25 | 5 years from 1 January of the following year (the tax rule) | `retain_until` uses `retention::COUNTING` (R2.9 F6) |
+| Q-26 | the mark clears on reopen and close again, and stays in the history | `changed_after_close` means the live close has a mark (D7.6 (a)) |
+| Q-27 | statements kept as received until the end of the period; listed in the name review as "Guarda obrigatória por lei" | R2.9 F13 as written; no memo search on a partner's purge |
+| Q-28 (fech.) | "Reabrir mês" reopens only that month | D7.1 as written |
+| Q-29 (fech.) | a manual match sums signed values | D6.2 signed totals; no same-direction check |
+| Q-30 (fech.) | Funrural held by a closed month is fixed when the owner runs the recompute | D7.2 as written; no automatic recompute on `MonthReopened` |
+| Q-31 | closing a month also locks the account's earlier months | R2.1's horizon probe (`month >= date_trunc('month', $2)`) as written; the (b) alternative is not built; the R3.6 hint text replaces `period-close-dialogs.md:110` |
+| Q-32 | only the owner grants "Enviar extrato" and "Conciliar extrato" | S1-K adds `bank_statement:create` and `bank_statement:reconcile` to `OWNER_GRANTED_PERMISSIONS` (besides `KEY_FORBIDDEN_PERMISSION_PREFIXES`, R2.9 F9) |
+| Q-33 | payroll guides and allocations lock with the closed month | S2-C guards the guides (record, update, remove) and the allocations (set, clear, snapshot) of competência M, with the import (R2.10), and lists them in the payroll writer catalog |
+| Q-34 | changing the talhão of a paid title in a closed month is locked | a title's `planting_id` change is refused while a live settlement's transaction is under a closed horizon: the same usecase check as `category_id` (D3), in S1-C1, with a refusal test |
+| Q-35 | provisional: `Rejected`/`period_closed` with a filter, reposted alone on reopen | R2.12 and R3.3 as written, until ADR 0008 Delta 1's review queue |
+| Q-D2 | "sem extrato" and the first month change only while the account has no closed month | D8 and the fragment as written; the (b) alternative is not built |
+| Q-D3 | "Marcar como conferida" later | not built; out of this ADR |
+| Data | the Sicredi OFX sample | received; R4.1, R4.2. The fuller month and the CSV will follow (slice 3) |
+
+**For the PO:** the module docs' "Pending" items that these answers resolve need the decided rules written in, and then removing from "Pending". These are in `crates/finance/docs/period-close.md` (Q-22 (fech.), Q-23 (fech.), Q-25, Q-26, the digit comparison), `crates/payroll/docs/period-close.md` (Q-24, Q-33) and `crates/finance/CLAUDE.md` (Pending). The PO owns those edits.
+
 ## Questions for the user (pt-BR, Revision 2: one list)
+
+**Answered by the user on 2026-12-15: every recommendation accepted (R4.3).** The list stays as the record of what was asked.
 
 As perguntas Q-21 a Q-24 e Q-26 do spec continuam como o PO escreveu. O desenho serve para qualquer resposta. Abaixo, as que dependem desta ADR, cada uma com uma recomendação.
 
