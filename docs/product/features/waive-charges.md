@@ -72,10 +72,10 @@ The four "pago pela Cerealista" bills of W-10 are **not** among them: they exist
 | D-24 | Z-4: the assistant reads the waivers (reason included) and may build the "Não cobrar" preview; it never applies or reverses one. Only the owner applies, on screen, item by item (W-5, W-7 (a)). | 2026-12-14 night, 4 |
 | D-25 | Item 6: the amount comes prefilled with what is open, with a "Tudo" button; the date starts empty, with a "Hoje" button. | 2026-12-14 night, 4 |
 | D-26 | Z-5: when the title has a commission, the dialog asks "Estornar a comissão também?" each time, with "Não" preselected; with "Sim" and the commission already paid, the system proposes the broker debit, with a preview. | 2026-12-14 night, 4 |
-| D-27 | W-4 (a): quirera first enters the company's own stock (#127 S5), and only then can a partner's quirera be waived. The question's line also reads "(c) se urgente" (zero it as a loss): that fallback only on the user's explicit request. | 2026-12-15 (questions-2026-12-15 §3) |
+| D-27 | W-4 (a): quirera first enters the company's own stock (#127 S5), and only then can a partner's quirera be waived. Option (c), "zerar como perda", is used only on the user's explicit request (**confirmed** by the user, 2026-12-15). | 2026-12-15 (questions-2026-12-15 §3; reading confirmed the same day) |
 | D-28 | W-10: the four "pago pela Cerealista" bills are converted with the existing tools, item by item, guided by the Maestro; no new action is built. | 2026-12-15 |
 | D-29 | W-12: reversing a "Não cobrar" never restores a commission reversed with it. | 2026-12-15 |
-| D-30 | D-1: a preview the assistant prepared is redone when the owner opens the screen; only that fresh preview can be confirmed. D-2: the broker debit appears in the waiver's own preview, with no box to uncheck; confirming the waiver confirms it. | 2026-12-15 |
+| D-30 | D-1: a preview the assistant prepared is redone when the owner opens the screen; only that fresh preview can be confirmed. D-2: the broker debit appears in the waiver's own preview, with no box to uncheck; confirming the "Não cobrar" preview is the user's confirmation of the debit (**confirmed** by the user, 2026-12-15). | 2026-12-15 |
 | D-31 | Residues (quirera) may or may not be charged, case by case: nothing charges them automatically. | 2026-12-15 |
 | D-21 | S1's current account also receives his grain debt (about 3.006 sc of corn at R$ 60,00/saca, less the opening quantity the user will give, #127 Q-23) and his 192 sc of corn residue (quirera). | 2026-12-14 night, 2 |
 
@@ -325,7 +325,7 @@ Answered 2026-12-15 (questions-2026-12-15 §3):
 | K-8 | ADR 0042 D8.6 `find_negative_grain_balances` | `Grain` products only | quirera is a residue product: "Dívidas de grão" must include it (AC-27), and the sócio's position too if S1's 192 sc are to show there: the Architect |
 | K-9 | ADR 0042 D2.4, D2.9, the audit's personal fields | the reason is a personal field, hidden from a reader who has only `change_record:read` | **settled** by Z-4: the reason is not personal data; whoever may see the title sees it on screen and in the audit. The Architect drops it from `personal_fields` for these records |
 | K-11 | ADR 0037 R2 Q-19 (a) (user, 2026-12-12): a commission follows its part's receivable; a part that loses its receivable has its commission undone | applies to a reversed receivable | a waiver keeps the receivable, closed "Não cobrado", so Q-19 does not apply; Z-5 decides it per action, with "Não" preselected (AC-8b); a waiver's reversal never restores it (D-29) |
-| K-12 | the 2026-12-12 rule "Broker debit: always proposed for the user's confirmation, never applied automatically" | the debit is a separate proposal the user confirms | D-30 (D-2): the debit is part of the waiver's preview, with no box to uncheck. Read as consistent: confirming the waiver's preview is the user's confirmation; nothing is applied without it. If the user meant a separate confirmation for the debit, AC-8b changes |
+| K-12 | the 2026-12-12 rule "Broker debit: always proposed for the user's confirmation, never applied automatically" | the debit is a separate proposal the user confirms | **resolved**, confirmed by the user 2026-12-15: confirming the "Não cobrar" preview, which shows the debit, is the user's confirmation of the broker debit; there is no separate confirmation (D-30) |
 
 ## Ready for
 
