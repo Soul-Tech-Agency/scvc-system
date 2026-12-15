@@ -84,7 +84,7 @@ test.describe("Menu and home by kind of company and permission", () => {
       "Auditoria",
     ]);
     expect(texts(groups, "Geral")).toEqual(["Resumo"]);
-    expect(texts(groups, "Balança")).toEqual(["Tickets", "Códigos da balança", "Balanças"]);
+    expect(texts(groups, "Balança")).toEqual(["Tickets", "Para revisar", "Códigos da balança", "Balanças"]);
     expect(texts(groups, "Fiscal")).toContain("Perfil fiscal");
     expect(texts(groups, "Financeiro")).toEqual([
       "Contas a pagar",
