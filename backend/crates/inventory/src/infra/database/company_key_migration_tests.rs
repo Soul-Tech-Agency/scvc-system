@@ -202,3 +202,71 @@ async fn the_down_migrations_remove_the_company_keys(pool: PgPool) {
     .unwrap();
     assert_eq!(index, 0);
 }
+
+async fn assert_key_refused(pool: &PgPool) {
+    let error = sqlx::migrate!().run(pool).await.unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("movements_company_id_id_key is missing or invalid")
+    );
+    let movements_key: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pg_constraint WHERE conname = 'movements_company_id_id_key'",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(movements_key, 0);
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM inventory.movements")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(rows, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_movements_key_refuses_an_invalid_index_left_by_a_failed_build(pool: PgPool) {
+    migrate_before_company_keys(&pool).await;
+    insert_rows(&pool, Uuid::now_v7()).await;
+    sqlx::query(
+        "CREATE UNIQUE INDEX movements_company_id_id_key ON inventory.movements (company_id, id)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE pg_index SET indisvalid = false
+         WHERE indexrelid = 'inventory.movements_company_id_id_key'::regclass",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    assert_key_refused(&pool).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_movements_key_refuses_a_non_unique_index_with_the_same_name(pool: PgPool) {
+    migrate_before_company_keys(&pool).await;
+    insert_rows(&pool, Uuid::now_v7()).await;
+    sqlx::query("CREATE INDEX movements_company_id_id_key ON inventory.movements (company_id, id)")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    assert_key_refused(&pool).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_company_keys_run_again_after_the_down_migrations(pool: PgPool) {
+    crate::infra::database::testing::migrate(&pool).await;
+    insert_rows(&pool, Uuid::now_v7()).await;
+
+    sqlx::migrate!()
+        .undo(&pool, COMPANY_KEYS - 1)
+        .await
+        .unwrap();
+    sqlx::migrate!().run(&pool).await.unwrap();
+
+    assert_eq!(company_keys(&pool).await.len(), 3);
+}
