@@ -177,7 +177,7 @@ paths:
                         description: { type: string }
                         origin: { type: string }
                         installment_number: { type: integer }
-                        issued_on: { type: string, format: date }
+                        issued_on: { type: string, format: date, description: "not_charged::issued_on(title): the Brasília date of created_at." }
                         due_on: { type: string, format: date }
                         open_amount: { type: integer }
                         version: { type: integer }
@@ -268,7 +268,7 @@ components:
       description: >-
         Error. Codes: forbidden (403; the owner rule's three texts through ForbiddenBecause), not_found, conflict,
         invalid, encontro_title_kinds, encontro_title_excluded, offset_title_intercompany, encontro_partner_mismatch,
-        encontro_shareholder, settlement_exceeds_installment (field names the side), period_closed, offset_reason_required,
+        encontro_shareholder, encontro_partner_purged, settlement_exceeds_installment (field names the side), period_closed, offset_reason_required,
         settlement_is_offset, offset_is_shareholder_ledger, offset_is_intercompany, reversal_is_final, title_has_offset_history.
       content:
         application/json:
