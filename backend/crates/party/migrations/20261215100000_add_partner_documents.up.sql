@@ -42,6 +42,8 @@ CREATE INDEX partner_documents_cpf_idx ON party.partner_documents (company_id, d
 CREATE INDEX partner_documents_partner_idx ON party.partner_documents (company_id, partner_id);
 CREATE INDEX partners_document_root_idx ON party.partners (company_id, document_root)
   WHERE document_root IS NOT NULL;
+CREATE INDEX partners_merged_into_idx ON party.partners (company_id, merged_into_partner_id)
+  WHERE merged_into_partner_id IS NOT NULL;
 
 CREATE TABLE party.partner_document_addresses (
   document_id UUID PRIMARY KEY,
@@ -91,11 +93,8 @@ BEGIN
   END IF;
 
   UPDATE party.partners
-  SET person_kind = CASE length(document) WHEN 11 THEN 'individual' WHEN 14 THEN 'company' END
-  WHERE person_kind IS NULL AND document IS NOT NULL;
-
-  UPDATE party.partners
-  SET document_root = CASE WHEN length(document) = 14 THEN left(document, 8) ELSE document END
+  SET person_kind = COALESCE(person_kind, CASE length(document) WHEN 11 THEN 'individual' WHEN 14 THEN 'company' END),
+      document_root = CASE WHEN length(document) = 14 THEN left(document, 8) ELSE document END
   WHERE document IS NOT NULL;
 
   INSERT INTO party.partner_documents

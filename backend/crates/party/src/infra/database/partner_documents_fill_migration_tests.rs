@@ -631,6 +631,27 @@ async fn merged_into_names_another_removed_partner_of_the_same_company(pool: PgP
 }
 
 #[sqlx::test(migrations = false)]
+async fn merged_partners_are_indexed_by_company_and_target(pool: PgPool) {
+    migrate_to(&pool, VALIDATE_VERSION).await;
+
+    let definition: String =
+        sqlx::query_scalar("SELECT pg_get_indexdef('party.partners_merged_into_idx'::regclass)")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+    assert!(
+        definition.contains("(company_id, merged_into_partner_id)"),
+        "{definition}"
+    );
+    assert!(
+        definition.contains("merged_into_partner_id IS NOT NULL"),
+        "{definition}"
+    );
+    assert!(!definition.contains("UNIQUE"), "{definition}");
+}
+
+#[sqlx::test(migrations = false)]
 async fn the_merged_into_constraints_are_validated(pool: PgPool) {
     migrate_to(&pool, VALIDATE_VERSION).await;
 
@@ -667,6 +688,7 @@ async fn the_down_files_undo_the_fill_and_the_up_file_redoes_it(pool: PgPool) {
     assert!(!exists(&pool, "party.partner_documents").await);
     assert!(!exists(&pool, "party.partner_document_addresses").await);
     assert!(!exists(&pool, "party.partners_document_root_idx").await);
+    assert!(!exists(&pool, "party.partners_merged_into_idx").await);
     let columns: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM information_schema.columns
          WHERE table_schema = 'party' AND table_name = 'partners'

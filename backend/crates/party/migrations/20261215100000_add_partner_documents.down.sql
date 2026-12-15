@@ -50,6 +50,7 @@ END $$;
 DROP TABLE party.partner_document_addresses;
 DROP TABLE party.partner_documents;
 DROP INDEX party.partners_document_root_idx;
+DROP INDEX party.partners_merged_into_idx;
 
 ALTER TABLE party.partners
   DROP CONSTRAINT partners_merged_into_check,
