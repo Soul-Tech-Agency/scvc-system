@@ -362,9 +362,9 @@ data_enum!(CorrectionSourceData, CorrectionSource, {
 pub struct FieldChangeData {
     #[schema(example = "gross_weight_kg")]
     field: String,
-    #[schema(value_type = Object, example = json!("34300"))]
+    #[schema(example = json!("34300"))]
     before: serde_json::Value,
-    #[schema(value_type = Object, example = json!("34180"))]
+    #[schema(example = json!("34180"))]
     after: serde_json::Value,
 }
 

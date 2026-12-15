@@ -5,13 +5,14 @@ use super::certificate_expiry::until_next_at;
 use super::{AFTER_STARTUP, DAY, Job, RunFuture};
 
 const RUNS_AT_HOUR: u32 = 7;
+const QUIET_FROM_HOUR: u32 = 22;
 
 fn run(pool: sqlx::PgPool, request_id: Option<uuid::Uuid>) -> RunFuture {
     Box::pin(weighing::summarize_scale_auto_reversals(pool, request_id))
 }
 
-fn past_the_daily_run(now: DateTime<Utc>) -> bool {
-    now.with_timezone(&Sao_Paulo).hour() >= RUNS_AT_HOUR
+fn catches_up_at(now: DateTime<Utc>) -> bool {
+    (RUNS_AT_HOUR..QUIET_FROM_HOUR).contains(&now.with_timezone(&Sao_Paulo).hour())
 }
 
 pub fn job(now: DateTime<Utc>) -> Job {
@@ -29,7 +30,7 @@ pub fn at_startup() -> Job {
         AFTER_STARTUP,
         DAY,
         |pool, request_id| {
-            if past_the_daily_run(Utc::now()) {
+            if catches_up_at(Utc::now()) {
                 run(pool, request_id)
             } else {
                 Box::pin(async { Ok(0) })
@@ -59,19 +60,25 @@ mod tests {
     }
 
     #[test]
-    fn a_startup_after_seven_in_brasilia_catches_up_the_summary_once() {
+    fn a_startup_between_seven_and_ten_at_night_in_brasilia_catches_up_the_summary_once() {
         let job = at_startup();
 
         assert_eq!(job.name, "scale_auto_reversal_summaries_startup");
         assert_eq!(job.first_run_after, AFTER_STARTUP);
         assert!(job.once);
-        assert!(past_the_daily_run(utc("2026-12-14T10:00:00Z")));
-        assert!(past_the_daily_run(utc("2026-12-15T02:59:00Z")));
+        assert!(catches_up_at(utc("2026-12-14T10:00:00Z")));
+        assert!(catches_up_at(utc("2026-12-15T00:59:00Z")));
     }
 
     #[test]
     fn a_startup_before_seven_in_brasilia_leaves_the_summary_to_the_daily_run() {
-        assert!(!past_the_daily_run(utc("2026-12-14T09:59:00Z")));
-        assert!(!past_the_daily_run(utc("2026-12-14T03:00:00Z")));
+        assert!(!catches_up_at(utc("2026-12-14T09:59:00Z")));
+        assert!(!catches_up_at(utc("2026-12-14T03:00:00Z")));
+    }
+
+    #[test]
+    fn a_startup_from_ten_at_night_in_brasilia_leaves_the_summary_to_the_daily_run() {
+        assert!(!catches_up_at(utc("2026-12-15T01:00:00Z")));
+        assert!(!catches_up_at(utc("2026-12-15T02:59:00Z")));
     }
 }
