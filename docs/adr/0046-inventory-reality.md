@@ -1,6 +1,6 @@
 # ADR 0046: Inventory matches reality (#127, slices S1 to S7)
 
-**Status:** proposed (2026-12-14 night, America/Sao_Paulo), Software Architect. **Revision 9** (2026-12-15: S6 and S7 designed after G-18/Q-18 (a) and Q-33 (a) with a per-contract exit override; section R9; reviews: Database Architect, Code Reviewer, QA [Security] on R9 and the fragment's "Rev 9" paths). **Revision 8** (2026-12-15 night, 3: R7-Q1 decided (a), R7-Q2 moved to the backlog; section R8). **Revision 7** (2026-12-15 night: R4-Q1 decided, production residue facts; section R7 wins over every earlier section). **Revision 6** (2026-12-15: the user's answers in `decisions.md` "2026-12-15", folded by the PO in `agent/po-inventory` @ `791fdcb8`; section R6 wins over every earlier section). **Revision 5** (2026-12-15, R4 review fixes, section R5 wins over R4 where they differ). **Revision 4** (2026-12-15, the user's EST-03: a reversed charge's receivable is never removed; section R4 wins over every earlier section). **Revision 3** (2026-12-15, round 2 text fixes on `f0f17b78`, section R3, edits in place). **Revision 2** (2026-12-15, review round 1 on `f04f0ca1`): section R2 at the end wins over every earlier section where they differ; Q_res, Q_s1, Q_other are production figures kept in the user's conversation, never here (I-1). Track **Full** (stock ledger, money, owner-only writes, events between three modules, migrations). Reviews needed: Database Architect (D2, D5, D7, D9), Code Reviewer, QA [Security] (D3.4 owner gate, D3.6 preview token, D8 company isolation and assistant).
+**Status:** proposed (2026-12-14 night, America/Sao_Paulo), Software Architect. **Revision 10** (2026-12-15: review round 1 of R9 on `c84ce15c`, DBA, QA [Security] and Code Reviewer approved with changes; section R10 wins over R9 where they differ). **Revision 9** (2026-12-15: S6 and S7 designed after G-18/Q-18 (a) and Q-33 (a) with a per-contract exit override; section R9; reviews: Database Architect, Code Reviewer, QA [Security] on R9 and the fragment's "Rev 9" paths). **Revision 8** (2026-12-15 night, 3: R7-Q1 decided (a), R7-Q2 moved to the backlog; section R8). **Revision 7** (2026-12-15 night: R4-Q1 decided, production residue facts; section R7 wins over every earlier section). **Revision 6** (2026-12-15: the user's answers in `decisions.md` "2026-12-15", folded by the PO in `agent/po-inventory` @ `791fdcb8`; section R6 wins over every earlier section). **Revision 5** (2026-12-15, R4 review fixes, section R5 wins over R4 where they differ). **Revision 4** (2026-12-15, the user's EST-03: a reversed charge's receivable is never removed; section R4 wins over every earlier section). **Revision 3** (2026-12-15, round 2 text fixes on `f0f17b78`, section R3, edits in place). **Revision 2** (2026-12-15, review round 1 on `f04f0ca1`): section R2 at the end wins over every earlier section where they differ; Q_res, Q_s1, Q_other are production figures kept in the user's conversation, never here (I-1). Track **Full** (stock ledger, money, owner-only writes, events between three modules, migrations). Reviews needed: Database Architect (D2, D5, D7, D9), Code Reviewer, QA [Security] (D3.4 owner gate, D3.6 preview token, D8 company isolation and assistant).
 **Spec:** `docs/product/features/inventory-reality.md` rev 3 (`agent/po-inventory` @ `48711267`): AC-1 to AC-23a, decisions Q-1 to Q-27, the night decisions (quirera in grain, S1's opening quantity, sócio fees always), open Q-30. **S6/S7:** section R9 (spec rev 6, `agent/po-inventory` @ `108c0a25`, AC-26 to AC-31). **Not here:** the data fixes DF-1..DF-8 (operational runs, AC-32..AC-35; D10 only states what they need from this design).
 **Screens:** `frontend/docs/design/screens/inventory/grain-debts.md`, `grain-debt-actions.md`, `cleaning-residue.md`, `screens/weighing/owner-vs-destination.md` (`agent/ux-inventory` @ `8b922c39`); their questions are answered in D11.
 **Aligned with:** ADR 0042 amendment #140 "Não cobrar" (`agent/arch-alloc` @ `11f0925d`: reason 10–200, owner only, preview with an HMAC token, reversal with a reason, `find_negative_partner_balances` of A5, slice I-K8 on `agent/ik8`); #128 sócio current account (`agent/po-socio` @ `ccbdfac6`: D-7, AC-15..AC-19, AC-30, AC-33, G-2, G-3); ADR 0013 and ADR 0031 (negative balances), ADR 0032 (manual reversals), ADR 0034 (W1 shortfall), ADR 0008 (ticket redo). The #129 period close (ADR 0045, written in parallel) decides how a closed month blocks stock movements; every write here is a stock movement and follows it with no special case.
@@ -964,3 +964,86 @@ Not questions (for the PO): AC-28's "removed" reads "retired as «Estornado»" (
 | AC-30/AC-31 | R9.4 receipt; RC-1..RC-7 |
 
 Open with the user after revision 9: R9-Q1 to R9-Q6, and P-1's conditional return (R6).
+
+## R10. Revision 10: review round 1 of R9 (on `c84ce15c`; wins over R9 where they differ)
+
+Reviews: Database Architect, QA [Security], Code Reviewer, all approved with changes. Reviewers re-check only this section and the fragment's "Rev 10" notes. **Spec reference (CR L1):** #127 rev 7, `agent/po-inventory` @ `2a188ecf` (AC-27a added: exit only when the contract says so). R9's references to rev 6 / `108c0a25` read as rev 7.
+
+### R10.1 Whether `charge_on` can change: Q-25 (estoque), pending with the user, two variants (S6x only)
+
+R9.2 says `charge_on` is fixed at register. The PO proposes (AC-27a's proposal) that it can change only while the contract has **no `per_ticket` statement, live or reversed**. Not decided here; both are written, and only **S6x** differs.
+- **Variant F (fixed, R9.2):** `charge_on` set on register only; a `PATCH` with a different value → 422 `service_contract_charge_on_fixed` ("A forma de cobrança (entrada ou saída) não muda depois do cadastro. Encerre esta tabela e cadastre outra.", proposed).
+- **Variant P (the PO's):** S6x adds a `PATCH` branch: `charge_on` accepted while `NOT EXISTS (SELECT 1 FROM finance.service_statements WHERE company_id = $co AND service_contract_id = $id AND kind = 'per_ticket')` (any status); otherwise 422 `service_contract_charge_on_fixed` ("A forma de cobrança só muda enquanto a tabela não cobrou nenhum ticket.", proposed). Race: the `PATCH` is the contract's version CAS, and every charge bumps the contract's version in its transaction (R9.3), so a charge committed between the read and the `PATCH` makes the `PATCH` 409 `conflict`; a `PATCH` committed first makes the job read the new `charge_on` on its next run. Test ST-13: concurrent charge vs `PATCH` → exactly one of (charge at the old point, 409) or (`PATCH` applied, no charge at the old point).
+- `billing_mode` stays fixed in both (PO note, R10.6). No migration differs.
+
+### R10.2 Security
+
+| Item | Change |
+|---|---|
+| **M-1** receipt sent twice | `expected_plan` entries carry `title_version` and `open_before` as the preview read them; the register recomputes under the locks and answers 409 `receipt_changed` when any title's version or open amount differs. The first commit settles the titles (version bumped), so the same body sent again is always 409. No schema change. RC-8: the same register body twice → one receipt, then 409, nothing else written |
+| **M-2** auto-link only for a single owner | The automatic link (R9.3) runs only when the entry, in the actor's company, has **exactly one** positive line, owner `P`, product `X`, equal to the ticket's `final_weight_grams` from the port. A split entry, several owners, or an owner other than the ticket's `Producer` partner is never auto-linked: the office links it by hand with #84 D3's owner check. ST-4 gains: split entry; destination other than `P`; entry quantity ≠ the ticket's final weight → no link, no charge |
+| **L-1** names in transactions | Each settlement's transaction keeps the existing rule ("the description stays the title's"): the title's description ("Limpeza de Soja · ticket 1001 em 01/11/2026"), which carries no partner name. R9.4's "Recebimento de {cliente}" is withdrawn; the client's name is shown at read time only (`finance` `integration.md`) |
+| **L-2** audit | `finance.receipt.register` / `.reverse`: `subject_ids` = the partner; `personal_fields` covers the copied title and transaction descriptions; the System records of the charge (`finance.service_ticket_charge.create`/`.retire`) list the copied description in `personal_fields`; `financeiro/recebimentos.csv` writes every text cell through the export's guarded cell (formula-injection guard) |
+| **L-3** receipt reads | `GET /receipts`, `GET /receipts/{id}`: owner or (`settlement:read` **and** `title:read`); RC-9: a member with only one of them → 403. Preview: owner or `settlement:create` (it lists titles; `title:read` also required, 403 otherwise) |
+| **L-4** one receipt, one undo, in the domain | `Settlement` refuses `update` and `remove` when `receipt_id` is set (`settlement_in_receipt`), so every path inherits it: the routes, ADR 0022's correction, the assistant previews, the barter and #140 paths. The only way through is `Receipt::reverse`, which calls an internal `remove_for_receipt` taking the receipt; RC-5 covers both the refusal on each path and the receipt reverse |
+| **I-1** | Every statement of the charge, retirement and receipt transactions (`UPDATE`, `INSERT … SELECT`, locks) carries `company_id = $co` in its `WHERE`; the repository test runs each with another company's id and asserts 0 rows |
+| **I-2** | `finance_receipt_preview` is a `read`-class POST: INT-9 adds it to the allow-list of read-class POSTs, as #140 A12.4 did; an assistant connection may preview, never register or reverse (`closed`) |
+
+### R10.3 Database
+
+| Item | Change |
+|---|---|
+| **F1** M-F4 and the shared guard | M-F4 **does not replace** `finance.assert_offsets_checks_known()`. Preferred (text for R2 1-0a's owner, ADR 0043/0042 D9.R): 1-0a's guard checks `offsets_reason_code_check` by **parsing its values** and accepting any subset of a known superset that already contains `commission_reversed`, `grain_debt_charge_reversed`, `service_ticket_reverted`, `withholding_left_month`, `contract_changed`; then M-F4 (and G3b's widening) only replace the CHECK by content, through the guard, with no function change. **Fallback** if 1-0a ships without it: M-F4 compares the CHECK's text with every known predecessor (each combination of the codes above, as R5.6 lists them) and refuses anything else; a permutation test applies E2a, N1e, S4-M, G3b and M-F4 in every order, up and down |
+| **F2** downs | M-F2 down refuses (`DO` block, raises) while any contract has `billing_mode = 'per_ticket'` or `delivery_until IS NULL`, or any statement has `kind = 'per_ticket'` or a `charged_*` column set; then drops the CHECKs and columns and restores `NOT NULL`. M-F5 down refuses while any `receipts` row exists or any `settlements.receipt_id` is set. M-F6 is split: `validate_settlement_receipt` (transactional) and `add_settlements_receipt_idx` (no-transaction, one statement; down `DROP INDEX CONCURRENTLY IF EXISTS` in its own no-transaction migration) |
+| **F3** readers of `delivery_until` (NULL-safe) | On `main`: `service_contract_repository.rs` row mapping (`:38`, `:108`, `:229`) → `Option<NaiveDate>`; W1 eligibility (`service_contract_repository.rs:869`) and its commit-time re-check (`unit_of_work.rs:1798`): `AND (c.delivery_until IS NULL OR $d <= c.delivery_until + $n::integer)`; writes (`service_contract_repository.rs:366/403`, `unit_of_work.rs:850/884`) bind the `Option`; the entity's period check (`service_contract.rs:178`) and diff (`:328`); register/update requests (`register.rs:54`, `update.rs:39/96`, keeping "absent = unchanged" distinct from an explicit `null` for per-ticket); `mod.rs:90/96` (the waiver checks left from before release B: skipped when `null`); `suggestions.rs:96` (`until` optional); `export/service.rs:75/111/136` (empty cell); the auto-link's period (R9.3) and S6x's withdrawal candidates. Each gets a test with `NULL`. **Deploy note:** once the first per-ticket contract with no end date exists, the previous build cannot read it (non-optional mapping): roll forward only |
+| **L1** FKs | `receipts (account_id, company_id)` → `finance.accounts (id, company_id)` (`accounts_id_company_key` exists); `receipts.created_by UUID NOT NULL`. `finance.categories` has no `(id, company_id)` key, so `per_ticket_category_id` keeps a simple FK plus the use case's company check (as `service_statements.category_id`) and a test |
+| **L2** | Moot after CR L3: no new index on `service_ticket_links` |
+| **L3** unique keys | `service_contracts_one_open_per_ticket_key` also answers a #84 **reopen** of a second per-ticket table: 409 `service_contract_per_ticket_exists` (test). A unique violation of `service_statements_live_ticket_charge_key` in the job is a **skip** (logged, no error, no retry storm), test |
+| **L4** purge | `PURGE_ORDER`: `receipts` after `settlements` and before `accounts`; test with a company holding a receipt |
+| **L5** | Receipts pay only `service_statement` receivables (generated titles, which the single-title purge already refuses). If receipts ever pay manual titles, the single-title purge must refuse a title with receipt settlements (noted, not built) |
+| **L6** order | M-F4 is versioned after R2 1-0a, after G3b's `grain_debt_charge_reversed` widening and after the `commission_reversed` widening |
+
+### R10.4 Code review
+
+| Item | Change |
+|---|---|
+| **M1** slices | S6a splits into **S6a1** (M-F2, M-F3, fields, rules, refusals, the nullable `delivery_until` with F3's readers) and **S6a2** (the automatic link, M-2, M4, ST-4, ST-10); S6b's reads and exports move into a half-day **S6b2**; **S7b** is 1 day (R10.5) |
+| **M2** | S7a depends on R2 1-0a and 1-0b1/1-0b2 on `main` (its plan filters retired titles by `reversed_by_offset_id`), and in the lane it comes after S6c |
+| **M3** | M-F3 adds `service_statements_charged_movement_idx (company_id, charged_movement_id) WHERE kind = 'per_ticket'` (the retirement's lookup by reversed movement) |
+| **M4** auto-link cost | The `Entry` branch first checks, in `finance`, for an open per-ticket contract of `(owner, product)` covering the movement's Brasília date (`service_contracts_open_client_idx`), and calls `find_service_tickets` only on a hit. Test: no such contract → no port call (the fake counts calls) |
+| **L1** | Spec rev 7 @ `2a188ecf`; AC-27a maps to S6x and ST-11 |
+| **L2** | Note for the PO and the designer: the screen's "Estornar" on a settlement that belongs to a receipt calls the receipt reverse (AC-31), with the dialog saying all its settlements are undone |
+| **L3** | The job uses the existing `service_ticket_links_unbilled_idx` (`(service_contract_id, created_at, id) WHERE statement_id IS NULL`); R9.6's new links index is withdrawn |
+| **L4** | Note for ADR 0045's owner: one bank-statement line of a receipt matches N transactions (one per settlement, same `receipt_id`); the bank matching must group by `receipt_id` |
+| **L5** | The receipt reverse follows ADR 0045's closed-month rule for removing settlements (refused, or the first open month, as that ADR decides for estorno da baixa) |
+| **L6** | Test: a retired per-ticket title counts as "Estornado" (not open, not received) in the #84 derived figures (billed, received, open) and in the statements export |
+| **L7** | Note for the PO: the automatic link raises W1's measured quantity for per-ticket clients (their inbound tickets now count with no manual link); W1's rule is unchanged |
+| **F1** | `billing_mode` fixed after register and "one open per-ticket table per client and product" are rules the PO confirms (R10.6) |
+
+### R10.5 Slices (replace R9.9's rows)
+
+| # | Slice | Size | Depends on |
+|---|---|---|---|
+| S6a1 | M-F2, M-F3 (with M3's index); `BillingMode`, `ChargePoint` (API: entry only), `per_ticket_category_id`, nullable `delivery_until` with every reader of R10.3 F3; register/update rules and refusals (R9.2, L3 reopen) | 1 d | S5 done, G3b on `main`, the user's OK on R9-Q6 (else built without the nullable end date) |
+| S6a2 | Automatic link (M-2 single owner, M4 contract-first), W1 leveling, ST-4, ST-10 | 1 d | S6a1 |
+| S6b | `ChargeServiceTicketsUseCase`, charge function, title description, audit (L-2), live-key skip (L3) | 1 d | S6a2 |
+| S6b2 | Reads (statement `kind`, ticket, flags, per-ticket figures), exports, L6 test | ½ d | S6b |
+| S6c | Retirement, settled-case mark, hook `after_settlements_removed`, M-F4 (F1, L6 order) | 1 d, top tier | S6b; R2 1-0a, 1-0b1, 1-0b2 on `main`; R9-Q1 |
+| S6x | Exit override; Variant F or P per Q-25 (estoque) | ½ d (+ the PATCH branch and ST-13 under P) | S6c; Q-25 (estoque) |
+| S7a | M-F5, M-F6 (split, F2), receipt preview and register (M-1, L-1, I-1), `Settlement` domain refusal (L-4) | 1 d, top tier | S6c; R2 1-0a, 1-0b1, 1-0b2 on `main` |
+| S7b | Receipt reverse, reads (L-3), export (L-2), hook call, ADR 0045 rule (L5), RC-5, RC-8, RC-9 | 1 d | S7a |
+| INT-9 | as R9.9, plus the read-class POST allow-list (I-2) and `PURGE_ORDER` (L4) | ½ d + ½ d | per batch |
+
+Release unchanged: S6a1..S6c ship together after R2; S7 with them or after.
+
+### R10.6 Notes for the PO (not user questions; texts proposed)
+
+- `billing_mode` fixed after register: "O modo de cobrança não muda depois do cadastro. Encerre esta tabela e cadastre outra."
+- One open per-ticket table per client and product: "Este cliente já tem uma tabela de cobrança por ticket aberta para {produto}." (also on reopen).
+- AC-28: retired as "Estornado", never removed (R9.5). AC-27/AC-27a and the finance Rules line: entry by default, exit only when the contract says so; Q-25 (estoque) decides whether that choice can change.
+- Auto-link raises W1's measured quantity (CR L7); split or multi-owner entries are linked by hand (Sec M-2).
+- The screen's "Estornar" on a receipt settlement reverses the whole receipt (CR L2).
+
+### R10.7 Open with the user
+
+Q-25 (estoque) (`charge_on` changeable or fixed, R10.1), R9-Q1 to R9-Q6 (R9.10), P-1's conditional return (R6).

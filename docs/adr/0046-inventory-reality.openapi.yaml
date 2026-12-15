@@ -1,4 +1,5 @@
 # OpenAPI 3.1 fragment for ADR 0046 (#127 S1 to S7): grain debts, owner vs destination, cleaning residue, per-ticket service charge, receipts.
+# Revision 10 (2026-12-15): ADR R10: expected_plan carries title_version and open_before (409 on a resend); receipt reads owner or settlement:read+title:read; charge_on change per Q-25 (estoque) variant.
 # Revision 9 (2026-12-15): S6/S7 (ADR section R9): service contract billing_mode/charge_on/per_ticket_category_id, nullable delivery_until, per_ticket statements, /receipts.
 # Quantities in grams, money in cents, dates ISO 8601. Synthetic ids, names and figures only. Texts marked "proposed" go to the PO/designer.
 # Every route works in the active company only; an id of another company answers 404. Integration keys get 403 on every grain-debt write.
@@ -437,7 +438,7 @@ paths:
       operationId: finance_receipt_preview
       x-assistant: { class: read, label: Prévia de recebimento do cliente }
       tags: [finance]
-      description: "Rev 9 (R9.4, AC-30). Owner or settlement:create. Plans the amount over the partner's open service_statement receivables, oldest due date first, then oldest ticket. Writes nothing."
+      description: "Rev 9 (R9.4, AC-30); Rev 10: owner or (settlement:create and title:read); a read-class POST on the assistant allow-list. Plans the amount over the partner's open service_statement receivables, oldest due date first, then oldest ticket. Writes nothing."
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/ReceiptRequest' } } }
@@ -475,7 +476,8 @@ paths:
                   properties:
                     expected_plan:
                       type: array
-                      items: { type: object, required: [title_id, installment_number, amount], properties: { title_id: { type: string, format: uuid }, installment_number: { type: integer }, amount: { type: integer } } }
+                      description: "Rev 10 (Sec M-1): as the preview answered it; any title_version or open_before differing under the locks → 409 receipt_changed, so a resend is always 409"
+                      items: { type: object, required: [title_id, installment_number, amount, title_version, open_before], properties: { title_id: { type: string, format: uuid }, installment_number: { type: integer }, amount: { type: integer }, title_version: { type: integer }, open_before: { type: integer } } }
       responses:
         '201': { description: The receipt, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Receipt' } } } } } }
         '409': { description: "`receipt_changed` (\"As cobranças mudaram desde a prévia. Confira e tente de novo.\")", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
@@ -484,7 +486,7 @@ paths:
       operationId: finance_receipt_list
       x-assistant: { class: read, label: Listar recebimentos }
       tags: [finance]
-      description: Owner or title:read.
+      description: Rev 10 (Sec L-3) owner or (settlement:read and title:read); 403 otherwise.
       parameters:
         - { name: partner_id, in: query, schema: { type: string, format: uuid } }
         - { $ref: '#/components/parameters/Page' }
@@ -496,6 +498,7 @@ paths:
       operationId: finance_receipt_get
       x-assistant: { class: read, label: Ver recebimento }
       tags: [finance]
+      description: Rev 10 (Sec L-3) owner or (settlement:read and title:read); 403 otherwise.
       parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
       responses:
         '200': { description: The receipt, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Receipt' } } } } } }
@@ -702,9 +705,9 @@ components:
       type: object
       properties:
         billing_mode: { type: string, enum: [statement, per_ticket], default: statement }
-        charge_on: { type: string, enum: [entry, exit], default: entry, description: "per_ticket only; accepted from slice S6x; never changed after register" }
+        charge_on: { type: string, enum: [entry, exit], default: entry, description: "per_ticket only; accepted from slice S6x. Rev 10: Variant F fixed after register, or Variant P changeable while the contract has no per_ticket statement (Q-25 (estoque)); otherwise 422 service_contract_charge_on_fixed" }
         per_ticket_category_id: { type: [string, 'null'], format: uuid }
-        delivery_until: { type: [string, 'null'], format: date, description: "null only for per_ticket (open-ended)" }
+        delivery_until: { type: [string, 'null'], format: date, description: "null only for per_ticket (open-ended); W1's window then has no end (Rev 10 F3)" }
     ServiceStatementAdditions:
       type: object
       properties:
@@ -735,6 +738,7 @@ components:
               installment_number: { type: integer }
               description: { type: string }
               due_on: { type: string, format: date }
+              title_version: { type: integer, description: Rev 10 }
               open_before: { type: integer }
               amount: { type: integer }
               open_after: { type: integer }
