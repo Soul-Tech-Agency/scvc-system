@@ -29,7 +29,10 @@
 -- Ticket times are shown in Brasília time (America/Sao_Paulo), as the screens show them; other
 -- dates are their UTC date. Quantities in kg and sacas (60 kg); amounts in reais (centavos / 100).
 -- Every read is filtered by company_id, or by the companies linked to it in party.company_links
--- (section 6 only, to find the same customer's receivables in the linked company).
+-- (section 6 only, to find the same customer's receivables in the linked company). A linked
+-- company is read only when both companies have a common active owner (the same user, role owner,
+-- not removed, in party.members of both); a link without one is not read, and section 6 says so
+-- ("companhia ligada sem dono em comum: não lida").
 --
 -- Terms:
 --   linked company: a company on the other side of a party.company_links row with this company
@@ -50,7 +53,7 @@
 --   5  Financeiro gerado pelo ticket: finance sales and withdrawals of the ticket or its movement
 --      (finance only creates them for grain; for seed none is expected).
 --   6  Contas a receber do cliente: receivables of the ticket's customer in this company and of the
---      same customer in each linked company, marked when the amount equals valor_rs or the
+--      same customer in each linked company with a common active owner, marked when the amount equals valor_rs or the
 --      description mentions the ticket's code.
 --   7  Resposta (informativa): whose stock left, from section 3, in one line.
 
@@ -310,6 +313,24 @@ ORDER BY 1, 6, 2;
 
 \echo
 \echo '=== 6. Contas a receber do cliente do ticket, nesta companhia e na companhia ligada ==='
+SELECT count(*) AS ligadas_sem_dono_em_comum
+FROM party.company_links l
+WHERE (l.grain_merchant_company_id = :'company_id'::uuid OR l.farm_company_id = :'company_id'::uuid)
+  AND NOT EXISTS (SELECT 1
+                  FROM party.members a
+                  JOIN party.members b
+                    ON b.user_id = a.user_id
+                   AND b.company_id = CASE WHEN l.farm_company_id = :'company_id'::uuid
+                                           THEN l.grain_merchant_company_id ELSE l.farm_company_id END
+                   AND b.role = 'owner'
+                   AND b.deleted_at IS NULL
+                  WHERE a.company_id = :'company_id'::uuid
+                    AND a.role = 'owner'
+                    AND a.deleted_at IS NULL) \gset
+SELECT :ligadas_sem_dono_em_comum > 0 AS tem_ligada_sem_dono \gset
+\if :tem_ligada_sem_dono
+\echo 'companhia ligada sem dono em comum: não lida. Vínculos não lidos:' :ligadas_sem_dono_em_comum
+\endif
 WITH customer AS (
   SELECT a.partner_id AS id,
          regexp_replace(coalesce(p.document, ''), '\D', '', 'g') AS doc
@@ -321,10 +342,22 @@ WITH customer AS (
     AND tp.partner_type = 'customer'
 ),
 linked_companies AS (
-  SELECT CASE WHEN l.farm_company_id = :'company_id'::uuid
-              THEN l.grain_merchant_company_id ELSE l.farm_company_id END AS id
-  FROM party.company_links l
-  WHERE l.grain_merchant_company_id = :'company_id'::uuid OR l.farm_company_id = :'company_id'::uuid
+  SELECT x.id
+  FROM (SELECT CASE WHEN l.farm_company_id = :'company_id'::uuid
+                    THEN l.grain_merchant_company_id ELSE l.farm_company_id END AS id
+        FROM party.company_links l
+        WHERE l.grain_merchant_company_id = :'company_id'::uuid
+           OR l.farm_company_id = :'company_id'::uuid) x
+  WHERE EXISTS (SELECT 1
+                FROM party.members a
+                JOIN party.members b
+                  ON b.user_id = a.user_id
+                 AND b.company_id = x.id
+                 AND b.role = 'owner'
+                 AND b.deleted_at IS NULL
+                WHERE a.company_id = :'company_id'::uuid
+                  AND a.role = 'owner'
+                  AND a.deleted_at IS NULL)
 ),
 partners AS (
   SELECT c.id AS partner_id, :'company_id'::uuid AS company_id FROM customer c

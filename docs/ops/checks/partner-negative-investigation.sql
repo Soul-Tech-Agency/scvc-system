@@ -47,7 +47,8 @@
 --   3  Movimentos em nome dele: per harvest, kind, origin and direction, with a TOTAL row and a
 --      check that it equals the balance.
 --   4  Códigos da balança: his codes and the look-alike codes, per role, with what each is linked
---      to and how many tickets of the product per direction use it.
+--      to and how many tickets of the product per direction use it; at most 100 rows, with
+--      total_de_codigos and a line saying whether the list was cut.
 --   5  Tickets em que ele aparece: per direction, his role, code, stock status and owner in stock.
 --   6  Entradas em que ele aparece mas o grão NÃO foi para ele: the inbound tickets, one per line,
 --      with who the stock went to (or why it was not posted), then their totals.
@@ -266,13 +267,40 @@ SELECT CASE WHEN x.dele THEN 'ligado a ele' ELSE 'nome parecido' END AS grupo,
             ELSE p.name END AS vinculado_a,
        x.palavras AS palavras_em_comum,
        coalesce(u.entradas, 0) AS tickets_de_entrada,
-       coalesce(u.saidas, 0) AS tickets_de_saida
+       coalesce(u.saidas, 0) AS tickets_de_saida,
+       count(*) OVER () AS total_de_codigos
 FROM picked x
 JOIN weighing.scales s ON s.id = x.scale_id AND s.company_id = x.company_id
 LEFT JOIN party.partners p ON p.id = x.partner_id AND p.company_id = x.company_id
 LEFT JOIN uses u ON u.alias_id = x.id
 ORDER BY x.dele DESC, x.partner_type, s.name, x.external_id
 LIMIT 100;
+
+WITH words AS (
+  SELECT DISTINCT w
+  FROM party.partners p
+  CROSS JOIN LATERAL regexp_split_to_table(lower(p.name), '[^[:alnum:]]+') AS w
+  WHERE p.id = :'partner_id'::uuid
+    AND p.company_id = :'company_id'::uuid
+    AND char_length(w) >= 4
+    AND w !~ '^[0-9]+$'
+    AND w NOT IN ('ltda', 'eireli', 'comercio', 'comércio', 'transporte', 'transportes',
+                  'transportadora', 'logistica', 'logística', 'agro', 'agricola', 'agrícola',
+                  'cereais', 'servicos', 'serviços', 'industria', 'indústria', 'fazenda',
+                  'filial', 'matriz', 'armazens', 'armazéns', 'grãos', 'graos')
+)
+SELECT count(*) AS total_codigos_secao_4
+FROM weighing.participant_aliases a
+WHERE a.company_id = :'company_id'::uuid
+  AND (a.partner_id IS NOT DISTINCT FROM :'partner_id'::uuid
+       OR EXISTS (SELECT 1 FROM words w
+                  WHERE position(w.w IN lower(coalesce(a.name, '') || ' ' || a.normalized_name)) > 0)) \gset
+SELECT :total_codigos_secao_4 > 100 AS secao_4_cortada \gset
+\if :secao_4_cortada
+\echo 'Lista cortada: mostrados 100 de' :total_codigos_secao_4 'códigos (os ligados a ele vêm primeiro).'
+\else
+\echo 'Lista completa:' :total_codigos_secao_4 'código(s).'
+\endif
 
 \echo
 \echo '=== 5. Tickets do produto em que ele aparece (por direção, papel, código, situação e dono no estoque) ==='
