@@ -1009,4 +1009,269 @@ mod tests {
                 .is_err()
         );
     }
+
+    fn message(result: Result<RegisterManualTicketResponse, UseCaseError>) -> String {
+        match result {
+            Err(UseCaseError::Domain(
+                DomainError::Invalid { message, .. } | DomainError::Rule { message, .. },
+            )) => message,
+            Err(UseCaseError::FieldRule { message, .. }) => message,
+            Err(other) => panic!("expected a message, got {other:?}"),
+            Ok(_) => panic!("expected a refusal, got a ticket"),
+        }
+    }
+
+    #[tokio::test]
+    async fn the_texts_the_doc_fixes_reach_the_user_word_for_word() {
+        let world = World::new();
+        let actor = creator(&world);
+        let cases = [
+            (
+                RegisterManualTicketRequest {
+                    gross_weight_kg: 100_001,
+                    weight_confirmed: true,
+                    ..manual(&world)
+                },
+                "O peso bruto não pode passar de 100.000 kg.",
+            ),
+            (
+                RegisterManualTicketRequest {
+                    second_weighing_at: now() + chrono::Duration::seconds(1),
+                    ..manual(&world)
+                },
+                "A data da pesagem não pode ser depois de agora.",
+            ),
+            (
+                RegisterManualTicketRequest {
+                    first_weighing_at: Some(now() + chrono::Duration::seconds(1)),
+                    second_weighing_at: now(),
+                    ..manual(&world)
+                },
+                "A data da pesagem não pode ser depois de agora.",
+            ),
+            (
+                RegisterManualTicketRequest {
+                    own_stock: true,
+                    ..manual(&world)
+                },
+                "Escolha o produtor ou o estoque próprio.",
+            ),
+            (
+                RegisterManualTicketRequest {
+                    reason: None,
+                    ..manual(&world)
+                },
+                "Escolha o motivo.",
+            ),
+            (
+                RegisterManualTicketRequest {
+                    reason: Some("other".to_string()),
+                    reason_text: Some("   ".to_string()),
+                    ..manual(&world)
+                },
+                "Explique o motivo.",
+            ),
+            (
+                RegisterManualTicketRequest {
+                    reason: Some("other".to_string()),
+                    reason_text: Some("curto".to_string()),
+                    ..manual(&world)
+                },
+                "Use pelo menos 10 caracteres.",
+            ),
+            (
+                RegisterManualTicketRequest {
+                    reason: Some("other".to_string()),
+                    reason_text: Some("a".repeat(201)),
+                    ..manual(&world)
+                },
+                "Use no máximo 200 caracteres.",
+            ),
+            (
+                RegisterManualTicketRequest {
+                    reason: Some("other".to_string()),
+                    reason_text: Some("primeira linha\nsegunda linha".to_string()),
+                    ..manual(&world)
+                },
+                "O motivo não pode ter quebra de linha nem caracteres de controle.",
+            ),
+            (
+                RegisterManualTicketRequest {
+                    source_document: Some("--/--".to_string()),
+                    ..manual(&world)
+                },
+                "Informe o número do documento com letras ou números.",
+            ),
+            (
+                RegisterManualTicketRequest {
+                    trailer_plates: (0..6).map(|index| format!("AAA{index}")).collect(),
+                    ..manual(&world)
+                },
+                "Informe no máximo 5 placas da carreta.",
+            ),
+            (
+                RegisterManualTicketRequest {
+                    gross_weight_kg: 60_000,
+                    ..manual(&world)
+                },
+                "Confirme o peso bruto: é de 60.000 kg ou mais.",
+            ),
+        ];
+        for (request, expected) in cases {
+            assert_eq!(
+                message(usecase(&world).handle(&actor, request).await),
+                expected
+            );
+        }
+        assert!(world.store.tickets().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_permission_is_checked_before_the_body_and_a_weighing_at_this_instant_is_accepted()
+    {
+        let world = World::new();
+        let bad = RegisterManualTicketRequest {
+            gross_weight_kg: 1,
+            reason: None,
+            ..manual(&world)
+        };
+        assert!(matches!(
+            usecase(&world)
+                .handle(&member(world.company_id, &["ticket:create"]), bad)
+                .await,
+            Err(UseCaseError::Forbidden(_))
+        ));
+
+        let ticket = create(
+            &world,
+            RegisterManualTicketRequest {
+                second_weighing_at: now(),
+                ..manual(&world)
+            },
+        )
+        .await;
+
+        assert_eq!(ticket.second_weighing_at(), now());
+    }
+
+    #[tokio::test]
+    async fn the_checks_run_in_the_documented_order() {
+        let world = World::new();
+        let actor = creator(&world);
+        let closed = FakeClosedHarvests::default().with(
+            world.company_id,
+            world.soybean,
+            (
+                NaiveDate::from_ymd_opt(2026, 9, 1).unwrap(),
+                NaiveDate::from_ymd_opt(2027, 8, 31).unwrap(),
+            ),
+            HarvestRef {
+                id: world.harvest,
+                name: "Soja 2026/27".to_string(),
+            },
+        );
+
+        let unconfirmed_and_unknown_product = usecase(&world)
+            .handle(
+                &actor,
+                RegisterManualTicketRequest {
+                    gross_weight_kg: 70_000,
+                    product_id: Uuid::now_v7(),
+                    ..manual(&world)
+                },
+            )
+            .await;
+        assert!(matches!(
+            unconfirmed_and_unknown_product,
+            Err(UseCaseError::FieldRule {
+                code: "weight_confirmation_required",
+                ..
+            })
+        ));
+
+        let unknown_partner_in_a_closed_harvest = usecase_with(&world, closed)
+            .handle(
+                &actor,
+                RegisterManualTicketRequest {
+                    partners: vec![(PartnerType::Producer, Uuid::now_v7())],
+                    ..manual(&world)
+                },
+            )
+            .await;
+        assert!(matches!(
+            unknown_partner_in_a_closed_harvest,
+            Err(UseCaseError::NotFound("partner"))
+        ));
+
+        let too_heavy_and_unknown_product = usecase(&world)
+            .handle(
+                &actor,
+                RegisterManualTicketRequest {
+                    gross_weight_kg: 120_000,
+                    product_id: Uuid::now_v7(),
+                    ..manual(&world)
+                },
+            )
+            .await;
+        assert_eq!(
+            invalid_field(too_heavy_and_unknown_product),
+            "gross_weight_kg"
+        );
+        assert!(world.store.tickets().is_empty());
+    }
+
+    #[tokio::test]
+    async fn five_trailer_plates_are_kept_and_the_plates_are_stored_normalized() {
+        let world = World::new();
+
+        let ticket = create(
+            &world,
+            RegisterManualTicketRequest {
+                trailer_plates: (0..5).map(|index| format!("aa-{index}b{index}")).collect(),
+                ..manual(&world)
+            },
+        )
+        .await;
+
+        assert_eq!(ticket.trailer_plates().len(), 5);
+        assert_eq!(ticket.tractor_plate().unwrap().as_str(), "ABC1D23");
+        assert!(
+            ticket
+                .trailer_plates()
+                .iter()
+                .all(|plate| plate.as_str() == plate.as_str().to_uppercase())
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refused_create_publishes_no_event_and_records_no_audit() {
+        let world = World::new();
+
+        for request in [
+            RegisterManualTicketRequest {
+                gross_weight_kg: 60_000,
+                ..manual(&world)
+            },
+            RegisterManualTicketRequest {
+                reason: None,
+                ..manual(&world)
+            },
+            RegisterManualTicketRequest {
+                product_id: Uuid::now_v7(),
+                ..manual(&world)
+            },
+        ] {
+            assert!(
+                usecase(&world)
+                    .handle(&creator(&world), request)
+                    .await
+                    .is_err()
+            );
+        }
+
+        assert!(world.store.actions().is_empty());
+        assert!(world.store.published::<TicketStockRequested>().is_empty());
+        assert!(world.store.alerts().is_empty());
+        assert!(world.store.scale_events().is_empty());
+    }
 }
