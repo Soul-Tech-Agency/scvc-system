@@ -256,6 +256,7 @@ impl FakeStore {
             && filter
                 .scale_redo_target
                 .is_none_or(|wanted| !ticket.held_by_scale_removal() == wanted)
+            && (filter.scale_redo_target != Some(true) || !manual_scale)
             && filter.scale_review.is_none_or(|review| match review {
                 ScaleReview::Change => ticket
                     .pending_scale_change()
@@ -346,31 +347,39 @@ impl FakeStore {
             })
     }
 
-    fn resolve_manual(&self, scale: &Scale, choices: &ManualChoices) -> TicketAliases {
-        let code = choices.product_id.to_string();
+    fn manual_product_alias(
+        &self,
+        scale: &Scale,
+        company_id: Uuid,
+        product_id: Uuid,
+    ) -> ProductAlias {
+        let code = product_id.to_string();
         let mut products = self.product_aliases.lock().unwrap();
-        let product = match products
+        if let Some(alias) = products
             .iter()
             .find(|alias| alias.scale_id() == scale.id() && alias.external_id() == code)
         {
-            Some(alias) => alias.clone(),
-            None => {
-                let alias = ProductAlias::restore(ProductAliasRecord {
-                    id: Uuid::now_v7(),
-                    company_id: choices.company_id,
-                    scale_id: scale.id(),
-                    external_id: code,
-                    name: None,
-                    product_id: Some(choices.product_id),
-                    no_stock: false,
-                    created_at: Utc::now(),
-                })
-                .unwrap();
-                products.push(alias.clone());
-                alias
-            }
-        };
-        drop(products);
+            return alias.clone();
+        }
+        let alias = ProductAlias::restore(ProductAliasRecord {
+            id: Uuid::now_v7(),
+            company_id,
+            scale_id: scale.id(),
+            external_id: code,
+            name: None,
+            product_id: Some(product_id),
+            no_stock: false,
+            created_at: Utc::now(),
+        })
+        .unwrap();
+        products.push(alias.clone());
+        alias
+    }
+
+    fn resolve_manual(&self, scale: &Scale, choices: &ManualChoices) -> TicketAliases {
+        let product = choices
+            .product_id
+            .map(|product_id| self.manual_product_alias(scale, choices.company_id, product_id));
         let mut wanted: Vec<(PartnerType, String, Option<Uuid>, bool)> = choices
             .partners
             .iter()
@@ -409,7 +418,7 @@ impl FakeStore {
             })
             .collect();
         TicketAliases {
-            product: Some(product),
+            product,
             participants,
             discounts: Vec::new(),
         }
@@ -596,6 +605,21 @@ impl TicketRepository for FakeStore {
         self.tickets.lock().unwrap().push(admission.ticket.clone());
         self.record(&admission.action, &admission.events);
         Ok(admission.ticket)
+    }
+
+    async fn manual_aliases(
+        &self,
+        choices: &ManualChoices,
+    ) -> Result<TicketAliases, RepositoryError> {
+        let scale = match ScaleRepository::manual(self, choices.company_id).await? {
+            Some(scale) => scale,
+            None => {
+                let scale = Scale::new_manual(choices.company_id, choices.user_id);
+                self.scales.lock().unwrap().push(scale.clone());
+                scale
+            }
+        };
+        Ok(self.resolve_manual(&scale, choices))
     }
 
     async fn duplicates(

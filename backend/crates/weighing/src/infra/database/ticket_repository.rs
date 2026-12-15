@@ -151,7 +151,7 @@ macro_rules! filter_tickets {
                   SELECT 1 FROM weighing.ticket_scale_removals r
                   WHERE r.ticket_id = t.id
                     AND r.status IN ('open', 'reverting', 'in_review', 'excluded')) = $22)
-            AND ($2::uuid IS NULL OR EXISTS (
+            AND (($2::uuid IS NULL AND $22::boolean IS NOT TRUE) OR EXISTS (
                   SELECT 1 FROM weighing.scales s WHERE s.id = t.scale_id AND s.kind = 'scale'))
             AND ($25::text IS NULL OR EXISTS (
                   SELECT 1 FROM weighing.scales s WHERE s.id = t.scale_id AND s.kind = $25))"
@@ -638,17 +638,17 @@ impl TicketRow {
 
 async fn hydrate(
     conn: &mut PgConnection,
+    company_id: Uuid,
     rows: Vec<TicketRow>,
 ) -> Result<Vec<Ticket>, RepositoryError> {
     if rows.is_empty() {
         return Ok(Vec::new());
     }
     let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
-    let mut children = Children::default();
-    let mut company_ids: Vec<Uuid> = rows.iter().map(|row| row.company_id).collect();
-    company_ids.sort();
-    company_ids.dedup();
-    children.manual = manual_tickets::load_manual(conn, &company_ids, &ids).await?;
+    let mut children = Children {
+        manual: manual_tickets::load_manual(conn, company_id, &ids).await?,
+        ..Children::default()
+    };
 
     let products: Vec<(Uuid, Option<String>, Uuid)> = sqlx::query_as(
         "SELECT ticket_id, name, alias_id FROM weighing.ticket_products WHERE ticket_id = ANY($1)",
@@ -1098,7 +1098,7 @@ fn redo_conflict(error: sqlx::Error) -> RepositoryError {
     }
 }
 
-async fn check_cap(
+pub(super) async fn check_cap(
     conn: &mut PgConnection,
     company_id: Uuid,
     cap: ReversalCap,
@@ -1443,6 +1443,7 @@ async fn update_ticket(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), R
     .bind(stock.posted_harvest().is_some())
     .execute(&mut *conn)
     .await?;
+    manual_tickets::update_manual(conn, ticket).await?;
     write_children(conn, ticket).await
 }
 
@@ -1698,7 +1699,7 @@ impl PgTicketRepository {
         .fetch_all(&mut *tx)
         .await
         .map_err(RepositoryError::from)?;
-        let Some(ticket) = hydrate(&mut tx, rows).await?.pop() else {
+        let Some(ticket) = hydrate(&mut tx, company_id, rows).await?.pop() else {
             return Ok(None);
         };
         let verdict = decide(&ticket)?;
@@ -1744,7 +1745,7 @@ impl PgTicketRepository {
             .bind(id)
             .fetch_all(&mut *conn)
             .await?;
-        Ok(hydrate(&mut conn, rows).await?.pop())
+        Ok(hydrate(&mut conn, company_id, rows).await?.pop())
     }
 }
 
@@ -1795,7 +1796,7 @@ impl TicketRepository for PgTicketRepository {
         .bind(external_id)
         .fetch_all(&mut *conn)
         .await?;
-        Ok(hydrate(&mut conn, rows).await?.pop())
+        Ok(hydrate(&mut conn, company_id, rows).await?.pop())
     }
 
     async fn list(
@@ -1925,7 +1926,7 @@ impl TicketRepository for PgTicketRepository {
         .bind(partner_ids)
         .fetch_one(&mut *conn)
         .await?;
-        let items = hydrate(&mut conn, rows).await?;
+        let items = hydrate(&mut conn, company_id, rows).await?;
         Ok(Page { items, total })
     }
 
@@ -1971,6 +1972,17 @@ impl TicketRepository for PgTicketRepository {
         outbox::enqueue(&mut tx, &admission.action, &admission.events).await?;
         tx.commit().await?;
         Ok(admission.ticket)
+    }
+
+    async fn manual_aliases(
+        &self,
+        choices: &ManualChoices,
+    ) -> Result<TicketAliases, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let scale = ensure_manual(&mut tx, choices.company_id, choices.user_id).await?;
+        let aliases = manual_tickets::resolve_manual(&mut tx, scale.id(), choices).await?;
+        tx.commit().await?;
+        Ok(aliases)
     }
 
     async fn duplicates(

@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use chrono_tz::America::Sao_Paulo;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::PartnerType;
-use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::awaiting_alert::{Clock, system_clock};
@@ -19,9 +19,9 @@ use crate::application::usecases::{rule, unique};
 use crate::enterprise::entities::ticket::{Participant, Ticket, TicketDraft, TicketProduct};
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::manual_ticket::{
-    ManualReason, ManualTicketData, SourceDocument, WEIGHT_CONFIRMATION_MESSAGE,
-    WEIGHT_CONFIRMATION_REQUIRED, check_manual_gross, check_not_future, manual_code,
-    manual_trailer_plates, needs_weight_confirmation,
+    MANUAL_OWN_STOCK_CODE, ManualReason, ManualTicketData, SourceDocument,
+    WEIGHT_CONFIRMATION_MESSAGE, WEIGHT_CONFIRMATION_REQUIRED, check_manual_gross,
+    check_not_future, manual_code, manual_trailer_plates, needs_weight_confirmation,
 };
 use crate::enterprise::value_objects::plate::Plate;
 use crate::enterprise::value_objects::ticket_import::{
@@ -32,7 +32,6 @@ use crate::enterprise::value_objects::weights::{check_weighings, check_weights, 
 pub const MANUAL_TICKET_PERMISSION: &str = "manual_ticket:create";
 const NOT_IN_KILOGRAMS: &str = "O ticket só aceita produto medido em quilos.";
 const PRODUCER_OR_OWN_STOCK: &str = "Escolha o produtor ou o estoque próprio.";
-const OWN_STOCK_CODE: &str = "own_stock";
 
 pub struct RegisterManualTicketRequest {
     pub direction: String,
@@ -137,7 +136,7 @@ fn check_weights_and_times(draft: &ManualDraft, now: DateTime<Utc>) -> Result<()
 fn alias_code(partner_type: PartnerType, partner_id: Option<Uuid>) -> (PartnerType, String) {
     (
         partner_type,
-        partner_id.map_or_else(|| OWN_STOCK_CODE.to_string(), |id| id.to_string()),
+        partner_id.map_or_else(|| MANUAL_OWN_STOCK_CODE.to_string(), |id| id.to_string()),
     )
 }
 
@@ -201,8 +200,28 @@ fn keep(failure: &Mutex<Option<DomainError>>, error: &DomainError) {
     }
 }
 
-fn missing_alias() -> DomainError {
-    invalid("aliases", "Um cadastro escolhido não foi encontrado.")
+const PRODUCT_UNLINKED: &str = "manual_product_unlinked";
+const PARTNER_UNLINKED: &str = "manual_partner_unlinked";
+
+fn unlinked(code: &'static str) -> DomainError {
+    DomainError::Rule {
+        code,
+        message: String::new(),
+    }
+}
+
+fn admission_error(error: DomainError) -> UseCaseError {
+    match error {
+        DomainError::Rule {
+            code: PRODUCT_UNLINKED,
+            ..
+        } => UseCaseError::NotFound("product"),
+        DomainError::Rule {
+            code: PARTNER_UNLINKED,
+            ..
+        } => UseCaseError::NotFound("partner"),
+        error => error.into(),
+    }
 }
 
 fn admit(
@@ -216,20 +235,21 @@ fn admit(
         .product
         .as_ref()
         .filter(|alias| alias.product_id() == Some(draft.product_id))
-        .ok_or_else(missing_alias)?;
+        .ok_or_else(|| unlinked(PRODUCT_UNLINKED))?;
     let participants = draft
         .partners
         .iter()
-        .map(|(partner_type, id)| alias_code(*partner_type, Some(*id)))
-        .chain(
-            draft
-                .own_stock
-                .then(|| alias_code(PartnerType::Producer, None)),
-        )
-        .map(|(partner_type, code)| {
+        .map(|(partner_type, id)| (*partner_type, Some(*id)))
+        .chain(draft.own_stock.then_some((PartnerType::Producer, None)))
+        .map(|(partner_type, id)| {
+            let (partner_type, code) = alias_code(partner_type, id);
             let alias = aliases
                 .participant(partner_type, &code)
-                .ok_or_else(missing_alias)?;
+                .filter(|alias| match id {
+                    Some(id) => alias.partner_id() == Some(id),
+                    None => alias.own_stock(),
+                })
+                .ok_or_else(|| unlinked(PARTNER_UNLINKED))?;
             Participant::new(partner_type, None, alias.id())
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -328,7 +348,7 @@ impl RegisterManualTicketUseCase {
         let choices = ManualChoices {
             company_id,
             user_id,
-            product_id: draft.product_id,
+            product_id: Some(draft.product_id),
             partners: draft.partners.clone(),
             own_stock: draft.own_stock,
         };
@@ -342,10 +362,7 @@ impl RegisterManualTicketUseCase {
             .await;
         let ticket = match (result, failure.into_inner().ok().flatten()) {
             (Ok(ticket), _) => ticket,
-            (Err(_), Some(error)) => return Err(error.into()),
-            (Err(RepositoryError::Conflict(constraint)), None) => {
-                return Err(RepositoryError::Conflict(constraint).into());
-            }
+            (Err(_), Some(error)) => return Err(admission_error(error)),
             (Err(error), None) => return Err(error.into()),
         };
         tracing::info!(

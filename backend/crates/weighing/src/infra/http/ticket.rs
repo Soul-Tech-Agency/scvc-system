@@ -201,6 +201,19 @@ pub struct ParticipantChoicesBody {
 }
 
 impl ParticipantChoicesBody {
+    fn roles(self) -> Vec<(PartnerType, Option<Uuid>)> {
+        [
+            (PartnerType::Producer, self.producer),
+            (PartnerType::Customer, self.customer),
+            (PartnerType::Carrier, self.carrier),
+            (PartnerType::Driver, self.driver),
+            (PartnerType::GrainMerchant, self.grain_merchant),
+        ]
+        .into_iter()
+        .filter_map(|(partner_type, choice)| choice.map(|id| (partner_type, id)))
+        .collect()
+    }
+
     fn choices(self) -> Vec<ParticipantChoice> {
         [
             (PartnerType::Producer, self.producer),
@@ -257,6 +270,13 @@ pub struct UpdateTicketBody {
     participants: Option<ParticipantChoicesBody>,
     discounts: Option<Vec<DiscountChoiceBody>>,
     third_party: Option<bool>,
+    product_id: Option<Uuid>,
+    partners: Option<ParticipantChoicesBody>,
+    own_stock: Option<bool>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>, example = "000123")]
+    source_document: Option<Option<String>>,
+    weight_confirmed: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -1591,17 +1611,16 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The ticket's id")),
     request_body(
         content = UpdateTicketBody,
-        description = "A correction: `reason` (3 to 500 characters) and only the fields that change. `product`, each role in `participants`, and each discount take an alias id of the ticket's scale (`null` removes the product or the participant); `discounts` is the whole new list, each `weight_kg` with up to 3 decimal places, as a number or a string. `tractor_plate` `null` clears it; `trailer_plates` is the whole new list. Any other field answers 400"
+        description = "A correction: `reason` (3 to 500 characters) and only the fields that change. `product`, each role in `participants`, and each discount take an alias id of the ticket's scale (`null` removes the product or the participant); `discounts` is the whole new list, each `weight_kg` with up to 3 decimal places, as a number or a string. `tractor_plate` `null` clears it; `trailer_plates` is the whole new list. A manual ticket takes registry ids instead: `product_id`, `partners` (each role a partner id or `null`; the producer or `own_stock: true`, never both), `source_document` (`null` clears it), at most 5 trailer plates, and `weight_confirmed: true` when the gross weight changes to 60.000 kg or more (above 100.000 kg it is refused); on a manual ticket `scale_code`, `third_party`, `product`, `participants`, and `discounts` are `invalid`, and on a scale ticket the manual fields are `invalid`. Any other field answers 400"
     ),
     responses(
         (status = 200, description = "The corrected ticket, with the new correction. After a change to a field that moves the stock, a ticket marked `third_party` is `skipped`; a `skipped` or `awaiting_links` one goes through the stock check again (it may become `requested`); a `rejected` or `reverted` one keeps its status", body = TicketBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `ticket:update`, or not a user: an integration key never corrects a ticket (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such ticket in the company, or it was removed; or an alias that is not of the ticket's scale, or of another role (`not_found`)", body = ErrorBody),
+        (status = 404, description = "No such ticket in the company, or it was removed; or an alias that is not of the ticket's scale, or of another role; for a manual ticket, a product or partner not in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The ticket was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`), or a discount weight that is negative or has more than 3 decimal places (`invalid` on `discounts.<index>.weight_kg`); nothing changes (`ticket_unchanged`); a field that moves the stock (the weights, the discounts...) on a ticket in the stock (`ticket_in_stock`)", body = ErrorBody),
-
+        (status = 422, description = "Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`), or a discount weight that is negative or has more than 3 decimal places (`invalid` on `discounts.<index>.weight_kg`); nothing changes (`ticket_unchanged`); a field that moves the stock (the weights, the discounts...) on a ticket in the stock (`ticket_in_stock`); a manual ticket's gross weight changed to 60.000 kg or more without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`), or a product not measured in kilograms (`product_not_in_kilograms`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -1640,6 +1659,11 @@ pub async fn update(
                         .collect()
                 }),
                 third_party: body.third_party,
+                product_id: body.product_id,
+                partners: body.partners.map(ParticipantChoicesBody::roles),
+                own_stock: body.own_stock,
+                source_document: body.source_document,
+                weight_confirmed: body.weight_confirmed,
             },
         )
         .await?;
