@@ -2004,6 +2004,96 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn the_date_of_a_fixed_amount_after_a_creditor_forgiveness_answers_the_not_charged_text()
+         {
+            use crate::application::usecases::not_charged::origin_guard::testing::{
+                assert_refused_for_not_charged, not_charge,
+            };
+
+            let kit = Kit::new();
+            let contract = fixed_contract(&kit).await;
+            let brokerage = current(&kit).unwrap();
+            not_charge(&kit, &kit.broker_payable(brokerage.id()).unwrap(), 30_000).await;
+            let commits = kit.store.commits();
+
+            let result = change(
+                &kit,
+                &contract,
+                set(BrokerageInput {
+                    due_on: Some(Some(date("2026-09-30"))),
+                    ..BrokerageInput::default()
+                }),
+            )
+            .await;
+
+            assert_refused_for_not_charged(result.map(|_| ()));
+            assert_eq!(kit.store.commits(), commits);
+        }
+
+        #[tokio::test]
+        async fn a_fixed_amount_below_paid_only_by_the_forgiven_part_answers_the_not_charged_text()
+        {
+            use crate::application::usecases::not_charged::origin_guard::testing::not_charge;
+
+            let kit = Kit::new();
+            let contract = fixed_contract(&kit).await;
+            let brokerage = current(&kit).unwrap();
+            not_charge(&kit, &kit.broker_payable(brokerage.id()).unwrap(), 30_000).await;
+            let commits = kit.store.commits();
+
+            let below = change(
+                &kit,
+                &contract,
+                set(BrokerageInput {
+                    rate: fixed(20_000),
+                    ..BrokerageInput::default()
+                }),
+            )
+            .await;
+
+            match below {
+                Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
+                    assert_eq!(code, "commission_below_paid");
+                    assert_eq!(message, "Estorne o Não cobrado antes.");
+                }
+                other => panic!("expected commission_below_paid, got {:?}", other.err()),
+            }
+            assert_eq!(kit.store.commits(), commits);
+        }
+
+        #[tokio::test]
+        async fn a_fixed_amount_below_what_was_paid_with_money_keeps_the_below_paid_text() {
+            use crate::application::usecases::not_charged::origin_guard::testing::not_charge;
+
+            let kit = Kit::new();
+            let contract = fixed_contract(&kit).await;
+            let brokerage = current(&kit).unwrap();
+            kit.pay(&kit.broker_payable(brokerage.id()).unwrap(), 20_000);
+            not_charge(&kit, &kit.broker_payable(brokerage.id()).unwrap(), 10_000).await;
+
+            let below = change(
+                &kit,
+                &contract,
+                set(BrokerageInput {
+                    rate: fixed(10_000),
+                    ..BrokerageInput::default()
+                }),
+            )
+            .await;
+
+            match below {
+                Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
+                    assert_eq!(code, "commission_below_paid");
+                    assert_eq!(
+                        message,
+                        "O valor da comissão não pode ficar abaixo do que já foi pago ao corretor."
+                    );
+                }
+                other => panic!("expected commission_below_paid, got {:?}", other.err()),
+            }
+        }
+
+        #[tokio::test]
         async fn a_new_broker_of_a_fixed_amount_after_a_payment_starts_a_new_brokerage() {
             let kit = Kit::new();
             let contract = fixed_contract(&kit).await;

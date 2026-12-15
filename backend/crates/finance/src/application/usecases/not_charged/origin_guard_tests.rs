@@ -527,3 +527,98 @@ async fn changing_a_purchase_whose_payable_has_a_live_creditor_forgiveness_is_re
 fn the_not_charged_text_is_the_approved_one() {
     assert_eq!(NOT_CHARGED_LIVE, "Estorne o Não cobrado antes.");
 }
+
+#[tokio::test]
+async fn changing_the_value_of_a_freight_whose_payable_has_a_live_creditor_forgiveness_is_refused()
+{
+    use crate::application::usecases::freight::PaymentInput;
+    use crate::application::usecases::freight::update::{
+        UpdateFreightRequest, UpdateFreightUseCase,
+    };
+
+    let kit = Kit::new();
+    let freight = kit.freight(true);
+    let title = title_of(&kit, TitleOrigin::Freight(freight.id()));
+    not_charge(&kit, &title, 1).await;
+    let commits = kit.store.commits();
+
+    let result = UpdateFreightUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .handle(
+            &kit.owner(),
+            UpdateFreightRequest {
+                id: freight.id(),
+                carrier_id: None,
+                terms: None,
+                company_pays: None,
+                payment: Some(Some(PaymentInput {
+                    method: "fixed".to_string(),
+                    rate: 90_000,
+                    measure: None,
+                    due_on: date("2026-05-10"),
+                })),
+                informed_value: None,
+            },
+        )
+        .await
+        .map(|_| ());
+
+    assert_refused_for_not_charged(result);
+    assert_eq!(kit.store.commits(), commits);
+}
+
+async fn allocate_to(kit: &Kit, sale: Uuid, contract: Uuid) {
+    use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
+
+    UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .handle(
+            &kit.owner(),
+            UpdateSaleRequest {
+                id: sale,
+                buyer_id: None,
+                price_per_sack: None,
+                contract_id: Some(contract),
+            },
+        )
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_sale_blocked_by_a_paid_fixation_keeps_the_settlements_text_when_another_has_a_not_charged()
+ {
+    use crate::application::usecases::sale::cancel::{CancelSaleRequest, CancelSaleUseCase};
+
+    let kit = Kit::new();
+    let contract = kit.contract(
+        ContractKind::Sale,
+        5_000,
+        Pricing::ToBeFixed,
+        PaymentModality::OnFixation,
+        Some(5),
+        None,
+    );
+    let shared = kit.fixation(&contract, 600, 13_000, "2026-03-10");
+    let earlier = kit.sale(kit.buyer, 300, "2026-03-11T15:00:00Z");
+    allocate_to(&kit, earlier.id(), contract.id()).await;
+    let only = kit.fixation(&contract, 300, 13_000, "2026-03-01");
+    let sale = kit.sale(kit.buyer, 1_000, "2026-03-12T15:00:00Z");
+    allocate_to(&kit, sale.id(), contract.id()).await;
+    let shared_title = title_of(&kit, TitleOrigin::Fixation(shared.id()));
+    let only_title = title_of(&kit, TitleOrigin::Fixation(only.id()));
+    assert!(shared_title.amount() > 3_900_000);
+    not_charge(&kit, &shared_title, 1_000).await;
+    kit.pay(&only_title, 100);
+    let commits = kit.store.commits();
+
+    let result = CancelSaleUseCase::new(kit.repositories.clone())
+        .handle(&kit.owner(), CancelSaleRequest { id: sale.id() })
+        .await
+        .map(|_| ());
+
+    assert_message(
+        result,
+        "title_has_settlements",
+        "A conta já tem baixas. Estorne as baixas antes.",
+    );
+    assert_eq!(kit.store.commits(), commits);
+}

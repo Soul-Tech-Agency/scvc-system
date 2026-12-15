@@ -117,19 +117,24 @@ impl SettlementRepository for FakeFinance {
         title_ids: &[Uuid],
     ) -> Result<bool, RepositoryError> {
         let state = self.state();
-        Ok(state.settlements.iter().any(|settlement| {
-            settlement.company_id() == company_id
-                && title_ids.contains(&settlement.title_id())
-                && !settlement.is_removed()
-                && settlement.offset_id().is_some_and(|offset_id| {
-                    state.offsets.iter().any(|offset| {
-                        offset.id() == offset_id
-                            && offset.company_id() == company_id
-                            && !offset.is_removed()
-                            && offset.is_not_charged()
-                    })
-                })
-        }))
+        Ok(state
+            .settlements
+            .iter()
+            .any(|settlement| live_not_charged(&state, company_id, title_ids, settlement)))
+    }
+
+    async fn live_not_charged_amount(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+    ) -> Result<i64, RepositoryError> {
+        let state = self.state();
+        Ok(state
+            .settlements
+            .iter()
+            .filter(|settlement| live_not_charged(&state, company_id, &[title_id], settlement))
+            .map(Settlement::amount)
+            .sum())
     }
 
     async fn offset(&self, company_id: Uuid, id: Uuid) -> Result<Option<Offset>, RepositoryError> {
@@ -209,4 +214,23 @@ pub(super) fn has_offset_history(state: &State, company_id: Uuid, title_id: Uuid
                 _ => false,
             }
     })
+}
+
+fn live_not_charged(
+    state: &State,
+    company_id: Uuid,
+    title_ids: &[Uuid],
+    settlement: &Settlement,
+) -> bool {
+    settlement.company_id() == company_id
+        && title_ids.contains(&settlement.title_id())
+        && !settlement.is_removed()
+        && settlement.offset_id().is_some_and(|offset_id| {
+            state.offsets.iter().any(|offset| {
+                offset.id() == offset_id
+                    && offset.company_id() == company_id
+                    && !offset.is_removed()
+                    && offset.is_not_charged()
+            })
+        })
 }

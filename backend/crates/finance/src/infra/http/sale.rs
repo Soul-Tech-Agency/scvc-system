@@ -385,7 +385,7 @@ pub async fn get(
         (status = 403, description = "Missing `sale:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such sale, buyer, or contract in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "It, or the contract, changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Not pending (`sale_not_pending`), a contract the sale's buyer is not a buyer of (the principal or an additional buyer), or of another product or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), a fixation receivable already settled (`title_has_settlements`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "Not pending (`sale_not_pending`), a contract the sale's buyer is not a buyer of (the principal or an additional buyer), or of another product or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), a fixation receivable already settled (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it), or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -425,7 +425,7 @@ pub async fn update(
         (status = 403, description = "Missing `sale:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such sale in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "It changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Not pending (`sale_not_pending`), or a fixation receivable already settled (`title_has_settlements`)", body = ErrorBody),
+        (status = 422, description = "Not pending (`sale_not_pending`), or a fixation receivable already settled (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

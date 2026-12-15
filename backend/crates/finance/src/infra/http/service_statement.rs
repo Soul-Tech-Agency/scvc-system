@@ -395,7 +395,7 @@ pub async fn get(
         (status = 403, description = "Missing `service_statement:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such statement in the company, or a farm (`not_found`)", body = ErrorBody),
         (status = 409, description = "The contract or the receivable changed at the same time, such as a settlement (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Already reversed (`statement_reversed`, \"Esta medição já foi estornada.\"), or the receivable has a settlement (`title_has_settlements`)", body = ErrorBody),
+        (status = 422, description = "Already reversed (`statement_reversed`, \"Esta medição já foi estornada.\"), or the receivable has a settlement (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

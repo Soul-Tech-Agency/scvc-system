@@ -720,3 +720,105 @@ async fn the_export_types_a_creditor_forgiveness_as_perdoado_pelo_credor(pool: P
         "{offsets}"
     );
 }
+
+#[sqlx::test(migrations = false)]
+async fn has_live_not_charged_sees_only_a_live_not_charged_or_creditor_forgiveness_of_the_company(
+    pool: PgPool,
+) {
+    use super::offset_purpose_migration_tests::{barter, contract, sale};
+
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let (repositories, title) = seeded(&pool, &kit, &[9_000]).await;
+    let has = |company_id: Uuid, title_id: Uuid| {
+        let repositories = repositories.clone();
+        async move {
+            repositories
+                .settlements
+                .has_live_not_charged(company_id, &[title_id])
+                .await
+                .unwrap()
+        }
+    };
+    let preview_token = token(&repositories, &kit, &owner, input(&title, 3_000, REASON)).await;
+    let saved = register(
+        &repositories,
+        &kit,
+        &owner,
+        input(&title, 3_000, REASON),
+        preview_token,
+    )
+    .await
+    .unwrap();
+    assert!(has(kit.company_id, title.id()).await);
+    assert!(!has(Uuid::now_v7(), title.id()).await);
+
+    let offset_id: Uuid = sqlx::query_scalar("SELECT id FROM finance.offsets")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    reverse(&repositories, &kit, &owner, offset_id, saved.version())
+        .await
+        .unwrap();
+    assert!(!has(kit.company_id, title.id()).await);
+
+    let contract_id = contract(&pool, &kit).await;
+    let sale_id = sale(&pool, &kit).await;
+    let barter_id = barter(&pool, &kit, contract_id, sale_id, false).await;
+    sqlx::query(
+        "INSERT INTO finance.settlements
+           (id, company_id, title_id, installment_number, amount, interest, discount,
+            settled_on, created_at, kind, offset_id)
+         VALUES ($1, $2, $3, 1, 1000, 0, 0, '2026-03-20', now(), 'offset', $4)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(kit.company_id)
+    .bind(title.id())
+    .bind(barter_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(!has(kit.company_id, title.id()).await);
+
+    let payable = Title::new(TitleDraft {
+        company_id: kit.company_id,
+        kind: TitleKind::Payable,
+        partner_id: Some(kit.supplier),
+        description: "Manutenção L200",
+        category_id: kit.expense().id(),
+        origin: TitleOrigin::Manual,
+        installments: vec![InstallmentDraft {
+            due_on: today() + Duration::days(10),
+            amount: 4_000,
+        }],
+    })
+    .unwrap();
+    let mut changes = audited();
+    changes.titles.push(Stored::New(payable.clone()));
+    assert!(repositories.unit_of_work.commit(changes).await.unwrap());
+    let payable = repositories
+        .titles
+        .find(kit.company_id, payable.id())
+        .await
+        .unwrap()
+        .unwrap();
+    let preview_token = token(&repositories, &kit, &owner, input(&payable, 4_000, REASON)).await;
+    register(
+        &repositories,
+        &kit,
+        &owner,
+        input(&payable, 4_000, REASON),
+        preview_token,
+    )
+    .await
+    .unwrap();
+    assert!(has(kit.company_id, payable.id()).await);
+    assert_eq!(
+        repositories
+            .settlements
+            .live_not_charged_amount(kit.company_id, payable.id())
+            .await
+            .unwrap(),
+        4_000
+    );
+}

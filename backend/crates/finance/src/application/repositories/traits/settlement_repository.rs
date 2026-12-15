@@ -53,6 +53,14 @@ pub trait SettlementRepository: Send + Sync {
         title_ids: &[Uuid],
     ) -> Result<bool, RepositoryError>;
 
+    /// The sum of the title's live settlements of live `not_charged` or `creditor_forgave`
+    /// offsets.
+    async fn live_not_charged_amount(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+    ) -> Result<i64, RepositoryError>;
+
     async fn offset(&self, company_id: Uuid, id: Uuid) -> Result<Option<Offset>, RepositoryError>;
 
     async fn offsets(&self, company_id: Uuid, ids: &[Uuid])

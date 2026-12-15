@@ -246,6 +246,25 @@ impl SettlementRepository for PgSettlementRepository {
         .await?)
     }
 
+    async fn live_not_charged_amount(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+    ) -> Result<i64, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT COALESCE(SUM(s.amount), 0)::bigint
+             FROM finance.settlements s
+             JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
+             WHERE s.company_id = $1 AND s.title_id = $2
+               AND s.deleted_at IS NULL AND o.deleted_at IS NULL
+               AND o.purpose IN ('not_charged', 'creditor_forgave')",
+        )
+        .bind(company_id)
+        .bind(title_id)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
     async fn offset(&self, company_id: Uuid, id: Uuid) -> Result<Option<Offset>, RepositoryError> {
         sqlx::query_as::<_, OffsetRow>(concat!(
             select_offsets!(),
