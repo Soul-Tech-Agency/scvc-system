@@ -135,7 +135,7 @@ Single list (user directive R-2). Directive compliance: [directive-tracker.md](d
 
 ## Wave 2026-12-14/15 (current state; supersedes the rows above where they overlap)
 
-Production: build/first-round = main 3c31c945 (PR #14 merged 2026-12-14: scale B1, #111 LGPD, #128 S0, e2e fixes); redeploy by the user to be confirmed. Scale app 0.1.1 is the official signed GitHub release (run 48776882136); manual install on the scale PC to be confirmed. Questions: [questions-2026-12-15.md](questions-2026-12-15.md) (answered 2026-12-15 except U-6b, Q-31 (estoque), Soja 2026/27 start date, G-18 hold).
+Production: build/first-round = main 3c31c945 (PR #14 merged 2026-12-14: scale B1, #111 LGPD, #128 S0, e2e fixes); redeploy by the user to be confirmed. Scale app 0.1.1 is the official signed GitHub release (run 48776882136); manual install on the scale PC to be confirmed. Questions: [questions-2026-12-15.md](questions-2026-12-15.md) (all answered 2026-12-15 except G-18, on hold with the Porto; Soja 2026/27 start = first inbound producer soybean ticket).
 
 | Slice | Status | Branch @ revision | Gates | Next step |
 |---|---|---|---|---|
@@ -157,5 +157,7 @@ Production: build/first-round = main 3c31c945 (PR #14 merged 2026-12-14: scale B
 | #128 sócio account | specified | agent/po-socio f7d0b18f | — | Architect ADR (S0–S4); conversion waits P-1 (sócio) accountant + simulation |
 | #126 encontro de contas | specified | agent/po-offset 4cf2ef5c | — | Architect ADR (with #128/#131) |
 | Read-only checks: S1 conversion, ticket 1096 owner, logistics partner soybean | written | agent/checks-1215 6f22066e | QA [Security] running | user runs them |
+| Ticket 1096 correction (Fazenda seed sale to P3: receivable to the Fazenda, stock out of the Fazenda's seed, P3 balance restored; reverse and repost) | in progress | agent/fix-1096 | — | backend-dev plan (query, preview, apply steps) → QA [Security] → user "pode aplicar" |
+| November questions recheck (#98, P-106, P-085, P-016/P-023, #89) + Q-28 (estoque) rule + P3 seed | in progress | agent/po-inventory | — | PO brings back only the live questions |
 | Allocation dry run from the user's sheet (deliverable 6) | in progress | agent/dryrun-alloc | — | QA [Security], then user runs |
 | Earlier read-only checks: waive-s0, title-partner, negative balances | approved | agent/waive-s0 5960161d, agent/ik8 | QA [Security] APPROVED | user ran equivalents through the assistant (2026-12-15) |
