@@ -12,6 +12,7 @@ pub const MANUAL_GROSS_CONFIRM_FROM_KG: i32 = 60_000;
 pub const MANUAL_GROSS_MAX_KG: i32 = 100_000;
 pub const MANUAL_MAX_TRAILER_PLATES: usize = 5;
 const MANUAL_MAX_TRAILER_PLATE_ENTRIES: usize = 20;
+pub const MANUAL_OWN_STOCK_CODE: &str = "own_stock";
 pub const WEIGHT_CONFIRMATION_REQUIRED: &str = "weight_confirmation_required";
 const SOURCE_DOCUMENT_MAX_CHARS: usize = 200;
 const NUMBER_PREFIX: &str = "M-";

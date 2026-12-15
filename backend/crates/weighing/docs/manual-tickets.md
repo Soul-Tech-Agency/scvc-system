@@ -2,6 +2,18 @@
 
 A ticket a person types with no scale ("Ticket manual", #132). The business rules are in Manual ticket in `docs/tickets.md`; the storage model is ADR 0049 (`docs/adr/0049-manual-tickets-storage-model.md` at the repository root). Built: slice S1a (create, duplicate check, responses, list, search, export, audit). Not built yet: the correction of a manual ticket and the B2/B3 exclusions (S1b), the discount kinds (S2, Pending Q-16 (manual)).
 
+## Terms
+
+| Business term (pt-BR) | Code name |
+|---|---|
+| Ticket manual (origin "Manual"; a scale ticket's is "Balança") | `TicketOrigin::Manual` |
+| Número do ticket manual (M-{n}) | `number` (of `ManualTicketData`) |
+| Nº do documento de origem | `source_document` (`SourceDocument`) |
+| Motivo do ticket manual | `ManualReason` |
+| Lançado manualmente por | `created_by_user_id` |
+| Criar ticket manual (the permission) | `manual_ticket:create` |
+| Possível duplicado (S4, not built) | — |
+
 ## The model
 
 - **The manual scale.** `weighing.scales.kind` is `scale` or `manual`. A company has at most one `manual` scale (`scales_manual_key`), created inside the transaction of its first manual ticket (`INSERT ... ON CONFLICT DO NOTHING`, then `SELECT`), named `''`, never removed, with the creating user as its nominal `responsible_user_id`, which nothing reads. It never appears in an answer, a screen, `balancas.csv`, or an audit text. `Scale::restore_manual` loads it without the name check.

@@ -22,7 +22,7 @@ use crate::enterprise::entities::ticket::{
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::discount_values::{DiscountWeight, weight_field};
 use crate::enterprise::value_objects::manual_ticket::{
-    SourceDocument, WEIGHT_CONFIRMATION_MESSAGE, WEIGHT_CONFIRMATION_REQUIRED, check_manual_gross,
+    MANUAL_OWN_STOCK_CODE, SourceDocument, WEIGHT_CONFIRMATION_MESSAGE, WEIGHT_CONFIRMATION_REQUIRED, check_manual_gross,
     check_not_future, manual_trailer_plates, needs_weight_confirmation,
 };
 use crate::enterprise::value_objects::participant_link::ParticipantLink;
@@ -231,12 +231,16 @@ impl UpdateTicketUseCase {
         } else {
             TicketAliases::default()
         };
-        let missing = || UseCaseError::NotFound("manual_alias");
         let product = match request.product_id {
             None => None,
-            Some(_) => Some(Some(TicketProduct::new(
+            Some(product_id) => Some(Some(TicketProduct::new(
                 None,
-                aliases.product.as_ref().ok_or_else(missing)?.id(),
+                aliases
+                    .product
+                    .as_ref()
+                    .filter(|alias| alias.product_id() == Some(product_id))
+                    .ok_or(UseCaseError::NotFound("product"))?
+                    .id(),
             )?)),
         };
         let mut participants = Vec::new();
@@ -244,14 +248,18 @@ impl UpdateTicketUseCase {
             let own_stock = partner_type == PartnerType::Producer
                 && producer.is_some_and(|link| link.own_stock());
             let participant = if own_stock {
-                Some(OWN_STOCK_CODE.to_string())
+                Some(MANUAL_OWN_STOCK_CODE.to_string())
             } else {
                 partner_id.map(|id| id.to_string())
             }
             .map(|code| -> Result<Participant, UseCaseError> {
                 let alias = aliases
                     .participant(partner_type, &code)
-                    .ok_or_else(missing)?;
+                    .filter(|alias| match partner_id.filter(|_| !own_stock) {
+                        Some(id) => alias.partner_id() == Some(id),
+                        None => alias.own_stock(),
+                    })
+                    .ok_or(UseCaseError::NotFound("partner"))?;
                 Ok(Participant::new(partner_type, None, alias.id())?)
             })
             .transpose()?;
@@ -439,7 +447,6 @@ impl UpdateTicketUseCase {
 
 const REGISTRY_CHOICES: &str = "Escolha o produto e os participantes do cadastro.";
 const MANUAL_ONLY: &str = "Este campo é só do ticket manual.";
-const OWN_STOCK_CODE: &str = "own_stock";
 
 fn invalid(field: &'static str, message: &str) -> UseCaseError {
     UseCaseError::Domain(DomainError::Invalid {

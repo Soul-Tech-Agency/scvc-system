@@ -638,6 +638,7 @@ impl TicketRow {
 
 async fn hydrate(
     conn: &mut PgConnection,
+    company_id: Uuid,
     rows: Vec<TicketRow>,
 ) -> Result<Vec<Ticket>, RepositoryError> {
     if rows.is_empty() {
@@ -645,10 +646,7 @@ async fn hydrate(
     }
     let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
     let mut children = Children::default();
-    let mut company_ids: Vec<Uuid> = rows.iter().map(|row| row.company_id).collect();
-    company_ids.sort();
-    company_ids.dedup();
-    children.manual = manual_tickets::load_manual(conn, &company_ids, &ids).await?;
+    children.manual = manual_tickets::load_manual(conn, company_id, &ids).await?;
 
     let products: Vec<(Uuid, Option<String>, Uuid)> = sqlx::query_as(
         "SELECT ticket_id, name, alias_id FROM weighing.ticket_products WHERE ticket_id = ANY($1)",
@@ -1698,7 +1696,7 @@ impl PgTicketRepository {
         .fetch_all(&mut *tx)
         .await
         .map_err(RepositoryError::from)?;
-        let Some(ticket) = hydrate(&mut tx, rows).await?.pop() else {
+        let Some(ticket) = hydrate(&mut tx, company_id, rows).await?.pop() else {
             return Ok(None);
         };
         let verdict = decide(&ticket)?;
@@ -1744,7 +1742,7 @@ impl PgTicketRepository {
             .bind(id)
             .fetch_all(&mut *conn)
             .await?;
-        Ok(hydrate(&mut conn, rows).await?.pop())
+        Ok(hydrate(&mut conn, company_id, rows).await?.pop())
     }
 }
 
@@ -1795,7 +1793,7 @@ impl TicketRepository for PgTicketRepository {
         .bind(external_id)
         .fetch_all(&mut *conn)
         .await?;
-        Ok(hydrate(&mut conn, rows).await?.pop())
+        Ok(hydrate(&mut conn, company_id, rows).await?.pop())
     }
 
     async fn list(
@@ -1925,7 +1923,7 @@ impl TicketRepository for PgTicketRepository {
         .bind(partner_ids)
         .fetch_one(&mut *conn)
         .await?;
-        let items = hydrate(&mut conn, rows).await?;
+        let items = hydrate(&mut conn, company_id, rows).await?;
         Ok(Page { items, total })
     }
 

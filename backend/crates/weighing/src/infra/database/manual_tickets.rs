@@ -14,11 +14,10 @@ use crate::application::repositories::traits::ticket_repository::{
 use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::manual_ticket::{
-    ManualReason, ManualTicketData, SourceDocument,
+    MANUAL_OWN_STOCK_CODE, ManualReason, ManualTicketData, SourceDocument,
 };
 use crate::enterprise::value_objects::plate::Plate;
 
-pub const OWN_STOCK_CODE: &str = "own_stock";
 const DUPLICATE_MATCHES: i64 = 5;
 
 pub async fn next_number(
@@ -50,8 +49,7 @@ pub async fn resolve_manual(
                (id, company_id, scale_id, external_id, name, normalized_name, product_id, created_at)
              VALUES ($1, $2, $3, $4, NULL, '', $5, $6)
              ON CONFLICT (scale_id, external_id) DO UPDATE
-             SET product_id = EXCLUDED.product_id
-             WHERE a.product_id IS DISTINCT FROM EXCLUDED.product_id",
+             SET product_id = a.product_id",
         )
         .bind(Uuid::now_v7())
         .bind(choices.company_id)
@@ -64,8 +62,7 @@ pub async fn resolve_manual(
         product = sqlx::query_as::<_, ProductAliasRow>(
             "SELECT id, company_id, scale_id, external_id, name, product_id, no_stock, created_at
              FROM weighing.product_aliases
-             WHERE scale_id = $1 AND external_id = $2 AND company_id = $3
-             FOR SHARE",
+             WHERE scale_id = $1 AND external_id = $2 AND company_id = $3",
         )
         .bind(scale_id)
         .bind(&product_code)
@@ -89,7 +86,7 @@ pub async fn resolve_manual(
         })
         .collect();
     if choices.own_stock {
-        wanted.push(("producer", OWN_STOCK_CODE.to_string(), None, true));
+        wanted.push(("producer", MANUAL_OWN_STOCK_CODE.to_string(), None, true));
     }
     wanted.sort_by(|left, right| (left.0, &left.1).cmp(&(right.0, &right.1)));
     let mut participants = Vec::new();
@@ -107,8 +104,7 @@ pub async fn resolve_manual(
                                      position)
              ORDER BY c.position
              ON CONFLICT (scale_id, partner_type, external_id) DO UPDATE
-             SET partner_id = EXCLUDED.partner_id
-             WHERE a.partner_id IS DISTINCT FROM EXCLUDED.partner_id",
+             SET partner_id = a.partner_id",
         )
         .bind(choices.company_id)
         .bind(scale_id)
@@ -125,8 +121,7 @@ pub async fn resolve_manual(
                     own_stock, created_at
              FROM weighing.participant_aliases
              WHERE scale_id = $1 AND company_id = $4
-               AND (partner_type, external_id) IN (SELECT * FROM UNNEST($2::text[], $3::text[]))
-             FOR SHARE",
+               AND (partner_type, external_id) IN (SELECT * FROM UNNEST($2::text[], $3::text[]))",
         )
         .bind(scale_id)
         .bind(&types)
@@ -186,17 +181,17 @@ struct ManualRow {
 
 pub async fn load_manual(
     conn: &mut PgConnection,
-    company_ids: &[Uuid],
+    company_id: Uuid,
     ids: &[Uuid],
 ) -> Result<HashMap<Uuid, ManualTicketData>, RepositoryError> {
     let rows: Vec<ManualRow> = sqlx::query_as(
         "SELECT m.ticket_id, m.number, m.reason, m.reason_text, m.source_document,
                 m.source_document_key, m.created_by_user_id, m.via_assistant
          FROM weighing.manual_tickets m
-         JOIN weighing.tickets t ON t.id = m.ticket_id AND t.company_id = ANY($1)
+         JOIN weighing.tickets t ON t.id = m.ticket_id AND t.company_id = $1
          WHERE m.ticket_id = ANY($2)",
     )
-    .bind(company_ids)
+    .bind(company_id)
     .bind(ids)
     .fetch_all(&mut *conn)
     .await?;
