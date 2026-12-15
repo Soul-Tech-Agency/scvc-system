@@ -1,4 +1,4 @@
-# Pattern: "Não cobrar" (section 6.28, #140)
+# Pattern: "Não cobrar" (section 6.29, #140)
 
 The one way to give up a charge or a debt, in every module (finance titles now; the grain debts of `inventory` follow it). The owner decides, item by item, with a reason, after a preview with the amount; nothing is deleted and the owner can undo it with a reason. Screens: `screens/finance/not-charged-dialog.md` (one company, N1), `screens/finance/not-charged-pair.md` (both companies, N2). Feature: `docs/product/features/waive-charges.md` (rev 3), contract: ADR 0042 amendment (#140).
 
@@ -124,9 +124,14 @@ A `Dialog` (it has a field), `sm:max-w-md`. Opened by "Estornar" in the line (ow
 | [                                                          ] |
 | Obrigatório, pelo menos 10 caracteres.              0/200    |
 |                                                              |
+| A comissão estornada junto com o Não cobrado continua        |
+| estornada.         (only when it reversed a commission)      |
+|                                                              |
 |                  [ Cancelar ] [ Estornar ]                   |
 +--------------------------------------------------------------+
 ```
+
+When the Não cobrado being reversed also reversed a commission ("Sim" to "Estornar a comissão também?"; the line carries it, provisional field `commission_reversed`), the dialog shows, before the buttons and tied to the description, the note **"A comissão estornada junto com o Não cobrado continua estornada."** (approved). The estorno never gives the commission back and never asks anything about it. A broker debit that was created stays as it is; the estorno does not touch it either.
 
 | Label | Type | Required | Validation message | API field |
 |---|---|---|---|---|

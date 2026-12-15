@@ -2,7 +2,7 @@
 
 **Route:** none of its own. It adds a dialog to the conta's page and the lists for a conta of origin `intercompany_receivable` or `intercompany_payable` ("Acerto entre companhias", #78) · **Layout:** App · **Users:** an **owner** who meets the W-3 policy (recommended: owner of both companies) · **Permission:** no permission grants it; anyone else does not see the action · **Company kinds:** farm and grain merchant
 
-Feature: `docs/product/features/waive-charges.md` rev 3 (AC-11 to AC-15, AC-34; W-3 open). Contract: ADR 0042 amendment #140 section A3 and its `.openapi.yaml` (`finance_intercompany_settlement_preview`, `_register`, `_reverse`). Pattern and shared texts: `system/patterns-not-charged.md` (6.28). Same flow as `not-charged-dialog.md`; this file says only what is different. Related: `intercompany-payment.md` (the titles' own screens).
+Feature: `docs/product/features/waive-charges.md` rev 3 (AC-11 to AC-15, AC-34; W-3 open). Contract: ADR 0042 amendment #140 section A3 and its `.openapi.yaml` (`finance_intercompany_settlement_preview`, `_register`, `_reverse`). Pattern and shared texts: `system/patterns-not-charged.md` (6.29). Same flow as `not-charged-dialog.md`; this file says only what is different. Related: `intercompany-payment.md` (the titles' own screens).
 
 ## Purpose
 

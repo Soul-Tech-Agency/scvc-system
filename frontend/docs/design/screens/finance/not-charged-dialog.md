@@ -2,7 +2,7 @@
 
 **Route:** none of its own. It adds a dialog and a section to screens that exist: the conta's page (`title.md`, `/financeiro/contas-a-receber/{id}` and `/financeiro/contas-a-pagar/{id}`) and the lists (`titles.md`) · **Layout:** App · **Users:** the **owner** only (the office clerk and every other member never see the action) · **Permission:** the company's owner; no permission grants it, and an integration key or the assistant cannot do it · **Company kinds:** farm and grain merchant · **Status:** proposed; texts marked (proposed) wait for the user
 
-Feature: `docs/product/features/waive-charges.md` rev 3 (AC-1 to AC-10, AC-20 to AC-22, AC-28, AC-29, AC-34). Contract: ADR 0042 amendment #140 (`0042-amendment-140-not-charged.md`, section A2, and its `.openapi.yaml`: `finance_title_not_charged_preview`, `finance_title_not_charged_register`, `finance_offset_reverse`, `TitleNotChargedFields`). Pattern, words and shared texts: `system/patterns-not-charged.md` (6.28), read it first. Related: `settlement-dialog.md`, `intercompany-payment.md`, `not-charged-pair.md` (N2).
+Feature: `docs/product/features/waive-charges.md` rev 3 (AC-1 to AC-10, AC-20 to AC-22, AC-28, AC-29, AC-34). Contract: ADR 0042 amendment #140 (`0042-amendment-140-not-charged.md`, section A2, and its `.openapi.yaml`: `finance_title_not_charged_preview`, `finance_title_not_charged_register`, `finance_offset_reverse`, `TitleNotChargedFields`). Pattern, words and shared texts: `system/patterns-not-charged.md` (6.29), read it first. Related: `settlement-dialog.md`, `intercompany-payment.md`, `not-charged-pair.md` (N2).
 
 ## Purpose
 
