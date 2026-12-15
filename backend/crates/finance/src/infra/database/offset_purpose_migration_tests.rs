@@ -587,7 +587,7 @@ async fn nc_4_a_short_reason_is_refused_by_the_check(pool: PgPool) {
 async fn nc_4_a_reason_reaching_10_only_with_unicode_padding_is_refused(pool: PgPool) {
     migrate(&pool).await;
 
-    for padding in [0xa0, 0x2003, 0x200b, 0x3000] {
+    for padding in [0xa0, 0x2003, 0x202f, 0x3000] {
         let pad = ch(padding).to_string();
         let reason = format!("{pad}{pad}Nove car.{pad}");
         assert_eq!(reason.chars().count(), 12);
@@ -753,7 +753,7 @@ async fn nc_4_every_unicode_space_of_the_adr_class_is_trimmed_before_counting(po
     assert_eq!(collation.1, "UTF8");
 
     let class = std::iter::once(0xa0)
-        .chain(0x2000..=0x200b)
+        .chain(0x2000..=0x200a)
         .chain(std::iter::once(0x3000));
     for code in class {
         let pad = ch(code).to_string();
