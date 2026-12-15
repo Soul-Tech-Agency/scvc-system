@@ -1,4 +1,5 @@
 # OpenAPI 3.1 fragment for ADR 0046 (#127 S1 to S7): grain debts, owner vs destination, cleaning residue, per-ticket service charge, receipts.
+# Revision 11 (2026-12-15 night): Q-25 (estoque) Variant F: charge_on fixed at register (422 service_contract_charge_on_fixed); R9-Q5 permissions decided.
 # Revision 10 (2026-12-15): ADR R10: expected_plan carries title_version and open_before (409 on a resend); receipt reads owner or settlement:read+title:read; charge_on change per Q-25 (estoque) variant.
 # Revision 9 (2026-12-15): S6/S7 (ADR section R9): service contract billing_mode/charge_on/per_ticket_category_id, nullable delivery_until, per_ticket statements, /receipts.
 # Quantities in grams, money in cents, dates ISO 8601. Synthetic ids, names and figures only. Texts marked "proposed" go to the PO/designer.
@@ -705,7 +706,7 @@ components:
       type: object
       properties:
         billing_mode: { type: string, enum: [statement, per_ticket], default: statement }
-        charge_on: { type: string, enum: [entry, exit], default: entry, description: "per_ticket only; accepted from slice S6x. Rev 10: Variant F fixed after register, or Variant P changeable while the contract has no per_ticket statement (Q-25 (estoque)); otherwise 422 service_contract_charge_on_fixed" }
+        charge_on: { type: string, enum: [entry, exit], default: entry, description: "per_ticket only; accepted from slice S6x. Rev 11 (Q-25 (estoque), Variant F): fixed at register; a PATCH with a different value → 422 service_contract_charge_on_fixed" }
         per_ticket_category_id: { type: [string, 'null'], format: uuid }
         delivery_until: { type: [string, 'null'], format: date, description: "null only for per_ticket (open-ended); W1's window then has no end (Rev 10 F3)" }
     ServiceStatementAdditions:
