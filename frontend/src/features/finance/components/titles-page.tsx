@@ -16,7 +16,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { PartnerCombobox } from "@/components/shared/partner-combobox";
 import { PeriodFilter } from "@/components/shared/period-filter";
 import { FilterField } from "@/components/shared/filter-field";
-import { useCan } from "@/lib/account/active-company-context";
+import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatCount, formatMoney } from "@/lib/formatters";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
@@ -46,6 +46,9 @@ import { TitleBadges } from "./finance-badges";
 import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 import { PLANTING_TEXTS, PlantingFilter, useShowsPlanting } from "./planting-field";
 import { RemoveTitleDialog } from "./remove-title-dialog";
+import { NotChargedDialog } from "./not-charged-dialog";
+import { canOfferNotCharged } from "../api/not-charged";
+import { NOT_CHARGED_KIND_TEXTS, NOT_CHARGED_TEXTS } from "../lib/not-charged-texts";
 import { RowActions, type RowAction } from "./row-actions";
 import { SettlementDialog } from "./settlement-dialog";
 import { TextLink } from "@/components/shared/text-link";
@@ -177,6 +180,7 @@ function useTitleActions(kind: TitleKind) {
   const canReadFreight = useCan("freight:read");
   const canReadInputPurchase = useCan("input_purchase:read");
   const canReadCommissions = useCan("commission:read");
+  const isOwner = useIsOwner();
   const canReadOrigin: Readonly<Record<string, boolean>> = {
     purchase: canReadPurchase,
     sale: canReadSale,
@@ -185,7 +189,10 @@ function useTitleActions(kind: TitleKind) {
     input_purchase: canReadInputPurchase,
     brokerage: canReadCommissions,
   };
-  return (title: Title, handlers: { settle: () => void; remove: () => void }): RowAction[] => {
+  return (
+    title: Title,
+    handlers: { settle: () => void; remove: () => void; notCharge: () => void },
+  ): RowAction[] => {
     const origin = originPath(title.origin, title.origin_id);
     const removeHint =
       title.origin !== "manual"
@@ -209,6 +216,16 @@ function useTitleActions(kind: TitleKind) {
       ...(origin && canReadOrigin[title.origin] ? [{ kind: "link" as const, label: "Ver origem", href: origin }] : []),
       ...(canSeeHistory
         ? [{ kind: "link" as const, label: "Ver histórico", href: historyPath("title", title.id) }]
+        : []),
+      ...(canOfferNotCharged(title, isOwner)
+        ? [
+            {
+              kind: "select" as const,
+              label: NOT_CHARGED_KIND_TEXTS[kind].action,
+              ariaLabel: kind === "receivable" ? NOT_CHARGED_TEXTS.menuName(title.description) : undefined,
+              onSelect: handlers.notCharge,
+            },
+          ]
         : []),
       ...(canDelete
         ? [
@@ -295,6 +312,7 @@ function TitlesList({ kind }: { kind: TitleKind }) {
   const actionsFor = useTitleActions(kind);
   const [settling, setSettling] = useState<Title | null>(null);
   const [removing, setRemoving] = useState<Title | null>(null);
+  const [notCharging, setNotCharging] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [removed, setRemoved] = useState(false);
 
@@ -326,6 +344,7 @@ function TitlesList({ kind }: { kind: TitleKind }) {
   const actions = (title: Title) =>
     actionsFor(title, {
       settle: () => setSettling(title),
+      notCharge: () => setNotCharging(title.id),
       remove: () => {
         setRemoved(false);
         setRemoving(title);
@@ -700,6 +719,12 @@ function TitlesList({ kind }: { kind: TitleKind }) {
           if (!open) setSettling(null);
         }}
         title={settling}
+      />
+      <NotChargedDialog
+        titleId={notCharging}
+        onOpenChange={(open) => {
+          if (!open) setNotCharging(null);
+        }}
       />
       <RemoveTitleDialog
         target={removing}

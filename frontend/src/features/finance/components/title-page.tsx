@@ -77,6 +77,8 @@ import { TextLink } from "@/components/shared/text-link";
 import { CounterpartValue, IntercompanyOrigin } from "../shared-accounts/components/intercompany-title-parts";
 import { counterpartCompanyOf } from "../shared-accounts/intercompany";
 import { TitleOrigin, useOriginHref } from "./title-origin";
+import { useTitleNotCharged } from "./title-not-charged";
+import { isNotChargedSettlement } from "../api/not-charged";
 import { useTitleShareholderMark } from "./title-shareholder-mark";
 import { intercompanySettlementOf, paidWithLabel } from "../shared-accounts/intercompany";
 
@@ -674,12 +676,14 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
   const [removing, setRemoving] = useState(false);
   const listPath = titleListPath(kind);
   const shareholderMark = useTitleShareholderMark(title);
+  const notCharged = useTitleNotCharged(title, kind);
+  const listedSettlements = title.settlements.filter((settlement) => !isNotChargedSettlement(settlement));
 
   const removeHint =
     title.origin !== "manual"
       ? generatedTitleHint(title.origin, { full: true })
       : title.has_settlements
-        ? TITLE_PAGE_TEXTS.hasSettlements
+        ? (notCharged.removeHint ?? TITLE_PAGE_TEXTS.hasSettlements)
         : null;
 
   const menu: RowAction[] = [
@@ -687,6 +691,7 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
     ...(canSeeHistory
       ? [{ kind: "link" as const, label: "Ver histórico", href: historyPath("title", title.id) }]
       : []),
+    ...(notCharged.action ? [notCharged.action] : []),
     ...(canDelete
       ? [
           {
@@ -712,12 +717,13 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
           <>
             <TitleKindBadge kind={kind} />
             <TitleStatusBadge status={title.status} kind={kind} />
+            {notCharged.seal}
             {title.overdue ? <OverdueBadge /> : null}
           </>
         }
         actions={
           <div className="flex flex-wrap gap-2 max-sm:w-full">
-            {canSettle && title.status !== "settled" ? (
+            {canSettle && title.status !== "settled" && title.status !== "not_charged" ? (
               <Button
                 type="button"
                 className="max-sm:h-11 max-sm:w-full"
@@ -768,6 +774,7 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
           {shareholderMark.row}
           <LabeledValue label="Total" value={<Money value={title.amount} />} />
           <LabeledValue label={texts.settledAmount} value={<Money value={title.settled_amount} />} />
+          {notCharged.row}
           <LabeledValue label="Em aberto" value={<Money value={title.open_amount} />} />
         </LabeledValueList>
       </section>
@@ -780,7 +787,7 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
         onSettle={(number) => setSettling({ number })}
       />
       <SettlementsSection
-        title={title}
+        title={{ ...title, settlements: listedSettlements }}
         kind={kind}
         canReverse={canReverse}
         canEdit={canEditSettlements}
@@ -788,6 +795,7 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
         onReverse={setReversing}
         onEdit={(settlement) => void setEditingId(settlement.id)}
       />
+      {notCharged.section}
       <DocumentsSection title={title} />
       {canSeeHistory ? (
         <TextLink href={historyPath("title", title.id)} className="self-start">
@@ -846,6 +854,7 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
         }}
       />
       {shareholderMark.dialogs}
+      {notCharged.dialogs}
       <RemoveTitleDialog
         target={title}
         open={removing}

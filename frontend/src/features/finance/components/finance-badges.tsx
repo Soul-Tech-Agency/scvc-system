@@ -37,6 +37,7 @@ import {
   kindOfContract,
 } from "../lib/contracts";
 import { SHAREHOLDER_TEXTS, shareholderCase } from "../lib/shareholder-exemption";
+import { NOT_CHARGED_KIND_TEXTS } from "../lib/not-charged-texts";
 import type { Withdrawal } from "../api/withdrawals";
 import {
   FREIGHT_TERMS_TEXTS,
@@ -94,6 +95,9 @@ export function TitleStatusBadge({ status, kind }: { status: string; kind: Title
     return <StatusBadge variant="success" icon={CircleCheck} label={TITLE_KIND_TEXTS[kind].settled} />;
   }
   if (status === "partial") return <StatusBadge variant="info" icon={CircleDotDashed} label="Parcial" />;
+  if (status === "not_charged") {
+    return <StatusBadge variant="secondary" icon={CircleSlash} label={NOT_CHARGED_KIND_TEXTS[kind].state} />;
+  }
   return <StatusBadge variant="outline" icon={CircleDashed} label="Em aberto" />;
 }
 
