@@ -1,0 +1,500 @@
+# OpenAPI 3.1 fragment for ADR 0047 (#128 S1 to S4: the sócio's current account), for the backend, MSW and the frontend.
+# shareholder_router routes are mounted by app behind the GrainMerchant gate (a farm gets 404). Money in cents, quantities in grams, dates ISO 8601 (Brasília).
+# Reads: owner or shareholder_account:read. Writes: see each operation. Both permissions are owner-granted, never on an integration key, never on a read assistant connection.
+# Synthetic ids and amounts. Texts marked "proposed" go to the PO and the designer. Error body: { error: { code, message, field?, ... } } as http.md.
+openapi: 3.1.0
+info: { title: ADR 0047 shareholder current account (fragment), version: 0.1.0 }
+tags:
+  - { name: finance, description: Conta corrente de sócios }
+  - { name: inventory, description: Dívida de grão do sócio em R$ }
+paths:
+  /shareholder-accounts:
+    get:
+      operationId: finance_shareholder_account_list
+      tags: [finance]
+      description: Current sócios (Settings shareholder_ids) plus every partner with at least one entry (former sócios), ordered by name. Balance computed over every entry.
+      responses:
+        '200':
+          description: The ledgers.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/ShareholderAccountSummary' } }
+              example:
+                data:
+                  - { partner_id: "0c000000-0000-4000-8000-000000000001", partner_name: "Sócio S1", is_current: true, balance: -5055905, last_entry_on: "2026-12-16" }
+                  - { partner_id: "0c000000-0000-4000-8000-000000000002", partner_name: "Sócio S2", is_current: true, balance: 5000000, last_entry_on: "2026-12-16" }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /shareholder-accounts/{partner_id}/statement:
+    get:
+      operationId: finance_shareholder_statement_get
+      tags: [finance]
+      description: >-
+        The statement of one ledger for a period: opening balance (entries before from), the period's entries ordered by
+        (occurred_on, created_at, id) with running_balance, closing balance. Paginated as http.md; opening, closing and every
+        running_balance are computed over the whole period, never the page. 404 for a partner who is neither a current sócio nor has entries.
+        Reversed entries stay, with reversed set ("Estornado").
+      parameters:
+        - { name: partner_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: from, in: query, required: true, schema: { type: string, format: date } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+      responses:
+        '200':
+          description: The statement.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { $ref: '#/components/schemas/ShareholderStatement' }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
+              example:
+                data:
+                  partner_id: "0c000000-0000-4000-8000-000000000002"
+                  partner_name: "Sócio S2"
+                  is_current: true
+                  from: "2026-12-01"
+                  to: "2026-12-31"
+                  opening_balance: 0
+                  closing_balance: 4000000
+                  entries:
+                    - id: "0c000000-0000-4000-8000-000000000101"
+                      kind: aporte
+                      direction: credit
+                      amount: 5000000
+                      occurred_on: "2026-12-05"
+                      description: null
+                      origin: { transaction_id: "0c000000-0000-4000-8000-000000000201", account_id: "0c000000-0000-4000-8000-000000000301", account_name: "Sicredi", settlement_id: null, offset_id: null, title_id: null, history_source: null }
+                      reversal_of: null
+                      reversed: null
+                      reason: null
+                      created_by_name: "Luan"
+                      created_at: "2026-12-05T13:00:00Z"
+                      running_balance: 5000000
+                    - id: "0c000000-0000-4000-8000-000000000102"
+                      kind: shareholder_draw
+                      direction: debit
+                      amount: 1000000
+                      occurred_on: "2026-12-10"
+                      description: "Retirada combinada"
+                      origin: { transaction_id: "0c000000-0000-4000-8000-000000000202", account_id: "0c000000-0000-4000-8000-000000000302", account_name: "Caixa", settlement_id: null, offset_id: null, title_id: null, history_source: null }
+                      reversal_of: null
+                      reversed: null
+                      reason: null
+                      created_by_name: "Luan"
+                      created_at: "2026-12-10T13:00:00Z"
+                      running_balance: 4000000
+                meta: { page: 1, per_page: 50, total: 2 }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /shareholder-accounts/{partner_id}/entries:
+    post:
+      operationId: finance_shareholder_entry_register
+      tags: [finance]
+      description: >-
+        Posts a cash entry: aporte (credit, In), shareholder_draw ("Retirada de sócio", debit, Out) or cash_settlement
+        ("Acerto em dinheiro", credit In or debit Out), with its transaction (origin shareholder_ledger) in one commit.
+        Owner, or shareholder_account:read + shareholder_account:post. A former sócio takes only cash_settlement.
+        Errors: 403; 404 account; 422 not_a_shareholder, invalid (amount, occurred_on, description, direction), period_closed
+        (scope shareholder_ledger or the account's horizon); 409 conflict on a lock timeout.
+      parameters:
+        - { name: partner_id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ShareholderCashEntryRequest' }
+            example: { kind: aporte, account_id: "0c000000-0000-4000-8000-000000000301", amount: 5000000, occurred_on: "2026-12-05", description: null }
+      responses:
+        '201':
+          description: The entry, with the balance after.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    allOf:
+                      - $ref: '#/components/schemas/ShareholderEntry'
+                      - type: object
+                        required: [ledger_balance]
+                        properties: { ledger_balance: { type: integer, description: "The sócio's ledger balance after this entry (all entries)." } }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /shareholder-entries/{id}:
+    get:
+      operationId: finance_shareholder_entry_get
+      tags: [finance]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: One entry.
+          content:
+            application/json:
+              schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/ShareholderEntry' } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /shareholder-entries/{id}/reverse:
+    post:
+      operationId: finance_shareholder_entry_reverse
+      tags: [finance]
+      description: >-
+        Posts the reversal of an entry ("Estorno"; the original shows "Estornado"). Cash kinds: a new opposite transaction.
+        title_settlement and history: the ledger offset is reversed and the installment reopens. on_behalf_payment, grain_sale,
+        grain_debt_charge: 422 shareholder_entry_reverse_at_origin. A history entry: owner only. Errors: 403; 404; 409
+        shareholder_entry_already_reversed, conflict; 422 shareholder_entry_is_reversal, shareholder_entry_reverse_at_origin,
+        invalid (reason 10..200 "Escreva o motivo do estorno (pelo menos 10 caracteres)."), period_closed.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason, version]
+              properties:
+                reason: { type: string, minLength: 10, maxLength: 200 }
+                occurred_on: { type: string, format: date, description: "Default today (Brasília)." }
+                version: { type: integer, description: "The number of entries of this sócio the client read; a mismatch is 409 conflict." }
+      responses:
+        '201':
+          description: The reversal entry.
+          content:
+            application/json:
+              schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/ShareholderEntry' } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /titles:
+    post:
+      operationId: finance_title_register
+      tags: [finance]
+      description: >-
+        Existing route. Delta only: optional `shareholder` on a manual payable (ADR 0047 D3.1). Needs shareholder_account:post
+        on top of title:create; charge false is owner only (403 and no title otherwise). With charge true the category is the
+        system "Por conta de sócio" (category_id absent or that one) and planting_id is refused. Refused for assistant callers.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                shareholder: { $ref: '#/components/schemas/ShareholderBillRequest' }
+      responses:
+        '201': { description: "The title, with shareholder_bill set." }
+  /titles/{id}/shareholder-bill:
+    post:
+      operationId: finance_shareholder_bill_link_register
+      tags: [finance]
+      description: >-
+        Owner only. Re-creates a link with charge true after its "Não cobrar" link was ended (D3.3), only while the title has
+        no live settlement (422 shareholder_bill_paid). Switches the category to "Por conta de sócio".
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [partner_id, charge, reason]
+              properties:
+                partner_id: { type: string, format: uuid }
+                charge: { type: boolean, const: true }
+                reason: { type: string, minLength: 10, maxLength: 200, description: "Why the sócio is now charged." }
+                version: { type: integer }
+      responses:
+        '201': { description: "The link." }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /shareholder-bill-links/{id}/end:
+    post:
+      operationId: finance_shareholder_bill_link_end
+      tags: [finance]
+      description: Owner only. Ends a live link with a reason (10..200); only while the title has no live settlement.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [reason], properties: { reason: { type: string, minLength: 10, maxLength: 200 } } }
+      responses:
+        '200': { description: "The link, ended." }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /titles/{id}/shareholder-settlement:
+    post:
+      operationId: finance_shareholder_title_settle
+      tags: [finance]
+      description: >-
+        "Baixar contra a conta corrente" (AC-32): one installment of a title of a current sócio settled by a ledger offset (no
+        account, no transaction) and one entry title_settlement (credit for a payable, debit for a receivable), one commit.
+        Owner, or shareholder_account:read + shareholder_account:post + settlement:create. Errors: 403; 404; 409 conflict;
+        422 not_a_shareholder, shareholder_bill_salary, offset_title_intercompany, title_reversed, settlement_exceeds_installment,
+        invalid, period_closed.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [installment_number, amount, occurred_on, version]
+              properties:
+                installment_number: { type: integer, minimum: 1 }
+                amount: { type: integer, minimum: 1, maximum: 10000000000000 }
+                occurred_on: { type: string, format: date }
+                description: { type: [string, 'null'], maxLength: 200 }
+                version: { type: integer }
+            example: { installment_number: 1, amount: 12001140, occurred_on: "2026-12-16", description: "Compra de 23/09/2026", version: 3 }
+      responses:
+        '201':
+          description: The entry (with offset_id) and the title after.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [entry, title_id, open_amount]
+                    properties:
+                      entry: { $ref: '#/components/schemas/ShareholderEntry' }
+                      title_id: { type: string, format: uuid }
+                      open_amount: { type: integer }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /grain-debts/shareholder-charge/preview:
+    post:
+      operationId: inventory_grain_debt_shareholder_charge_preview
+      tags: [inventory]
+      description: >-
+        Writes nothing. Owner only. The whole open quantity of one product and harvest of a current sócio's grain debt, valued
+        at price_per_sack; own stock before/after; the ledger balance before/after. preview_token is null for an assistant
+        caller. This is the simulation of H-5.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ShareholderChargeRequest' }
+            example: { owner_id: "0c000000-0000-4000-8000-000000000001", product_id: "0c000000-0000-4000-8000-000000000401", harvest_id: "0c000000-0000-4000-8000-000000000501", price_per_sack: 6000, occurred_on: "2026-12-16", expected_open_quantity: 180379800 }
+      responses:
+        '200':
+          description: The preview.
+          content:
+            application/json:
+              schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/ShareholderChargePreview' } } }
+              example:
+                data: { owner_name: "Sócio S1", product_name: "Milho", harvest_name: "2025/2026", open_quantity: 180379800, price_per_sack: 6000, value: 18037980, own_balance_before: 79740000, own_balance_after: -100639800, own_stock_sufficient: false, ledger_balance_before: -5055905, ledger_balance_after: -23093885, preview_token: "…", expires_at: "2026-12-16T13:15:00Z" }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /grain-debts/shareholder-charge:
+    post:
+      operationId: inventory_grain_debt_shareholder_charge
+      tags: [inventory]
+      description: >-
+        Owner only. 422 shareholder_conversion_unavailable while the app setting SHAREHOLDER_CONVERSION_ENABLED is off (P-1).
+        Otherwise the ShareholderDebtCharge transfer; finance posts the Sale, its receivable settled by a ledger offset and the
+        grain_debt_charge debit from the event. Errors: 403; 404; 409 grain_debt_changed, preview_stale; 422 not_a_shareholder,
+        residue_debt_grain_only, grain_debt_charge_not_grain, insufficient_stock, period_closed, shareholder_conversion_unavailable.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/ShareholderChargeRequest'
+                - type: object
+                  required: [preview_token]
+                  properties: { preview_token: { type: string } }
+      responses:
+        '201': { description: "The grain-debt action (kind shareholder_charge) and its movement id." }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /grain-debts/shareholder-charges/{action_id}/reverse:
+    post:
+      operationId: inventory_grain_debt_shareholder_charge_reverse
+      tags: [inventory]
+      description: >-
+        Owner only. Reverses the transfer; finance reverses the ledger entry and offset and retires the receivable as "Estornado".
+        422 grain_debt_charge_has_settlements when the receivable has any live settlement other than its own ledger offset or a reversal;
+        422 movement_not_reversible (already_reversed).
+      parameters:
+        - { name: action_id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [reason], properties: { reason: { type: string, minLength: 10, maxLength: 200 } } }
+      responses:
+        '200': { description: "The action, reversed." }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+components:
+  responses:
+    Error:
+      description: Error, as backend/docs/http.md.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error:
+                type: object
+                required: [code, message]
+                properties:
+                  code: { type: string }
+                  message: { type: string }
+                  field: { type: string }
+  schemas:
+    PageMeta:
+      type: object
+      required: [page, per_page, total]
+      properties: { page: { type: integer }, per_page: { type: integer }, total: { type: integer } }
+    ShareholderAccountSummary:
+      type: object
+      required: [partner_id, partner_name, is_current, balance, last_entry_on]
+      properties:
+        partner_id: { type: string, format: uuid }
+        partner_name: { type: [string, 'null'] }
+        is_current: { type: boolean, description: "In Settings shareholder_ids now." }
+        balance: { type: integer, description: "> 0 A favor do sócio; < 0 A favor da empresa; 0 Zerado." }
+        last_entry_on: { type: [string, 'null'], format: date }
+    ShareholderEntryKind:
+      type: string
+      enum: [aporte, shareholder_draw, cash_settlement, on_behalf_payment, title_settlement, grain_sale, grain_debt_charge, history, reversal]
+      description: "pt-BR: Aporte, Retirada de sócio, Acerto em dinheiro, Pagamento por conta do sócio, Baixa contra a conta corrente, Venda de grão do sócio, Dívida de grão cobrada, Lançamento do histórico, Estorno."
+    ShareholderEntry:
+      type: object
+      required: [id, partner_id, kind, direction, amount, occurred_on, description, origin, reversal_of, reversed, reason, created_by_name, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        partner_id: { type: string, format: uuid }
+        kind: { $ref: '#/components/schemas/ShareholderEntryKind' }
+        direction: { type: string, enum: [credit, debit] }
+        amount: { type: integer, minimum: 1 }
+        occurred_on: { type: string, format: date }
+        description: { type: [string, 'null'] }
+        origin:
+          type: object
+          required: [transaction_id, account_id, account_name, settlement_id, offset_id, title_id, history_source]
+          properties:
+            transaction_id: { type: [string, 'null'], format: uuid }
+            account_id: { type: [string, 'null'], format: uuid }
+            account_name: { type: [string, 'null'] }
+            settlement_id: { type: [string, 'null'], format: uuid }
+            offset_id: { type: [string, 'null'], format: uuid }
+            title_id: { type: [string, 'null'], format: uuid, description: "The title of the settlement or of the ledger offset." }
+            history_source:
+              type: [object, 'null']
+              properties:
+                kind: { type: string, enum: [title, transaction, settlement, none] }
+                id: { type: [string, 'null'], format: uuid }
+        reversal_of: { type: [string, 'null'], format: uuid }
+        reversed:
+          type: [object, 'null']
+          description: "Set when this entry was reversed: the screen shows «Estornado»."
+          properties:
+            entry_id: { type: string, format: uuid }
+            occurred_on: { type: string, format: date }
+            reason: { type: string }
+            by_name: { type: [string, 'null'] }
+        reason: { type: [string, 'null'], description: "A reversal's reason." }
+        created_by_name: { type: [string, 'null'], description: "null for an entry the system posted from an event." }
+        created_at: { type: string, format: date-time }
+        running_balance: { type: integer, description: "Only in the statement: the ledger balance after this entry." }
+    ShareholderStatement:
+      type: object
+      required: [partner_id, partner_name, is_current, from, to, opening_balance, closing_balance, entries]
+      properties:
+        partner_id: { type: string, format: uuid }
+        partner_name: { type: [string, 'null'] }
+        is_current: { type: boolean }
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        opening_balance: { type: integer }
+        closing_balance: { type: integer }
+        entries: { type: array, items: { $ref: '#/components/schemas/ShareholderEntry' } }
+    ShareholderCashEntryRequest:
+      type: object
+      additionalProperties: false
+      required: [kind, account_id, amount, occurred_on]
+      properties:
+        kind: { type: string, enum: [aporte, shareholder_draw, cash_settlement] }
+        direction: { type: string, enum: [credit, debit], description: "Required for cash_settlement only (credit = received from the sócio, In; debit = paid to him, Out); refused for the other kinds." }
+        account_id: { type: string, format: uuid }
+        amount: { type: integer, minimum: 1, maximum: 10000000000000 }
+        occurred_on: { type: string, format: date }
+        description: { type: [string, 'null'], maxLength: 200 }
+    ShareholderBillRequest:
+      type: object
+      additionalProperties: false
+      required: [partner_id, charge]
+      properties:
+        partner_id: { type: string, format: uuid }
+        charge: { type: boolean, description: "false = «Não cobrar» (owner only): the bill stays a company expense." }
+        reason: { type: string, minLength: 10, maxLength: 200, description: "Required when charge is false; refused otherwise." }
+    ShareholderChargeRequest:
+      type: object
+      additionalProperties: false
+      required: [owner_id, product_id, harvest_id, price_per_sack, occurred_on, expected_open_quantity]
+      properties:
+        owner_id: { type: string, format: uuid }
+        product_id: { type: string, format: uuid }
+        harvest_id: { type: [string, 'null'], format: uuid }
+        price_per_sack: { type: integer, minimum: 1, maximum: 10000000000000 }
+        occurred_on: { type: string, format: date }
+        expected_open_quantity: { type: integer, minimum: 1, description: "Grams; must equal the open quantity under the lock (409 grain_debt_changed)." }
+    ShareholderChargePreview:
+      type: object
+      required: [owner_name, product_name, harvest_name, open_quantity, price_per_sack, value, own_balance_before, own_balance_after, own_stock_sufficient, ledger_balance_before, ledger_balance_after, preview_token, expires_at]
+      properties:
+        owner_name: { type: [string, 'null'] }
+        product_name: { type: string }
+        harvest_name: { type: [string, 'null'] }
+        open_quantity: { type: integer }
+        price_per_sack: { type: integer }
+        value: { type: integer, description: "round_half_up(open_quantity × price_per_sack / 60000)" }
+        own_balance_before: { type: integer }
+        own_balance_after: { type: integer }
+        own_stock_sufficient: { type: boolean }
+        ledger_balance_before: { type: integer }
+        ledger_balance_after: { type: integer }
+        preview_token: { type: [string, 'null'] }
+        expires_at: { type: [string, 'null'], format: date-time }
