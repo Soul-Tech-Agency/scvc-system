@@ -91,6 +91,7 @@ pub mod installment_status;
 pub mod money;
 pub mod not_charged_reason;
 pub mod offset_purpose;
+pub mod offset_reason;
 pub mod owner_group;
 pub mod paid_days;
 pub mod payment_modality;

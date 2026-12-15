@@ -7,8 +7,12 @@ use uuid::Uuid;
 use super::{READ_PERMISSION, offset_summary, require_owner_on_screen, title_summary};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::title::{TitleView, check_version, label_ids};
-use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
+use crate::application::usecases::{Labels, Ports, Repositories, load_labels, rule};
 use crate::enterprise::value_objects::not_charged_reason::NotChargedReason;
+use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
+
+pub const OFFSET_IS_INTERCOMPANY: &str =
+    "Este Não cobrar é entre companhias: estorne pelas duas companhias juntas.";
 
 pub struct ReverseOffsetRequest {
     pub id: Uuid,
@@ -51,8 +55,13 @@ impl ReverseOffsetUseCase {
             .settlements
             .offset(company_id, request.id)
             .await?
-            .filter(|offset| offset.is_not_charged())
             .ok_or(UseCaseError::NotFound("offset"))?;
+        if offset.purpose() == OffsetPurpose::IntercompanyNotCharged {
+            return Err(rule("offset_is_intercompany", OFFSET_IS_INTERCOMPANY));
+        }
+        if !offset.is_not_charged() {
+            return Err(UseCaseError::NotFound("offset"));
+        }
         let mut settlements = self
             .repositories
             .settlements

@@ -499,6 +499,7 @@ mod tests {
             OffsetPurpose::Encontro,
             OffsetPurpose::NotCharged,
             OffsetPurpose::CreditorForgave,
+            OffsetPurpose::IntercompanyNotCharged,
         ] {
             let offset = Offset::restore(record(purpose, None, None)).unwrap();
 

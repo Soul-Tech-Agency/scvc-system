@@ -20,8 +20,8 @@ use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::commission_rate::CommissionRate;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
-use crate::enterprise::value_objects::not_charged_reason::REASON_TOO_SHORT;
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
+use crate::enterprise::value_objects::offset_reason::REVERSAL_REASON;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -894,7 +894,7 @@ async fn the_reverse_needs_a_reason_of_ten_characters() {
     {
         Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
             assert_eq!(field, "reason");
-            assert_ne!(message, REASON_TOO_SHORT);
+            assert_eq!(message, REVERSAL_REASON.short);
         }
         other => panic!("expected invalid reason, got {other:?}"),
     }
@@ -1002,4 +1002,34 @@ fn only_the_not_charged_use_cases_plan_a_not_charged_offset() {
             "enterprise/entities/offset.rs",
         ]
     );
+}
+
+#[tokio::test]
+async fn the_reverse_of_an_intercompany_not_charged_points_to_the_pair_route() {
+    let kit = Kit::new();
+    let offset = crate::enterprise::entities::offset::Offset::restore(
+        crate::enterprise::entities::offset::OffsetRecord {
+            id: Uuid::now_v7(),
+            company_id: kit.company_id,
+            purpose: OffsetPurpose::IntercompanyNotCharged,
+            contract_id: None,
+            sale_id: None,
+            amount: 9_000,
+            settled_on: today(),
+            created_at: Utc::now(),
+            deleted_at: None,
+            reason: Some(REASON.to_string()),
+            created_by: Some(Uuid::now_v7()),
+            reversed_by: None,
+            reversal_reason: None,
+        },
+    )
+    .unwrap();
+    kit.store.seed(|state| state.offsets.push(offset.clone()));
+
+    assert_code(
+        reverse(&kit, &kit.owner(), offset.id(), "Lançado por engano.", 1).await,
+        "offset_is_intercompany",
+    );
+    assert_eq!(kit.store.commits(), 0);
 }
