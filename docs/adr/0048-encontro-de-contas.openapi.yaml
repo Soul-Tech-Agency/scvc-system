@@ -118,6 +118,9 @@ paths:
       description: >-
         Derived (D6.4): operations Reverted by the stock whose title still has a live encontro. Owner or (settlement:read and title:read).
         Text per item "Operação desfeita no estoque com encontro de contas ativo: confira o encontro." (proposed).
+        The status filter and checked exist only with Q-20 (encontro) (b) (E3d); before that every item answers checked null.
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [pending, checked, all], default: pending } }
       responses:
         '200':
           description: The items.
@@ -131,8 +134,13 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [operation, title, encontro]
+                      required: [operation, title, encontro, checked]
                       properties:
+                        checked:
+                          type: [object, 'null']
+                          properties:
+                            by_name: { type: string }
+                            at: { type: string, format: date-time }
                         operation:
                           type: object
                           properties:
@@ -148,6 +156,58 @@ paths:
                             amount: { type: integer }
                             reason: { type: string }
         '403': { $ref: '#/components/responses/Error' }
+  /offsets/encontro-authors:
+    get:
+      operationId: finance_offset_encontro_author_list
+      tags: [finance]
+      description: >-
+        Member source for the list's two pickers (D4.3), for callers without member:read. Owner or (settlement:read and title:read).
+        Only the members who recorded an encontro or created a payable of an encontro in the active company; id and name only.
+      responses:
+        '200':
+          description: The authors, ordered by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [id, name]
+                      properties:
+                        id: { type: string, format: uuid }
+                        name: { type: string }
+        '403': { $ref: '#/components/responses/Error' }
+  /offsets/encontro-reviews/checks:
+    post:
+      operationId: finance_offset_encontro_review_check
+      tags: [finance]
+      description: >-
+        Only if Q-20 (encontro) is answered (b) (slice E3d; not built otherwise). Marks one review item "Conferido".
+        Owner or settlement:create, a person only. Insert-only; a second check of the same item 409; an item no longer pending 422
+        encontro_review_not_pending. Assistant class: closed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [offset_id, operation_kind, operation_id]
+              properties:
+                offset_id: { type: string, format: uuid }
+                operation_kind: { type: string, enum: [purchase, sale, withdrawal, input_purchase] }
+                operation_id: { type: string, format: uuid }
+      responses:
+        '201': { description: Checked. }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
   /titles/{id}/encontro-candidates:
     get:
       operationId: finance_offset_encontro_candidates
@@ -170,7 +230,7 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [title_id, kind, description, origin, installment_number, issued_on, due_on, open_amount, version, requires_owner]
+                      required: [title_id, kind, description, origin, installment_number, issued_on, due_on, open_amount, version, requires_owner, owner_reason]
                       properties:
                         title_id: { type: string, format: uuid }
                         kind: { type: string, enum: [payable, receivable] }
@@ -182,6 +242,10 @@ paths:
                         open_amount: { type: integer }
                         version: { type: integer }
                         requires_owner: { type: boolean }
+                        owner_reason:
+                          type: [string, 'null']
+                          enum: [own, unknown, integration, null]
+                          description: Which D4.2 text applies; null exactly when requires_owner is false. 'integration' only if Q-21 (encontro) keeps D-A8.
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
@@ -241,8 +305,10 @@ components:
       allOf:
         - { $ref: '#/components/schemas/Encontro' }
         - type: object
-          required: [payable_created_by_kind, payable_created_by_name, payable_created_at]
+          required: [created_by, payable_created_by, payable_created_by_kind, payable_created_by_name, payable_created_at]
           properties:
+            created_by: { type: string, format: uuid, description: Member who recorded the encontro. }
+            payable_created_by: { type: [string, 'null'], format: uuid, description: Member who created the payable; null unless payable_created_by_kind is user. }
             payable_created_by_kind: { type: [string, 'null'], enum: [user, system, integration, null], description: null = Autor desconhecido }
             payable_created_by_name: { type: [string, 'null'] }
             payable_created_at: { type: string, format: date-time }
@@ -257,6 +323,17 @@ components:
         reason: { type: [string, 'null'] }
         counterpart: { oneOf: [ { $ref: '#/components/schemas/EncontroSide' }, { type: 'null' } ] }
         reversed: { $ref: '#/components/schemas/Reversed' }
+        partner_purged: { type: boolean, description: "encontro only: the title's partner is purged; a reversal stores 'Removido a pedido do titular' instead of the typed reason. False for other purposes." }
+    TitleEncontroFields:
+      description: >-
+        Added to the title read (D10.2). settlements[] also lists offset settlements that were reversed (deleted_at set, offset.reversed
+        filled); reversed payments stay out as today; every total counts live settlements only.
+      type: object
+      required: [can_encontro, can_reverse_encontro, issued_on]
+      properties:
+        can_encontro: { type: boolean }
+        can_reverse_encontro: { type: boolean, description: The caller is an owner. }
+        issued_on: { type: string, format: date, description: "not_charged::issued_on(title): the Brasília date of created_at." }
     PageMeta:
       type: object
       properties:
@@ -269,7 +346,8 @@ components:
         Error. Codes: forbidden (403; the owner rule's three texts through ForbiddenBecause), not_found, conflict,
         invalid, encontro_title_kinds, encontro_title_excluded, offset_title_intercompany, encontro_partner_mismatch,
         encontro_shareholder, encontro_partner_purged, settlement_exceeds_installment (field names the side), period_closed, offset_reason_required,
-        settlement_is_offset, offset_is_shareholder_ledger, offset_is_intercompany, reversal_is_final, title_has_offset_history.
+        settlement_is_offset, offset_is_shareholder_ledger, offset_is_intercompany, reversal_is_final, title_has_offset_history,
+        encontro_review_not_pending (E3d only).
       content:
         application/json:
           schema:
