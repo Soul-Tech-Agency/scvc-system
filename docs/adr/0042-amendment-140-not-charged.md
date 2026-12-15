@@ -1,6 +1,6 @@
 # ADR 0042 amendment: "Não cobrar" (#140), slices N1 (one company, item by item) and N2 (#78 inter-company titles, both companies at once)
 
-**Status:** **proposed (2026-12-14 night, America/Sao_Paulo)**, Software Architect. **Revision 4 (2026-12-15 night):** the user's answer to Q-4 (não cobrar) and the text NC-19, section A13, which wins over every earlier section. Round 4 (DBA and QA [Security] approved `fe9c3776`): notes folded as text in A13.4. **Revision 3:** the user's answers of 2026-12-14 (night, 4) to Z-1..Z-5 are folded in section A12, which wins over every earlier section. **Revision 2** (same night, review round 1 on `74130b9e`): section A11 wins over every earlier section where they differ. Track **Full** (money, two companies at once, owner-only writes, migrations). Reviews needed: Database Architect (A3, A6), Code Reviewer, QA [Security] (A4, A5: owner gates and the reopening of #78 AC-33 by the pair).
+**Status:** **proposed (2026-12-14 night, America/Sao_Paulo)**, Software Architect. **Revision 5 (2026-12-16):** the shape of the expense report's `forgiven` block and the status of the export label "Estorno", section A14, additive (it defines what A2.6, A11.3 and A12.1 left open and changes nothing they decided). **Revision 4 (2026-12-15 night):** the user's answer to Q-4 (não cobrar) and the text NC-19, section A13, which wins over every earlier section. Round 4 (DBA and QA [Security] approved `fe9c3776`): notes folded as text in A13.4. **Revision 3:** the user's answers of 2026-12-14 (night, 4) to Z-1..Z-5 are folded in section A12, which wins over every earlier section. **Revision 2** (same night, review round 1 on `74130b9e`): section A11 wins over every earlier section where they differ. Track **Full** (money, two companies at once, owner-only writes, migrations). Reviews needed: Database Architect (A3, A6), Code Reviewer, QA [Security] (A4, A5: owner gates and the reopening of #78 AC-33 by the pair).
 **Amends:** ADR 0042 (`docs/adr/0042-shared-no-bank-settlement-and-waiver.md`; text as revised on `agent/adr0042r`, revision R): D1 (purpose names), D2 (rules), D3 (reports), D4.1, D4.4 (single-company "Não cobrar"), D5 (the pair, waiver kind only), D8.6 (the negative-balance read), D9 (which M1 migrations N1 builds). Where this amendment and ADR 0042 differ, **this amendment wins**. Reconciled with [ADR 0043](0043-part-money-sources-and-assistant-split.md) (section A8) and ADR 0037's R2 amendment (`agent/adr0037r2`).
 **Spec:** `docs/product/features/waive-charges.md` on `agent/po-waive` @ `6c87ad50` (rev 3: D-1..D-21, AC-1..AC-37, slices N0..N7, conflicts K-1..K-10, open W-2..W-10). **User decisions:** `docs/delivery/decisions.md` on `agent/delivery-1210`, "2026-12-14 (night)" and "(night, 2)".
 **Route contracts:** [0042-amendment-140-not-charged.openapi.yaml](0042-amendment-140-not-charged.openapi.yaml).
@@ -454,3 +454,76 @@ The refusal when an origin operation is undone under a live "Não cobrar" (A2.5 
   - N1d's `CHECK ((reason_code = 'not_charged') = (offset_id IS NOT NULL))` is added `NOT VALID`, then a `DO` proof, then `VALIDATE` in its own migration.
 - **DBA-L4:** when N1e is built, the developer greps every `UPDATE` on `finance.offsets` and `finance.settlements` once more, and lists each one with the guard branch that allows it (PR body).
 - **Single-title purge gap (DBA).** `title_has_offset_history` (ADR 0048 D3.4: a title with any non-barter offset settlement, live or reversed, can't be purged alone) is being fixed in **N1b1** now. ADR 0048 E3b **reuses** it, only adding the encontro's text and tests; it does not build it again.
+
+## A14. Revision 5 (2026-12-16): the expense report's `forgiven` block (additive)
+
+A2.6, A11.3 and A12.1 put a block `forgiven` ("Perdoado pelo credor") in the expense report in N1, apart from `paid`/`offset_paid`, with comparisons; its shape was not written. N1c (`agent/n1b2` @ `68d0521e`) already leaves `creditor_forgave` and `not_charged` out of `paid` and `offset_paid`. This section is the shape; it follows the report's existing structure (`crates/finance/docs/expense-report.md`, ADR 0020) and changes none of its figures.
+
+### A14.1 What it counts
+
+- **Purpose `creditor_forgave` only.** `not_charged` is receivable-only (A2.1), and the report reads payables only, so it can never appear. **`intercompany_not_charged` is out:** its titles are in the inter-company categories, which the report leaves out entirely with every settlement (ADR 0020 D1-6, ADR 0025; A3.3: the pair changes no report). The query names the purpose with `=`, never by exclusion, so a future purpose never falls in by accident.
+- **Rows:** the same as `paid`'s settlements statement: live settlements (`deleted_at IS NULL`) of live payables of the company in an `expense` category, whose offset is live with `purpose = 'creditor_forgave'`. A reversed "Não cobrar" (A2.4) disappears from every period, as a removed payment disappears from `paid`.
+- **Amount:** `amount + interest − discount`, the same expression as `paid` (offsets carry no interest or discount, so it is the forgiven amount).
+- **Date:** the settlement's `settled_on` (the date the owner gave in A2.2), against the same ranges as `paid`.
+- **Fixed order (ADR 0020 D1-6), unchanged:** payroll first, then the outside categories by `system_key`, then the inter-company categories out, then the visible categories. Each forgiven amount lands in the same bucket its payable's `paid` would.
+
+### A14.2 Periods and comparisons
+
+- `period`, `previous`, `year_before` and `compared_until` are the report's own (`ExpensePeriods`, one set for the whole answer): no second period computation. When the period includes today, each comparison is cut to `compared_until` the same way.
+- Comparisons exist for `forgiven` as for `paid`: `previous_forgiven` and `year_before_forgiven`. There is **no `due`** in the block: `due` counts installments by `due_on` paid or not, so a forgiven installment is already in `due` and stays there (D-8: the expense itself doesn't change).
+
+### A14.3 How it is read (no new scan)
+
+- The settlements statement keeps one scan per range (D3-3). The purpose filter moves from `WHERE` into the sums: `paid` and `offset_paid` get `FILTER (WHERE o.purpose IS DISTINCT FROM 'creditor_forgave' AND o.purpose IS DISTINCT FROM 'not_charged')` (`offset_paid` keeps `s.kind = 'offset'` too), and a new column `forgiven` = `COALESCE(SUM(s.amount + s.interest − s.discount) FILTER (WHERE o.purpose = 'creditor_forgave'), 0)`. `ExpenseLine` gains `forgiven: i64`; the fake repository likewise.
+- **No other figure changes.** A line that has only `forgiven` has `paid = 0`: `ExpenseAmounts::is_zero` keeps ignoring `forgiven`, so it adds no row to `categories`, `outside`, or `suppliers` (whose `paid > 0` filter and `previous_paid` sums are unchanged). The identities `total = Σ categories + personnel` and `Σ top + none + others = total − personnel` stay exact. The category ids of forgiven lines join the one `find_many` already made.
+
+### A14.4 The shape
+
+A new field of `data`, **after `outside`, before `suppliers`**, `#[schema(required = true)]`:
+
+```text
+forgiven: {
+  total:      ForgivenAmounts,                // Σ categories + personnel when not null; never outside
+  categories: [ForgivenCategory],             // visible categories with any non-zero figure
+  personnel:  ForgivenAmounts | null,         // same gate as the report's personnel
+  outside: {
+    grain_purchase: ForgivenAmounts | null,   // null at zero; never in total
+    withheld_taxes: ForgivenAmounts | null
+  }
+} | null
+
+ForgivenAmounts  = { forgiven: i64, previous_forgiven: i64, year_before_forgiven: i64 }   // cents
+ForgivenCategory = { category_id: Uuid, category_name: String, removed: bool,
+                     forgiven: i64, previous_forgiven: i64, year_before_forgiven: i64 }
+```
+
+- **`null`** when every figure the actor may see (visible categories, `personnel` when allowed, both outside lines) is zero in the period and both comparisons. So a company that never used "Perdoado pelo credor" gets `null`, and the screen shows nothing.
+- **`categories`:** one row per visible expense category with any non-zero `forgiven`, `previous_forgiven` or `year_before_forgiven`, removed ones included (`removed: true`), by `forgiven` descending, then name, then id (the report's own order on its own figure).
+- **`personnel`:** only when `actor.has(PAYROLL_SUMMARY_READ) || actor.has(PAYROLL_READ)`, as the report's `personnel` (no forgiven payroll amount in any other field otherwise, and not in `total`). Zero amounts give `{0,0,0}` when allowed, as the report's `personnel` does.
+- **`outside`:** the same two lines as the report's `outside`, each `null` at zero, never in `total`.
+- **No suppliers** in the block (no per-payee ranking of forgiven amounts); suppliers stay `paid` only.
+- **Gate and audit:** the report's own (owner or `finance_report:read`; reads, no audit). No reason or free text is in the block (amounts only), so A12.3 doesn't apply. The assistant reads it through `finance_expense_report_get` (class `read`) with the rest of the answer.
+
+### A14.5 pt-BR labels (proposed, except the block's name)
+
+- Block title: **"Perdoado pelo credor"** (A1, K-2: the approved name of `creditor_forgave`).
+- The columns reuse the report's existing labels for the period and the two comparisons; the block's help line, proposed: "Contas a pagar que o credor perdoou. Não entram em Pago nem no total." The UX designer fixes the screen placement and texts (frontend `expense-report` spec), the user approves them.
+
+### A14.6 Tests (NC-11 extended)
+
+- A payable partly paid and partly forgiven: `paid` has the payment only; `forgiven` has the forgiven part in its category; `total.paid` and `suppliers` unchanged by the forgiven part.
+- A payable only forgiven: no row in `categories`, no supplier, one row in `forgiven.categories`.
+- Comparison: a forgiveness dated in the previous range and one dated a year before land in `previous_forgiven` and `year_before_forgiven`; with the period including today, one after the cut day is not counted.
+- Reversed "Não cobrar" → absent from every figure.
+- Payroll forgiven: in `forgiven.personnel` with the permission; without it, `forgiven.personnel` is `null`, the amount is in no field, and `forgiven` is `null` when it was the only one.
+- Grain purchase forgiven: in `forgiven.outside.grain_purchase`, not in `forgiven.total`.
+- Inter-company pair "Não cobrar": no figure anywhere in the report.
+- Nothing forgiven → `forgiven: null`.
+
+### A14.7 Slice
+
+**N1c-F** (finance lane, `Owns: finance`, ½ day, fast tier: follows the report's pattern): A14.3 to A14.6 on top of N1c, plus `expense-report.md` (the `forgiven` block in the Usecase section) and `openapi.json` regenerated by the integration task. Frontend: the block in the expense report screen after the designer's spec.
+
+### A14.8 The export label "Estorno" (`reversal`)
+
+"Estorno" for `baixas.csv` and `compensacoes.csv` (purpose `reversal`) comes from ADR 0042 D2.R item 7 (`agent/adr0042r`), an Architect's text: **it is not an approved label.** No user or PO approval of it is recorded (`docs/delivery/decisions.md`, the specs), unlike "Não cobrado", "Perdoado pelo credor" and "Não cobrado entre companhias" (A1, K-2). It is a **placeholder**, like `ledger`'s "Conta corrente de sócios", and today it is unreachable: no `reversal` row can exist until R2's 1-0a widens `offsets_purpose_check`. The R2 PO confirms it (or the user picks another) before R2's release; `titles-and-settlements.md` and `integration.md` should then say "(placeholder until R2)" in the meantime — a doc change for the PO, no code change (the exhaustive match stays).
