@@ -2,6 +2,7 @@ import { screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Membership } from "@/lib/permissions";
+import { SCALE_REVIEW_SUMMARY_KEY } from "@/lib/records/scale-review-summary";
 import { aCompany } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -101,10 +102,10 @@ describe("ScaleReviewBanners", () => {
   it("makes no call for a read-only member or a farm", async () => {
     const calls = serveSummary({ removals: 1, changes: 1, reasons_pending: 1 });
     const reader = renderBanners(READER);
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(reader.queryClient.getQueryState(SCALE_REVIEW_SUMMARY_KEY)?.fetchStatus ?? "idle").toBe("idle");
     reader.unmount();
-    renderBanners(OWNER, "farm");
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    const farm = renderBanners(OWNER, "farm");
+    expect(farm.queryClient.getQueryState(SCALE_REVIEW_SUMMARY_KEY)?.fetchStatus ?? "idle").toBe("idle");
 
     expect(calls()).toBe(0);
     expect(screen.queryByRole("link", { name: "Revisar" })).not.toBeInTheDocument();

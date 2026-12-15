@@ -22,7 +22,7 @@ export function ShellBanner({
     <Alert variant={variant} role={live ? "status" : undefined}>
       <Icon aria-hidden="true" className="size-5" />
       <AlertDescription className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between md:gap-4">
-        <p>{children}</p>
+        <p className="max-sm:text-base">{children}</p>
         {action}
       </AlertDescription>
     </Alert>

@@ -1,17 +1,26 @@
-import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, dataOf } from "@/lib/api/client";
+import { dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
+import {
+  SUMMARY_REFRESH_MS,
+  scaleReviewSummaryQueryOptions,
+} from "@/lib/records/scale-review-summary";
 
-import { scaleReviewKeys } from "./keys";
 import { scaleB3Client, settleTicket, type ScaleRemovalBody } from "./scale-changes";
 import type { Ticket } from "./tickets";
+
+export {
+  SUMMARY_REFRESH_MS,
+  fetchScaleReviewSummary,
+  scaleReviewSummaryQueryOptions,
+  type ScaleReviewSummary,
+} from "@/lib/records/scale-review-summary";
 
 export type ScaleRemovalData = components["schemas"]["ScaleRemovalData"];
 export type ScaleRemovalStatus = components["schemas"]["ScaleRemovalStatusData"];
 export type RemovalOutcome = components["schemas"]["RemovalOutcomeData"];
 export type DeletionReason = components["schemas"]["DeletionReasonData"];
-export type ScaleReviewSummary = components["schemas"]["ScaleReviewSummaryData"];
 export type ScaleRemovalEvent = components["schemas"]["ScaleRemovalEventData"];
 
 export type TicketLinkKind =
@@ -74,10 +83,6 @@ export function bodyOf(input: ScaleRemovalReasonInput | undefined): ScaleRemoval
   return { reason: input.reason };
 }
 
-export async function fetchScaleReviewSummary(signal?: AbortSignal): Promise<ScaleReviewSummary> {
-  return dataOf(await api.GET("/scale-reviews/summary", { signal })).data;
-}
-
 export async function setScaleRemovalReason(id: string, input: ScaleRemovalReasonInput): Promise<Ticket> {
   return dataOf(
     await scaleB3Client.PUT("/tickets/{id}/scale-removal/reason", { params: { path: { id } }, body: bodyOf(input) }),
@@ -94,15 +99,6 @@ export async function revertScaleRemoval(id: string, input?: ScaleRemovalReasonI
   return dataOf(
     await scaleB3Client.POST("/tickets/{id}/scale-removal/revert", { params: { path: { id } }, body: bodyOf(input) }),
   ).data;
-}
-
-export const SUMMARY_REFRESH_MS = 60_000;
-
-export function scaleReviewSummaryQueryOptions() {
-  return queryOptions({
-    queryKey: scaleReviewKeys.summary(),
-    queryFn: ({ signal }) => fetchScaleReviewSummary(signal),
-  });
 }
 
 export function useScaleReviewSummary() {
