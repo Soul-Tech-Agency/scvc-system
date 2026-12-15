@@ -256,6 +256,7 @@ impl FakeStore {
             && filter
                 .scale_redo_target
                 .is_none_or(|wanted| !ticket.held_by_scale_removal() == wanted)
+            && (filter.scale_redo_target != Some(true) || !manual_scale)
             && filter.scale_review.is_none_or(|review| match review {
                 ScaleReview::Change => ticket
                     .pending_scale_change()
@@ -346,7 +347,12 @@ impl FakeStore {
             })
     }
 
-    fn manual_product_alias(&self, scale: &Scale, company_id: Uuid, product_id: Uuid) -> ProductAlias {
+    fn manual_product_alias(
+        &self,
+        scale: &Scale,
+        company_id: Uuid,
+        product_id: Uuid,
+    ) -> ProductAlias {
         let code = product_id.to_string();
         let mut products = self.product_aliases.lock().unwrap();
         if let Some(alias) = products

@@ -1030,3 +1030,243 @@ async fn a_source_document_starting_like_a_formula_is_exported_as_text(pool: PgP
     assert!(tickets.lines().any(|line| line.contains(";'@SOMA;")));
     assert!(!tickets.lines().any(|line| line.contains(";=1+1;")));
 }
+
+#[sqlx::test(migrations = false)]
+async fn the_daily_cap_and_the_30_day_average_of_a_scale_ignore_manual_tickets(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let scales = PgScaleRepository::new(pool.clone());
+    let now = at("2026-10-20T12:00:00-03:00");
+    let before = scales
+        .auto_reversal_volumes(pg.company_id(), &[pg.world.scale.id()], now)
+        .await
+        .unwrap();
+    for _ in 0..3 {
+        create(&pg, manual(&pg)).await;
+    }
+
+    assert_eq!(
+        scales
+            .auto_reversal_volumes(pg.company_id(), &[pg.world.scale.id()], now)
+            .await
+            .unwrap(),
+        before
+    );
+    let hidden = manual_scale(&pg).await;
+    let mut conn = pool.acquire().await.unwrap();
+    let locked = crate::infra::database::ticket_repository::check_cap(
+        &mut conn,
+        pg.company_id(),
+        crate::application::repositories::traits::ticket_repository::ReversalCap {
+            scale_id: hidden.id(),
+            limit: 100,
+            at: Utc::now(),
+        },
+        None,
+    )
+    .await;
+    assert!(locked.is_err());
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_redo_target_filter_and_a_persons_pairing_leave_manual_tickets_out(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let old = pg.import(pg.request()).await;
+    let target = create(&pg, manual(&pg)).await;
+
+    assert_eq!(
+        listed(
+            &pg,
+            ListTicketsRequest {
+                scale_redo_target: Some(true),
+                ..Default::default()
+            }
+        )
+        .await,
+        ["48213"]
+    );
+    sqlx::query(
+        "INSERT INTO weighing.ticket_scale_removals
+           (id, ticket_id, status, detected_at, reason, reason_set_at, reason_set_by_user_id,
+            outcome, created_at)
+         VALUES ($1, $2, 'in_review', now(), 'wrong_weight_redone', now(), $3, 'pending', now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(old.id())
+    .bind(Uuid::now_v7())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let old = pg.stored(old.id()).await;
+
+    let paired = crate::application::usecases::ticket::redo::pair_manually(
+        &*pg.tickets(),
+        &owner(pg.company_id()),
+        &old,
+        Some(target.id()),
+        Uuid::now_v7(),
+        Utc::now(),
+    )
+    .await;
+    assert!(matches!(paired, Err(UseCaseError::NotFound("ticket"))));
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_daily_auto_reversal_summary_ignores_the_manual_scale(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let ticket = create(&pg, manual(&pg)).await;
+    sqlx::query(
+        "INSERT INTO weighing.ticket_scale_removals
+           (id, ticket_id, status, detected_at, automatic, reversed_at, outcome, created_at)
+         VALUES ($1, $2, 'excluded', $3, true, $3, 'reversed_by_system', $3)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(ticket.id())
+    .bind(at("2026-10-14T10:00:00-03:00"))
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let digests = pg
+        .tickets()
+        .auto_reversals_between(
+            NaiveDate::from_ymd_opt(2026, 10, 14).unwrap(),
+            at("2026-10-14T00:00:00-03:00"),
+            at("2026-10-15T00:00:00-03:00"),
+        )
+        .await
+        .unwrap();
+
+    assert!(digests.is_empty());
+}
+
+#[sqlx::test(migrations = false)]
+async fn purges_unlink_manual_aliases_and_the_company_purge_leaves_no_manual_row(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let scale_ticket = pg.import(pg.request()).await;
+    pg.link().await;
+    let ticket = create(&pg, manual(&pg)).await;
+    let inbox = || InboxEntry {
+        event_id: Uuid::now_v7(),
+        subscriber: "weighing.test",
+    };
+    let participants = PgParticipantAliasRepository::new(pool.clone());
+    let products = PgProductAliasRepository::new(pool.clone());
+
+    participants
+        .unlink_partner(
+            pg.company_id(),
+            pg.world.marco,
+            &action(ticket.id()),
+            &inbox(),
+        )
+        .await
+        .unwrap();
+    products
+        .unlink_product(
+            pg.company_id(),
+            pg.world.soybean,
+            &action(ticket.id()),
+            &inbox(),
+        )
+        .await
+        .unwrap();
+    let linked: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM weighing.participant_aliases WHERE partner_id = $1)
+              + (SELECT count(*) FROM weighing.product_aliases WHERE product_id = $2)",
+    )
+    .bind(pg.world.marco)
+    .bind(pg.world.soybean)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(linked, 0);
+    let names = rows(
+        &pool,
+        "SELECT coalesce(name, '') FROM weighing.participant_aliases
+         WHERE partner_type = 'producer' ORDER BY name NULLS LAST",
+    )
+    .await;
+    assert_eq!(names, ["Marco", ""]);
+    assert_eq!(pg.stored(scale_ticket.id()).await.id(), scale_ticket.id());
+
+    let again = usecase(&pg)
+        .handle(&creator(&pg), manual(&pg))
+        .await
+        .err()
+        .unwrap();
+    assert!(matches!(
+        again,
+        UseCaseError::NotFound("product") | UseCaseError::NotFound("partner")
+    ));
+
+    PgCompanyDataRepository::new(pool.clone())
+        .purge(pg.company_id(), &action(ticket.id()), &inbox())
+        .await
+        .unwrap();
+    let left: (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM weighing.manual_tickets WHERE company_id = $1),
+                (SELECT count(*) FROM weighing.manual_ticket_counters WHERE company_id = $1),
+                (SELECT count(*) FROM weighing.scales WHERE company_id = $1)",
+    )
+    .bind(pg.company_id())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(left, (0, 0, 0));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_manual_ticket_is_corrected_in_the_database_with_registry_ids(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let ticket = create(&pg, skipped(&pg)).await;
+    let corrector = member(pg.company_id(), &["ticket:update"]);
+    let usecase = crate::application::usecases::ticket::update::UpdateTicketUseCase::new(
+        pg.tickets(),
+        pg.sources(),
+    );
+
+    let corrected = usecase
+        .handle(
+            &corrector,
+            crate::application::usecases::ticket::update::UpdateTicketRequest {
+                partners: Some(vec![
+                    (PartnerType::Producer, Some(pg.world.joao)),
+                    (PartnerType::Carrier, None),
+                ]),
+                source_document: Some(None),
+                gross_weight_kg: Some(16_000),
+                ..crate::application::usecases::ticket::update::UpdateTicketRequest::new(
+                    ticket.id(),
+                    "Produtor e peso errados",
+                )
+            },
+        )
+        .await
+        .unwrap()
+        .data;
+
+    let stored = pg.stored(ticket.id()).await;
+    assert_eq!(stored.corrections(), corrected.corrections());
+    assert!(stored.manual().unwrap().source_document.is_none());
+    assert!(stored.participant(PartnerType::Carrier).is_none());
+    assert_eq!(stored.stock().status(), StockStatus::Requested);
+    let producer: Option<Uuid> = sqlx::query_scalar(
+        "SELECT a.partner_id FROM weighing.ticket_participants p
+         JOIN weighing.participant_aliases a ON a.id = p.alias_id
+         WHERE p.ticket_id = $1 AND p.partner_type = 'producer' AND p.name IS NULL",
+    )
+    .bind(ticket.id())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(producer, Some(pg.world.joao));
+    let document: (Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT source_document, source_document_key FROM weighing.manual_tickets
+         WHERE ticket_id = $1",
+    )
+    .bind(ticket.id())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(document, (None, None));
+}

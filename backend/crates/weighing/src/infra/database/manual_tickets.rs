@@ -167,6 +167,29 @@ pub async fn insert_manual(
     Ok(())
 }
 
+pub async fn update_manual(
+    conn: &mut PgConnection,
+    ticket: &Ticket,
+) -> Result<(), RepositoryError> {
+    let Some(manual) = ticket.manual() else {
+        return Ok(());
+    };
+    sqlx::query(
+        "UPDATE weighing.manual_tickets m SET source_document = $3, source_document_key = $4
+         FROM weighing.tickets t
+         WHERE m.ticket_id = $1 AND t.id = m.ticket_id AND t.company_id = $2
+           AND (m.source_document IS DISTINCT FROM $3
+                OR m.source_document_key IS DISTINCT FROM $4)",
+    )
+    .bind(ticket.id())
+    .bind(ticket.company_id())
+    .bind(manual.source_document.as_ref().map(SourceDocument::text))
+    .bind(manual.source_document.as_ref().map(SourceDocument::key))
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 #[derive(sqlx::FromRow)]
 struct ManualRow {
     ticket_id: Uuid,

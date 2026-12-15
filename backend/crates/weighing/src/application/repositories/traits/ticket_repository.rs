@@ -388,8 +388,10 @@ pub trait TicketRepository: Send + Sync {
 
     /// The manual aliases of the choices, created already linked when
     /// missing (the correction of a manual ticket).
-    async fn manual_aliases(&self, choices: &ManualChoices)
-    -> Result<TicketAliases, RepositoryError>;
+    async fn manual_aliases(
+        &self,
+        choices: &ManualChoices,
+    ) -> Result<TicketAliases, RepositoryError>;
 
     /// Tickets of the company not removed, scale or manual, in `direction`,
     /// with that tractor plate and a second weighing on `day` (Brasília):

@@ -19,9 +19,9 @@ use crate::application::usecases::{rule, unique};
 use crate::enterprise::entities::ticket::{Participant, Ticket, TicketDraft, TicketProduct};
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::manual_ticket::{
-    MANUAL_OWN_STOCK_CODE, ManualReason, ManualTicketData, SourceDocument, WEIGHT_CONFIRMATION_MESSAGE,
-    WEIGHT_CONFIRMATION_REQUIRED, check_manual_gross, check_not_future, manual_code,
-    manual_trailer_plates, needs_weight_confirmation,
+    MANUAL_OWN_STOCK_CODE, ManualReason, ManualTicketData, SourceDocument,
+    WEIGHT_CONFIRMATION_MESSAGE, WEIGHT_CONFIRMATION_REQUIRED, check_manual_gross,
+    check_not_future, manual_code, manual_trailer_plates, needs_weight_confirmation,
 };
 use crate::enterprise::value_objects::plate::Plate;
 use crate::enterprise::value_objects::ticket_import::{

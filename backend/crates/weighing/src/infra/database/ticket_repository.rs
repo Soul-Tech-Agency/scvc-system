@@ -151,7 +151,7 @@ macro_rules! filter_tickets {
                   SELECT 1 FROM weighing.ticket_scale_removals r
                   WHERE r.ticket_id = t.id
                     AND r.status IN ('open', 'reverting', 'in_review', 'excluded')) = $22)
-            AND ($2::uuid IS NULL OR EXISTS (
+            AND (($2::uuid IS NULL AND $22::boolean IS NOT TRUE) OR EXISTS (
                   SELECT 1 FROM weighing.scales s WHERE s.id = t.scale_id AND s.kind = 'scale'))
             AND ($25::text IS NULL OR EXISTS (
                   SELECT 1 FROM weighing.scales s WHERE s.id = t.scale_id AND s.kind = $25))"
@@ -645,8 +645,10 @@ async fn hydrate(
         return Ok(Vec::new());
     }
     let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
-    let mut children = Children::default();
-    children.manual = manual_tickets::load_manual(conn, company_id, &ids).await?;
+    let mut children = Children {
+        manual: manual_tickets::load_manual(conn, company_id, &ids).await?,
+        ..Children::default()
+    };
 
     let products: Vec<(Uuid, Option<String>, Uuid)> = sqlx::query_as(
         "SELECT ticket_id, name, alias_id FROM weighing.ticket_products WHERE ticket_id = ANY($1)",
@@ -1096,7 +1098,7 @@ fn redo_conflict(error: sqlx::Error) -> RepositoryError {
     }
 }
 
-async fn check_cap(
+pub(super) async fn check_cap(
     conn: &mut PgConnection,
     company_id: Uuid,
     cap: ReversalCap,
@@ -1441,6 +1443,7 @@ async fn update_ticket(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), R
     .bind(stock.posted_harvest().is_some())
     .execute(&mut *conn)
     .await?;
+    manual_tickets::update_manual(conn, ticket).await?;
     write_children(conn, ticket).await
 }
 
