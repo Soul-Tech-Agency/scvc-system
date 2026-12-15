@@ -129,3 +129,10 @@ Textos e escolhas de tela; responda "aceito" ou mude só os que quiser.
 | Q-UX-8 | Nome do botão | "Cobrar em R$" (e não "Converter em R$") |
 | Q-UX-9 | Se faltar milho no estoque próprio, o "Confirmar" fica desligado com aviso (sem jeitinho) | sim |
 | Q-UX-10 | "A favor da empresa" ou "A favor da companhia" no saldo | "A favor da empresa" (como nos critérios) |
+
+## 12. Vários CNPJs (#139, etapa 3-A2)
+
+| # | Pergunta | Recomendado |
+|---|---|---|
+| P3-1 | Parceiro com CPF sem inscrição estadual conta como "cadastro fiscal incompleto"? (a nota pode sair como não contribuinte) | não; para CNPJ, a falta da inscrição continua contando |
+| P3-2 | Deploy da 3-A2: sem o modo "sem interrupção" do EasyPanel (versão antiga e nova não podem ficar no ar juntas) | combinar no dia do deploy |
