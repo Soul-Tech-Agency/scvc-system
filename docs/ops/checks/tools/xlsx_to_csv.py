@@ -35,6 +35,7 @@ MAX_TOTAL_BYTES = 256 * 1024 * 1024
 MAX_SHEETS = 50
 MAX_ROWS = 100_000
 MAX_COLS = 200
+MAX_NUMBER_DIGITS = 15
 BUILTIN_DATE_FORMATS = set(range(14, 23)) | {45, 46, 47}
 EXCEL_EPOCH = datetime.date(1899, 12, 30)
 XML_DECLARATION = re.compile(rb"^\s*<\?xml[^>]*?encoding\s*=\s*[\"']([A-Za-z0-9._-]+)[\"']")
@@ -99,8 +100,12 @@ def date_styles(archive):
 
 
 def sheet_paths(archive):
-    workbook = parse_xml(read_member(archive, "xl/workbook.xml"))
-    rels = parse_xml(read_member(archive, "xl/_rels/workbook.xml.rels"))
+    workbook_data = read_member(archive, "xl/workbook.xml")
+    rels_data = read_member(archive, "xl/_rels/workbook.xml.rels")
+    if workbook_data is None or rels_data is None:
+        fail("arquivo .xlsx incompleto: faltam xl/workbook.xml ou xl/_rels/workbook.xml.rels")
+    workbook = parse_xml(workbook_data)
+    rels = parse_xml(rels_data)
     targets = {rel.get("Id"): rel.get("Target") for rel in rels}
     sheets = []
     seen = set()
@@ -135,7 +140,17 @@ def column_letter(index):
     return letters
 
 
-def cell_value(cell, strings, dates):
+def bounded_number(text):
+    try:
+        number = Decimal(text)
+    except InvalidOperation:
+        return None
+    if not number.is_finite() or abs(number.adjusted()) > MAX_NUMBER_DIGITS:
+        return None
+    return number
+
+
+def cell_value(cell, strings, dates, where):
     kind = cell.get("t")
     value = cell.find("m:v", NS)
     if kind == "inlineStr":
@@ -149,7 +164,7 @@ def cell_value(cell, strings, dates):
         if not 0 <= index < len(strings):
             fail("referência de texto inválida")
         return strings[index]
-    if kind in ("str", "e", "b"):
+    if kind in ("str", "e", "b", "d"):
         return text
     if int(cell.get("s", "0")) in dates:
         try:
@@ -158,10 +173,9 @@ def cell_value(cell, strings, dates):
             return text
         if 1 <= serial < 2958466:
             return (EXCEL_EPOCH + datetime.timedelta(days=int(serial))).isoformat()
-    try:
-        number = Decimal(text)
-    except InvalidOperation:
-        return text
+    number = bounded_number(text)
+    if number is None:
+        fail(f"{where}: número inválido ou grande demais")
     return format(number.quantize(Decimal("0.0000001")).normalize(), "f")
 
 
@@ -170,15 +184,21 @@ def read_sheet(archive, path, strings, dates):
     rows = {}
     data = root.find("m:sheetData", NS)
     for row in data.findall("m:row", NS):
-        number = int(row.get("r"))
+        ref = row.get("r")
+        if ref is None or not re.fullmatch(r"[0-9]{1,7}", ref):
+            fail("linha sem número (atributo r) na aba")
+        number = int(ref)
         if number > MAX_ROWS:
             fail("aba com linhas demais")
         cells = {}
         for cell in row.findall("m:c", NS):
-            col = column_index(cell.get("r"))
+            cell_ref = cell.get("r")
+            if cell_ref is None or not re.fullmatch(r"[A-Z]{1,3}[0-9]{1,7}", cell_ref):
+                fail(f"linha {number}: célula sem referência (atributo r)")
+            col = column_index(cell_ref)
             if col >= MAX_COLS:
                 continue
-            value = cell_value(cell, strings, dates)
+            value = cell_value(cell, strings, dates, f"linha {number}, coluna {column_letter(col)}")
             if value != "":
                 cells[col] = value
         if cells:
@@ -257,9 +277,14 @@ def defuse(value):
 
 
 def write_raw(sheets, out_dir):
+    used = set()
     for name, rows in sheets.items():
         width = max((max(cells) + 1 for cells in rows.values()), default=0)
-        target = os.path.join(out_dir, f"raw_{slug(name)}.csv")
+        key = slug(name) or "aba"
+        if key in used:
+            fail(f"duas abas geram o mesmo arquivo raw_{key}.csv; renomeie uma delas")
+        used.add(key)
+        target = os.path.join(out_dir, f"raw_{key}.csv")
         with open_private(target) as handle:
             writer = csv.writer(handle)
             writer.writerow(["row"] + [column_letter(i) for i in range(width)])
@@ -333,10 +358,10 @@ def typed(value, kind, where):
             fail(f"{where}: data inválida")
         return value
     if kind == "number":
-        try:
-            return format(Decimal(value), "f")
-        except InvalidOperation:
-            fail(f"{where}: número inválido")
+        number = bounded_number(value)
+        if number is None:
+            fail(f"{where}: número inválido ou grande demais")
+        return format(number, "f")
     if kind == "ticket":
         if not re.fullmatch(r"\d{1,9}", value):
             fail(f"{where}: ticket deve ter só dígitos")

@@ -70,25 +70,31 @@ codigo_planilha,numero_sistema
 
 ### 4. O usuário de banco só de leitura
 
-Quem administra o banco cria o usuário `scvc_dryrun` uma vez, **com a sua autorização**, e o remove depois da aplicação (1-H). Ele só lê as tabelas e colunas de que o relatório precisa, aceita uma conexão por vez e expira sozinho:
+Quem administra o banco cria o usuário `scvc_dryrun_recon` uma vez, **com a sua autorização**, e o remove depois da aplicação (1-H). Ele só lê as tabelas e colunas de que o relatório precisa, aceita uma conexão por vez e expira sozinho:
 
 ```sql
-CREATE ROLE scvc_dryrun LOGIN CONNECTION LIMIT 1 VALID UNTIL '<data, ex. 2027-01-31>';
-\password scvc_dryrun
-GRANT CONNECT, TEMPORARY ON DATABASE <banco> TO scvc_dryrun;
-GRANT USAGE ON SCHEMA finance, inventory, weighing TO scvc_dryrun;
+CREATE ROLE scvc_dryrun_recon LOGIN CONNECTION LIMIT 1 VALID UNTIL '<data, ex. 2027-01-31>';
+\password scvc_dryrun_recon
+ALTER ROLE scvc_dryrun_recon SET log_min_error_statement = panic;
+ALTER ROLE scvc_dryrun_recon SET log_statement = 'none';
+ALTER ROLE scvc_dryrun_recon SET log_min_duration_statement = -1;
+ALTER ROLE scvc_dryrun_recon SET log_min_duration_sample = -1;
+ALTER ROLE scvc_dryrun_recon SET log_transaction_sample_rate = 0;
+GRANT CONNECT, TEMPORARY ON DATABASE <banco> TO scvc_dryrun_recon;
+GRANT USAGE ON SCHEMA finance, inventory, weighing TO scvc_dryrun_recon;
 GRANT SELECT ON finance.accounts, finance.transactions, finance.titles, finance.installments,
   finance.settlements, finance.sales, finance.sale_items, finance.sale_allocations, finance.contracts,
-  finance.contract_buyers, finance.fiscal_notes, finance.offsets TO scvc_dryrun;
-GRANT SELECT ON inventory.products, inventory.harvests TO scvc_dryrun;
+  finance.contract_buyers, finance.fiscal_notes, finance.offsets TO scvc_dryrun_recon;
+GRANT SELECT ON inventory.products, inventory.harvests TO scvc_dryrun_recon;
 GRANT SELECT (id, company_id, scale_code, external_id, deleted_at, second_weighing_at)
-  ON weighing.tickets TO scvc_dryrun;
+  ON weighing.tickets TO scvc_dryrun_recon;
 ```
 
 - `\password` pede a senha sem deixá-la no histórico; nunca escreva a senha no comando.
+- Os `ALTER ROLE` precisam de um superusuário e valem só para este usuário: os valores e os dados que o relatório carrega nunca vão para o log do servidor (`log_min_duration_sample` e `log_transaction_sample_rate` existem a partir do Postgres 13). Este usuário **não** recebe `default_transaction_read_only`: o relatório escreve nas suas tabelas temporárias (`TEMPORARY` acima); ele não tem permissão de escrita em nenhuma tabela do sistema.
 - Se a versão em produção ainda não tiver `finance.sale_allocations`, tire essa tabela do GRANT (o relatório funciona sem ela).
 - Depois das migrações das etapas 1-0 e 1-A/1-B, rode de novo um GRANT para as tabelas novas que já existirem: `finance.part_title_links`, `finance.part_title_link_ends`, `finance.transaction_uses`, `finance.transaction_use_ends`, `finance.sale_allocation_legacy_links` (o relatório as lê quando existem).
-- Depois da 1-H: `REVOKE ALL ON ALL TABLES IN SCHEMA finance, inventory, weighing FROM scvc_dryrun; REVOKE ALL ON SCHEMA finance, inventory, weighing FROM scvc_dryrun; REVOKE ALL ON DATABASE <banco> FROM scvc_dryrun; DROP ROLE scvc_dryrun;`
+- Depois da 1-H: `REVOKE ALL ON ALL TABLES IN SCHEMA finance, inventory, weighing FROM scvc_dryrun_recon; REVOKE ALL ON SCHEMA finance, inventory, weighing FROM scvc_dryrun_recon; REVOKE ALL ON DATABASE <banco> FROM scvc_dryrun_recon; DROP ROLE scvc_dryrun_recon;`
 
 ### 5. Rodar
 
@@ -114,7 +120,7 @@ mkdir -p ~/private/dryruns && chmod 700 ~/private/dryruns
 (
   umask 077
   cd ~/private/dryruns/planilha-AAAA-MM-DD/csv
-  psql "host=<host> dbname=<banco> user=scvc_dryrun sslmode=verify-full" -X -v ON_ERROR_STOP=1 \
+  psql "host=<host> dbname=<banco> user=scvc_dryrun_recon sslmode=verify-full" -X -v ON_ERROR_STOP=1 \
     -f ~/private/dryruns/variaveis.psql \
     -f <repositório>/docs/ops/checks/reconciliation-dry-run.sql \
     > ~/private/dryruns/conciliacao-$(date +%Y%m%d-%H%M).txt 2>&1
