@@ -158,6 +158,11 @@ Production: build/first-round = main 3c31c945 (PR #14 merged 2026-12-14: scale B
 | #126 encontro de contas | specified | agent/po-offset 4cf2ef5c | — | Architect ADR (with #128/#131) |
 | Read-only checks: S1 conversion, ticket 1096 owner, logistics partner soybean | written | agent/checks-1215 6f22066e | QA [Security] running | user runs them |
 | Ticket 1096 correction (Fazenda seed sale to P3: receivable to the Fazenda, stock out of the Fazenda's seed, P3 balance restored; reverse and repost) | in progress | agent/fix-1096 | — | backend-dev plan (query, preview, apply steps) → QA [Security] → user "pode aplicar" |
+| Scale B2/B3 + screens release PR | in progress (full local verification) | agent/rel-scale 9b5895dd | all module gates APPROVED | integration agent runs the full verification and opens the PR (no merge) |
+| #140 N1a + N1b1 backend QA (fresh run) | in progress | agent/qa-n1 (= n1b1 440b8c62) | CR, Security APPROVED | backend-qa verdict |
+| #127 G1 backend (incl. M-I0 indexes, R2-Q8) | in progress | agent/g1-inventory | — | backend-dev, then backend-qa + CR + DBA |
+| Security round 2: checks-1215, fix-owner-dest, dryrun-alloc | in progress | — | — | QA [Security] verdicts |
+| #126 encontro de contas ADR (with #128/#131) | in progress | agent/arch-offset | — | Architect, then DBA + CR + Security |
 | November questions recheck (#98, P-106, P-085, P-016/P-023, #89) + Q-28 (estoque) rule + P3 seed | in progress | agent/po-inventory | — | PO brings back only the live questions |
 | Allocation dry run from the user's sheet (deliverable 6) | in progress | agent/dryrun-alloc | — | QA [Security], then user runs |
 | Earlier read-only checks: waive-s0, title-partner, negative balances | approved | agent/waive-s0 5960161d, agent/ik8 | QA [Security] APPROVED | user ran equivalents through the assistant (2026-12-15) |
