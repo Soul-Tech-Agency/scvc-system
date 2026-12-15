@@ -70,7 +70,7 @@ A ticket that came back at the scale (`returned`) shows no badge; its history sa
 | Impureza | `outline` neutral | `Recycle` | `impurity` of a discount | a discount code that feeds the cleaning residue; in the ticket's Descontos |
 | Em aberto | `warning` | `TriangleAlert` | debt `open` | grain owed, no decision yet |
 | Cobrada | `info` | `Receipt` | debt `charged` | sold to the partner, a receivable exists |
-| Não cobrada | `outline` neutral | `Ban` | debt `waived` | given up with a reason (the owner's loss); the sentence beside it is "Não cobrado: {x} sc · {motivo} · {quem}, {data}" (#140) |
+| Não cobrado | `outline` neutral | `Ban` | debt `waived` | given up with a reason (the owner's loss); the sentence beside it is "Não cobrado: {x} sc · {motivo} · {quem}, {data}" (#140) |
 | Quitada com grão | `success` | `CheckCircle2` | debt `paid_with_grain` | covered by a delivery or by "Abater" |
 | Sócio | `outline` neutral | `UserRound` | the owner of a debt is a sócio | in the grain debts list: his debt is charged through his current account |
 

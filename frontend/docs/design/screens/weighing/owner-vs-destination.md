@@ -36,18 +36,18 @@ The mark is on the code of the scale, as "É umidade" is on the discount code. I
 - In the "Papel" cell, after the role badge, the badge **Não é depositante** (`outline` neutral, `UserRoundX`) when marked. On a phone it ends the first line (name, role, mark).
 - In the row menu "Ações de {nome} (código {código})", for a producer code and a member with `participant_alias:update`: the item **"Marcar como não depositante"**, or **"Desmarcar não depositante"** when it is marked. Disabled with the second line "Este código está ligado ao estoque da companhia." when the code is linked to the company's own stock (`own_stock`): the own stock is the depositor by definition (Q-S1). Not shown to others.
 - New filter in "Mais filtros" (and in the phone sheet): **"Marca: Todas"** (Todas; "Não é depositante"), URL `marca=nao-depositante`, API `not_depositor=true` (proposed). Chip "Marca: Não é depositante". It lets the clerk review every code he marked.
-- The line under the filters (always shown) gains a sentence: "Código de transportadora ou comprador que a balança cadastrou como produtor? Marque «Não é depositante»: os tickets de saída dele esperam a correção do dono em vez de entrar no estoque." (proposed)
+- The line under the filters (always shown) gains a sentence: "Código de transportadora ou comprador que a balança cadastrou como produtor? Marque “Não é depositante”: os tickets de saída dele esperam a correção do dono em vez de entrar no estoque." (proposed)
 
 **Marcar (`ConfirmDialog`, `simple`, not destructive):**
 
 ```
 +----------------------------------------------------------+
-| Marcar «Modo Agrologística» como não depositante?        |
+| Marcar “Modo Agrologística” como não depositante?        |
 | Este código é de uma transportadora ou de um comprador,  |
 | nunca o dono do grão.                                    |
 |                                                          |
 | Quando um ticket de saída chegar com ele como produtor,  |
-| o ticket espera em «Dono a confirmar» até alguém         |
+| o ticket espera em “Dono a confirmar” até alguém         |
 | corrigir o produtor para o depositante. Os tickets de    |
 | entrada não mudam. Os tickets que já estão no estoque    |
 | também não.                                              |
@@ -56,8 +56,8 @@ The mark is on the code of the scale, as "É umidade" is on the discount code. I
 +----------------------------------------------------------+
 ```
 
-- Title: "Marcar «{nome}» como não depositante?" ("Marcar o código 15 como não depositante?" without a name). Confirm "Marcar" (`default`; pending "Marcando…"). Success toast **"Código marcado como não depositante."**; the badge appears.
-- **Desmarcar:** a `ConfirmDialog` `simple`, title "Desmarcar «{nome}»?", body "Os próximos tickets de saída com este código como produtor voltam a entrar no estoque em nome dele.", confirm "Desmarcar". Toast "Marca removida." **When tickets are waiting** the API refuses (409 `not_depositor_has_waiting_tickets`, `error.waiting_count`) and nothing changes: the dialog stays open with an `Alert` `warning` **"{n} tickets de saída esperam a correção do dono. Corrija o produtor de cada um e depois desmarque."** ("1 ticket de saída espera…"; proposed), a link button **"Ver tickets"** (to `/balanca/tickets?situacao=awaiting_links&motivo=dono&periodo=todos`, `ticket:read`) and the confirm becomes disabled. The "release the waiting tickets" confirmation (`release_waiting_tickets`) is **not designed and the screen never sends it**: the API does not accept it yet (pending R2-Q3 (a)); with the user's "sim" the same alert gains a checkbox "Os {n} tickets entram no estoque em nome deste código" and the confirm sends the flag. An assistant never unmarks (the API refuses), nothing to draw.
+- Title: "Marcar “{nome}” como não depositante?" ("Marcar o código 15 como não depositante?" without a name). Confirm "Marcar" (`default`; pending "Marcando…"). Success toast **"Código marcado como não depositante."**; the badge appears.
+- **Desmarcar:** a `ConfirmDialog` `simple`, title "Desmarcar “{nome}”?", body "Os próximos tickets de saída com este código como produtor voltam a entrar no estoque em nome dele.", confirm "Desmarcar". Toast "Marca removida." **When tickets are waiting** the API refuses (409 `not_depositor_has_waiting_tickets`, `error.waiting_count`) and nothing changes: the dialog stays open with an `Alert` `warning` **"{n} tickets de saída esperam a correção do dono. Corrija o produtor de cada um e depois desmarque."**; singular (n = 1): **"1 ticket de saída espera a correção do dono. Corrija o produtor dele e depois desmarque."** (the user's rule 5 requires the singular; its wording is proposed), a link button **"Ver tickets"** (to `/balanca/tickets?situacao=awaiting_links&motivo=dono&periodo=todos`, `ticket:read`) and the confirm becomes disabled. The "release the waiting tickets" confirmation (`release_waiting_tickets`) is **not designed and the screen never sends it**: the API does not accept it yet (pending R2-Q3 (a)); with the user's "sim" the same alert gains a checkbox "Os {n} tickets entram no estoque em nome deste código" ("O ticket entra no estoque em nome deste código" when n = 1) and the confirm sends the flag. An assistant never unmarks (the API refuses), nothing to draw.
 - Call (ADR 0046 D5.1, R2.2): `PATCH /participant-aliases/{id}` with `{ not_depositor: true|false }` (`weighing_participant_alias_update`). Errors shown as the API's message in an `Alert` inside the dialog: 422 `not_depositor_not_producer` ("Só um código de produtor pode ser marcado como não depositante.") and 422 `not_depositor_own_stock` ("Este código está ligado ao estoque da companhia, que é o dono do grão."; the same code refuses linking a marked code to the own stock in `link-alias-dialog.md`); 409 `not_depositor_has_waiting_tickets` as above; 409 `conflict` with "Atualizar"; any other error a toast. Marking again what is already marked changes nothing.
 - The `LinkAliasDialog` is not changed; but when it links a code **marked** to "Estoque da companhia" the API refuses and the field shows the API's message (Q-S1).
 

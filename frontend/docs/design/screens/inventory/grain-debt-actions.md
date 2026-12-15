@@ -1,6 +1,6 @@
 # Dívida de grão: Cobrar, Não cobrar e Abater (#127, S2 to S4)
 
-**Where:** three `Dialog`s opened from `grain-debts.md` (the inline button and the row menu); no route of their own · **Users:** the owner and the office clerk ("Cobrar", "Abater"); the owner only ("Não cobrar" and its estorno) · **Permission:** "Cobrar" and "Abater": owner or `movement:create` (Q-8 (a)); a charge **below the lousa of the day, or with no lousa**: the owner only (pending R2-Q1, below); "Não cobrar": the company's owner, no permission grants it · **Company kinds:** both · **Contract:** ADR 0046 (D3.3 to D3.5, R2.1, R2.13, R3.1) and its route fragment; the generated `schema.ts` is final
+**Where:** three `Dialog`s opened from `grain-debts.md` (the inline button and the row menu); no route of their own · **Users:** the owner and the office clerk ("Cobrar", "Abater"); the owner only ("Não cobrar" and its estorno) · **Permission:** "Cobrar" and "Abater": owner or `movement:create` (Q-8 (a)); a charge **below the lousa of the day, or with no lousa**: the owner only (decided 2026-12-15); "Não cobrar": the company's owner, no permission grants it · **Company kinds:** both · **Contract:** ADR 0046 (D3.3 to D3.5, R2.1, R2.13, R3.1) and its route fragment; the generated `schema.ts` is final
 
 Feature: `docs/product/features/inventory-reality.md` AC-8 to AC-15, `docs/product/features/waive-charges.md` AC-1 to AC-6, AC-19, AC-20. Rules: `backend/crates/inventory/docs/stock-balances.md` (Grain debts), `transfers-and-reversals.md`, `backend/crates/finance/docs/stock-and-pricing.md` (Pricing). Patterns: `design-system.md` 6.3, 6.4, 6.5, 7.1, 7.2, 8, 9. Models it follows: `finance/service-contract-waiver.md` and `weighing/scale-removal-reason.md`.
 
@@ -48,11 +48,11 @@ The numbers are illustrative.
 | (hidden) | | | the open quantity when the dialog opened | | `expected_open_quantity` |
 
 - **The lousa line** is a **hint** from the lousa read (`GET /board-prices`, `board_price:read`): "Lousa de hoje: R$ 62,00 por saca." with the `link` button **"Usar a lousa"**, which only fills the price. The screen **sends no lousa value**: the server reads the lousa itself, stores it as the action's reference price, and answers it (`reference_price_per_sack`), which is what the history shows. Without a lousa in effect, or without the permission to read it: "Sem lousa para hoje." and no button.
-- **Below the lousa, or with no lousa (owner-only rule, pending R2-Q1).** The recommended answer (a): only the company's **owner** may charge below the lousa or when there is none. The design for (a), **built only after the user answers** (G2 waits; nothing narrower is built before, ADR R3.1):
-  - for a member who is **not** the owner, as soon as the typed price is below the lousa read (or there is none): an `Alert` `warning` above the buttons, **"Preço abaixo da lousa de hoje (ou sem lousa): só o dono da companhia pode cobrar assim."** (the API's text, proposed), and the confirm "Cobrar" is disabled with `aria-describedby` on that alert;
-  - for the owner, an `Alert` `info`, not blocking: **"Preço abaixo da lousa de hoje. Fica registrado com os dois preços."** (proposed);
+- **Below the lousa, or with no lousa (owner-only rule, decided by the user 2026-12-15, R2-Q1 = owner only).** Only the company's **owner** may charge below the lousa or when there is none:
+  - for a member who is **not** the owner, as soon as the typed price is below the lousa read (or there is none): an `Alert` `warning` above the buttons, **"Preço abaixo da lousa de hoje, ou sem lousa cadastrada: só o dono da companhia pode cobrar assim."** (approved, EST-07; the API's 422 carries the same text), and the confirm "Cobrar" is disabled with `aria-describedby` on that alert;
+  - for the owner, an `Alert` `info`, not blocking: **"Preço abaixo da lousa de hoje. Fica registrado com os dois preços."** (approved, EST-08);
   - the answer 422 `charge_below_board_price_owner_only` (the lousa moved between the read and the submit) shows the same text in an `Alert` `destructive` inside the dialog, plus "A lousa de hoje é R$ {x} por saca." from `error.reference_price_per_sack`;
-  - if the user answers (b) or (c) the rule and these lines change. Until then **today's decided rule (any price, owner or `movement:create`) is what the screen implements** and these lines are not drawn.
+  - the rest of "Cobrar" (any member with `movement:create`, price at or above the lousa) is unchanged.
 - **"Cobrar tudo"** (`link`, `sm`): sets the quantity to the open quantity again.
 - **The preview line** (live, `aria-live="polite"`, updated after the field loses focus or 600 ms of rest): "Será vendido do estoque da companhia para {dono}: {q} sc × {preço} = {valor} a receber, vencendo em {data}." and "{dono} continua devendo {resto} sc." (or "A dívida de {dono} fica quitada."). Display only, by `valueOf` (7.1); the API values the sale (`round_half_up(gramas × preço / 60.000)`). No markup is added (AC-8).
 - A **sócio's** debt, a **residue product's** debt (quirera) and a product that is **not grain** are never charged here: the API refuses (`shareholder_debt_in_account` "A dívida de sócio é cobrada na conta corrente dele.", `residue_debt_grain_only` "A quirera é cobrada em grão, nunca em dinheiro.", `grain_debt_charge_not_grain` "Só dívidas de grão são cobradas em dinheiro."), and the row's `actions.charge` is false, so the dialog is never offered (the row says why). If one of these 422 arrives anyway (the screen was out of date), the dialog shows the API's message in an `Alert` `destructive` and the list is read again.
@@ -121,7 +121,7 @@ Aligned with the "Não cobrar" of every charge and debt of #140: the owner types
 |   Dívida depois             0,00 sc                          |
 |   Estoque da companhia      3.000,00 sc  ->  2.880,00 sc     |
 |   Valor de referência       R$ 7.440,00 (lousa R$ 62,00/sc)  |
-|   Motivo                    «Acordo na entrega da safra»     |
+|   Motivo                    “Acordo na entrega da safra”     |
 |                                                              |
 | (!) É a perda da companhia: o estoque dela diminui 120,00 sc.|
 |     Nada é cobrado de P2 e nenhuma conta é criada. O valor   |
@@ -152,9 +152,9 @@ Errors:
 | 422 `invalid` on `reason` | back in step 1, under the field |
 | 403 `forbidden` | `Alert` "Só o dono da companhia pode não cobrar." (proposed); permissions are refreshed and the action disappears |
 
-### Estornar o "Não cobrar" (owner only; from the history)
+### Estornar o Não cobrado (owner only; from the history)
 
-`Dialog` titled **"Estornar o «Não cobrar» de {x} sc?"**; body "A dívida de {dono} volta a ficar em aberto por {x} sc e o estoque da companhia recebe essas sacas de volta. O «Não cobrar» e este estorno ficam no histórico." Field **Motivo do estorno** (`Textarea`, 10 to 200, counter): **"Escreva o motivo do estorno (pelo menos 10 caracteres)."** Confirm "Estornar" (`destructive`; pending "Estornando…") → `POST /grain-debts/waivers/{action_id}/reverse` `{ reason }` (200). Toast "«Não cobrar» estornado." Errors: 422 `movement_not_reversible` (`already_reversed`): `Alert` "Este «Não cobrar» já foi estornado." with "Atualizar"; 403 as above. The generic movement reversal refuses a waiver (`use_grain_debt_route`: "Estorne este «Não cobrar» na tela Dívidas de grão."), so no other screen offers it.
+`Dialog` titled **"Estornar o Não cobrado de {x} sc?"**; body "A dívida de {dono} volta a ficar em aberto por {x} sc e o estoque da companhia recebe essas sacas de volta. O Não cobrado e este estorno ficam no histórico." Field **Motivo do estorno** (`Textarea`, 10 to 200, counter): **"Escreva o motivo do estorno (pelo menos 10 caracteres)."** Confirm "Estornar" (`destructive`; pending "Estornando…") → `POST /grain-debts/waivers/{action_id}/reverse` `{ reason }` (200). Toast "Não cobrado estornado." Errors: 422 `movement_not_reversible` (`already_reversed`): `Alert` "Este Não cobrado já foi estornado." with "Atualizar"; 403 as above. The generic movement reversal refuses a waiver (`use_grain_debt_route`: the API's text "Estorne este Não cobrado na tela Dívidas de grão."), so no other screen offers it.
 
 ## 3. Abater com o saldo de outra safra
 
@@ -216,6 +216,6 @@ Errors: 422 `insufficient_stock` (the source balance changed): **"O saldo de {sa
 
 ## Questions
 
-- **R2-Q1 (pending, blocks "Cobrar").** A charge below the lousa of the day or with no lousa: the ADR recommends (a) only the owner. The design for (a) is above and **is not built before the user answers**. Options: (a) owner only (recommended); (b) anyone with `movement:create` down to a discount the user sets; (c) a new permission. Today's rule (any price) stays until then.
+- **R2-Q1 (answered 2026-12-15: owner only).** A charge below the lousa of the day or with no lousa is the owner's alone; the design above is final. G2 is no longer blocked by it.
 - **Q-1 (Q-A1).** The due date: designed as the field "Vencimento" (default today, up to 1 year), the recommended (a). With (b) the field goes away.
 - **Closed by the ADR:** the lousa is read by the server (no client value); the waiver has a preview with token; the reason is 10 to 200; 201 on the three writes; the adapted refusal text of "Não cobrar"; no date on "Não cobrar".
