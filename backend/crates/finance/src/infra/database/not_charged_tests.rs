@@ -142,7 +142,7 @@ async fn register_and_reverse_keep_every_row_and_move_no_money(pool: PgPool) {
     let kit = Kit::new();
     let owner = kit.owner();
     let (repositories, title) = seeded(&pool, &kit, &[100_000, 40_500]).await;
-    let padded = format!("\u{00a0}\u{3000} {REASON} \u{feff}");
+    let padded = format!("\u{00a0}\u{3000} {REASON} \u{2003}");
     let preview_token = token(&repositories, &kit, &owner, input(&title, 120_000, &padded)).await;
 
     let saved = register(

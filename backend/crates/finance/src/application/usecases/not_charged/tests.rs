@@ -431,14 +431,14 @@ async fn the_reason_is_stored_trimmed() {
     let owner = kit.owner();
     let title = receivable(&kit, 9_000);
     let mut request = input(&title, 9_000);
-    request.reason = format!("\u{3000} {REASON} \u{feff}");
+    request.reason = format!("\u{3000} {REASON} \u{2003}");
     let token = preview(&kit, &owner, request)
         .await
         .unwrap()
         .preview_token
         .unwrap();
     let mut request = input(&title, 9_000);
-    request.reason = format!("\u{3000} {REASON} \u{feff}");
+    request.reason = format!("\u{3000} {REASON} \u{2003}");
 
     register(&kit, &owner, request, token).await.unwrap();
 
@@ -1262,4 +1262,155 @@ async fn the_audit_records_carry_the_open_amounts_before_and_after() {
     assert_eq!(reversed["open_after"], 9_000);
     assert_eq!(reversed["reversal_reason"], "Lançado por engano.");
     assert_eq!(actions[1].subject_ids, vec![kit.buyer]);
+}
+
+#[tokio::test]
+async fn editing_a_not_charged_settlement_is_refused_with_its_own_text() {
+    use crate::application::usecases::settlement::update::{
+        NOT_CHARGED_NOT_EDITABLE, UpdateSettlementRequest, UpdateSettlementUseCase,
+    };
+
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let title = title_with(&kit, TitleKind::Payable, TitleOrigin::Manual, &[9_000]);
+    preview_and_register(&kit, &owner, &title, 9_000).await;
+    let settlement_id = kit.store.state().settlements[0].id();
+    let commits = kit.store.commits();
+
+    let refused = UpdateSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .handle(
+            &owner,
+            UpdateSettlementRequest {
+                id: settlement_id,
+                version: None,
+                account_id: None,
+                amount: Some(1_000),
+                interest: None,
+                discount: None,
+                settled_on: None,
+            },
+        )
+        .await;
+
+    match refused {
+        Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
+            assert_eq!(code, "settlement_is_offset");
+            assert_eq!(message, NOT_CHARGED_NOT_EDITABLE);
+        }
+        other => panic!("expected settlement_is_offset, got {:?}", other.map(|_| ())),
+    }
+    assert_eq!(kit.store.commits(), commits);
+}
+
+#[tokio::test]
+async fn the_reverse_refuses_an_offset_whose_settlements_span_two_titles() {
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let title = receivable(&kit, 9_000);
+    let other = receivable(&kit, 5_000);
+    let saved = preview_and_register(&kit, &owner, &title, 9_000).await;
+    let offset_id = offsets(&kit)[0].id();
+    let stray = crate::enterprise::entities::settlement::Settlement::offset(
+        kit.company_id,
+        offset_id,
+        other.id(),
+        1,
+        1_000,
+        today(),
+    )
+    .unwrap();
+    kit.store.seed(|state| state.settlements.push(stray));
+    let commits = kit.store.commits();
+
+    assert!(matches!(
+        reverse(
+            &kit,
+            &owner,
+            offset_id,
+            "Lançado por engano.",
+            saved.version()
+        )
+        .await,
+        Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+    ));
+    assert_eq!(kit.store.commits(), commits);
+}
+
+mod captured_logs {
+    use std::sync::{Arc, Mutex};
+
+    use tracing::field::{Field, Visit};
+    use tracing::span::{Attributes, Id, Record};
+    use tracing::{Event, Metadata, Subscriber};
+
+    #[derive(Clone, Default)]
+    pub struct Capture(pub Arc<Mutex<String>>);
+
+    struct Writer<'a>(&'a mut String);
+
+    impl Visit for Writer<'_> {
+        fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+            self.0.push_str(&format!("{}={value:?};", field.name()));
+        }
+
+        fn record_str(&mut self, field: &Field, value: &str) {
+            self.0.push_str(&format!("{}={value};", field.name()));
+        }
+    }
+
+    impl Subscriber for Capture {
+        fn enabled(&self, _: &Metadata<'_>) -> bool {
+            true
+        }
+
+        fn new_span(&self, attributes: &Attributes<'_>) -> Id {
+            let mut text = self.0.lock().unwrap();
+            text.push_str(attributes.metadata().name());
+            attributes.record(&mut Writer(&mut text));
+            Id::from_u64(1)
+        }
+
+        fn record(&self, _: &Id, values: &Record<'_>) {
+            values.record(&mut Writer(&mut self.0.lock().unwrap()));
+        }
+
+        fn record_follows_from(&self, _: &Id, _: &Id) {}
+
+        fn event(&self, event: &Event<'_>) {
+            event.record(&mut Writer(&mut self.0.lock().unwrap()));
+        }
+
+        fn enter(&self, _: &Id) {}
+
+        fn exit(&self, _: &Id) {}
+    }
+}
+
+#[tokio::test]
+async fn the_use_cases_never_write_the_reason_to_logs_or_traces() {
+    let capture = captured_logs::Capture::default();
+    let _guard = tracing::subscriber::set_default(capture.clone());
+    tracing::info!(probe = "captured", "the capture works");
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let title = receivable(&kit, 9_000);
+    let mut stale = input(&title, 9_000);
+    stale.version += 1;
+
+    let saved = preview_and_register(&kit, &owner, &title, 9_000).await;
+    let _ = preview(&kit, &owner, stale).await;
+    reverse(
+        &kit,
+        &owner,
+        offsets(&kit)[0].id(),
+        "Motivo secreto do estorno.",
+        saved.version(),
+    )
+    .await
+    .unwrap();
+
+    let logged = capture.0.lock().unwrap().clone();
+    assert!(logged.contains("probe=captured"));
+    assert!(!logged.contains(REASON));
+    assert!(!logged.contains("Motivo secreto"));
 }

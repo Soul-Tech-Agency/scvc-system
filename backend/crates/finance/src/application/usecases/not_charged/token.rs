@@ -1,7 +1,6 @@
 use std::fmt;
 
 use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
-use serde::Serialize;
 use sha2::{Digest, Sha256};
 use shared_kernel::DomainError;
 use uuid::Uuid;
@@ -22,14 +21,14 @@ impl fmt::Debug for PreviewKey {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TitleBinding {
     pub id: Uuid,
     pub version: i64,
     pub open_amount: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PreviewClaims {
     pub company_id: Uuid,
     pub actor_id: Uuid,
@@ -42,11 +41,32 @@ pub struct PreviewClaims {
     pub commission_present: bool,
 }
 
-#[derive(Serialize)]
-struct Signed<'a> {
-    version: &'static str,
-    claims: &'a PreviewClaims,
-    expires_at: i64,
+fn put_text(message: &mut Vec<u8>, text: &str) {
+    message.extend_from_slice(&(text.len() as u64).to_be_bytes());
+    message.extend_from_slice(text.as_bytes());
+}
+
+fn canonical(claims: &PreviewClaims, expires_at: i64) -> Vec<u8> {
+    let mut titles = claims.titles.clone();
+    titles.sort_by_key(|title| title.id);
+    let mut message = Vec::with_capacity(256);
+    put_text(&mut message, VERSION);
+    message.extend_from_slice(claims.company_id.as_bytes());
+    message.extend_from_slice(claims.actor_id.as_bytes());
+    put_text(&mut message, claims.channel);
+    message.extend_from_slice(&(titles.len() as u64).to_be_bytes());
+    for title in &titles {
+        message.extend_from_slice(title.id.as_bytes());
+        message.extend_from_slice(&title.version.to_be_bytes());
+        message.extend_from_slice(&title.open_amount.to_be_bytes());
+    }
+    message.extend_from_slice(&claims.amount.to_be_bytes());
+    put_text(&mut message, &claims.settled_on.to_string());
+    put_text(&mut message, &claims.reason);
+    message.push(u8::from(claims.reverse_commission));
+    message.push(u8::from(claims.commission_present));
+    message.extend_from_slice(&expires_at.to_be_bytes());
+    message
 }
 
 impl PreviewKey {
@@ -72,15 +92,7 @@ impl PreviewKey {
     }
 
     fn signature(&self, claims: &PreviewClaims, expires_at: i64) -> String {
-        let mut sorted = claims.clone();
-        sorted.titles.sort_by_key(|title| title.id);
-        let signed = Signed {
-            version: VERSION,
-            claims: &sorted,
-            expires_at,
-        };
-        let message = serde_json::to_vec(&signed).unwrap_or_default();
-        base64url(&self.mac(&message))
+        base64url(&self.mac(&canonical(claims, expires_at)))
     }
 
     pub fn sign(&self, claims: &PreviewClaims, expires_at: DateTime<Utc>) -> String {
@@ -102,9 +114,13 @@ impl PreviewKey {
         else {
             return false;
         };
-        let Ok(expires_at) = expires_at.parse::<i64>() else {
+        let Ok(expires_at_value) = expires_at.parse::<i64>() else {
             return false;
         };
+        if expires_at_value.to_string() != expires_at {
+            return false;
+        }
+        let expires_at = expires_at_value;
         let now = now.timestamp();
         if version != VERSION
             || expires_at < now
@@ -298,10 +314,26 @@ mod tests {
         let claims = claims();
         let other = PreviewKey::new(&[8u8; 32]).unwrap().sign_now(&claims, now);
         let token = key().sign_now(&claims, now);
-        let tampered = format!("{}A", &token[..token.len() - 1]);
+        let last = if token.ends_with('A') { 'B' } else { 'A' };
+        let tampered = format!("{}{last}", &token[..token.len() - 1]);
 
         assert!(!key().verify(&other, &claims, now));
-        assert!(!key().verify(&tampered, &claims, now) || token.ends_with('A'));
+        assert!(!key().verify(&tampered, &claims, now));
         assert!(!key().verify("garbage", &claims, now));
+    }
+
+    #[test]
+    fn rejects_an_expiry_written_another_way() {
+        let now = Utc::now();
+        let claims = claims();
+        let token = key().sign_now(&claims, now);
+        let (version, rest) = token.split_once('.').unwrap();
+        let (expires_at, signature) = rest.split_once('.').unwrap();
+
+        for written in [format!("0{expires_at}"), format!("+{expires_at}")] {
+            let changed = format!("{version}.{written}.{signature}");
+            assert!(!key().verify(&changed, &claims, now));
+        }
+        assert!(key().verify(&token, &claims, now));
     }
 }

@@ -11,7 +11,7 @@ use crate::enterprise::entities::settlement::{Settlement, settlement_intercompan
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 
 pub const OFFSET_REASON_REQUIRED: &str =
-    "Esta baixa é um Não cobrar: estorne pela conta, com o motivo do estorno.";
+    "Esta baixa é um Não cobrado: estorne pela conta, com o motivo do estorno.";
 
 pub struct RemoveSettlementRequest {
     pub id: Uuid,

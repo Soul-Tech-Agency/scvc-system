@@ -61,8 +61,7 @@ mod tests {
     #[test]
     fn rejects_a_reason_padded_to_ten_with_unicode_spaces() {
         for padding in [
-            '\u{00a0}', '\u{2003}', '\u{3000}', '\u{200b}', '\u{feff}', '\u{180e}', '\u{202f}',
-            '\u{205f}', '\u{2060}', '\u{200d}',
+            '\u{00a0}', '\u{2003}', '\u{3000}', '\u{202f}', '\u{205f}', '\u{1680}',
         ] {
             let text = format!("{padding}{padding}abcdefg{padding}{padding}");
             assert_eq!(
@@ -84,7 +83,8 @@ mod tests {
     fn rejects_control_bidi_and_line_separator_characters_anywhere() {
         for refused in [
             '\n', '\t', '\u{0000}', '\u{007f}', '\u{0085}', '\u{009f}', '\u{2028}', '\u{2029}',
-            '\u{202a}', '\u{202e}', '\u{2066}', '\u{2069}',
+            '\u{202a}', '\u{202e}', '\u{2066}', '\u{2069}', '\u{200b}', '\u{200d}', '\u{2060}',
+            '\u{feff}', '\u{180e}',
         ] {
             let text = format!("Combinado com{refused} o dono.");
             assert_eq!(

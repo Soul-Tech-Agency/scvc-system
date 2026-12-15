@@ -42,7 +42,7 @@ pub struct OffsetReasonRules {
 
 pub const NOT_CHARGED_REASON: OffsetReasonRules = OffsetReasonRules {
     field: "reason",
-    short: "Escreva o motivo para não cobrar (pelo menos 10 caracteres).",
+    short: "Escreva o motivo para Não cobrar (pelo menos 10 caracteres).",
     invalid: "O motivo tem caracteres inválidos.",
     too_long: "O motivo deve ter no máximo 200 caracteres.",
 };

@@ -1,7 +1,7 @@
 use chrono::Utc;
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::{READ_PERMISSION, offset_summary, require_owner_on_screen, title_summary};
@@ -12,7 +12,7 @@ use crate::enterprise::value_objects::not_charged_reason::NotChargedReason;
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 
 pub const OFFSET_IS_INTERCOMPANY: &str =
-    "Este Não cobrar é entre companhias: estorne pelas duas companhias juntas.";
+    "Este Não cobrado vale para as duas companhias. Estorne pelo acerto entre companhias.";
 
 pub struct ReverseOffsetRequest {
     pub id: Uuid,
@@ -71,6 +71,14 @@ impl ReverseOffsetUseCase {
             .first()
             .map(|settlement| settlement.title_id())
             .ok_or(UseCaseError::NotFound("offset"))?;
+        if settlements
+            .iter()
+            .any(|settlement| settlement.title_id() != title_id)
+        {
+            return Err(UseCaseError::Repository(RepositoryError::Conflict(
+                "finance.offsets".to_string(),
+            )));
+        }
         let mut title = self
             .repositories
             .titles

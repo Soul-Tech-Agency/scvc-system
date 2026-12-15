@@ -25,8 +25,8 @@ use crate::enterprise::value_objects::title_origin::TitleOrigin;
 use token::{PreviewClaims, SESSION_CHANNEL, TitleBinding};
 
 pub const READ_PERMISSION: &str = "title:read";
-pub const OWNER_ONLY: &str = "Só o dono da companhia pode não cobrar.";
-pub const CONFIRM_ON_SCREEN: &str = "Para não cobrar, confirme na tela da conta.";
+pub const OWNER_ONLY: &str = "Só o dono da companhia pode Não cobrar.";
+pub const CONFIRM_ON_SCREEN: &str = "Para Não cobrar, confirme na tela da conta.";
 pub const ORIGIN_EXCLUDED: &str =
     "Esta conta não pode deixar de ser cobrada (folha de pagamento ou guia de impostos).";
 pub const TITLE_INTERCOMPANY: &str =
