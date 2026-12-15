@@ -6,10 +6,17 @@ use crate::enterprise::value_objects::scale_review::{AUTO_REVERSAL_WINDOW, Revie
 use crate::enterprise::value_objects::text::NAME;
 use crate::enterprise::value_objects::weights::moment;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScaleKind {
+    Scale,
+    Manual,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Scale {
     id: Uuid,
     company_id: Uuid,
+    kind: ScaleKind,
     name: String,
     responsible_user_id: Uuid,
     auto_resolve_since: Option<DateTime<Utc>>,
@@ -42,6 +49,7 @@ impl Scale {
         Ok(Self {
             id: Uuid::now_v7(),
             company_id,
+            kind: ScaleKind::Scale,
             name: NAME.required(name)?,
             responsible_user_id,
             auto_resolve_since: None,
@@ -63,6 +71,7 @@ impl Scale {
         Ok(Self {
             id: record.id,
             company_id: record.company_id,
+            kind: ScaleKind::Scale,
             name: NAME.required(&record.name)?,
             responsible_user_id: record.responsible_user_id,
             auto_resolve_since: record.auto_resolve_since,
@@ -74,8 +83,49 @@ impl Scale {
         })
     }
 
+    pub fn new_manual(company_id: Uuid, responsible_user_id: Uuid) -> Self {
+        Self {
+            id: Uuid::now_v7(),
+            company_id,
+            kind: ScaleKind::Manual,
+            name: String::new(),
+            responsible_user_id,
+            auto_resolve_since: None,
+            auto_resolve_enabled_by_user_id: None,
+            auto_cap_notified_at: None,
+            presence_first_accepted_at: None,
+            created_at: moment(Utc::now()),
+            deleted_at: None,
+        }
+    }
+
+    pub fn restore_manual(
+        id: Uuid,
+        company_id: Uuid,
+        responsible_user_id: Uuid,
+        created_at: DateTime<Utc>,
+    ) -> Self {
+        Self {
+            id,
+            company_id,
+            kind: ScaleKind::Manual,
+            name: String::new(),
+            responsible_user_id,
+            auto_resolve_since: None,
+            auto_resolve_enabled_by_user_id: None,
+            auto_cap_notified_at: None,
+            presence_first_accepted_at: None,
+            created_at,
+            deleted_at: None,
+        }
+    }
+
     pub fn id(&self) -> Uuid {
         self.id
+    }
+
+    pub fn kind(&self) -> ScaleKind {
+        self.kind
     }
 
     pub fn company_id(&self) -> Uuid {
@@ -250,6 +300,28 @@ mod tests {
         assert!(!scale.cap_notice_due(now));
         scale.notice_cap_for_test(now - chrono::Duration::hours(24));
         assert!(scale.cap_notice_due(now));
+    }
+
+    #[test]
+    fn a_scale_from_the_routes_is_physical() {
+        let scale = Scale::new(Uuid::now_v7(), "Balança", Uuid::now_v7()).unwrap();
+
+        assert_eq!(scale.kind(), ScaleKind::Scale);
+    }
+
+    #[test]
+    fn the_manual_scale_loads_with_an_empty_name() {
+        let created_at = Utc::now();
+        let scale =
+            Scale::restore_manual(Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7(), created_at);
+
+        assert_eq!(scale.kind(), ScaleKind::Manual);
+        assert_eq!(scale.name(), "");
+        assert_eq!(scale.deleted_at(), None);
+        assert_eq!(
+            Scale::new_manual(Uuid::now_v7(), Uuid::now_v7()).kind(),
+            ScaleKind::Manual
+        );
     }
 
     #[test]

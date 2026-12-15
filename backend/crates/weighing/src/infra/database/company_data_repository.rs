@@ -30,7 +30,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             i64,
         ) = sqlx::query_as(
             "SELECT
-               (SELECT count(*) FROM weighing.scales WHERE company_id = $1),
+               (SELECT count(*) FROM weighing.scales WHERE company_id = $1 AND kind = 'scale'),
                (SELECT count(*) FROM weighing.tickets WHERE company_id = $1),
                (SELECT count(*) FROM weighing.participant_aliases WHERE company_id = $1),
                (SELECT count(*) FROM weighing.product_aliases WHERE company_id = $1),

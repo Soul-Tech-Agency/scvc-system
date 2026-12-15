@@ -12,13 +12,15 @@ use uuid::Uuid;
 
 use super::discount_alias_repository::DiscountAliasRow;
 use super::field_changes::{changes_from_json, changes_json};
+use super::manual_tickets;
+use super::scale_repository::ensure_manual;
 use super::participant_alias_repository::ParticipantAliasRow;
 use super::product_alias_repository::ProductAliasRow;
 use super::ticket_links::{links_from_json, links_json};
 use super::{INBOX, corrupt, foreign_key_conflict, like_pattern, ticket_alerts};
 use crate::application::repositories::traits::ticket_repository::{
-    Admission, Admit, AlertBatch, AutoReversalDigest, AwaitingScale, CapNotice, Decide, DueRemoval,
-    PresenceVerdict, Recorded, RedoView, RedoWrite, ReversalCap, ScaleEvent, ScaleReviewSummary,
+    Admission, Admit, AdmitManual, AlertBatch, AutoReversalDigest, AwaitingScale, CapNotice, Decide,
+    DueRemoval, Duplicates, ManualChoices, ManualSlot, PresenceVerdict, Recorded, RedoView, RedoWrite, ReversalCap, ScaleEvent, ScaleReviewSummary,
     StockAnswer, TicketAliases, TicketFilter, TicketKey, TicketRepository,
 };
 use crate::enterprise::entities::scale_change::{ScaleChange, ScaleChangeRecord};
@@ -33,6 +35,7 @@ use crate::enterprise::entities::ticket::{
 use crate::enterprise::value_objects::deletion_reason::DeletionReason;
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::discount_values::DiscountWeight;
+use crate::enterprise::value_objects::manual_ticket::{ManualTicketData, TicketOrigin};
 use crate::enterprise::value_objects::negative_balance::NegativeBalance;
 use crate::enterprise::value_objects::plate::Plate;
 use crate::enterprise::value_objects::scale_review::{
@@ -113,7 +116,21 @@ macro_rules! filter_tickets {
                        JOIN weighing.product_aliases pa ON pa.id = p.alias_id
                        WHERE p.ticket_id = t.id
                          AND (p.name ILIKE $15 ESCAPE '\\'
-                              OR ($17::text IS NOT NULL AND pa.normalized_name LIKE $17))))
+                              OR ($17::text IS NOT NULL AND pa.normalized_name LIKE $17)))
+                 OR (($26::text IS NOT NULL OR $27::bigint IS NOT NULL) AND EXISTS (
+                       SELECT 1 FROM weighing.manual_tickets m
+                       WHERE m.ticket_id = t.id
+                         AND (m.source_document_key LIKE $26 OR m.number = $27)))
+                 OR (cardinality($28::uuid[]) > 0 AND EXISTS (
+                       SELECT 1 FROM weighing.ticket_products p
+                       JOIN weighing.product_aliases pa ON pa.id = p.alias_id
+                       JOIN weighing.scales s ON s.id = pa.scale_id AND s.kind = 'manual'
+                       WHERE p.ticket_id = t.id AND pa.product_id = ANY($28)))
+                 OR (cardinality($29::uuid[]) > 0 AND EXISTS (
+                       SELECT 1 FROM weighing.ticket_participants tp
+                       JOIN weighing.participant_aliases a ON a.id = tp.alias_id
+                       JOIN weighing.scales s ON s.id = a.scale_id AND s.kind = 'manual'
+                       WHERE tp.ticket_id = t.id AND a.partner_id = ANY($29))))
             AND ($18::boolean IS NULL OR (k.negative_balance_grams IS NOT NULL) = $18)
             AND ($19::boolean IS NULL OR EXISTS (
                   SELECT 1 FROM weighing.ticket_scale_removals r
@@ -132,7 +149,11 @@ macro_rules! filter_tickets {
             AND ($22::boolean IS NULL OR NOT EXISTS (
                   SELECT 1 FROM weighing.ticket_scale_removals r
                   WHERE r.ticket_id = t.id
-                    AND r.status IN ('open', 'reverting', 'in_review', 'excluded')) = $22)"
+                    AND r.status IN ('open', 'reverting', 'in_review', 'excluded')) = $22)
+            AND ($2::uuid IS NULL OR EXISTS (
+                  SELECT 1 FROM weighing.scales s WHERE s.id = t.scale_id AND s.kind = 'scale'))
+            AND ($25::text IS NULL OR EXISTS (
+                  SELECT 1 FROM weighing.scales s WHERE s.id = t.scale_id AND s.kind = $25))"
     };
 }
 
@@ -538,6 +559,7 @@ struct Children {
     participants: HashMap<Uuid, Vec<Participant>>,
     discounts: HashMap<Uuid, Vec<Discount>>,
     corrections: HashMap<Uuid, Vec<TicketCorrection>>,
+    manual: HashMap<Uuid, ManualTicketData>,
 }
 
 impl TicketRow {
@@ -577,6 +599,12 @@ impl TicketRow {
             third_party: self.third_party,
             sent_fingerprint: self.sent_fingerprint,
             last_sent_fingerprint: self.last_sent_fingerprint,
+            origin: children
+                .manual
+                .remove(&self.id)
+                .map_or(TicketOrigin::Scale, |manual| {
+                    TicketOrigin::Manual(Box::new(manual))
+                }),
             corrections: children.corrections.remove(&self.id).unwrap_or_default(),
             stock: TicketStock::restore(
                 self.stock_status.parse::<StockStatus>().map_err(corrupt)?,
@@ -616,6 +644,10 @@ async fn hydrate(
     }
     let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
     let mut children = Children::default();
+    let mut company_ids: Vec<Uuid> = rows.iter().map(|row| row.company_id).collect();
+    company_ids.sort();
+    company_ids.dedup();
+    children.manual = manual_tickets::load_manual(conn, &company_ids, &ids).await?;
 
     let products: Vec<(Uuid, Option<String>, Uuid)> = sqlx::query_as(
         "SELECT ticket_id, name, alias_id FROM weighing.ticket_products WHERE ticket_id = ANY($1)",
@@ -1072,7 +1104,8 @@ async fn check_cap(
     saving: Option<Uuid>,
 ) -> Result<(), RepositoryError> {
     let locked: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM weighing.scales WHERE id = $1 AND company_id = $2 FOR UPDATE",
+        "SELECT id FROM weighing.scales
+         WHERE id = $1 AND company_id = $2 AND kind = 'scale' FOR UPDATE",
     )
     .bind(cap.scale_id)
     .bind(company_id)
@@ -1110,7 +1143,7 @@ async fn notice_cap(
 ) -> Result<(), RepositoryError> {
     let noticed = sqlx::query(
         "UPDATE weighing.scales SET auto_cap_notified_at = $3
-         WHERE id = $1 AND company_id = $2
+         WHERE id = $1 AND company_id = $2 AND kind = 'scale'
            AND (auto_cap_notified_at IS NULL
                 OR auto_cap_notified_at <= $3 - interval '24 hours')",
     )
@@ -1791,6 +1824,25 @@ impl TicketRepository for PgTicketRepository {
             .as_ref()
             .and_then(|search| search.name.as_ref())
             .map(|name| format!("%{}%", name.as_str()));
+        let origin = filter.origin.map(|origin| origin.as_str());
+        let document_key = filter
+            .search
+            .as_ref()
+            .and_then(|search| search.document_key.as_deref())
+            .map(|key| format!("%{key}%"));
+        let manual_number = filter
+            .search
+            .as_ref()
+            .and_then(|search| search.manual_number);
+        let empty = Vec::new();
+        let product_ids = filter
+            .search
+            .as_ref()
+            .map_or(&empty, |search| &search.product_ids);
+        let partner_ids = filter
+            .search
+            .as_ref()
+            .map_or(&empty, |search| &search.partner_ids);
 
         let mut conn = self.pool.acquire().await?;
         let rows = sqlx::query_as::<_, TicketRow>(concat!(
@@ -1829,6 +1881,11 @@ impl TicketRepository for PgTicketRepository {
         .bind(filter.scale_redo_target)
         .bind(page.limit())
         .bind(page.offset())
+        .bind(origin)
+        .bind(document_key.as_deref())
+        .bind(manual_number)
+        .bind(product_ids)
+        .bind(partner_ids)
         .fetch_all(&mut *conn)
         .await?;
         let total: i64 = sqlx::query_scalar(concat!(
@@ -1858,6 +1915,13 @@ impl TicketRepository for PgTicketRepository {
         .bind(filter.scale_review.map(|review| review.as_str()))
         .bind(filter.scale_kept)
         .bind(filter.scale_redo_target)
+        .bind(None::<i64>)
+        .bind(None::<i64>)
+        .bind(origin)
+        .bind(document_key.as_deref())
+        .bind(manual_number)
+        .bind(product_ids)
+        .bind(partner_ids)
         .fetch_one(&mut *conn)
         .await?;
         let items = hydrate(&mut conn, rows).await?;
@@ -1882,6 +1946,41 @@ impl TicketRepository for PgTicketRepository {
         self.amend(candidates, apply)
             .await
             .map_err(foreign_key_conflict)
+    }
+
+    async fn register_manual(
+        &self,
+        choices: &ManualChoices,
+        admit: &AdmitManual<'_>,
+    ) -> Result<Ticket, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let scale = ensure_manual(&mut tx, choices.company_id, choices.user_id).await?;
+        let number = manual_tickets::next_number(&mut tx, choices.company_id).await?;
+        let aliases = manual_tickets::resolve_manual(&mut tx, scale.id(), choices).await?;
+        let admission = admit(&ManualSlot {
+            scale: &scale,
+            number,
+            aliases: &aliases,
+        })
+        .map_err(corrupt)?;
+        insert_ticket(&mut tx, &admission.ticket)
+            .await
+            .map_err(foreign_key_conflict)?;
+        manual_tickets::insert_manual(&mut tx, &admission.ticket).await?;
+        outbox::enqueue(&mut tx, &admission.action, &admission.events).await?;
+        tx.commit().await?;
+        Ok(admission.ticket)
+    }
+
+    async fn duplicates(
+        &self,
+        company_id: Uuid,
+        direction: Direction,
+        plate: &Plate,
+        day: NaiveDate,
+    ) -> Result<Duplicates, RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        manual_tickets::duplicates(&mut conn, company_id, direction, plate, day).await
     }
 
     async fn find_event(
@@ -2276,6 +2375,7 @@ impl TicketRepository for PgTicketRepository {
              FROM weighing.ticket_scale_removals r
              JOIN weighing.tickets t ON t.id = r.ticket_id
              JOIN weighing.scales s ON s.id = t.scale_id AND s.company_id = t.company_id
+               AND s.kind = 'scale'
              WHERE r.automatic AND r.reversed_at >= $2 AND r.reversed_at < $3
                AND NOT EXISTS (
                  SELECT 1 FROM weighing.scale_auto_reversal_summaries m
@@ -2523,7 +2623,7 @@ impl TicketRepository for PgTicketRepository {
                     array_agg(t.id ORDER BY t.id)
              FROM weighing.ticket_stock k
              JOIN weighing.tickets t ON t.id = k.ticket_id
-             JOIN weighing.scales s ON s.id = t.scale_id
+             JOIN weighing.scales s ON s.id = t.scale_id AND s.kind = 'scale'
              WHERE k.stock_status = 'awaiting_links' AND t.deleted_at IS NULL
                AND t.created_at <= $1
                AND (k.alerted_at IS NULL OR k.alerted_at <= $1)

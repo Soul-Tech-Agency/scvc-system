@@ -21,6 +21,7 @@ This file is the module's index: the rules every task here needs, then the topic
 | `docs/corrections.md` | Correcting a ticket (`UpdateTicketUseCase`, `PATCH /tickets/{id}`, which fields move the stock), `TicketCorrection`, its errors and table | correcting a ticket, the "Corrigido" mark, or marking a pesagem avulsa |
 | `docs/linking.md` | Linking scale codes to the system; `ParticipantAlias`, `ProductAlias`, `DiscountAlias` (and its moisture mark), their usecases, routes, errors, and tables | linking a scale's participant or product code, marking a discount code as moisture, own stock, alias lists and search |
 | `docs/scale-removals.md` | Tickets deleted or changed at the scale as built (B1 to B3): the presence report, the episodes and their states, the automatic path, the review decisions, the deletion reason, the redo pairing, filters, summary, errors, tables | anything about a ticket deleted or changed at the scale, its review, its reason or its redo |
+| `docs/manual-tickets.md` | Manual tickets (#132, ADR 0049): the hidden manual scale and its kind filter, numbering, `RegisterManualTicketUseCase`, the duplicate check, their responses, list and search, export, audit, tables | anything about a manual ticket, or a new query on `weighing.scales` or the aliases |
 | `docs/integration.md` | Ports, public queries (`find_tickets`, `export_company`), events published and consumed, Audit (`personal_fields`, `subject_ids`), `weighing.inbox` | another module reads or reacts to `weighing`, an event or port changes, or any usecase that writes an audit record |
 
 ## Glossary
@@ -63,7 +64,11 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Safra do ticket | `harvest_id` (an `inventory` harvest) |
 | Pesagem avulsa (de terceiros) | `third_party` |
 | Corrigir o ticket | `update` a `Ticket` (see `docs/corrections.md`) |
-| Ticket manual; Nº do documento de origem; Possível duplicado (#132, not built) | for the Architect (`docs/tickets.md`, Manual ticket) |
+| Ticket manual | `TicketOrigin::Manual` (`docs/manual-tickets.md`) |
+| Número do ticket manual (M-{n}) | `number` (of `ManualTicketData`) |
+| Nº do documento de origem | `source_document` |
+| Motivo do ticket manual | `ManualReason` |
+| Possível duplicado (S4, not built) | — |
 
 ## This module's permissions
 
@@ -75,9 +80,10 @@ ticket:create  ticket:read  ticket:update  ticket:delete
 participant_alias:read  participant_alias:update
 product_alias:read  product_alias:update
 discount_alias:read  discount_alias:update
+manual_ticket:create
 ```
 
-`ticket:update` covers `update` (correcting a ticket), `repost`, `revert`, and the decisions on a ticket deleted or changed at the scale (reason, "Estornar", "Manter no sistema", "Aplicar alteração", "Manter versão do sistema", undoing a redo pair; users only). The presence report uses `ticket:create`, like the import. Decided 2026-12-15, not built (#132): a new permission "Criar ticket manual" (code name for the Architect), for people only, creates a manual ticket; `ticket:create` never does.
+`ticket:update` covers `update` (correcting a ticket), `repost`, `revert`, and the decisions on a ticket deleted or changed at the scale (reason, "Estornar", "Manter no sistema", "Aplicar alteração", "Manter versão do sistema", undoing a redo pair; users only). The presence report uses `ticket:create`, like the import. `manual_ticket:create` ("Criar ticket manual", owner-granted, people only) creates a manual ticket and runs its duplicate check; `ticket:create` never does (see `docs/manual-tickets.md`).
 
 ## Routes
 

@@ -24,6 +24,16 @@ impl DiscountAliasRepository for FakeStore {
             .find(|alias| alias.company_id() == company_id && alias.id() == id))
     }
 
+    async fn find_scale_alias(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<DiscountAlias>, RepositoryError> {
+        Ok(DiscountAliasRepository::find_by_id(self, company_id, id)
+            .await?
+            .filter(|alias| !self.is_manual_scale(alias.scale_id())))
+    }
+
     async fn find_many(
         &self,
         company_id: Uuid,
@@ -46,6 +56,7 @@ impl DiscountAliasRepository for FakeStore {
             .discount_aliases()
             .into_iter()
             .filter(|alias| alias.company_id() == company_id)
+            .filter(|alias| !self.is_manual_scale(alias.scale_id()))
             .filter(|alias| filter.scale_id.is_none_or(|id| alias.scale_id() == id))
             .filter(|alias| {
                 filter

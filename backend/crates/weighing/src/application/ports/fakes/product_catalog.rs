@@ -30,4 +30,27 @@ impl ProductCatalog for FakeProductCatalog {
             .map(|(_, product)| product.clone())
             .collect())
     }
+
+    async fn search_ids(
+        &self,
+        company_id: Uuid,
+        term: &str,
+        limit: u32,
+    ) -> Result<Vec<Uuid>, UseCaseError> {
+        let term = term.to_lowercase();
+        let mut found: Vec<(String, Uuid)> = self
+            .products
+            .iter()
+            .filter(|(company, product)| {
+                *company == company_id && product.name.to_lowercase().contains(&term)
+            })
+            .map(|(_, product)| (product.name.to_lowercase(), product.id))
+            .collect();
+        found.sort();
+        Ok(found
+            .into_iter()
+            .take(limit as usize)
+            .map(|(_, id)| id)
+            .collect())
+    }
 }

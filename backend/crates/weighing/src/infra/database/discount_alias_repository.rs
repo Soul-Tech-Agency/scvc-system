@@ -22,6 +22,8 @@ macro_rules! filter_aliases {
     () => {
         concat!(
             " WHERE company_id = $1
+            AND scale_id IN (SELECT s.id FROM weighing.scales s
+                             WHERE s.company_id = $1 AND s.kind = 'scale')
             AND ($2::uuid IS NULL OR scale_id = $2)
             AND ($4::boolean IS NULL OR moisture = $4)
             AND ($3::text IS NULL OR normalized_name LIKE '%' || $3 || '%'
@@ -78,6 +80,25 @@ impl DiscountAliasRepository for PgDiscountAliasRepository {
         sqlx::query_as::<_, DiscountAliasRow>(concat!(
             select_aliases!(),
             " WHERE company_id = $1 AND id = $2"
+        ))
+        .bind(company_id)
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?
+        .map(DiscountAliasRow::into_alias)
+        .transpose()
+    }
+
+    async fn find_scale_alias(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<DiscountAlias>, RepositoryError> {
+        sqlx::query_as::<_, DiscountAliasRow>(concat!(
+            select_aliases!(),
+            " WHERE company_id = $1 AND id = $2
+                AND scale_id IN (SELECT s.id FROM weighing.scales s
+                                 WHERE s.company_id = $1 AND s.kind = 'scale')"
         ))
         .bind(company_id)
         .bind(id)

@@ -48,6 +48,7 @@ use crate::enterprise::entities::ticket_change::{CorrectionSource, FieldChange, 
 use crate::enterprise::value_objects::awaiting_alert::valid_catch_up_id;
 use crate::enterprise::value_objects::deletion_reason::{DeletionReason, DeletionReasonCode};
 use crate::enterprise::value_objects::direction::Direction;
+use crate::enterprise::value_objects::manual_ticket::{ManualReason, ManualTicketData};
 use crate::enterprise::value_objects::plate::Plate;
 use crate::enterprise::value_objects::scale_review::{
     EventActor, EventActorKind, RemovalEventKind, RemovalOrigin, RemovalOutcome, ReviewReason,
@@ -918,10 +919,83 @@ impl ScaleRemovalData {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TicketOriginData {
+    Scale,
+    Manual,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ManualReasonData {
+    ScaleDown,
+    OtherScale,
+    PaperTicket,
+    Other,
+}
+
+impl From<&ManualReason> for ManualReasonData {
+    fn from(reason: &ManualReason) -> Self {
+        match reason {
+            ManualReason::ScaleDown => ManualReasonData::ScaleDown,
+            ManualReason::OtherScale => ManualReasonData::OtherScale,
+            ManualReason::PaperTicket => ManualReasonData::PaperTicket,
+            ManualReason::Other(_) => ManualReasonData::Other,
+        }
+    }
+}
+
+/// The manual data of a manual ticket. The list carries only `number`,
+/// `reason`, and `source_document`; the answers of one ticket carry every
+/// field.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TicketManualData {
+    #[schema(example = 12)]
+    number: i64,
+    reason: ManualReasonData,
+    #[schema(required = true, example = "000123")]
+    source_document: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>, example = "Balança da filial em manutenção")]
+    reason_text: Option<Option<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    created_by_user_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>, example = "Ana Souza")]
+    created_by_name: Option<Option<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    via_assistant: Option<bool>,
+}
+
+impl TicketManualData {
+    fn new(manual: &ManualTicketData, labels: &TicketLabels, detail: bool) -> Self {
+        Self {
+            number: manual.number,
+            reason: (&manual.reason).into(),
+            source_document: manual
+                .source_document
+                .as_ref()
+                .map(|document| document.text().to_string()),
+            reason_text: detail.then(|| manual.reason.text().map(str::to_string)),
+            created_by_user_id: detail.then_some(manual.created_by_user_id),
+            created_by_name: detail.then(|| {
+                labels
+                    .user_name(manual.created_by_user_id)
+                    .map(str::to_string)
+            }),
+            via_assistant: detail.then_some(manual.via_assistant),
+        }
+    }
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct TicketData {
     id: Uuid,
-    scale_id: Uuid,
+    #[schema(required = true)]
+    scale_id: Option<Uuid>,
     #[schema(required = true, example = "Balança da matriz")]
     scale_name: Option<String>,
     #[schema(required = true)]
@@ -989,6 +1063,9 @@ pub struct TicketData {
     created_at: DateTime<Utc>,
     #[schema(required = true)]
     deleted_at: Option<DateTime<Utc>>,
+    origin: TicketOriginData,
+    #[schema(required = true)]
+    manual: Option<TicketManualData>,
 }
 
 impl TicketData {
@@ -999,12 +1076,16 @@ impl TicketData {
         amounts_visible: bool,
         with_history: bool,
     ) -> Self {
-        let scale = labels.scale(ticket.scale_id());
+        let manual = ticket.manual();
+        let scale = labels
+            .scale(ticket.scale_id())
+            .filter(|_| manual.is_none());
         let aliases = labels.aliases();
         let stock = ticket.stock();
+        let code = |external_id: &str| manual.is_none().then(|| external_id.to_string());
         Self {
             id: ticket.id(),
-            scale_id: ticket.scale_id(),
+            scale_id: manual.is_none().then(|| ticket.scale_id()),
             scale_name: scale.map(|scale| scale.name().to_string()),
             scale_responsible_user_id: scale.map(Scale::responsible_user_id),
             scale_responsible_name: scale
@@ -1036,7 +1117,7 @@ impl TicketData {
                 TicketProductData {
                     name: product.name().map(str::to_string),
                     alias_id: product.alias_id(),
-                    external_id: alias.map(|alias| alias.external_id().to_string()),
+                    external_id: alias.and_then(|alias| code(alias.external_id())),
                     product_id,
                     product_name: product_id
                         .and_then(|id| labels.product_name(id))
@@ -1056,7 +1137,7 @@ impl TicketData {
                         partner_type: participant.partner_type(),
                         name: participant.name().map(str::to_string),
                         alias_id: participant.alias_id(),
-                        external_id: alias.map(|alias| alias.external_id().to_string()),
+                        external_id: alias.and_then(|alias| code(alias.external_id())),
                         partner_id,
                         partner_name: partner_id
                             .and_then(|id| labels.partner_name(id))
@@ -1145,6 +1226,11 @@ impl TicketData {
             scale_redo_candidates: None,
             created_at: ticket.created_at(),
             deleted_at: ticket.deleted_at(),
+            origin: match manual {
+                Some(_) => TicketOriginData::Manual,
+                None => TicketOriginData::Scale,
+            },
+            manual: manual.map(|manual| TicketManualData::new(manual, labels, with_history)),
         }
     }
 }
@@ -1184,7 +1270,7 @@ impl TicketBody {
         self
     }
 
-    fn new(ticket: &Ticket, labels: &TicketLabels, actor: &Actor) -> Self {
+    pub(super) fn new(ticket: &Ticket, labels: &TicketLabels, actor: &Actor) -> Self {
         Self {
             data: TicketData::new(
                 ticket,
@@ -1237,6 +1323,8 @@ pub struct TicketListQuery {
     scale_review: Option<String>,
     scale_kept: Option<bool>,
     scale_redo_target: Option<bool>,
+    #[param(example = "manual")]
+    origin: Option<String>,
 }
 
 const CATCH_UP_HEADER: &str = "x-scale-catch-up";
@@ -1428,6 +1516,7 @@ pub async fn list(
                 scale_review: query.scale_review,
                 scale_kept: query.scale_kept,
                 scale_redo_target: query.scale_redo_target,
+                origin: query.origin,
             },
         )
         .await?;

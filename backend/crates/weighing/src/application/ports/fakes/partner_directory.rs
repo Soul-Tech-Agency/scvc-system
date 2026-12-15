@@ -39,4 +39,27 @@ impl PartnerDirectory for FakePartnerDirectory {
             })
             .collect())
     }
+
+    async fn search_ids(
+        &self,
+        company_id: Uuid,
+        term: &str,
+        limit: u32,
+    ) -> Result<Vec<Uuid>, UseCaseError> {
+        let term = term.to_lowercase();
+        let mut found: Vec<(String, Uuid)> = self
+            .partners
+            .iter()
+            .filter(|((company, _), name)| {
+                *company == company_id && name.to_lowercase().contains(&term)
+            })
+            .map(|((_, id), name)| (name.to_lowercase(), *id))
+            .collect();
+        found.sort();
+        Ok(found
+            .into_iter()
+            .take(limit as usize)
+            .map(|(_, id)| id)
+            .collect())
+    }
 }

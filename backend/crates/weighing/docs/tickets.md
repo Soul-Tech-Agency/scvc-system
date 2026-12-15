@@ -79,7 +79,7 @@ A discount the scale applied to the ticket. Exists only inside a `Ticket`.
 
 ## Manual ticket
 
-**Decided by the user 2026-12-15 (#132 Q-1 to Q-13 (manual)); not built, backlog #132.** Spec: `docs/product/features/manual-ticket.md` at the repository root. A ticket a person types in the system with no scale ("Ticket manual"; mark "Manual"; origin "Lançado manualmente"), with the scale ticket's structure, that goes to the stock like one. It is not a pesagem avulsa (`third_party`). How it is stored (the scale fields, `sent_fingerprint`, the aliases of the product, participants, and discounts) is being designed by the Software Architect (`agent/arch-manual`): the rules below hold whatever the model, and every read that goes through aliases today must include manual tickets.
+**Decided by the user 2026-12-15 (#132 Q-1 to Q-14 (manual)); slice S1a built (create, duplicate check, list, export, audit; see `docs/manual-tickets.md`), the correction (S1b) and discounts (S2) not yet.** Spec: `docs/product/features/manual-ticket.md` at the repository root. A ticket a person types in the system with no scale ("Ticket manual"; mark "Manual"; origin "Lançado manualmente"), with the scale ticket's structure, that goes to the stock like one. It is not a pesagem avulsa (`third_party`). How it is stored is ADR 0049 (a hidden manual scale with linked aliases, see `docs/manual-tickets.md`): every read that goes through aliases includes manual tickets.
 
 | Topic | Rule |
 |---|---|
@@ -102,7 +102,7 @@ A discount the scale applied to the ticket. Exists only inside a `Ticket`.
 
 Terms (pt-BR → code, the code names for the Architect): "Ticket manual" (origin manual; a scale ticket's origin is "Balança"), "Lançado manualmente por {nome} em {data e hora}" (who created it and when), "Nº do documento de origem", "Motivo do ticket manual", "Criar ticket manual" (the permission), "Possível duplicado" (S4).
 
-**Pending (#132, do not implement until the user answers):** the length of the "Outro" text of the reason (Q-14 (manual)); who registers the discount kinds of manual tickets (S2, Q-16 (manual)).
+**Pending (#132, do not implement until the user answers):** who registers the discount kinds of manual tickets (S2, Q-16 (manual)). The "Outro" text is 10 to 200 characters, one line (Q-14 (manual), answered 2026-12-15).
 
 ## Usecases
 
@@ -111,8 +111,9 @@ Terms (pt-BR → code, the code names for the Architect): "Ticket manual" (origi
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | owner or `ticket:create` (in practice, the scale automation's key) | see `docs/scales-and-import.md` and `docs/stock.md`; resolves the product, each participant, and each discount to the scale's aliases (see `docs/linking.md`) in the same transaction |
-| create manual (decided, not built, #132) | owner or "Criar ticket manual", users only | see Manual ticket above |
-| get / list | owner or `ticket:read` | `list` is ordered by `second_weighing_at DESC, id DESC`; filters: `scale_id`, a period by `second_weighing_at`, `scale_code`, `direction`, `third_party`, `corrected`, `stock_status`, `product_alias_id`, `participant_alias_id`, `product_id` (tickets whose product alias is linked to that `inventory` product), `partner_id` (tickets where any participant's alias is linked to that partner, optionally only for one `partner_type`), and `negative_balance` (`true`: the tickets whose posting left the producer's balance below zero, see `docs/stock.md`; `false`: the others) |
+| register_manual | owner or `manual_ticket:create`, users only | `RegisterManualTicketUseCase`, `POST /manual-tickets`; see `docs/manual-tickets.md` |
+| check duplicates | owner or `manual_ticket:create`, users only | `CheckManualDuplicatesUseCase`, `POST /manual-tickets/duplicate-check`; see `docs/manual-tickets.md` |
+| get / list | owner or `ticket:read` | `list` is ordered by `second_weighing_at DESC, id DESC`; filters: `scale_id`, a period by `second_weighing_at`, `scale_code`, `direction`, `third_party`, `corrected`, `stock_status`, `product_alias_id`, `participant_alias_id`, `product_id` (tickets whose product alias is linked to that `inventory` product), `partner_id` (tickets where any participant's alias is linked to that partner, optionally only for one `partner_type`), `origin` (`scale` or `manual`), and `negative_balance` (`true`: the tickets whose posting left the producer's balance below zero, see `docs/stock.md`; `false`: the others) |
 | repost | owner or `ticket:update` | `RepostTicketUseCase`; only for a `Rejected` or `Reverted` ticket (`DomainError::Rule` with code `ticket_not_repostable`); takes an optional `harvest_id`, which must be a harvest of the company (`HarvestCatalog`, `NotFound` otherwise); see `docs/stock.md` |
 | revert | owner or `ticket:update` | `RevertTicketUseCase`; only for a `Posted` ticket (`DomainError::Rule` with code `ticket_not_posted`); see `docs/stock.md` |
 | update | owner or `ticket:update`, users only | `UpdateTicketUseCase`; see `docs/corrections.md` |

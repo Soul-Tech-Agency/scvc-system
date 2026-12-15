@@ -15,8 +15,13 @@ pub struct AutoReversalVolume {
     pub used_last_24h: i64,
 }
 
+/// Every method except `manual` reads and writes only the physical scales
+/// (`kind = 'scale'`): the company's manual scale (ADR 0049 D3) is never
+/// found through them.
 #[async_trait]
 pub trait ScaleRepository: Send + Sync {
+    async fn manual(&self, company_id: Uuid) -> Result<Option<Scale>, RepositoryError>;
+
     async fn find_by_id(
         &self,
         company_id: Uuid,

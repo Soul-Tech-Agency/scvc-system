@@ -1,5 +1,6 @@
 #[cfg(test)]
 pub(crate) mod fakes;
+pub mod closed_harvests;
 pub mod harvest_catalog;
 pub mod membership_directory;
 pub mod partner_directory;
