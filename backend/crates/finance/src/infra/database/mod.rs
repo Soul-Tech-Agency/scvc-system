@@ -179,6 +179,8 @@ mod fiscal_note_title_tests;
 #[cfg(test)]
 mod intercompany_migration_tests;
 #[cfg(test)]
+mod not_charged_tests;
+#[cfg(test)]
 mod offset_purpose_migration_tests;
 #[cfg(test)]
 mod partner_contract_tests;

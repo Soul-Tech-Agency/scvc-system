@@ -1052,6 +1052,10 @@ async fn a_new_offset_points_at_the_active_allocation_of_its_contract_only(pool:
             settled_on: date("2026-03-20"),
             created_at: moment("2026-03-20T15:00:00Z"),
             deleted_at: None,
+            reason: None,
+            created_by: None,
+            reversed_by: None,
+            reversal_reason: None,
         })
         .unwrap()
     };

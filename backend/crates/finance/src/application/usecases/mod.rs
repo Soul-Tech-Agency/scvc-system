@@ -23,6 +23,7 @@ pub mod harvest_position;
 pub mod input_purchase;
 pub mod intercompany;
 pub mod movement;
+pub mod not_charged;
 pub mod partner_contract;
 pub mod producer_withholding;
 pub mod purchase;

@@ -71,7 +71,7 @@ impl SettlementRow {
 macro_rules! select_offsets {
     () => {
         "SELECT id, company_id, purpose, contract_id, sale_id, amount, settled_on, created_at,
-                deleted_at
+                deleted_at, reason, created_by, reversed_by, reversal_reason
          FROM finance.offsets"
     };
 }
@@ -87,6 +87,10 @@ struct OffsetRow {
     settled_on: NaiveDate,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    reason: Option<String>,
+    created_by: Option<Uuid>,
+    reversed_by: Option<Uuid>,
+    reversal_reason: Option<String>,
 }
 
 impl OffsetRow {
@@ -101,6 +105,10 @@ impl OffsetRow {
             settled_on: self.settled_on,
             created_at: self.created_at,
             deleted_at: self.deleted_at,
+            reason: self.reason,
+            created_by: self.created_by,
+            reversed_by: self.reversed_by,
+            reversal_reason: self.reversal_reason,
         })
         .map_err(corrupt)
     }

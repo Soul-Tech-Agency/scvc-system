@@ -666,12 +666,12 @@ async fn write_offset(
             sqlx::query(
                 "INSERT INTO finance.offsets
                    (id, company_id, contract_id, sale_id, amount, settled_on, created_at,
-                    deleted_at, allocation_id, purpose)
+                    deleted_at, allocation_id, purpose, reason, created_by)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
                          (SELECT a.id FROM finance.sale_allocations a
                           WHERE a.sale_id = $4 AND a.contract_id = $3 AND a.company_id = $2
                             AND a.ended_at IS NULL),
-                         $9)",
+                         $9, $10, $11)",
             )
             .bind(offset.id())
             .bind(offset.company_id())
@@ -682,18 +682,23 @@ async fn write_offset(
             .bind(offset.created_at())
             .bind(offset.deleted_at())
             .bind(offset.purpose().as_str())
+            .bind(offset.reason())
+            .bind(offset.created_by())
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;
         }
         Stored::Changed(offset) => {
             let updated = sqlx::query(
-                "UPDATE finance.offsets SET deleted_at = $3
+                "UPDATE finance.offsets
+                 SET deleted_at = $3, reversed_by = $4, reversal_reason = $5
                  WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL",
             )
             .bind(offset.id())
             .bind(offset.company_id())
             .bind(offset.deleted_at())
+            .bind(offset.reversed_by())
+            .bind(offset.reversal_reason())
             .execute(&mut *conn)
             .await?;
             expect_one(updated.rows_affected(), "offsets")?;

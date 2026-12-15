@@ -89,6 +89,7 @@ pub mod harvest_position;
 pub mod input_purchase_status;
 pub mod installment_status;
 pub mod money;
+pub mod not_charged_reason;
 pub mod offset_purpose;
 pub mod owner_group;
 pub mod paid_days;
