@@ -29,7 +29,9 @@
 -- the same snapshot), closed by ROLLBACK. No CREATE, no temp table, no write. For its transaction
 -- only: statement_timeout = '60s', lock_timeout = '2s', TimeZone = 'UTC', DateStyle = 'ISO, YMD'.
 -- Every read is filtered by company_id; a linked company (party.company_links) is read only in
--- SH-2 and only when both companies have a common active owner. Amounts are cents in the database
+-- SH-2 and only when both companies have a common active owner (member and user not removed, the
+-- linked company not removed); an inter-company payment is read only when both its companies are
+-- this one or such a linked company. Amounts are cents in the database
 -- and reais (R$) in the output; quantities are grams, shown in sacas (grams / 60000).
 --
 -- Rules applied (ADR 0047, Revision 6):
@@ -46,6 +48,8 @@
 --   SH-1: the purchase payable's open part is one history credit through a new ledger offset; the
 --     part already paid is a history credit (keyed by its settlements) paired with a history debit
 --     of the same amount ("Pago em dinheiro em ..."), with no bank row (D-A16). Nothing is reversed.
+--     A paid part with a settlement that is not a payment (offset, intercompany, credit), or a purchase
+--     date taken from the title's creation (no purchase or fixation linked), waits for the user.
 --   payroll (D3.1, Security M-2): a title of finance.payroll_titles, origin employee_payment, a
 --     payroll category or an employee payee is excluded and never proposed (shareholder_bill_payroll);
 --     origins monthly_withholding, intercompany_payable and intercompany_receivable too (D4.1 item 8).
@@ -230,7 +234,7 @@ WHERE c.id = :'company_id'::uuid;
 SELECT :'has_offset_purpose'::boolean AS tem_finalidade_de_encontro,
        :'has_entry_sources'::boolean AS tem_chaves_da_conta_corrente,
        :'has_ledger_entries'::boolean AS tem_conta_corrente,
-       :ledger_entries::bigint AS lancamentos_ja_existentes,
+       :'ledger_entries'::bigint AS lancamentos_ja_existentes,
        :'has_bill_links'::boolean AS tem_vinculos_por_conta_do_socio,
        :'has_month_closes'::boolean AS tem_fechamento_de_mes,
        jsonb_array_length(:'closed_months'::jsonb) AS meses_fechados,
@@ -345,7 +349,8 @@ WHERE b.company_id = :'company_id'::uuid AND b.owner_id = :'partner_id'::uuid;
 \echo '=== 3. SH-1: a compra do sócio (contas a pagar de compra e fixação) ==='
 WITH t AS (
   SELECT x.id, x.origin, x.description, x.category_id,
-         coalesce(pu.purchased_on, fx.fixed_on, x.created_at::date) AS bought_on,
+         coalesce(pu.purchased_on, fx.fixed_on, (x.created_at AT TIME ZONE 'America/Sao_Paulo')::date) AS bought_on,
+         pu.purchased_on IS NULL AND fx.fixed_on IS NULL AS date_from_fallback,
          (SELECT coalesce(sum(i.amount), 0) FROM finance.installments i
           WHERE i.title_id = x.id AND (i.company_id IS NULL OR i.company_id = x.company_id)) AS total,
          (SELECT coalesce(sum(i.amount - i.settled), 0) FROM finance.installments i
@@ -374,7 +379,8 @@ target_rows AS (
          coalesce((SELECT jsonb_agg(jsonb_build_object('id', s.id, 'net', s.net, 'settled_on', s.settled_on, 'kind', s.kind,
                                                         'account_id', s.account_id) ORDER BY s.settled_on, s.id)
                    FROM s WHERE s.title_id = t.id AND NOT s.is_ledger), '[]'::jsonb) AS paid,
-         coalesce((SELECT sum(net) FROM s WHERE s.title_id = t.id AND s.is_ledger), 0) AS ledger_net
+         coalesce((SELECT sum(net) FROM s WHERE s.title_id = t.id AND s.is_ledger), 0) AS ledger_net,
+         coalesce((SELECT bool_or(s.kind <> 'payment') FROM s WHERE s.title_id = t.id AND NOT s.is_ledger), false) AS non_cash
   FROM t
 )
 SELECT coalesce(jsonb_agg(to_jsonb(target_rows) ORDER BY target_rows.bought_on, target_rows.id), '[]'::jsonb) AS sh1
@@ -392,9 +398,12 @@ SELECT r.target AS e_a_compra_alvo,
             WHEN r.paid_net = 0 THEN 'em aberto'
             WHEN r.open = 0 THEN 'paga'
             ELSE 'paga em parte' END AS situacao,
+       r.date_from_fallback AS data_tirada_da_criacao_da_conta,
+       r.non_cash AS tem_baixa_sem_dinheiro,
        r.id AS titulo_id
 FROM jsonb_to_recordset(:'sh1'::jsonb) AS r(id uuid, origin text, description text, bought_on date, total bigint,
-                                             open bigint, paid_net bigint, ledger_net bigint, target boolean)
+                                             open bigint, paid_net bigint, ledger_net bigint, target boolean,
+                                             date_from_fallback boolean, non_cash boolean)
 ORDER BY r.target DESC, r.bought_on, r.id;
 
 \echo '--- 3b. Baixas vivas das compras-alvo (o que já foi pago, e por qual conta) ---'
@@ -426,8 +435,11 @@ FROM (
            'check', 'SH-1', 'kind', 'history', 'direction', 'credit', 'amount', r.open,
            'source', 'title:' || r.id, 'keys', jsonb_build_array('offset:new:' || r.id), 'pair', NULL,
            'description', 'Compra de ' || to_char(r.bought_on, 'DD/MM/YYYY') || ': parte em aberto baixada contra a conta corrente',
-           'status', CASE WHEN :'sh1_targets'::int = 1 THEN 'lançar' ELSE 'decidir: mais de uma compra na data' END) AS e
-  FROM jsonb_to_recordset(:'sh1'::jsonb) AS r(id uuid, bought_on date, open bigint, target boolean)
+           'status', CASE WHEN :'sh1_targets'::int <> 1 THEN 'decidir: mais de uma compra na data'
+                          WHEN r.date_from_fallback THEN 'decidir: data da compra tirada da criação da conta'
+                          ELSE 'lançar' END) AS e
+  FROM jsonb_to_recordset(:'sh1'::jsonb) AS r(id uuid, bought_on date, open bigint, target boolean,
+                                               date_from_fallback boolean)
   WHERE r.target AND r.open > 0
   UNION ALL
   SELECT jsonb_build_object(
@@ -437,19 +449,31 @@ FROM (
            'keys', (SELECT jsonb_agg('settlement:' || (p->>'id')) FROM jsonb_array_elements(r.paid) p),
            'pair', 'SH-1 ' || r.id,
            'description', 'Compra de ' || to_char(r.bought_on, 'DD/MM/YYYY') || ': parte já paga',
-           'status', CASE WHEN :'sh1_targets'::int = 1 THEN 'lançar' ELSE 'decidir: mais de uma compra na data' END)
-  FROM jsonb_to_recordset(:'sh1'::jsonb) AS r(id uuid, bought_on date, paid_net bigint, paid jsonb, target boolean)
+           'status', CASE WHEN :'sh1_targets'::int <> 1 THEN 'decidir: mais de uma compra na data'
+                          WHEN r.date_from_fallback THEN 'decidir: data da compra tirada da criação da conta'
+                          WHEN r.non_cash THEN 'decidir: baixa sem dinheiro (encontro/crédito)'
+                          ELSE 'lançar' END)
+  FROM jsonb_to_recordset(:'sh1'::jsonb) AS r(id uuid, bought_on date, paid_net bigint, paid jsonb, target boolean,
+                                               date_from_fallback boolean, non_cash boolean)
   WHERE r.target AND r.paid_net > 0
   UNION ALL
   SELECT jsonb_build_object(
            'ord', '1-' || r.bought_on || '-' || r.id || '-c',
            'check', 'SH-1', 'kind', 'history', 'direction', 'debit', 'amount', r.paid_net,
            'source', 'none (par)', 'keys', '[]'::jsonb, 'pair', 'SH-1 ' || r.id,
-           'description', left('Pago em dinheiro em '
+           'description', left(CASE WHEN r.non_cash
+                                    THEN 'Pago por baixa do tipo '
+                                         || (SELECT string_agg(DISTINCT p->>'kind', ', ') FROM jsonb_array_elements(r.paid) p)
+                                         || ' em '
+                                    ELSE 'Pago em dinheiro em ' END
                                || (SELECT string_agg(DISTINCT to_char((p->>'settled_on')::date, 'DD/MM/YYYY'), ', ')
                                    FROM jsonb_array_elements(r.paid) p), 200),
-           'status', CASE WHEN :'sh1_targets'::int = 1 THEN 'lançar' ELSE 'decidir: mais de uma compra na data' END)
-  FROM jsonb_to_recordset(:'sh1'::jsonb) AS r(id uuid, bought_on date, paid_net bigint, paid jsonb, target boolean)
+           'status', CASE WHEN :'sh1_targets'::int <> 1 THEN 'decidir: mais de uma compra na data'
+                          WHEN r.date_from_fallback THEN 'decidir: data da compra tirada da criação da conta'
+                          WHEN r.non_cash THEN 'decidir: baixa sem dinheiro (encontro/crédito)'
+                          ELSE 'lançar' END)
+  FROM jsonb_to_recordset(:'sh1'::jsonb) AS r(id uuid, bought_on date, paid_net bigint, paid jsonb, target boolean,
+                                               date_from_fallback boolean, non_cash boolean)
   WHERE r.target AND r.paid_net > 0
 ) x(e) \gset
 
@@ -460,16 +484,18 @@ FROM party.company_links l
 WHERE (l.grain_merchant_company_id = :'company_id'::uuid OR l.farm_company_id = :'company_id'::uuid)
   AND NOT EXISTS (SELECT 1
                   FROM party.members a
+                  JOIN party.users u ON u.id = a.user_id AND u.deleted_at IS NULL
                   JOIN party.members b
                     ON b.user_id = a.user_id
                    AND b.company_id = CASE WHEN l.farm_company_id = :'company_id'::uuid
                                            THEN l.grain_merchant_company_id ELSE l.farm_company_id END
                    AND b.role = 'owner'
                    AND b.deleted_at IS NULL
+                  JOIN party.companies o ON o.id = b.company_id AND o.deleted_at IS NULL
                   WHERE a.company_id = :'company_id'::uuid
                     AND a.role = 'owner'
                     AND a.deleted_at IS NULL) \gset
-SELECT :linked_without_owner::int > 0 AS tem_ligada_sem_dono \gset
+SELECT :'linked_without_owner'::int > 0 AS tem_ligada_sem_dono \gset
 \if :tem_ligada_sem_dono
 \echo 'companhia ligada sem dono em comum: não lida. Vínculos não lidos:' :linked_without_owner
 \endif
@@ -483,8 +509,10 @@ WITH linked AS (
            OR l.farm_company_id = :'company_id'::uuid) x
   WHERE EXISTS (SELECT 1
                 FROM party.members a
+                JOIN party.users u ON u.id = a.user_id AND u.deleted_at IS NULL
                 JOIN party.members b
                   ON b.user_id = a.user_id AND b.company_id = x.id AND b.role = 'owner' AND b.deleted_at IS NULL
+                JOIN party.companies o ON o.id = x.id AND o.deleted_at IS NULL
                 WHERE a.company_id = :'company_id'::uuid AND a.role = 'owner' AND a.deleted_at IS NULL)
 ),
 companies AS (
@@ -506,7 +534,7 @@ partners AS (
 ),
 title_rows AS (
   SELECT x.company_id, 'título' AS record, x.id, x.kind, x.origin, x.description, x.partner_id,
-         x.created_at::date AS dated_on,
+         (x.created_at AT TIME ZONE 'America/Sao_Paulo')::date AS dated_on,
          (SELECT coalesce(sum(i.amount), 0) FROM finance.installments i
           WHERE i.title_id = x.id AND (i.company_id IS NULL OR i.company_id = x.company_id)) AS total,
          (SELECT coalesce(sum(i.amount - i.settled), 0) FROM finance.installments i
@@ -570,9 +598,9 @@ intercompany AS (
               WHEN ip.account_company_id = :'company_id'::uuid THEN 'transaction:' || ip.transaction_id END AS key
   FROM finance.intercompany_payments ip
   WHERE ip.deleted_at IS NULL
-    AND (ip.expense_company_id IN (SELECT id FROM companies) OR ip.account_company_id IN (SELECT id FROM companies))
-    AND (ip.expense_company_id = :'company_id'::uuid OR ip.account_company_id = :'company_id'::uuid
-         OR ip.expense_company_id IN (SELECT id FROM linked) OR ip.account_company_id IN (SELECT id FROM linked))
+    AND (ip.expense_company_id IS NOT NULL OR ip.account_company_id IS NOT NULL)
+    AND (ip.expense_company_id IS NULL OR ip.expense_company_id IN (SELECT id FROM companies))
+    AND (ip.account_company_id IS NULL OR ip.account_company_id IN (SELECT id FROM companies))
     AND (ip.description ~* '(empr[eé]stim|m[uú]tuo)' OR ip.net_amount = :'loan_cents'::bigint)
 ),
 candidates AS (
@@ -631,6 +659,8 @@ FROM jsonb_to_recordset(:'sh2'::jsonb) AS r(company_id uuid, record text, id uui
                                              of_the_partner boolean, text_match boolean, value_match boolean, proposal text)
 JOIN party.companies co ON co.id = r.company_id
 LIMIT 60;
+SELECT 'mostrando ' || least(n, 60) || ' de ' || n AS linhas_da_secao_4
+FROM (SELECT jsonb_array_length(:'sh2'::jsonb) AS n) x;
 \echo 'Candidatos: descrição que cita empréstimo ou mútuo, valor igual a loan_value, ou conta a receber manual do sócio (aqui ou, pelo CPF/CNPJ, na companhia ligada). Confirme cada um: a aplicação liga só os que você escolher.'
 
 SELECT (sum(r.total) FILTER (WHERE r.company_id = :'company_id'::uuid) / 100.0)::numeric(16, 2) AS candidatos_aqui_rs,
@@ -863,7 +893,7 @@ WITH tx AS (
     AND (t.amount = :'aporte_cents'::bigint OR t.description ~* '(aporte|integraliza)' OR coalesce(c.name, '') ~* 'aporte')
 ),
 ti AS (
-  SELECT 'título' AS record, x.id, x.created_at::date AS dated_on,
+  SELECT 'título' AS record, x.id, (x.created_at AT TIME ZONE 'America/Sao_Paulo')::date AS dated_on,
          (SELECT coalesce(sum(i.amount), 0) FROM finance.installments i
           WHERE i.title_id = x.id AND (i.company_id IS NULL OR i.company_id = x.company_id)) AS total,
          (SELECT coalesce(sum(i.amount - i.settled), 0) FROM finance.installments i
@@ -906,6 +936,8 @@ FROM jsonb_to_recordset(:'sh6'::jsonb) AS r(record text, id uuid, dated_on date,
                                              account text, category text, origin text, value_match boolean,
                                              text_match boolean, key text)
 LIMIT 40;
+SELECT 'mostrando ' || least(n, 40) || ' de ' || n AS linhas_da_secao_7
+FROM (SELECT jsonb_array_length(:'sh6'::jsonb) AS n) x;
 \echo 'Candidatos: entrada com valor igual a aporte_value, ou descrição/categoria que cita aporte; ou conta a pagar ao sócio que cita aporte ou tem o valor. Confirme qual é (Q-25 (sócio)).'
 
 SELECT coalesce(jsonb_agg(jsonb_build_object(
@@ -992,11 +1024,11 @@ SELECT cenario,
        CASE WHEN saldo > 0 THEN 'A favor do sócio' WHEN saldo < 0 THEN 'A favor da empresa' ELSE 'Zerado' END AS leitura
 FROM sums,
      LATERAL (VALUES
-       (1, 'saldo atual da conta corrente', :ledger_balance::bigint),
-       (2, 'depois dos itens "lançar"', :ledger_balance::bigint + firm),
-       (3, '+ contas pagas em mês fechado (Q-28 (a))', :ledger_balance::bigint + firm + q28),
-       (4, '+ todos os candidatos do empréstimo daqui (Q-27)', :ledger_balance::bigint + firm + q28 + q27),
-       (5, '+ todos os candidatos do aporte (Q-25)', :ledger_balance::bigint + firm + q28 + q27 + q25)
+       (1, 'saldo atual da conta corrente', :'ledger_balance'::bigint),
+       (2, 'depois dos itens "lançar"', :'ledger_balance'::bigint + firm),
+       (3, '+ contas pagas em mês fechado (Q-28 (a))', :'ledger_balance'::bigint + firm + q28),
+       (4, '+ todos os candidatos do empréstimo daqui (Q-27)', :'ledger_balance'::bigint + firm + q28 + q27),
+       (5, '+ todos os candidatos do aporte (Q-25)', :'ledger_balance'::bigint + firm + q28 + q27 + q25)
      ) v(o, cenario, saldo)
 ORDER BY o;
 \echo 'Os cenários 4 e 5 somam TODOS os candidatos: depois que você escolher, conta só o que for confirmado.'
@@ -1018,7 +1050,8 @@ WITH e AS (
 keys AS (SELECT e.status, k AS key FROM e CROSS JOIN LATERAL jsonb_array_elements_text(e.keys) k),
 dup AS (SELECT key, bool_and(status = 'lançar') AS all_firm FROM keys GROUP BY key HAVING count(*) > 1),
 live AS (SELECT l.key FROM jsonb_to_recordset(:'live_keys'::jsonb) AS l(key text)),
-sh1 AS (SELECT * FROM jsonb_to_recordset(:'sh1'::jsonb) AS r(target boolean, open bigint, paid_net bigint)),
+sh1 AS (SELECT * FROM jsonb_to_recordset(:'sh1'::jsonb) AS r(target boolean, open bigint, paid_net bigint,
+                                                             date_from_fallback boolean, non_cash boolean)),
 sh2 AS (SELECT * FROM jsonb_to_recordset(:'sh2'::jsonb) AS r(company_id uuid, proposal text, excluded boolean)),
 sh3 AS (SELECT * FROM jsonb_to_recordset(:'sh3'::jsonb) AS r(title_id uuid, settlement_id uuid, posts boolean, excluded boolean,
                                                              removed boolean, already_linked boolean, month_closed boolean,
@@ -1042,7 +1075,8 @@ FROM (VALUES
   ('SH-1', 'compra na data informada encontrada uma vez',
    (SELECT count(*) FROM sh1 WHERE target),
    (CASE WHEN (SELECT count(*) FROM sh1 WHERE target) = 0 THEN 1 ELSE 0 END)::bigint,
-   (CASE WHEN (SELECT count(*) FROM sh1 WHERE target) > 1 THEN 1 ELSE 0 END)::bigint,
+   (CASE WHEN (SELECT count(*) FROM sh1 WHERE target) > 1 THEN 1 ELSE 0 END)
+   + (SELECT count(*) FROM sh1 WHERE target AND (date_from_fallback OR (non_cash AND paid_net > 0))),
    :'purchase_day' <> ''),
   ('SH-2', 'empréstimo: candidatos nesta companhia (lançáveis) e em outra companhia',
    (SELECT count(*) FROM sh2 WHERE company_id = :'company_id'::uuid AND proposal IS NOT NULL),
@@ -1120,6 +1154,18 @@ FROM (
          'título ' || r.id, r.bought_on
   FROM jsonb_to_recordset(:'sh1'::jsonb) AS r(id uuid, description text, total bigint, bought_on date, target boolean)
   WHERE r.target AND :'sh1_targets'::int > 1
+  UNION ALL
+  SELECT 5, 'SH-1: a data da compra veio da criação da conta (sem compra nem fixação ligada): é esta a compra?',
+         r.description, (r.total / 100.0)::numeric(16, 2), 'título ' || r.id, r.bought_on
+  FROM jsonb_to_recordset(:'sh1'::jsonb) AS r(id uuid, description text, total bigint, bought_on date, target boolean,
+                                               date_from_fallback boolean)
+  WHERE r.target AND r.date_from_fallback
+  UNION ALL
+  SELECT 5, 'SH-1: parte paga por baixa sem dinheiro (encontro/crédito): entra como crédito + débito?',
+         r.description, (r.paid_net / 100.0)::numeric(16, 2), 'título ' || r.id, r.bought_on
+  FROM jsonb_to_recordset(:'sh1'::jsonb) AS r(id uuid, description text, paid_net bigint, bought_on date, target boolean,
+                                               non_cash boolean)
+  WHERE r.target AND r.non_cash AND r.paid_net > 0
   UNION ALL
   SELECT 6, 'D-A16: a parte já paga da compra entra como crédito + débito, sem estorno da baixa e sem movimento no banco. Manter?',
          r.description, (r.paid_net / 100.0)::numeric(16, 2), 'título ' || r.id, r.bought_on
