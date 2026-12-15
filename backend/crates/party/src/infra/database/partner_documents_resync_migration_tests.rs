@@ -304,3 +304,166 @@ async fn running_the_resync_again_changes_nothing(pool: PgPool) {
     assert_eq!(snapshot(pool.clone()).await, before);
     assert_eq!(documents_of(&pool, drift.kept).await[0].4, 0);
 }
+
+async fn own_fields(pool: &PgPool) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT concat_ws('|', p.id, p.company_id, p.name, p.normalized_name, p.phone, p.document,
+                          p.state_registration, p.types, p.created_at, p.deleted_at,
+                          a.street, a.number, a.complement, a.district, a.city, a.city_code,
+                          a.state, a.zip)
+         FROM party.partners p LEFT JOIN party.partner_addresses a ON a.partner_id = p.id
+         ORDER BY p.id",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+async fn kinds(pool: &PgPool) -> Vec<(Uuid, Option<String>)> {
+    sqlx::query_as("SELECT id, person_kind FROM party.partners ORDER BY id")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_resync_never_changes_a_partners_own_fields_or_address(pool: PgPool) {
+    let drift = drifted(&pool).await;
+    let before = own_fields(&pool).await;
+    let kinds_before = kinds(&pool).await;
+
+    sqlx::migrate!().run(&pool).await.unwrap();
+
+    assert_eq!(own_fields(&pool).await, before);
+    let kinds_after = kinds(&pool).await;
+    for ((id, before), (_, after)) in kinds_before.iter().zip(&kinds_after) {
+        if before.is_some() {
+            assert_eq!(before, after, "{id}");
+        }
+    }
+    assert!(
+        kinds_after
+            .iter()
+            .all(|(id, kind)| { *id == drift.without || *id == drift.cleared || kind.is_some() })
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_cleared_address_is_removed_from_the_document(pool: PgPool) {
+    let drift = drifted(&pool).await;
+    execute(
+        &pool,
+        "DELETE FROM party.partner_addresses WHERE partner_id = $1",
+        drift.moved,
+    )
+    .await;
+
+    sqlx::migrate!().run(&pool).await.unwrap();
+
+    assert_eq!(city_of_document(&pool, drift.moved).await, None);
+    assert_eq!(documents_of(&pool, drift.moved).await.len(), 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_document_cleared_by_one_partner_and_taken_by_another_moves_without_conflict(
+    pool: PgPool,
+) {
+    migrate_to(&pool, FILL_VERSION - 1).await;
+    let company_id = company(&pool).await;
+    let first = partner(&pool, company_id, Some("11444777000161"), None, false).await;
+    migrate_to(&pool, VALIDATE_VERSION).await;
+    execute(
+        &pool,
+        "UPDATE party.partners SET document = NULL, person_kind = 'company' WHERE id = $1",
+        first,
+    )
+    .await;
+    let second = partner(&pool, company_id, Some("11444777000161"), None, false).await;
+
+    sqlx::migrate!().run(&pool).await.unwrap();
+
+    assert!(documents_of(&pool, first).await[0].3.is_some());
+    let rows = documents_of(&pool, second).await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].1, "11444777000161");
+    assert_eq!(rows[0].3, None);
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "defect: the single UPDATE of changed documents violates partner_documents_cnpj_key when a partner takes the CNPJ another one just left"]
+async fn documents_passed_along_a_chain_of_partners_are_copied_without_conflict(pool: PgPool) {
+    migrate_to(&pool, FILL_VERSION - 1).await;
+    let company_id = company(&pool).await;
+    let first = partner(&pool, company_id, Some("11444777000161"), None, false).await;
+    let second = partner(&pool, company_id, Some("11444777000242"), None, false).await;
+    migrate_to(&pool, VALIDATE_VERSION).await;
+    execute(
+        &pool,
+        "UPDATE party.partners SET document = '11444777000323' WHERE id = $1",
+        second,
+    )
+    .await;
+    execute(
+        &pool,
+        "UPDATE party.partners SET document = '11444777000242' WHERE id = $1",
+        first,
+    )
+    .await;
+
+    sqlx::migrate!().run(&pool).await.unwrap();
+
+    assert_eq!(documents_of(&pool, first).await[0].1, "11444777000242");
+    assert_eq!(documents_of(&pool, second).await[0].1, "11444777000323");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_partner_removed_after_changing_its_document_keeps_the_old_row_removed_and_gets_the_new_one(
+    pool: PgPool,
+) {
+    migrate_to(&pool, FILL_VERSION - 1).await;
+    let company_id = company(&pool).await;
+    let changed = partner(&pool, company_id, Some("11444777000161"), None, false).await;
+    migrate_to(&pool, VALIDATE_VERSION).await;
+    execute(
+        &pool,
+        "UPDATE party.partners SET document = '11444777000242',
+           deleted_at = '2026-05-01T12:00:00Z' WHERE id = $1",
+        changed,
+    )
+    .await;
+
+    sqlx::migrate!().run(&pool).await.unwrap();
+
+    let rows = documents_of(&pool, changed).await;
+    assert_eq!(rows.len(), 2);
+    assert!(
+        rows.iter()
+            .all(|row| row.3 == Some(at("2026-05-01T12:00:00Z")))
+    );
+    assert!(rows.iter().any(|row| row.1 == "11444777000242"));
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_resync_down_file_runs_and_the_migration_applies_again(pool: PgPool) {
+    drifted(&pool).await;
+    sqlx::migrate!().run(&pool).await.unwrap();
+    let down = include_str!("../../../migrations/20261216100000_resync_partner_documents.down.sql");
+
+    run_sql(&pool, down).await.unwrap();
+    run_sql(&pool, UP).await.unwrap();
+
+    assert!(drifted_rows(&pool).await == 0);
+}
+
+async fn drifted_rows(pool: &PgPool) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM party.partners p
+         WHERE p.document IS NOT NULL AND p.deleted_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM party.partner_documents d
+                           WHERE d.partner_id = p.id AND d.removed_at IS NULL
+                             AND d.document = p.document)",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}

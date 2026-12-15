@@ -1063,5 +1063,314 @@ mod tests {
                 Some(Some("Unidade Sul"))
             );
         }
+
+        fn cnpj_fields(document: &str) -> DocumentFields {
+            DocumentFields {
+                unit_name: None,
+                document: Document::new(document).unwrap(),
+                state_registration: None,
+                address: None,
+            }
+        }
+
+        async fn bare_partner(
+            pool: &PgPool,
+            partners: &PgPartnerRepository,
+            company_id: Uuid,
+            name: &str,
+        ) -> crate::enterprise::entities::partner::Partner {
+            let mut bare = partner(company_id, name, "52998224725");
+            bare.change_document(None, None).unwrap();
+            partners.register(&bare, &action(bare.id())).await.unwrap();
+            assert!(all_documents(pool, bare.id()).await.is_empty());
+            bare
+        }
+
+        fn insert_of(
+            partner: &crate::enterprise::entities::partner::Partner,
+            document: &str,
+        ) -> (
+            crate::enterprise::entities::partner::Partner,
+            crate::enterprise::entities::partner_document::PartnerDocument,
+        ) {
+            let mut set = PartnerDocuments::new(partner.company_id(), partner.id(), Vec::new());
+            let created = set.register(cnpj_fields(document), false).unwrap();
+            let mut mirrored = partner.clone();
+            mirrored.apply_mirror(&set.mirror());
+            (mirrored, created)
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn two_partners_writing_the_same_cnpj_at_once_leave_one_holder(pool: PgPool) {
+            migrate(&pool).await;
+            let company_id = company(&pool, "11222333000181").await;
+            let partners = PgPartnerRepository::new(pool.clone());
+            let documents = PgPartnerDocumentRepository::new(pool.clone());
+            let first = bare_partner(&pool, &partners, company_id, "Primeiro").await;
+            let second = bare_partner(&pool, &partners, company_id, "Segundo").await;
+            let (first_mirrored, first_document) = insert_of(&first, "11444777000161");
+            let (second_mirrored, second_document) = insert_of(&second, "11444777000161");
+
+            let (first_action, second_action) =
+                (action(first_document.id()), action(second_document.id()));
+            let (one, two) = tokio::join!(
+                documents.write(DocumentsWrite {
+                    partner: &first_mirrored,
+                    active_before: 0,
+                    document: &first_document,
+                    kind: DocumentWriteKind::Insert,
+                    action: &first_action,
+                }),
+                documents.write(DocumentsWrite {
+                    partner: &second_mirrored,
+                    active_before: 0,
+                    document: &second_document,
+                    kind: DocumentWriteKind::Insert,
+                    action: &second_action,
+                }),
+            );
+
+            assert_eq!(
+                [one.is_ok(), two.is_ok()].iter().filter(|ok| **ok).count(),
+                1
+            );
+            let failed = one.err().or(two.err()).unwrap();
+            assert!(matches!(failed, RepositoryError::Conflict(_)));
+            let holders: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM party.partner_documents
+                 WHERE company_id = $1 AND document = '11444777000161' AND removed_at IS NULL",
+            )
+            .bind(company_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            let mirrors: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM party.partners
+                 WHERE company_id = $1 AND document = '11444777000161'",
+            )
+            .bind(company_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!((holders, mirrors), (1, 1));
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_document_write_and_a_partner_register_of_the_same_cnpj_leave_one_holder(
+            pool: PgPool,
+        ) {
+            migrate(&pool).await;
+            let company_id = company(&pool, "11222333000181").await;
+            let partners = PgPartnerRepository::new(pool.clone());
+            let documents = PgPartnerDocumentRepository::new(pool.clone());
+            let bare = bare_partner(&pool, &partners, company_id, "Sem documento").await;
+            let (mirrored, created) = insert_of(&bare, "11444777000161");
+            let rival = partner(company_id, "Rival", "11444777000161");
+
+            let (document_action, rival_action) = (action(created.id()), action(rival.id()));
+            let (written, registered) = tokio::join!(
+                documents.write(DocumentsWrite {
+                    partner: &mirrored,
+                    active_before: 0,
+                    document: &created,
+                    kind: DocumentWriteKind::Insert,
+                    action: &document_action,
+                }),
+                partners.register(&rival, &rival_action),
+            );
+
+            assert_eq!(
+                [written.is_ok(), registered.is_ok()]
+                    .iter()
+                    .filter(|ok| **ok)
+                    .count(),
+                1
+            );
+            let holders: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM party.partner_documents
+                 WHERE company_id = $1 AND document = '11444777000161' AND removed_at IS NULL",
+            )
+            .bind(company_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(holders, 1);
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_partner_save_that_added_the_document_makes_a_stale_insert_a_conflict(
+            pool: PgPool,
+        ) {
+            migrate(&pool).await;
+            let company_id = company(&pool, "11222333000181").await;
+            let partners = PgPartnerRepository::new(pool.clone());
+            let documents = PgPartnerDocumentRepository::new(pool.clone());
+            let bare = bare_partner(&pool, &partners, company_id, "Sem documento").await;
+            let (mirrored, created) = insert_of(&bare, "11444777000242");
+            let mut saved = bare.clone();
+            saved
+                .change_document(Some(Document::new("11444777000161").unwrap()), None)
+                .unwrap();
+            partners.save(&saved, &action(saved.id())).await.unwrap();
+
+            let result = documents
+                .write(DocumentsWrite {
+                    partner: &mirrored,
+                    active_before: 0,
+                    document: &created,
+                    kind: DocumentWriteKind::Insert,
+                    action: &action(created.id()),
+                })
+                .await;
+
+            assert!(matches!(result, Err(RepositoryError::Conflict(_))));
+            let kept = all_documents(&pool, bare.id()).await;
+            assert_eq!(kept.len(), 1);
+            assert_eq!(kept[0].0, "11444777000161");
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_partner_save_that_changed_the_document_makes_a_stale_update_a_conflict(
+            pool: PgPool,
+        ) {
+            migrate(&pool).await;
+            let company_id = company(&pool, "11222333000181").await;
+            let partners = PgPartnerRepository::new(pool.clone());
+            let documents = PgPartnerDocumentRepository::new(pool.clone());
+            let stored = partner(company_id, "João", "11444777000161");
+            partners
+                .register(&stored, &action(stored.id()))
+                .await
+                .unwrap();
+            let loaded = documents
+                .list_by_partner(company_id, stored.id(), false)
+                .await
+                .unwrap()
+                .remove(0);
+            let mut saved = stored.clone();
+            saved
+                .change_document(Some(Document::new("11444777000242").unwrap()), None)
+                .unwrap();
+            partners.save(&saved, &action(saved.id())).await.unwrap();
+            let mut set = PartnerDocuments::new(company_id, stored.id(), vec![loaded.clone()]);
+            let mut fields = loaded.fields().clone();
+            fields.state_registration = Some(
+                crate::enterprise::value_objects::partner::state_registration::StateRegistration::new(
+                    "123",
+                )
+                .unwrap(),
+            );
+            set.update(loaded.id(), fields).unwrap();
+            let stale = set.find(loaded.id()).cloned().unwrap();
+            let mut mirrored = stored.clone();
+            mirrored.apply_mirror(&set.mirror());
+
+            let result = documents
+                .write(DocumentsWrite {
+                    partner: &mirrored,
+                    active_before: 1,
+                    document: &stale,
+                    kind: DocumentWriteKind::Update,
+                    action: &action(stale.id()),
+                })
+                .await;
+
+            assert!(matches!(result, Err(RepositoryError::Conflict(_))));
+            let rows = all_documents(&pool, stored.id()).await;
+            assert_eq!(rows[0].0, "11444777000242");
+            assert_eq!(rows[0].1, None);
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_stale_document_removal_is_a_conflict_and_keeps_a_partner_address_saved_after_the_read(
+            pool: PgPool,
+        ) {
+            migrate(&pool).await;
+            let company_id = company(&pool, "11222333000181").await;
+            let partners = PgPartnerRepository::new(pool.clone());
+            let documents = PgPartnerDocumentRepository::new(pool.clone());
+            let mut stored = partner(company_id, "João", "11444777000161");
+            stored.change_address(Some(address("Bauru")));
+            partners
+                .register(&stored, &action(stored.id()))
+                .await
+                .unwrap();
+            let read = stored.clone();
+            let loaded = documents
+                .list_by_partner(company_id, stored.id(), false)
+                .await
+                .unwrap();
+            let mut edited = stored.clone();
+            edited.change_address(Some(address("Marília")));
+            partners.save(&edited, &action(edited.id())).await.unwrap();
+            let mut set = PartnerDocuments::new(company_id, stored.id(), loaded);
+            let removed = set.remove(set.active()[0].id()).unwrap();
+            let mut mirrored = read.clone();
+            mirrored.apply_mirror(&set.mirror());
+
+            let result = documents
+                .write(DocumentsWrite {
+                    partner: &mirrored,
+                    active_before: 1,
+                    document: &removed,
+                    kind: DocumentWriteKind::Update,
+                    action: &action(removed.id()),
+                })
+                .await;
+            assert!(matches!(result, Err(RepositoryError::Conflict(_))));
+
+            let city: String = sqlx::query_scalar(
+                "SELECT city FROM party.partner_addresses WHERE partner_id = $1",
+            )
+            .bind(stored.id())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(city, "Marília");
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn purging_a_partner_deletes_its_active_and_removed_documents_and_their_addresses(
+            pool: PgPool,
+        ) {
+            migrate(&pool).await;
+            let company_id = company(&pool, "11222333000181").await;
+            let partners = PgPartnerRepository::new(pool.clone());
+            let mut gone = partner(company_id, "João", "11444777000161");
+            gone.change_address(Some(address("Bauru")));
+            partners.register(&gone, &action(gone.id())).await.unwrap();
+            let kept = partner(company_id, "Maria", "52998224725");
+            partners.register(&kept, &action(kept.id())).await.unwrap();
+            sqlx::query(
+                "INSERT INTO party.partner_documents
+                   (id, company_id, partner_id, document, created_at, removed_at)
+                 VALUES ($1, $2, $3, '11444777000242', now(), now())",
+            )
+            .bind(Uuid::now_v7())
+            .bind(company_id)
+            .bind(gone.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+            let mut removed = gone.clone();
+            removed.remove();
+            partners.save(&removed, &action(gone.id())).await.unwrap();
+
+            partners
+                .purge(&removed, &action(gone.id()), &[])
+                .await
+                .unwrap();
+
+            assert!(all_documents(&pool, gone.id()).await.is_empty());
+            let addresses: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM party.partner_document_addresses WHERE company_id = $1",
+            )
+            .bind(company_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(addresses, 0);
+            assert_eq!(all_documents(&pool, kept.id()).await.len(), 1);
+        }
     }
 }

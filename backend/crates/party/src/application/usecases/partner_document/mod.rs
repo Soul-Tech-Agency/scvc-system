@@ -3,6 +3,9 @@ pub mod register;
 pub mod remove;
 pub mod update;
 
+#[cfg(test)]
+mod rules_tests;
+
 use std::sync::Arc;
 
 use serde_json::json;

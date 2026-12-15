@@ -5149,6 +5149,113 @@ mod tests {
         assert_eq!(readable, StatusCode::OK);
         assert_eq!(unknown, StatusCode::BAD_REQUEST);
     }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_documents_of_another_companys_partner_are_a_404_to_read_and_write(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, ana, company) = seed(&pool).await;
+        let partner_id = frangos(&pool, &owner, &company).await;
+        let other = Company::new(
+            "Fazenda",
+            shared_kernel::value_objects::Document::new("11444777000161").unwrap(),
+            shared_kernel::value_objects::CompanyKind::Farm,
+            ana.id(),
+        )
+        .unwrap();
+        let action = ActionPerformed::new(&anonymous(), "test", "company", other.id());
+        PgCompanyRepository::new(pool.clone())
+            .register(&other, &action)
+            .await
+            .unwrap();
+        let documents = format!("/partners/{partner_id}/documents");
+        let theirs = || As::Owner(ana.id(), other.id());
+
+        let (read, _) = send(&pool, theirs(), Method::GET, &documents, None).await;
+        let (written, _) = send(
+            &pool,
+            theirs(),
+            Method::POST,
+            &documents,
+            Some(json!({ "document": "11444777000242" })),
+        )
+        .await;
+
+        assert_eq!(read, StatusCode::NOT_FOUND);
+        assert_eq!(written, StatusCode::NOT_FOUND);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_partner_routes_keep_the_single_document_in_sync_and_a_taken_one_is_refused(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let (owner, _, company) = seed(&pool).await;
+        let who = || As::Owner(owner.id(), company.id());
+        let first = frangos(&pool, &owner, &company).await;
+        let second = joao(&pool, &owner, &company).await;
+
+        let (changed, _) = send(
+            &pool,
+            who(),
+            Method::PATCH,
+            &format!("/partners/{first}"),
+            Some(json!({ "document": "11.444.777/0002-42" })),
+        )
+        .await;
+        let (_, after_change) = send(
+            &pool,
+            who(),
+            Method::GET,
+            &format!("/partners/{first}/documents"),
+            None,
+        )
+        .await;
+        let (_, second_documents) = send(
+            &pool,
+            who(),
+            Method::GET,
+            &format!("/partners/{second}/documents"),
+            None,
+        )
+        .await;
+        let second_document = second_documents["data"][0]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let (taken, taken_body) = send(
+            &pool,
+            who(),
+            Method::PATCH,
+            &format!("/partners/{second}/documents/{second_document}"),
+            Some(json!({ "document": "11444777000242", "version": 0 })),
+        )
+        .await;
+        let (removed, _) = send(
+            &pool,
+            who(),
+            Method::DELETE,
+            &format!("/partners/{first}"),
+            None,
+        )
+        .await;
+        let still_active: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM party.partner_documents WHERE partner_id = $1::uuid AND removed_at IS NULL",
+        )
+        .bind(first.clone())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+        assert_eq!(changed, StatusCode::OK);
+        assert_eq!(after_change["data"].as_array().unwrap().len(), 1);
+        assert_eq!(after_change["data"][0]["document"], "11444777000242");
+        assert_eq!(taken, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(taken_body["error"]["code"], "document_taken");
+        assert!(!taken_body.to_string().contains("11444777000242"));
+        assert_eq!(second_documents["data"].as_array().unwrap().len(), 1);
+        assert_eq!(removed, StatusCode::OK);
+        assert_eq!(still_active, 0);
+    }
 }
 
 #[cfg(test)]
