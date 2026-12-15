@@ -1106,3 +1106,7 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 ## 2026-12-15 (America/Sao_Paulo), "Na balança" filter placement
 
 - **User:** "faça o recomendado". The "Na balança" (`balanca_status`) filter on /balanca/tickets goes in "Mais filtros"; the bar keeps 3 main filters (Período, Situação, Sentido) on one line. Rejected: a 4th main filter (bar wraps to 88 px), or swapping out one of the three. Canonical: frontend/docs/design/screens/weighing/ticket-scale-status.md §6 (updated in the rel-scale PR).
+
+## 2026-12-15 (America/Sao_Paulo), concurrency
+
+- **User:** use the server's CPU and RAM to the maximum, keep every agent busy, replace idle ones at once. Then "A": raise the cap of concurrent code-writing agents for scvc-system from 4 to 6. The 2-slot build queue stays. Rejected: keeping 4.
