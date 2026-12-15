@@ -2754,26 +2754,63 @@ mod values;
 fn a_settlement_is_typed_by_its_offset_purpose() {
     use super::settlement_type;
 
-    assert_eq!(settlement_type("payment", None), "Pagamento");
-    assert_eq!(settlement_type("intercompany", None), "Pagamento");
-    assert_eq!(
-        settlement_type("offset", Some("barter")),
-        "Compensação na troca"
-    );
-    assert_eq!(
-        settlement_type("offset", Some("encontro")),
-        "Encontro de contas"
-    );
-    assert_eq!(
-        settlement_type("offset", Some("not_charged")),
-        "Não cobrado"
-    );
-    assert_eq!(
-        settlement_type("offset", Some("creditor_forgave")),
-        "Perdoado pelo credor"
-    );
-    assert_eq!(
-        settlement_type("offset", Some("intercompany_not_charged")),
-        "Não cobrado entre companhias"
-    );
+    let typed = |kind: &str, purpose: Option<&str>, title_kind: &str| {
+        settlement_type(kind, purpose, title_kind).unwrap()
+    };
+    assert_eq!(typed("payment", None, "payable"), "Pagamento");
+    assert_eq!(typed("intercompany", None, "payable"), "Pagamento");
+    for (purpose, receivable, payable) in [
+        ("barter", "Compensação na troca", "Compensação na troca"),
+        ("encontro", "Encontro de contas", "Encontro de contas"),
+        ("not_charged", "Não cobrado", "Não cobrado"),
+        (
+            "creditor_forgave",
+            "Perdoado pelo credor",
+            "Perdoado pelo credor",
+        ),
+        (
+            "intercompany_not_charged",
+            "Não cobrado entre companhias",
+            "Não cobrado entre companhias",
+        ),
+        (
+            "intercompany_offset",
+            "Encontro entre companhias",
+            "Encontro entre companhias",
+        ),
+        ("reversal", "Estorno", "Estorno"),
+        (
+            "transaction_link",
+            "Recebido por lançamento",
+            "Pago por lançamento",
+        ),
+        (
+            "ledger",
+            "Conta corrente de sócios",
+            "Conta corrente de sócios",
+        ),
+    ] {
+        assert_eq!(typed("offset", Some(purpose), "receivable"), receivable);
+        assert_eq!(typed("offset", Some(purpose), "payable"), payable);
+    }
+}
+
+#[test]
+fn an_unknown_purpose_or_an_offset_without_one_fails_the_export() {
+    use super::settlement_type;
+
+    assert!(settlement_type("offset", Some("waiver"), "receivable").is_err());
+    assert!(settlement_type("offset", None, "receivable").is_err());
+}
+
+#[test]
+fn every_purpose_of_the_domain_has_an_export_label() {
+    use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
+
+    for purpose in OffsetPurpose::ALL {
+        assert!(
+            super::ExportPurpose::parse(purpose.as_str()).is_ok(),
+            "{purpose:?}"
+        );
+    }
 }

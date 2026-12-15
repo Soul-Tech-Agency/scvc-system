@@ -580,21 +580,82 @@ async fn installments(
     csv.finish(INSTALLMENTS).map_err(corrupt)
 }
 
-fn settlement_type(kind: &str, purpose: Option<&str>) -> &'static str {
-    if kind != "offset" {
-        return "Pagamento";
-    }
-    purpose.map_or("Compensação na troca", offset_purpose_label)
+/// Every purpose `finance.assert_offsets_checks_known()` accepts in `offsets_purpose_check`; an
+/// unknown stored text fails the export instead of being labelled as another purpose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ExportPurpose {
+    Barter,
+    Encontro,
+    NotCharged,
+    CreditorForgave,
+    IntercompanyNotCharged,
+    IntercompanyOffset,
+    Reversal,
+    TransactionLink,
+    Ledger,
 }
 
-fn offset_purpose_label(purpose: &str) -> &'static str {
-    match purpose {
-        "encontro" => "Encontro de contas",
-        "not_charged" => "Não cobrado",
-        "creditor_forgave" => "Perdoado pelo credor",
-        "intercompany_not_charged" => "Não cobrado entre companhias",
-        _ => "Compensação na troca",
+impl ExportPurpose {
+    fn parse(text: &str) -> Result<Self, RepositoryError> {
+        Ok(match text {
+            "barter" => Self::Barter,
+            "encontro" => Self::Encontro,
+            "not_charged" => Self::NotCharged,
+            "creditor_forgave" => Self::CreditorForgave,
+            "intercompany_not_charged" => Self::IntercompanyNotCharged,
+            "intercompany_offset" => Self::IntercompanyOffset,
+            "reversal" => Self::Reversal,
+            "transaction_link" => Self::TransactionLink,
+            "ledger" => Self::Ledger,
+            other => {
+                return Err(corrupt(DomainError::Invalid {
+                    field: "purpose",
+                    message: format!("Finalidade da compensação desconhecida: {other}"),
+                }));
+            }
+        })
     }
+
+    /// `compensacoes.csv`'s "Finalidade".
+    fn label(self) -> &'static str {
+        match self {
+            Self::Barter => "Compensação na troca",
+            Self::Encontro => "Encontro de contas",
+            Self::NotCharged => "Não cobrado",
+            Self::CreditorForgave => "Perdoado pelo credor",
+            Self::IntercompanyNotCharged => "Não cobrado entre companhias",
+            Self::IntercompanyOffset => "Encontro entre companhias",
+            Self::Reversal => "Estorno",
+            Self::TransactionLink => "Lançamento",
+            Self::Ledger => "Conta corrente de sócios",
+        }
+    }
+
+    /// `baixas.csv`'s "Tipo" of a settlement of this purpose on a title of `title_kind`.
+    fn settlement_label(self, title_kind: &str) -> &'static str {
+        match self {
+            Self::TransactionLink if title_kind == "payable" => "Pago por lançamento",
+            Self::TransactionLink => "Recebido por lançamento",
+            other => other.label(),
+        }
+    }
+}
+
+fn settlement_type(
+    kind: &str,
+    purpose: Option<&str>,
+    title_kind: &str,
+) -> Result<&'static str, RepositoryError> {
+    if kind != "offset" {
+        return Ok("Pagamento");
+    }
+    let purpose = purpose.ok_or_else(|| {
+        corrupt(DomainError::Invalid {
+            field: "offset_id",
+            message: "Baixa por compensação sem compensação.".to_string(),
+        })
+    })?;
+    Ok(ExportPurpose::parse(purpose)?.settlement_label(title_kind))
 }
 
 #[derive(FromRow)]
@@ -603,6 +664,7 @@ struct SettlementRow {
     kind: String,
     offset_id: Option<Uuid>,
     purpose: Option<String>,
+    title_kind: String,
     title_id: Uuid,
     installment_number: i16,
     account_id: Option<Uuid>,
@@ -636,8 +698,9 @@ async fn settlements(
         conn,
         "SELECT s.id, s.title_id, s.installment_number, s.account_id, s.amount, s.interest,
                 s.discount, s.settled_on, s.created_at, s.deleted_at, s.kind, s.offset_id,
-                o.purpose
+                o.purpose, t.kind AS title_kind
          FROM finance.settlements s
+         JOIN finance.titles t ON t.id = s.title_id
          LEFT JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
          WHERE s.company_id = $1 AND s.id > $2
          ORDER BY s.id
@@ -657,7 +720,11 @@ async fn settlements(
                 CsvField::date(row.settled_on),
                 CsvField::date_time(row.created_at),
                 removal(row.deleted_at),
-                CsvField::text(settlement_type(&row.kind, row.purpose.as_deref())),
+                CsvField::text(settlement_type(
+                    &row.kind,
+                    row.purpose.as_deref(),
+                    &row.title_kind,
+                )?),
                 row.offset_id.map(CsvField::uuid).unwrap_or_default(),
             ]);
             Ok(())
@@ -2492,7 +2559,7 @@ async fn offsets(
                 CsvField::date(row.settled_on),
                 CsvField::date_time(row.created_at),
                 removal(row.deleted_at),
-                CsvField::text(offset_purpose_label(&row.purpose)),
+                CsvField::text(ExportPurpose::parse(&row.purpose)?.label()),
                 row.reason.map(CsvField::text).unwrap_or_default(),
                 row.created_by.map(CsvField::uuid).unwrap_or_default(),
                 row.reversed_by.map(CsvField::uuid).unwrap_or_default(),
