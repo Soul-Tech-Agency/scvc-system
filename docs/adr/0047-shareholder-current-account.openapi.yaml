@@ -25,8 +25,8 @@ paths:
                   data: { type: array, items: { $ref: '#/components/schemas/ShareholderAccountSummary' } }
               example:
                 data:
-                  - { partner_id: "0c000000-0000-4000-8000-000000000001", partner_name: "Sócio S1", is_current: true, balance: -1000000, last_entry_on: "2026-01-20" }
-                  - { partner_id: "0c000000-0000-4000-8000-000000000002", partner_name: "Sócio S2", is_current: true, balance: 300000, last_entry_on: "2026-01-15" }
+                  - { partner_id: "0c000000-0000-4000-8000-000000000001", partner_name: "Sócio S1", is_current: true, balance: -1000000, last_entry_on: "2026-01-20", version: 4, pending_count: 1 }
+                  - { partner_id: "0c000000-0000-4000-8000-000000000002", partner_name: "Sócio S2", is_current: true, balance: 300000, last_entry_on: "2026-01-15", version: 2, pending_count: 0 }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
   /shareholder-accounts/{partner_id}/statement:
@@ -64,6 +64,7 @@ paths:
                   to: "2026-01-31"
                   opening_balance: 0
                   closing_balance: 300000
+                  version: 2
                   entries:
                     - id: "0c000000-0000-4000-8000-000000000101"
                       kind: aporte
@@ -296,6 +297,130 @@ paths:
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
+  /shareholder-ledger-pending:
+    get:
+      operationId: finance_shareholder_ledger_pending_list
+      tags: [finance]
+      description: >-
+        «A lançar» items (ADR 0047 D4.5), outside every balance. Owner or shareholder_account:read. Ordered by created_at, id.
+      parameters:
+        - { name: partner_id, in: query, schema: { type: string, format: uuid } }
+        - { name: status, in: query, schema: { type: string, enum: [open, resolved], default: open } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+      responses:
+        '200':
+          description: The items.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/ShareholderPendingItem' } }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /shareholder-ledger-pending/{id}/resolve:
+    post:
+      operationId: finance_shareholder_ledger_pending_resolve
+      tags: [finance]
+      description: >-
+        Owner, or shareholder_account:read + shareholder_account:post + settlement:create. Resolutions per cause (D4.5):
+        grain_sale → post (D4.2 for the whole open amount) or settled_elsewhere (only with no open amount, else 422
+        shareholder_pending_title_open); grain_sale_undo → post (reverses the credit; may turn into closed_month_offset);
+        closed_month_offset → reverse_offset (only when the offset's month is open). Any entry is dated today (Brasília);
+        today's month closed → 422 period_closed. reason (10..200) required for settled_elsewhere, reverse_offset and the
+        post of grain_sale_undo; refused for the post of grain_sale. 409 conflict on a stale version or an item already resolved.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [resolution, version]
+              properties:
+                resolution: { type: string, enum: [post, settled_elsewhere, reverse_offset] }
+                reason: { type: string, minLength: 10, maxLength: 200 }
+                version: { type: integer }
+      responses:
+        '200':
+          description: The item resolved and the entry written, if any.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [item, entry]
+                    properties:
+                      item: { $ref: '#/components/schemas/ShareholderPendingItem' }
+                      entry: { oneOf: [ { $ref: '#/components/schemas/ShareholderEntry' }, { type: 'null' } ] }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /shareholder-positions/{partner_id}:
+    get:
+      operationId: finance_shareholder_position_get
+      tags: [finance]
+      description: >-
+        Existing route (ADR 0042 D8.3). Delta only (ADR 0047 R6): shareholder_owes gains residue_debts (quirera and other
+        residues owed in grain, AC-33), outside every sum; and pending: the sócio's unresolved «A lançar» items, outside every sum.
+      parameters:
+        - { name: partner_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Delta fields only.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      shareholder_owes:
+                        type: object
+                        properties:
+                          residue_debts: { type: array, items: { $ref: '#/components/schemas/ShareholderResidueDebt' } }
+                      pending: { type: array, items: { $ref: '#/components/schemas/ShareholderPendingItem' } }
+  /titles/{id}:
+    get:
+      operationId: finance_title_get
+      tags: [finance]
+      description: >-
+        Existing route. Delta only (ADR 0047 R6): partner_is_shareholder (owner or shareholder_account:read, else null);
+        shareholder_bill_present (every title:read caller, no sócio data); per settlement offset_purpose (ledger shown to every
+        reader as «Baixa contra conta corrente de sócio») and shareholder_entry_id (owner or shareholder_account:read, else null).
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Delta fields only.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      partner_is_shareholder: { type: [boolean, 'null'] }
+                      shareholder_bill_present: { type: boolean }
+                      settlements:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            offset_purpose: { type: [string, 'null'] }
+                            shareholder_entry_id: { type: [string, 'null'], format: uuid }
   /grain-debts/shareholder-charge/preview:
     post:
       operationId: inventory_grain_debt_shareholder_charge_preview
@@ -317,7 +442,7 @@ paths:
             application/json:
               schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/ShareholderChargePreview' } } }
               example:
-                data: { owner_name: "Sócio S1", product_name: "Grão A", harvest_name: "Safra A", open_quantity: 6000000, price_per_sack: 10000, value: 1000000, own_balance_before: 12000000, own_balance_after: 6000000, own_stock_sufficient: true, ledger_balance_before: -1000000, ledger_balance_after: -2000000, preview_token: "…", expires_at: "2026-01-20T13:15:00Z" }
+                data: { owner_name: "Sócio S1", product_name: "Grão A", harvest_name: "Safra A", open_quantity: 6000000, price_per_sack: 10000, value: 1000000, own_balance_before: 12000000, own_balance_after: 6000000, own_stock_sufficient: true, ledger_balance_before: -1000000, ledger_balance_after: -2000000, preview_token: "…", expires_at: "2026-01-20T13:15:00Z", conversion_enabled: false, pending_items: 1 }
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
@@ -392,13 +517,15 @@ components:
       properties: { page: { type: integer }, per_page: { type: integer }, total: { type: integer } }
     ShareholderAccountSummary:
       type: object
-      required: [partner_id, partner_name, is_current, balance, last_entry_on]
+      required: [partner_id, partner_name, is_current, balance, last_entry_on, version, pending_count]
       properties:
         partner_id: { type: string, format: uuid }
         partner_name: { type: [string, 'null'] }
         is_current: { type: boolean, description: "In Settings shareholder_ids now." }
         balance: { type: integer, description: "> 0 A favor do sócio; < 0 A favor da empresa; 0 Zerado." }
         last_entry_on: { type: [string, 'null'], format: date }
+        version: { type: integer, description: "The sócio's entries count (all entries); send it on register and reverse." }
+        pending_count: { type: integer, description: "Unresolved «A lançar» items of this sócio." }
     ShareholderEntryKind:
       type: string
       enum: [aporte, shareholder_draw, cash_settlement, on_behalf_payment, title_settlement, grain_sale, grain_debt_charge, history, reversal]
@@ -424,6 +551,7 @@ components:
             settlement_id: { type: [string, 'null'], format: uuid }
             offset_id: { type: [string, 'null'], format: uuid }
             title_id: { type: [string, 'null'], format: uuid, description: "The title of the settlement or of the ledger offset." }
+            grain_debt_action_id: { type: [string, 'null'], format: uuid, description: "Set on a grain_debt_charge entry (for «Estornar a cobrança»)." }
             history_source:
               type: [object, 'null']
               properties:
@@ -442,9 +570,11 @@ components:
         created_by_name: { type: [string, 'null'], description: "null for an entry the system posted from an event." }
         created_at: { type: string, format: date-time }
         running_balance: { type: integer, description: "Only in the statement: the ledger balance after this entry." }
+        reversible: { type: boolean, description: "For the caller, at read; advisory, the write re-checks." }
+        not_reversible_reason: { type: [string, 'null'], enum: [period_closed, at_origin, already_reversed, is_reversal, owner_only, null] }
     ShareholderStatement:
       type: object
-      required: [partner_id, partner_name, is_current, from, to, opening_balance, closing_balance, entries]
+      required: [partner_id, partner_name, is_current, from, to, opening_balance, closing_balance, version, entries]
       properties:
         partner_id: { type: string, format: uuid }
         partner_name: { type: [string, 'null'] }
@@ -453,6 +583,7 @@ components:
         to: { type: string, format: date }
         opening_balance: { type: integer }
         closing_balance: { type: integer }
+        version: { type: integer, description: "The sócio's entries count (all entries, not the period)." }
         entries: { type: array, items: { $ref: '#/components/schemas/ShareholderEntry' } }
     ShareholderCashEntryRequest:
       type: object
@@ -487,7 +618,7 @@ components:
         expected_open_quantity: { type: integer, minimum: 1, description: "Grams; must equal the open quantity under the lock (409 grain_debt_changed)." }
     ShareholderChargePreview:
       type: object
-      required: [owner_name, product_name, harvest_name, open_quantity, price_per_sack, value, own_balance_before, own_balance_after, own_stock_sufficient, ledger_balance_before, ledger_balance_after, preview_token, expires_at]
+      required: [owner_name, product_name, harvest_name, open_quantity, price_per_sack, value, own_balance_before, own_balance_after, own_stock_sufficient, ledger_balance_before, ledger_balance_after, preview_token, expires_at, conversion_enabled, pending_items]
       properties:
         owner_name: { type: [string, 'null'] }
         product_name: { type: string }
@@ -502,3 +633,37 @@ components:
         ledger_balance_after: { type: integer }
         preview_token: { type: [string, 'null'] }
         expires_at: { type: [string, 'null'], format: date-time }
+        conversion_enabled: { type: boolean, description: "false while SHAREHOLDER_CONVERSION_ENABLED is off: the screen shows «Simulação» and no «Confirmar»." }
+        pending_items: { type: integer, description: "Unresolved «A lançar» items of the sócio, outside the balances shown." }
+    ShareholderPendingItem:
+      type: object
+      required: [id, partner_id, partner_name, cause, title_id, title_description, entry_id, offset_id, offset_month, amount, open_amount, created_at, version, resolved]
+      properties:
+        id: { type: string, format: uuid }
+        partner_id: { type: string, format: uuid }
+        partner_name: { type: [string, 'null'] }
+        cause: { type: string, enum: [grain_sale, grain_sale_undo, closed_month_offset] }
+        title_id: { type: [string, 'null'], format: uuid }
+        title_description: { type: [string, 'null'] }
+        entry_id: { type: [string, 'null'], format: uuid }
+        offset_id: { type: [string, 'null'], format: uuid }
+        offset_month: { type: [string, 'null'], pattern: '^[0-9]{4}-[0-9]{2}$', description: "yyyy-MM of the ledger offset (closed_month_offset)." }
+        amount: { type: integer }
+        open_amount: { type: [integer, 'null'], description: "The title's open amount now." }
+        created_at: { type: string, format: date-time }
+        version: { type: integer, description: "The sócio's entries count; send it on resolve." }
+        resolved:
+          type: [object, 'null']
+          properties:
+            resolution: { type: string, enum: [post, settled_elsewhere, reverse_offset] }
+            reason: { type: [string, 'null'] }
+            entry_id: { type: [string, 'null'], format: uuid }
+            by_name: { type: [string, 'null'] }
+            at: { type: string, format: date-time }
+    ShareholderResidueDebt:
+      type: object
+      required: [product_id, product_name, quantity_grams]
+      properties:
+        product_id: { type: string, format: uuid }
+        product_name: { type: string }
+        quantity_grams: { type: integer, description: "Owed in grain (positive); never valued in R$, outside every sum (AC-33)." }
