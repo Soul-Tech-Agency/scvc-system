@@ -147,7 +147,7 @@ Production: build/first-round = main 3c31c945 (PR #14 merged 2026-12-14: scale B
 | #128 sócio account | specified | agent/po-socio f7d0b18f | — | Architect ADR (S0–S4); conversion waits P-1 (sócio) accountant + simulation |
 | #126 encontro de contas | specified | agent/po-offset 4cf2ef5c | — | Architect ADR (with #128/#131) |
 | Read-only checks: S1 conversion, ticket 1096 owner, logistics partner soybean | written | agent/checks-1215 6f22066e | QA [Security] running | user runs them |
-| Ticket 1096 correction (Fazenda seed sale to P3: receivable to the Fazenda, stock out of the Fazenda's seed, P3 balance restored; reverse and repost) | in progress | agent/fix-1096 | — | backend-dev plan (query, preview, apply steps) → QA [Security] → user "pode aplicar" |
+| Ticket 1096 correction (Fazenda seed sale to P3: receivable to the Fazenda, stock out of the Fazenda's seed, P3 balance restored; reverse and repost) | plan written (preview SQL tested locally; all steps use existing operations except "Estornado" for a manual receivable) | agent/fix-1096 e3b5934e | — | security lessons applied with the 3 packages → QA [Security] → user answers (A/B, Cerealista receivable, case C, category, due dates, scale program) → user runs preview |
 | Scale B2/B3 + screens release PR | in progress (full local verification) | agent/rel-scale 9b5895dd | all module gates APPROVED | integration agent runs the full verification and opens the PR (no merge) |
 | #140 N1a + N1b1 backend QA (fresh run) | in progress | agent/qa-n1 (= n1b1 440b8c62) | CR, Security APPROVED | backend-qa verdict |
 | #127 M-I0 indexes (R2-Q8) | in progress | agent/g1-inventory | — | backend-dev, then backend-qa + DBA |
