@@ -1,6 +1,6 @@
 # Shareholder accounts (conta corrente de sócio, #128)
 
-Decided by the user on 2026-12-10, 2026-12-11 and 2026-12-14; **not built**. Spec: `docs/product/features/partner-current-account.md` (at the repository root), whose ACs cite this file as "SA". Design: one ADR with the encontro de contas (#126, Encontro de contas in `docs/titles-and-settlements.md`) and the intercompany balances (#131): the settlement without a bank account ("contra a conta corrente") and "Não cobrar" are **one mechanism**, designed once by the Architect. Entity, field, kind and permission names below are proposals; the Architect names them. Code only after the ADR and after #123 is in production.
+Decided by the user on 2026-12-10, 2026-12-11, 2026-12-14 and 2026-12-15; **not built**. Question codes that repeat across specs carry their suffix: "(sócio)" here. Spec: `docs/product/features/partner-current-account.md` (at the repository root), whose ACs cite this file as "SA". Design: one ADR with the encontro de contas (#126, Encontro de contas in `docs/titles-and-settlements.md`) and the intercompany balances (#131): the settlement without a bank account ("contra a conta corrente") and "Não cobrar" are **one mechanism**, designed once by the Architect. Entity, field, kind and permission names below are proposals; the Architect names them. Code only after the ADR and after #123 is in production.
 
 ## What it is
 
@@ -38,8 +38,8 @@ One running ledger in R$ per sócio per company: what the company and the sócio
 - **No limit, no interest** (Q-4): the balance may go either way without a limit or a warning, and bears no interest or monetary correction. IOF or interest on a debit balance (a loan to a natural person, Lucro Real) is the accountant's A-3 (Pending).
 - **Reversal only** (Q-5): an entry is never edited or deleted; it is corrected by a reversal (reason required, same amount, opposite direction, linked, its own date, the account movement reversed in the same transaction) plus a new entry. The original shows "Estornado"; an entry is reversed once ("Este lançamento já foi estornado.").
 - **A former sócio** (Q-3): a partner removed from `shareholder_ids` keeps his ledger, history and balance visible; he takes only reversals and "Acerto em dinheiro", so his balance can be closed; no new aporte, retirada, pagamento por conta, conversion, grain credit or baixa contra a conta corrente.
-- **Fees** (user 2026-12-11 and 2026-12-14): a sócio pays no armazenagem, limpeza or secagem, **always**, whatever `shareholder_withdrawals_fee_free` says; none of them is ever a débito or a Position line. Drying and cleaning on his withdrawals: Sócios fee-free in `docs/purchases-sales-withdrawals.md`; storage: inventory Pending, item 1; the switch itself: Pending Q-24.
-- **Quirera** (user 2026-12-14, night): may be charged to a sócio, **in grain, never in money**: a negative balance of the corn residue product, shown as "Quirera devida: {sc} sc" with no value in R$, never converted into R$, never a débito; "Não cobrar" per balance with a reason; settled in grain as #127 defines.
+- **Fees** (user 2026-12-11 and 2026-12-14): a sócio pays no armazenagem, limpeza or secagem, **always**, whatever `shareholder_withdrawals_fee_free` says; none of them is ever a débito or a Position line. Drying and cleaning on his withdrawals: Sócios fee-free in `docs/purchases-sales-withdrawals.md`; storage: inventory Pending, item 1. The switch is hidden from the Settings screen and its stored value stays, nothing dropped (Q-24 (sócio), user 2026-12-15).
+- **Quirera** (user 2026-12-14, night; 2026-12-15: residues are charged or not case by case): may be charged to a sócio, **in grain, never in money**: a negative balance of the corn residue product, shown as "Quirera devida: {sc} sc" with no value in R$, never converted into R$, never a débito; "Não cobrar" per balance with a reason; settled in grain as #127 defines.
 - **Não cobrar** (user 2026-12-11): every charge or debt (quirera in grain, a fee, a grain debt, a pagamento por conta, a conversion) offers "Não cobrar" at launch where a person launches it, and always on the charge itself after it is created (automatic charges included), with a required reason ("Informe o motivo para não cobrar."), recorded with who, when, the reason and the amount not charged, audited, shown on the Position and the statement as "Não cobrado". Choosing it posts no débito; a pagamento por conta not charged stays a company expense. Undoing it is a new launch, never an edit. "Deixar de cobrar" a sócio's open grain debt follows #127's waiver (the company's loss, the day's lousa as reference).
 
 ## Pagamento por conta do sócio: classification
@@ -51,7 +51,8 @@ A bill marked "Por conta do sócio: {sócio}" at registration takes the system c
 - A sócio's grain debt is his negative balance in `inventory` (Negative balances in `crates/inventory/docs/stock-balances.md`; its charge and waiver: #127).
 - **Conversion** (owner only): one product and harvest at a time, the **whole** balance confirmed at that moment (Q-1); a later debt is a new conversion. The preview shows the sacas, the price (the reference price prefilled), the value `quantity_grams × price_per_sack / 60_000` (half up to the cent) and the resulting balance, and offers "Não cobrar". On confirm, in one transaction the grain debt becomes `charged` and the ledger takes the débito, with the sacas, price, date and who; a grain debt changed since the preview writes nothing: 409 "A dívida de grão mudou desde a prévia. Confira e confirme de novo."
 - A conversion is never edited; its reversal reverses the débito and reopens the grain debt (#127 defines how); a new price is a new conversion.
-- **Production:** no conversion is posted until Pending P-1 is answered (NF and tax of the company's corn delivered to the sócio). Dr. Marco's corn debt is priced at **R$ 60,00 per saca** (user, 2026-12-10, 2026-12-11, 2026-12-14), typed by the owner as the reference price, never in code or seed. **Opening quantity** (user, 2026-12-14, night; supersedes 2026-12-11's "all is debt"): the user informs an opening quantity of his corn that is not debt; only the rest is. How it is recorded: Pending Q-23.
+- **Production:** no conversion is posted until Pending P-1 (sócio) is answered (NF and tax of the company's corn delivered to the sócio). Dr. Marco's corn debt is priced at **R$ 60,00 per saca** (user, 2026-12-10, 2026-12-11, 2026-12-14), typed by the owner as the reference price, never in code or seed. **Opening quantity: 0 sc** (Q-23 (sócio), user 2026-12-15): no opening entry; his whole negative corn balance is debt (3.006,35 sc in the production check of 2026-12-15).
+- **Own stock lacking the corn** (user 2026-12-15, conditional): #127 refuses a charge when the Cerealista's own stock lacks the grain. Before that rule is kept for a sócio's conversion, the conversion is simulated with Dr. Marco's real debt; if it would be refused because the corn already left physically, the rule goes back to the user (Pending), and nothing is posted.
 
 ## Grain sold by a sócio to the company
 
@@ -86,14 +87,15 @@ Decided by the user on 2026-12-14 (P-2, and the night's reading (b)): **Dr. Marc
 | the loan | débito **R$ 170.570,45** | read by the dry run (which company, titles, transactions, inter-company payments) |
 | their net | "A favor da empresa: R$ 50.559,05", stays in his account; no cash settlement posted | — |
 | other bills marked "Pago em nome do sócio" | débito of each paid amount, checked against the loan so nothing counts twice | the marks |
-| corn grain debt (~3.006 sc) | the rest after the opening quantity the user informs (Q-23), at R$ 60,00/saca, posted as a conversion only after P-1 | his negative balance in `inventory` |
+| corn grain debt (3.006,35 sc on 2026-12-15) | all of it (opening 0 sc), at R$ 60,00/saca, posted as a conversion only after P-1 (sócio) and the simulation above | his negative balance in `inventory` |
 | quirera, 192 sc of corn residue | owed in grain, never in R$ | his negative balance of the residue product |
 
 **No encontro de contas between the Cerealista and the Fazenda** (the Fazenda is his) for the purchase and the loan: they are entries in his ledger only. **Carlos's** R$ 50.000,00 is an **Aporte** in his ledger (a debt of the company to him). Past retiradas de sócio stay out (user, 2026-12-11); salaries and Marco Filho's stored corn already paid stay out; the Hiperagro and Cevamix CTR2610 deals never enter (user, 2026-12-11).
 
 - Nothing existing is edited or deleted: past records move only by reversal plus new entry, through a **dry run listed to the user first**, applied only after the user's "pode aplicar", audited, and before the affected months are closed (`docs/product/features/period-close.md`). The marks are the list of bills the dry run starts from.
 - The dry run first reads, read-only, how the 23/09/2026 purchase's payable stands in production (open, or settled on an account).
-- Carlos's move waits for the user's answer on how his aporte is recorded today (Pending P-3); whether the moved bills leave the expense reports of their months is Pending Q-22.
+- **Carlos** (P-3, user 2026-12-15): his R$ 50.000,00 is recorded in production as an aporte; the dry run lists that record and the Aporte crédito linked to it, never a second `In`.
+- **The moved bills leave the expense reports** of the months they were paid in (Q-22 (sócio), user 2026-12-15): each is re-categorized "Por conta de sócio" in the dry run, which lists per month the bills and the expense total before and after; only months not closed; a bill in a closed month is listed and left as it is.
 
 ## Permissions, kinds, export, audit
 
@@ -107,11 +109,8 @@ Decided by the user on 2026-12-14 (P-2, and the night's reading (b)): **Dr. Marc
 
 | # | Question | Blocks |
 |---|---|---|
-| P-1 | NF and taxation of the company's corn delivered to a sócio, valued as a sale to him (the user and the accountant) | posting any conversion in production |
-| P-3 | how Carlos's R$ 50.000,00 is recorded in production today (the user answers) | Carlos's move in S5 |
-| Q-23 | how Dr. Marco's opening corn quantity (informed by the user) is recorded so only the rest is debt: an opening entry in `inventory` (#127, recommended) or a quantity typed on the conversion | the grain debt in the S5 dry run and its conversion |
-| Q-24 | #123's switch `shareholder_withdrawals_fee_free`, now that sócios are exempt always: ignored and hidden, no database change (recommended), or removed (narrows the database) | the Settings screen only; the exemption holds either way |
-| Q-22 | whether Dr. Marco's moved past bills leave the expense reports of their months (re-categorized "Por conta de sócio") or stay there | the bills' part of the S5 dry run |
+| P-1 (sócio) | NF and taxation of the company's corn delivered to a sócio, valued as a sale to him (the user and the accountant) | posting any conversion in production |
+| Simulation (user 2026-12-15) | whether a sócio's conversion keeps #127's refusal when the Cerealista's own stock lacks the corn: decided only after the simulation with Dr. Marco's real debt; if refused, back to the user | keeping that refusal for sócios |
 | A-1 | the accountant: the aporte as a loan (mútuo) and its booking; retirada de sócio as profit, pró-labore or loan | nothing built; the kinds hold |
 | A-2 | the accountant: Funrural and the producer's NF on a sócio's grain sale (the user's rule above holds meanwhile) | nothing |
 | A-3 | the accountant: IOF or interest on a sócio's debit balance under Lucro Real | nothing (no interest until then) |
