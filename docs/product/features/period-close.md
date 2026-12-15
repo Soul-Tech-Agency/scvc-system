@@ -1,6 +1,6 @@
 # Monthly bank reconciliation and period close
 
-**Status:** **ready**: flow and decisions 1 to 6 by the user on 2026-12-10, Q-1 to Q-20 on 2026-12-14, Q-21 to Q-35, Q-D2, Q-D3 on 2026-12-15 (Decisions below); design in ADR 0045 (`docs/adr/0045-period-close.md`, approved). Slices 1, 2 and 2b are ready; only AC-2's account-digit comparison waits on the user's sample OFX, and slice 3 (CSV) on the sample CSV. · **Backlog:** #129 (the row is not on this branch: Maestro to add it to `backlog.md`) · **Track:** Full (money, locks across five modules, a new upload of personal data, owner-only actions) · **Modules:** `finance` (accounts, transactions, transfers, settlements, withholdings, intercompany payments, offsets), `fiscal` (invoices, import, cancellation), `inventory` (movements), `weighing` (late tickets, date changes), `farming` (applications, slice 2b), `payroll` (runs), `mcp` (the assistant), `notification`, `audit`, `data_export`, frontend · **Company kinds:** `Farm` and `GrainMerchant` (accounts are every company's money, [company kinds](../../../backend/crates/finance/docs/company-kinds.md)); the Funrural lock only matters to a grain merchant, the only kind that withholds
+**Status:** **ready**: flow and decisions 1 to 6 by the user on 2026-12-10, Q-1 to Q-20 on 2026-12-14, Q-21 to Q-35, Q-D2, Q-D3 on 2026-12-15 (Decisions below); design in ADR 0045 (`docs/adr/0045-period-close.md`, approved). Slices 1, 2 and 2b are ready; statements are **OFX only** (user, 2026-12-15: there is no CSV; slice 3 and AC-30 withdrawn). The user delivered a full-month Sicredi OFX (Q-5), on which AC-2's account-digit comparison is fixed. · **Backlog:** #129 (the row is not on this branch: Maestro to add it to `backlog.md`) · **Track:** Full (money, locks across five modules, a new upload of personal data, owner-only actions) · **Modules:** `finance` (accounts, transactions, transfers, settlements, withholdings, intercompany payments, offsets), `fiscal` (invoices, import, cancellation), `inventory` (movements), `weighing` (late tickets, date changes), `farming` (applications, slice 2b), `payroll` (runs), `mcp` (the assistant), `notification`, `audit`, `data_export`, frontend · **Company kinds:** `Farm` and `GrainMerchant` (accounts are every company's money, [company kinds](../../../backend/crates/finance/docs/company-kinds.md)); the Funrural lock only matters to a grain merchant, the only kind that withholds
 
 **Rules:** [finance period close](../../../backend/crates/finance/docs/period-close.md) (the statement, reconciliation, closes, reopens, finance lock, month lock, permissions, errors), and what the closed month locks in each module: [fiscal](../../../backend/crates/fiscal/docs/period-close.md), [inventory](../../../backend/crates/inventory/docs/period-close.md), [weighing](../../../backend/crates/weighing/docs/stock.md) (A closed month), [farming](../../../backend/crates/farming/docs/applications.md), [payroll](../../../backend/crates/payroll/docs/period-close.md), [withholdings](../../../backend/crates/finance/docs/withholdings.md) (`held_period_closed`), [intercompany payments](../../../backend/crates/finance/docs/intercompany-payments.md). This spec holds the stories, the acceptance criteria, the decisions and the questions; the ACs point to those sections.
 
@@ -22,7 +22,7 @@ The glossary is in [finance glossary](../../../backend/crates/finance/docs/gloss
 
 | # | Decision |
 |---|---|
-| F | **Flow.** After a month ends, the user uploads the statement of each account (Sicredi OFX first, CSV as fallback); the system matches statement lines to transactions and settlements and shows three lists: matched, in the statement but missing in the system, in the system but missing in the statement; the system's closing balance must equal the statement's. |
+| F | **Flow.** After a month ends, the user uploads the statement of each account (Sicredi OFX only; the CSV fallback withdrawn by the user 2026-12-15); the system matches statement lines to transactions and settlements and shows three lists: matched, in the statement but missing in the system, in the system but missing in the statement; the system's closing balance must equal the statement's. |
 | 1 | **Close per account.** Once an account reconciles, the owner closes it for the month; this locks every movement of that account dated in that month. When **all** accounts of the company are closed for a month, the **month** becomes closed and also locks: fiscal documents and Funrural competence, inventory movements, and payroll. |
 | 2 | **Reopen**: only the company owner, mandatory reason, audit trail. Reopening any account of a closed month also reopens the month. |
 | 3 | **A late NF of a closed month**: reopen, launch, close again (keeps the Funrural competence correct). |
@@ -39,7 +39,7 @@ The glossary is in [finance glossary](../../../backend/crates/finance/docs/gloss
 | Q-2b | "Lançar" on a line missing in the system, in slice 4. |
 | Q-3 | "Sem extrato" is a per-account setting made by the owner; cash and card accounts start "sem extrato". |
 | Q-4 | The OFX balance when it is of the month's last day; otherwise the clerk types the statement's balance. |
-| Q-5 | 2 MB, 5.000 lines, one account per file, the bank, branch and account checked; the user sends a sample OFX and CSV without sensitive data. |
+| Q-5 | 2 MB, 5.000 lines, one account per file, the bank, branch and account checked. **Sample (user, 2026-12-15): OFX only, no CSV.** Delivered: a full-month Sicredi OFX (August 2026, 55 entries, BANKID 748, OFX 1.02 SGML, CHARSET 1252), stored privately and never committed, because its memos carry third parties' names and CPFs; any sample in the repository is masked as in `docs/adr/0045-samples/`. |
 | Q-6 | To close: no difference in the lists **and** equal balances. |
 | Q-7 | In order: closing M needs M−1 closed; reopening M reopens the later months. |
 | Q-8 | The first month to close is chosen by the owner per account, after the corrections (ADR 0038, Dr. Marco, stock). |
@@ -94,7 +94,7 @@ Together, Q-23 (fech.) and Q-31: an account starting to close later doesn't hold
 | 1 | upload a Sicredi OFX, see the three lists, match by hand, close and reopen each account; the account's money up to its last closed month is locked | AC-1 to AC-19, AC-32 to AC-36, AC-44 |
 | 2 | the month closes when every account is closed; notes, Funrural, payroll, offsets and intercompany of the month are locked; "Reabrir mês" / "Fechar mês"; SEFAZ cancellation marked; ships before 2b with the stock notice | AC-20 to AC-22, AC-25 to AC-29, AC-37 to AC-40, AC-42, AC-43 |
 | 2b | the stock of a closed month is locked: manual movements refused, late scale tickets held as "recusado: mês fechado no financeiro" and posted by themselves on reopen, field applications refused | AC-23, AC-24, AC-41 |
-| 3 | Sicredi CSV (needs the sample) | AC-30 |
+| ~~3~~ | ~~Sicredi CSV~~: withdrawn by the user 2026-12-15 (OFX only) | ~~AC-30~~ |
 | 4 | "Lançar" a line missing in the system | AC-31 |
 
 **Why the stock lock is slice 2b, not v1 (slices 1 and 2).** The rule is unchanged; only its delivery is separate. The stock is written by five sources, three of them asynchronous (scale tickets from `weighing`, field applications from `farming`, and `finance`'s purchase, input-purchase and harvest-closing events), and a ticket of a closed month must not be lost but held and posted after the reopen (Q-10b, Q-35), which adds a refusal code, a filter and an automatic repost in `weighing`. Each of those writers takes the month's lock in its own transaction (ADR 0045; the harvest-closing race accepted in ADR 0032 D8 is not reused, because of decision 6). Fiscal, Funrural and payroll are synchronous writes and fit slice 2. Slice 2b is built right after slice 2; slice 2 ships first with the notice "Neste mês o estoque ainda não fica travado." (Q-21), and 2b, once shipped, applies to every month already closed.
@@ -165,9 +165,9 @@ Texts users read are pt-BR; texts marked *proposed* are drafted by the designer 
 - **AC-24 Scale tickets.** Given M closed, then a ticket whose weighing date is in M (a late ticket, or a date corrected into M) is not posted: it shows "Recusado: mês fechado no financeiro" (*proposed*), in a filter of its own in the ticket list with a notice, and when the owner reopens M it is posted by itself; if M closed again before that, it waits for the next reopen; nothing is lost. Temporary (Q-35): once the scale's review queue (ADR 0008 Delta 1) exists, these tickets are listed there. Rule: [weighing stock](../../../backend/crates/weighing/docs/stock.md), A closed month.
 - **AC-41 Field applications.** Given M closed, then an application whose exits fall in M ends `Rejected` with `period_closed` and is sent again ("Lançar de novo") after the reopen. Rule: [farming applications](../../../backend/crates/farming/docs/applications.md).
 
-### Slice 3: CSV · Slice 4: launch from a line
+### Slice 4: launch from a line
 
-- **AC-30 CSV.** Given a Sicredi CSV (layout from the user's sample) for an account and month, then it is read as in AC-1 to AC-5; it always takes the typed balance of AC-10, and the clerk confirms the account (a CSV has no account identity). Rule: Statement, Formats.
+- ~~**AC-30 CSV.**~~ **Withdrawn by the user on 2026-12-15**: statements are OFX only; there is no Sicredi CSV. The number is not reused.
 - **AC-31 Launch a missing line.** Given a line "No extrato, falta no sistema", when the clerk chooses "Lançar", then the new-lançamento form opens prefilled with date, direction, amount and memo as description; saving goes through the normal register (category required) and the line matches the new transaction. Rule: Reconciliation, "Lançar".
 
 ## Rollout and production data
@@ -188,4 +188,4 @@ Texts users read are pt-BR; texts marked *proposed* are drafted by the designer 
 
 ## Open questions
 
-None: every question is answered (2026-12-15). Still waiting on the user: the sample Sicredi OFX and CSV without sensitive data (Q-5), needed for AC-2 and AC-30.
+None: every question is answered (2026-12-15). The user delivered the Sicredi OFX (Q-5; OFX only, no CSV); AC-2's account-digit comparison is fixed on it, with any committed sample masked as in `docs/adr/0045-samples/`.

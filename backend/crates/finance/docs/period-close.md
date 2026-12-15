@@ -7,7 +7,7 @@ Decided by the user on 2026-12-10 (flow and decisions 1 to 6), 2026-12-14 (Q-1 t
 | 1 | statement (Sicredi OFX), reconciliation, close and reopen per account, the finance lock |
 | 2 | month close and reopen, the locks of fiscal documents and Funrural competence, payroll, offsets (#126 and barter), intercompany. Ships before slice 2b, with the stock notice (Q-21) |
 | 2b | the stock lock: `inventory` movements, `weighing` tickets, `farming` applications. Applies to every month already closed when it ships |
-| 3 | Sicredi CSV, with the layout of the user's sample |
+| ~~3~~ | ~~Sicredi CSV~~: withdrawn by the user 2026-12-15 (statements are OFX only) |
 | 4 | "Lançar" a line missing in the system |
 
 Dates are Brasília dates (America/Sao_Paulo). Money in cents.
@@ -17,7 +17,7 @@ Dates are Brasília dates (America/Sao_Paulo). Money in cents.
 | Rule | |
 |---|---|
 | Scope | one per (account, month M); only an account "com extrato" (see Accounts without a statement) |
-| Formats | Sicredi OFX (slice 1); Sicredi CSV (slice 3): no account identity (the clerk confirms the account) and no balance (always typed). Other banks and bank APIs are out of scope; no upload through an integration key or the assistant |
+| Formats | Sicredi OFX only (slice 1; user, 2026-12-15: there is no CSV). The user's full-month OFX (August 2026, 55 entries, BANKID 748, OFX 1.02 SGML, CHARSET 1252) is stored privately and never committed; any committed sample is masked as in `docs/adr/0045-samples/`. Other banks and bank APIs are out of scope; no upload through an integration key or the assistant |
 | Limits | 2 MB, 5.000 lines, one account per file (Q-5); beyond them, or unreadable: refused, nothing stored |
 | Identity | the OFX's bank, branch and account number must match the account's `BankDetails`; otherwise refused, nothing stored. The digit comparison (check digit, leading zeros) is fixed on the user's sample OFX (Pending) |
 | Period | the file covers the whole month; lines dated outside M are ignored for M |
