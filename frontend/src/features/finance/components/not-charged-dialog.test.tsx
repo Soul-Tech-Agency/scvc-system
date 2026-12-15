@@ -353,6 +353,17 @@ describe("Não cobrar from the list", () => {
     expect(read.queries.length).toBeGreaterThan(0);
   });
 
+  it("names the payable row item with the conta", async () => {
+    serveTitles(() => [aTitle()]);
+    serveTitle(() => aTitle());
+    renderPage(<TitlesPage kind="payable" />);
+    const menus = await screen.findAllByRole("button", { name: "Ações da conta Energia de setembro" });
+    await userEvent.click(menus[0] as HTMLElement);
+    expect(
+      await screen.findByRole("menuitem", { name: "Dívida perdoada pelo credor na conta Energia de setembro" }),
+    ).toBeInTheDocument();
+  });
+
   it("focuses the amount when the conta arrives after the dialog opened", async () => {
     serveTitles(() => [receivable()]);
     server.use(
