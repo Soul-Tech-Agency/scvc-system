@@ -1069,3 +1069,15 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 - **Q-19..Q-24 (encontro): all recommendations accepted.** Q-19 refuse payroll-category titles; Q-20 "Conferido" built (E3d); Q-21 integration payables count as unknown author (supersedes 2026-12-11); Q-22 "Estorne o encontro de contas antes."; Q-23 only the owner marks "Conferido"; Q-24 UNIQUE (id, company_id) on finance.offsets approved (no data change; production-data.md approval).
 - **Redeploy of 2026-12-14 (3c31c945): in production** (user confirmed).
 - **Manual ticket (#132):** queued; spec drafted with Q-1..Q-13 (manual) for the user (agent/po-manual-ticket 9ba69990).
+
+## 2026-12-15 (night, 7) — Porto per-ticket billing, K-14 (user)
+
+- **R9-Q1 (a):** a paid per-ticket charge stays when its ticket is undone; the ticket is flagged and charged again only after the payment is reversed. Rejected: charging again at once.
+- **R9-Q2 (a):** a price change closes the table and registers a new one. Rejected: editing the price.
+- **R9-Q3:** per-ticket prices only per saca or per tonne; moisture-point drying stays on medições.
+- **R9-Q4 yes, with conditions:** Porto's inbound tickets before the table are charged by a data fix with a preview that shows the first charged ticket's date; only tickets on or after the agreement's start are charged. 22/10/2026 is the first Porto inbound ticket's date, not a confirmed agreement date: the user confirms the start in the preview.
+- **R9-Q5:** "Receber do cliente" with settlement:create, its reversal with settlement:delete.
+- **R9-Q6 approved:** delivery_until optional only for per-ticket contracts, with a CHECK over existing rows (production-data.md approval; no data changes).
+- **Q-25 (estoque):** entry/exit is fixed at the contract's register. Rejected: changeable while the contract has no charge (PO proposal).
+- **Confirmed:** billing mode fixed after register; at most one open per-ticket table per client and product.
+- **K-14 (não cobrar) yes:** a grain or quirera "Deixar de cobrar" reason also becomes "Removido a pedido do titular" on a partner's data-deletion request, built in inventory with its own guard.
