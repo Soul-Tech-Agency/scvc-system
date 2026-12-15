@@ -1081,3 +1081,11 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 - **Q-25 (estoque):** entry/exit is fixed at the contract's register. Rejected: changeable while the contract has no charge (PO proposal).
 - **Confirmed:** billing mode fixed after register; at most one open per-ticket table per client and product.
 - **K-14 (não cobrar) yes:** a grain or quirera "Deixar de cobrar" reason also becomes "Removido a pedido do titular" on a partner's data-deletion request, built in inventory with its own guard.
+
+## 2026-12-15 (America/Sao_Paulo), manual ticket #132 (Q-1 to Q-13 (manual))
+
+- **User:** "Aceito as recomendações de Q-1 a Q-13 (manual), com três mudanças." Canonical: docs/product/features/manual-ticket.md (branch agent/po-manual-ticket), weighing docs.
+  - Q-1 (c) gross and tare required; 2nd weighing date/time required, 1st optional (defaults to the 2nd); no future date. Q-2 (c) automatic M-{n} per company plus optional "Nº do documento de origem", searchable. Q-3 (b) new permission "Criar ticket manual", people only, never the scale key. Q-4 (b) required reason from a list ("Balança fora do ar", "Pesado em outra balança", "Ticket antigo em papel", "Outro" with text); optional attachment in a later slice. Q-5 (a) same ticket list, "Manual" mark, origin filter, origin in the export. Q-6 (a) company discount kinds, typed kilograms, optional measured value and percentage, moisture mark. Q-8 (b) refused in a closed harvest; follows the month close (#129) when it exists. Q-10 (a) no pesagem avulsa. Q-12 (a) refusal alert to the creator if still a member, else the owners. Q-13 (a) not a redo pairing for now.
+  - **Q-9 changed:** 100 t gross cap; confirmation from 60 t (inclusive), as P-085 of 2026-12-14; rejected: 80 t.
+  - **Q-7 changed:** the warning of (a) (same tractor plate, direction and day) ships in slice 1; the "Possível duplicado" mark of (b) in the next slice; (c) not now.
+  - **Q-11 changed:** the assistant creates a manual ticket (preview, confirmation token, "via assistente") only when the member has the "Criar ticket manual" permission of Q-3.
