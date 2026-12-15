@@ -19,8 +19,11 @@
 --     -v codes=<the buyers' scale codes linked to the logistics partner as Producer, comma separated> \
 --     [-v target_harvest_id=<uuid of the harvest every repost will name; omit for "the same harvest">] \
 --     -f docs/ops/checks/owner-vs-destination-preview.sql "service=<name>"
---   A value that is not a uuid, an empty code list, or a partner or product of another company
---   stops the script before anything else is read.
+--   A missing variable, a value that is not a uuid, an empty or malformed code list, or a partner,
+--   product or harvest of another company stops the script before anything else is read, with a
+--   message and a non-zero exit code. The list is split on commas and each code is trimmed, so a
+--   scale code that itself contains a comma cannot be passed (none is expected; such a code would
+--   show as "não encontrado" in section 2).
 --
 -- The output lists ids, names, scale codes, dates, quantities and amounts: it is for the user's eyes
 -- only. Send it in the conversation, never into the repository. Partner documents (CPF/CNPJ) and
@@ -37,10 +40,13 @@
 --     partner (not own stock). A given code found only in another role, or linked to someone else,
 --     is listed in section 2 and ignored.
 --   the tickets: outbound tickets of the product whose Producer participant is a wrong code.
+--   withdrawals of a ticket: every finance.withdrawals row of the ticket (by ticket_id), whatever
+--     the movement, so a ticket reverted or refused today still shows what its earlier postings left.
 --   simulated: a ticket that is Posted, not removed, and has no blocker; the "after" balances move
 --     only these. The reversal returns each exit to the logistics partner in the harvest it left.
 --     The repost is assumed to name target_harvest_id when given, otherwise the same harvest the
---     exit is in today ("sem safra" cannot be named in a repost: such tickets are warned).
+--     exit is in today ("sem safra" cannot be named in a repost: such tickets are warned). On main
+--     an outbound ticket has one movement line; the outbound FIFO by harvest (#99) is not built.
 --   blocker: a reason to stop for that ticket and ask the user before touching it (AC-35).
 --
 -- Sections, in order:
@@ -49,14 +55,19 @@
 --   3  Códigos de produtor do depositante por balança (the correction picks one of them).
 --   4  Tickets: one line per ticket, with harvest, current owner, finance links, the proposed owner,
 --      the action, blockers, warnings and the depositor's running balance in that harvest.
---   5  Resumo dos tickets: counts and sacas per action and blocker.
+--   5  Resumo dos tickets: counts and sacas per group and blocker.
 --   6  Saldos por safra ANTES e DEPOIS, for both partners, with a TOTAL row.
 --   7  O que fica no saldo do parceiro logístico depois: his other movements of the product and the
 --      sales made to him of the product (cover for a negative balance) not canceled.
 --   8  Outros códigos candidatos: Producer codes used only on outbound tickets of the product whose
 --      partner never brought the product in or has a negative balance. Found by usage only: the user
 --      confirms each one.
+--   9  Conferência depois de aplicar: tickets whose exit from the logistics partner was reversed.
+--   10 Saídas ainda no saldo do parceiro logístico cujo código de produtor não está mais vinculado a
+--      ele (finds the remaining tickets after a code was unlinked or relinked, when section 4 can no
+--      longer find them by code).
 
+\set ON_ERROR_STOP on
 \set QUIET on
 \pset footer off
 \pset pager off
@@ -65,26 +76,31 @@
 \if :{?company_id}
 \else
 \echo 'Informe -v company_id=<uuid da companhia>.'
+DO $$ BEGIN RAISE EXCEPTION 'Prévia interrompida: veja a mensagem acima.'; END $$;
 \quit
 \endif
 \if :{?depositor_id}
 \else
 \echo 'Informe -v depositor_id=<uuid do depositante>.'
+DO $$ BEGIN RAISE EXCEPTION 'Prévia interrompida: veja a mensagem acima.'; END $$;
 \quit
 \endif
 \if :{?logistics_id}
 \else
 \echo 'Informe -v logistics_id=<uuid do parceiro logístico>.'
+DO $$ BEGIN RAISE EXCEPTION 'Prévia interrompida: veja a mensagem acima.'; END $$;
 \quit
 \endif
 \if :{?product_id}
 \else
 \echo 'Informe -v product_id=<uuid do produto>.'
+DO $$ BEGIN RAISE EXCEPTION 'Prévia interrompida: veja a mensagem acima.'; END $$;
 \quit
 \endif
 \if :{?codes}
 \else
 \echo 'Informe -v codes=<códigos da balança separados por vírgula>.'
+DO $$ BEGIN RAISE EXCEPTION 'Prévia interrompida: veja a mensagem acima.'; END $$;
 \quit
 \endif
 \if :{?target_harvest_id}
@@ -110,6 +126,7 @@ SELECT :'company_id' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
 \else
 \echo 'company_id, depositor_id, logistics_id, product_id e target_harvest_id (quando informado) precisam ser uuids (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx). Nada foi lido.'
 ROLLBACK;
+DO $$ BEGIN RAISE EXCEPTION 'Prévia interrompida: veja a mensagem acima.'; END $$;
 \quit
 \endif
 
@@ -125,12 +142,14 @@ SELECT :'codes' !~ '[[:cntrl:]]'
 \else
 \echo 'codes precisa ter de 1 a 200 códigos separados por vírgula, cada um com até 200 caracteres. Nada foi lido.'
 ROLLBACK;
+DO $$ BEGIN RAISE EXCEPTION 'Prévia interrompida: veja a mensagem acima.'; END $$;
 \quit
 \endif
 \if :partners_differ
 \else
 \echo 'depositor_id e logistics_id precisam ser parceiros diferentes. Nada foi lido.'
 ROLLBACK;
+DO $$ BEGIN RAISE EXCEPTION 'Prévia interrompida: veja a mensagem acima.'; END $$;
 \quit
 \endif
 
@@ -153,30 +172,35 @@ SELECT EXISTS (SELECT 1 FROM party.companies c WHERE c.id = :'company_id'::uuid)
 \else
 \echo 'Companhia não encontrada. Nada mais foi lido.'
 ROLLBACK;
+DO $$ BEGIN RAISE EXCEPTION 'Prévia interrompida: veja a mensagem acima.'; END $$;
 \quit
 \endif
 \if :depositante_ok
 \else
 \echo 'Depositante não encontrado nesta companhia. Nada mais foi lido.'
 ROLLBACK;
+DO $$ BEGIN RAISE EXCEPTION 'Prévia interrompida: veja a mensagem acima.'; END $$;
 \quit
 \endif
 \if :logistico_ok
 \else
 \echo 'Parceiro logístico não encontrado nesta companhia. Nada mais foi lido.'
 ROLLBACK;
+DO $$ BEGIN RAISE EXCEPTION 'Prévia interrompida: veja a mensagem acima.'; END $$;
 \quit
 \endif
 \if :produto_ok
 \else
 \echo 'Produto não encontrado nesta companhia. Nada mais foi lido.'
 ROLLBACK;
+DO $$ BEGIN RAISE EXCEPTION 'Prévia interrompida: veja a mensagem acima.'; END $$;
 \quit
 \endif
 \if :safra_ok
 \else
 \echo 'Safra de destino não encontrada nesta companhia, removida ou de outra cultura. Nada mais foi lido.'
 ROLLBACK;
+DO $$ BEGIN RAISE EXCEPTION 'Prévia interrompida: veja a mensagem acima.'; END $$;
 \quit
 \endif
 
@@ -215,6 +239,7 @@ JOIN inventory.products pr ON pr.id = :'product_id'::uuid AND pr.company_id = h.
 WHERE h.company_id = :'company_id'::uuid
   AND h.crop = pr.subcategory
 ORDER BY h.starts_on, h.id;
+\echo 'Uma safra com fechamento em vigor bloqueia os tickets lançados nela ou relançados para ela (seção 4): o dono decide reabrir e fechar de novo, safra por safra.'
 
 \echo
 \echo '=== 2. Códigos informados ==='
@@ -270,6 +295,32 @@ WHERE a.company_id = :'company_id'::uuid
 ORDER BY s.name, a.external_id;
 \echo 'A correção do ticket escolhe um código de produtor da MESMA balança do ticket. Sem código do depositante numa balança, os tickets dela ficam bloqueados (seção 4).'
 
+WITH codes AS (
+  SELECT DISTINCT btrim(c) AS code
+  FROM unnest(string_to_array(:'codes', ',')) AS c
+  WHERE btrim(c) <> ''
+)
+SELECT count(DISTINCT t.id) AS total_tickets
+FROM weighing.tickets t
+JOIN weighing.ticket_participants tp ON tp.ticket_id = t.id AND tp.partner_type = 'producer'
+JOIN weighing.participant_aliases a ON a.id = tp.alias_id AND a.company_id = t.company_id
+JOIN codes c ON c.code = a.external_id
+LEFT JOIN weighing.ticket_stock k ON k.ticket_id = t.id
+LEFT JOIN weighing.ticket_products tpr ON tpr.ticket_id = t.id
+LEFT JOIN weighing.product_aliases pa ON pa.id = tpr.alias_id AND pa.company_id = t.company_id
+WHERE t.company_id = :'company_id'::uuid
+  AND t.direction = 'outbound'
+  AND a.partner_type = 'producer'
+  AND NOT a.own_stock
+  AND a.partner_id = :'logistics_id'::uuid
+  AND (pa.product_id = :'product_id'::uuid
+       OR EXISTS (SELECT 1 FROM inventory.movements m
+                  JOIN inventory.movement_lines l ON l.movement_id = m.id AND l.company_id = m.company_id
+                  WHERE m.company_id = t.company_id
+                    AND m.origin = 'ticket'
+                    AND m.origin_id = t.id
+                    AND l.product_id = :'product_id'::uuid)) \gset
+
 \echo
 \echo '=== 4. Tickets de saída com um código errado como produtor ==='
 WITH codes AS (
@@ -287,7 +338,7 @@ wrong_aliases AS (
     AND a.partner_id = :'logistics_id'::uuid
 ),
 tk AS (
-  SELECT t.id, t.scale_id, t.scale_code, t.second_weighing_at, t.deleted_at, t.final_weight_grams,
+  SELECT DISTINCT t.id, t.scale_id, t.scale_code, t.second_weighing_at, t.deleted_at, t.final_weight_grams,
          wa.external_id AS codigo, k.stock_status, k.stock_movement_id, k.harvest_id AS safra_fixada
   FROM weighing.tickets t
   JOIN weighing.ticket_participants tp ON tp.ticket_id = t.id AND tp.partner_type = 'producer'
@@ -305,42 +356,76 @@ tk AS (
                       AND m.origin_id = t.id
                       AND l.product_id = :'product_id'::uuid))
 ),
+wd AS (
+  SELECT w.ticket_id,
+         count(*) AS retiradas,
+         bool_or(w.status = 'reverted') AS retirada_estornada,
+         bool_or(ti.id IS NOT NULL
+                 AND (EXISTS (SELECT 1 FROM finance.settlements st
+                              WHERE st.company_id = w.company_id AND st.title_id = ti.id
+                                AND st.deleted_at IS NULL)
+                      OR EXISTS (SELECT 1 FROM finance.installments i
+                                 WHERE i.title_id = ti.id AND i.settled > 0))) AS cobranca_paga,
+         bool_or(ti.id IS NOT NULL
+                 AND EXISTS (SELECT 1 FROM finance.fiscal_notes fn
+                             WHERE fn.company_id = w.company_id AND fn.status = 'active'
+                               AND fn.title_id = ti.id)) AS nota_fiscal,
+         bool_or(ti.id IS NOT NULL
+                 AND EXISTS (SELECT 1 FROM finance.document_links dl
+                             WHERE dl.company_id = w.company_id AND dl.target = 'title'
+                               AND dl.title_id = ti.id AND dl.unlinked_at IS NULL)) AS documento
+  FROM finance.withdrawals w
+  LEFT JOIN finance.titles ti
+    ON ti.company_id = w.company_id AND ti.origin = 'withdrawal' AND ti.origin_id = w.id
+   AND ti.deleted_at IS NULL
+  WHERE w.company_id = :'company_id'::uuid
+    AND w.ticket_id IN (SELECT id FROM tk)
+  GROUP BY w.ticket_id
+),
+sl AS (
+  SELECT sa.ticket_id,
+         count(*) FILTER (WHERE sa.status <> 'canceled') AS vendas_ativas,
+         bool_or(EXISTS (SELECT 1 FROM finance.fiscal_notes fn
+                         WHERE fn.company_id = sa.company_id AND fn.status = 'active'
+                           AND fn.operation = 'sale' AND fn.operation_id = sa.id)) AS nota_fiscal_venda
+  FROM finance.sales sa
+  WHERE sa.company_id = :'company_id'::uuid
+    AND sa.ticket_id IN (SELECT id FROM tk)
+  GROUP BY sa.ticket_id
+),
 rows AS (
   SELECT tk.*,
          l.owner_id,
          l.harvest_id,
+         l.product_id AS produto_lancado,
          -l.quantity AS qty,
-         w.id AS withdrawal_id,
-         w.status AS retirada,
-         w.waived_quantity,
-         w.partner_contract_id IS NOT NULL AS retirada_em_contrato,
+         CASE WHEN :'target_harvest_id' = '' THEN l.harvest_id
+              ELSE nullif(:'target_harvest_id', '')::uuid END AS safra_destino,
+         cw.status AS retirada,
+         cw.waived_quantity,
+         cw.partner_contract_id IS NOT NULL AS retirada_em_contrato,
          wc.value AS taxa,
-         ti.id AS title_id,
-         (SELECT sum(i.amount) FROM finance.installments i WHERE i.title_id = ti.id) AS titulo_valor,
-         (SELECT sum(i.settled) FROM finance.installments i WHERE i.title_id = ti.id) AS titulo_pago,
-         EXISTS (SELECT 1 FROM finance.settlements st
-                 WHERE st.company_id = :'company_id'::uuid AND st.title_id = ti.id
-                   AND st.deleted_at IS NULL) AS titulo_com_baixa,
-         (SELECT count(*) FROM finance.sales sa
-          WHERE sa.company_id = :'company_id'::uuid AND sa.ticket_id = tk.id
-            AND sa.status NOT IN ('canceled')) AS vendas,
-         EXISTS (SELECT 1 FROM finance.fiscal_notes fn
-                 WHERE fn.company_id = :'company_id'::uuid AND fn.status = 'active'
-                   AND (fn.title_id = ti.id
-                        OR (fn.operation = 'sale'
-                            AND fn.operation_id IN (SELECT sa.id FROM finance.sales sa
-                                                    WHERE sa.company_id = :'company_id'::uuid
-                                                      AND sa.ticket_id = tk.id))))
-         OR EXISTS (SELECT 1 FROM finance.document_links dl
-                    WHERE dl.company_id = :'company_id'::uuid AND dl.target = 'title'
-                      AND dl.title_id = ti.id AND dl.doc_type = 'nota_fiscal'
-                      AND dl.unlinked_at IS NULL) AS nota_fiscal,
+         (SELECT sum(i.amount) FROM finance.installments i WHERE i.title_id = cti.id) AS titulo_valor,
+         (SELECT sum(i.settled) FROM finance.installments i WHERE i.title_id = cti.id) AS titulo_pago,
+         coalesce(wd.retiradas, 0) AS retiradas,
+         coalesce(wd.retirada_estornada, false) AS b_estornada,
+         coalesce(wd.cobranca_paga, false) AS b_pago,
+         coalesce(wd.nota_fiscal, false) OR coalesce(sl.nota_fiscal_venda, false) AS b_nf,
+         coalesce(wd.documento, false) AS b_documento,
+         coalesce(sl.vendas_ativas, 0) > 0 AS b_venda,
+         EXISTS (SELECT 1 FROM party.partners dp
+                 WHERE dp.id = :'depositor_id'::uuid AND dp.company_id = :'company_id'::uuid
+                   AND dp.deleted_at IS NOT NULL) AS depositante_removido,
+         EXISTS (SELECT 1 FROM finance.harvest_closings hc
+                 WHERE hc.company_id = :'company_id'::uuid AND hc.reopened_at IS NULL
+                   AND tk.stock_status = 'posted' AND hc.harvest_id = l.harvest_id) AS safra_fechada,
+         EXISTS (SELECT 1 FROM finance.harvest_closings hc
+                 WHERE hc.company_id = :'company_id'::uuid AND hc.reopened_at IS NULL
+                   AND hc.harvest_id = CASE WHEN :'target_harvest_id' = '' THEN l.harvest_id
+                                            ELSE nullif(:'target_harvest_id', '')::uuid END) AS destino_fechado,
          EXISTS (SELECT 1 FROM finance.freights f
                  WHERE f.company_id = :'company_id'::uuid AND f.ticket_id = tk.id
                    AND f.deleted_at IS NULL) AS frete,
-         EXISTS (SELECT 1 FROM finance.harvest_closings hc
-                 WHERE hc.company_id = :'company_id'::uuid AND hc.harvest_id = l.harvest_id
-                   AND hc.reopened_at IS NULL) AS safra_fechada,
          (SELECT string_agg(da.external_id, ', ' ORDER BY da.external_id)
           FROM weighing.participant_aliases da
           WHERE da.company_id = :'company_id'::uuid AND da.scale_id = tk.scale_id
@@ -355,59 +440,76 @@ rows AS (
     ON l.movement_id = tk.stock_movement_id
    AND l.company_id = :'company_id'::uuid
    AND l.line = 1
-  LEFT JOIN finance.withdrawals w
-    ON w.company_id = :'company_id'::uuid AND w.movement_id = tk.stock_movement_id
-  LEFT JOIN finance.withdrawal_charges wc ON wc.withdrawal_id = w.id
-  LEFT JOIN finance.titles ti
-    ON ti.company_id = :'company_id'::uuid AND ti.origin = 'withdrawal' AND ti.origin_id = w.id
-   AND ti.deleted_at IS NULL
+  LEFT JOIN finance.withdrawals cw
+    ON cw.company_id = :'company_id'::uuid AND cw.movement_id = tk.stock_movement_id
+  LEFT JOIN finance.withdrawal_charges wc ON wc.withdrawal_id = cw.id
+  LEFT JOIN finance.titles cti
+    ON cti.company_id = :'company_id'::uuid AND cti.origin = 'withdrawal' AND cti.origin_id = cw.id
+   AND cti.deleted_at IS NULL
+  LEFT JOIN wd ON wd.ticket_id = tk.id
+  LEFT JOIN sl ON sl.ticket_id = tk.id
 ),
-judged AS (
+flagged AS (
   SELECT r.*,
-         CASE WHEN r.deleted_at IS NOT NULL THEN 'nada: ticket removido'
-              WHEN r.stock_status = 'posted' THEN 'estornar, corrigir o produtor, relançar'
-              WHEN r.stock_status IN ('rejected', 'reverted') THEN 'corrigir o produtor, relançar'
-              WHEN r.stock_status = 'awaiting_links' THEN 'corrigir o produtor (vai ao estoque sozinho se o produto estiver vinculado)'
-              WHEN r.stock_status IN ('requested', 'reversal_requested') THEN 'esperar o estoque responder e rodar a prévia de novo'
-              WHEN r.stock_status = 'skipped' THEN 'nada: não entra no estoque'
-              ELSE 'ver com o usuário' END AS acao,
-         nullif(concat_ws('; ',
-           CASE WHEN r.deleted_at IS NULL AND r.stock_status NOT IN ('skipped', 'requested', 'reversal_requested')
-                     AND r.codigo_depositante IS NULL
-                THEN 'o depositante não tem código de produtor nesta balança' END,
-           CASE WHEN r.deleted_at IS NOT NULL AND r.stock_status = 'posted'
-                THEN 'ticket removido ainda lançado no estoque' END,
-           CASE WHEN r.stock_status = 'posted' AND r.owner_id IS DISTINCT FROM :'logistics_id'::uuid
-                THEN 'a saída não está no saldo do parceiro logístico' END,
-           CASE WHEN r.titulo_com_baixa OR coalesce(r.titulo_pago, 0) > 0
-                THEN 'a taxa da retirada já tem pagamento: o estorno não a cancela (fica Estornada para acerto manual)' END,
-           CASE WHEN r.nota_fiscal THEN 'nota fiscal ligada à cobrança ou venda do ticket' END,
-           CASE WHEN r.vendas > 0 THEN 'venda ligada ao ticket' END,
-           CASE WHEN r.retirada = 'reverted' THEN 'retirada já marcada Estornada' END), '') AS bloqueio,
-         nullif(concat_ws('; ',
-           CASE WHEN r.safra_fechada THEN 'a safra do lançamento tem fechamento em vigor' END,
-           CASE WHEN r.retirada_em_contrato THEN 'retirada ligada a um contrato do parceiro' END,
-           CASE WHEN r.frete THEN 'frete ligado ao ticket (não muda)' END,
-           CASE WHEN r.codigo_depositante LIKE '%,%' THEN 'o depositante tem mais de um código nesta balança' END,
-           CASE WHEN r.safra_fixada IS NOT NULL AND r.safra_fixada IS DISTINCT FROM r.harvest_id
-                THEN 'o ticket tem uma safra escolhida diferente da do lançamento' END,
-           CASE WHEN :'target_harvest_id' = '' AND r.stock_status = 'posted' AND r.stock_movement_id IS NOT NULL
-                     AND r.harvest_id IS NULL
-                THEN '"sem safra" não se escolhe ao relançar: o estoque escolhe a safra pela regra; o DEPOIS supõe sem safra' END,
-           CASE WHEN :'target_harvest_id' <> ''
-                     AND EXISTS (SELECT 1 FROM finance.harvest_closings hc
-                                 WHERE hc.company_id = :'company_id'::uuid
-                                   AND hc.harvest_id = nullif(:'target_harvest_id', '')::uuid
-                                   AND hc.reopened_at IS NULL)
-                THEN 'a safra de destino tem fechamento em vigor' END), '') AS avisos
+         (r.deleted_at IS NULL AND r.stock_status IN ('posted', 'rejected', 'reverted', 'awaiting_links')) AS acionavel
   FROM rows r
 ),
-sim AS (
+blocked AS (
+  SELECT f.*,
+         (f.acionavel AND f.codigo_depositante IS NULL) AS b_codigo,
+         (f.acionavel AND f.depositante_removido) AS b_dep_removido,
+         (f.deleted_at IS NOT NULL AND f.stock_status = 'posted') AS b_removido,
+         (f.stock_status = 'posted' AND f.owner_id IS DISTINCT FROM :'logistics_id'::uuid) AS b_dono,
+         (f.stock_status = 'posted' AND f.produto_lancado IS DISTINCT FROM :'product_id'::uuid) AS b_produto,
+         (f.acionavel AND (f.safra_fechada
+                           OR (f.destino_fechado AND (f.stock_status = 'posted' OR :'target_harvest_id' <> ''))))
+           AS b_safra_fechada
+  FROM flagged f
+),
+judged AS (
+  SELECT b.*,
+         (b.b_codigo OR b.b_dep_removido OR b.b_removido OR b.b_dono OR b.b_produto OR b.b_safra_fechada
+          OR ((b.acionavel OR b.b_removido)
+              AND (b.b_estornada OR b.b_pago OR b.b_nf OR b.b_documento OR b.b_venda))) AS bloqueado,
+         CASE WHEN b.deleted_at IS NOT NULL AND b.stock_status <> 'posted' THEN 'nada: ticket removido'
+              WHEN b.stock_status = 'posted' THEN 'estornar, corrigir o produtor, relançar'
+              WHEN b.stock_status IN ('rejected', 'reverted') THEN 'corrigir o produtor, relançar'
+              WHEN b.stock_status = 'awaiting_links' THEN 'corrigir o produtor (vai ao estoque sozinho se o produto estiver vinculado)'
+              WHEN b.stock_status IN ('requested', 'reversal_requested') THEN 'esperar o estoque responder e rodar a prévia de novo'
+              WHEN b.stock_status = 'skipped' THEN 'nada: não entra no estoque'
+              ELSE 'ver com o usuário' END AS acao_base
+  FROM blocked b
+),
+texts AS (
   SELECT j.*,
-         (j.stock_status = 'posted' AND j.deleted_at IS NULL AND j.bloqueio IS NULL
-          AND j.owner_id = :'logistics_id'::uuid) AS simulado,
-         CASE WHEN :'target_harvest_id' = '' THEN j.harvest_id
-              ELSE nullif(:'target_harvest_id', '')::uuid END AS safra_destino
+         CASE WHEN j.bloqueado THEN 'BLOQUEADO: parar e mostrar ao usuário' ELSE j.acao_base END AS acao,
+         nullif(concat_ws('; ',
+           CASE WHEN j.b_dep_removido THEN 'o depositante está removido do cadastro' END,
+           CASE WHEN j.b_codigo THEN 'o depositante não tem código de produtor nesta balança' END,
+           CASE WHEN j.b_removido THEN 'ticket removido ainda lançado no estoque' END,
+           CASE WHEN j.b_dono THEN 'a saída não está no saldo do parceiro logístico' END,
+           CASE WHEN j.b_produto THEN 'lançado em outro produto' END,
+           CASE WHEN j.b_safra_fechada THEN 'safra com fechamento em vigor (a do lançamento ou a de destino): o dono decide reabrir' END,
+           CASE WHEN (j.acionavel OR j.b_removido) AND j.b_pago
+                THEN 'uma cobrança de retirada deste ticket já tem pagamento: o estorno não a cancela' END,
+           CASE WHEN (j.acionavel OR j.b_removido) AND j.b_nf
+                THEN 'nota fiscal ligada a uma cobrança ou venda deste ticket' END,
+           CASE WHEN (j.acionavel OR j.b_removido) AND j.b_documento
+                THEN 'documento (boleto, nota ou outro) ligado a uma cobrança de retirada deste ticket' END,
+           CASE WHEN (j.acionavel OR j.b_removido) AND j.b_venda THEN 'venda ligada ao ticket' END,
+           CASE WHEN (j.acionavel OR j.b_removido) AND j.b_estornada
+                THEN 'uma retirada deste ticket já está Estornada (acerto manual pendente)' END), '') AS bloqueio,
+         nullif(concat_ws('; ',
+           CASE WHEN j.retirada_em_contrato THEN 'retirada ligada a um contrato do parceiro: será cancelada' END,
+           CASE WHEN j.frete THEN 'frete ligado ao ticket (não muda)' END,
+           CASE WHEN j.retiradas > 1 THEN 'o ticket tem mais de uma retirada no histórico' END,
+           CASE WHEN j.codigo_depositante LIKE '%,%' THEN 'o depositante tem mais de um código nesta balança' END,
+           CASE WHEN j.safra_fixada IS NOT NULL AND j.safra_fixada IS DISTINCT FROM j.harvest_id
+                THEN 'o ticket tem uma safra escolhida diferente da do lançamento' END,
+           CASE WHEN :'target_harvest_id' = '' AND j.stock_status = 'posted' AND j.stock_movement_id IS NOT NULL
+                     AND j.harvest_id IS NULL
+                THEN '"sem safra" não se escolhe ao relançar: o estoque escolhe a safra pela regra; o DEPOIS supõe sem safra' END), '') AS avisos,
+         (j.stock_status = 'posted' AND j.deleted_at IS NULL AND NOT j.bloqueado) AS simulado
   FROM judged j
 ),
 dep_before AS (
@@ -422,7 +524,7 @@ running AS (
          coalesce((SELECT d.quantity FROM dep_before d WHERE d.harvest_id IS NOT DISTINCT FROM s.safra_destino), 0)
          - sum(s.qty) OVER (PARTITION BY s.safra_destino ORDER BY s.second_weighing_at, s.id
                             ROWS UNBOUNDED PRECEDING) AS saldo_depois
-  FROM sim s
+  FROM texts s
   WHERE s.simulado
 )
 SELECT (s.second_weighing_at AT TIME ZONE 'America/Sao_Paulo')::date AS data_brasilia,
@@ -447,7 +549,7 @@ SELECT (s.second_weighing_at AT TIME ZONE 'America/Sao_Paulo')::date AS data_bra
        (s.taxa / 100.0)::numeric(16, 2) AS taxa_rs,
        (s.titulo_valor / 100.0)::numeric(16, 2) AS cobranca_rs,
        (s.titulo_pago / 100.0)::numeric(16, 2) AS cobranca_paga_rs,
-       s.nota_fiscal,
+       s.b_nf AS nota_fiscal,
        dp.name AS dono_proposto,
        s.codigo_depositante AS codigo_do_depositante_na_balanca,
        CASE WHEN NOT s.simulado THEN NULL
@@ -461,7 +563,7 @@ SELECT (s.second_weighing_at AT TIME ZONE 'America/Sao_Paulo')::date AS data_bra
        (r.saldo_depois / 60000.0)::numeric(16, 2) AS saldo_depositante_na_safra_depois_sc,
        CASE WHEN r.saldo_depois < 0 THEN 'NEGATIVO' END AS alerta_saldo,
        s.id AS ticket_id
-FROM sim s
+FROM texts s
 JOIN weighing.scales sc ON sc.id = s.scale_id AND sc.company_id = :'company_id'::uuid
 JOIN party.partners dp ON dp.id = :'depositor_id'::uuid AND dp.company_id = :'company_id'::uuid
 LEFT JOIN running r ON r.id = s.id
@@ -471,6 +573,11 @@ LEFT JOIN party.partners o ON o.id = s.owner_id AND o.company_id = :'company_id'
 ORDER BY s.second_weighing_at, s.id
 LIMIT 1000;
 \echo 'saldo_depositante_na_safra_depois_sc: o saldo do depositante nessa safra depois deste ticket e dos anteriores da lista, partindo do saldo de hoje. NEGATIVO não impede a correção (o saldo de um parceiro pode ficar negativo): é uma dívida de grão a conferir com a planilha.'
+\echo 'Guarde esta lista (com os ticket_id) fora do repositório antes de mudar o vínculo de qualquer código: depois disso a seção 4 não acha mais esses tickets pelo código (use a seção 10).'
+SELECT :total_tickets > 1000 AS cortado \gset
+\if :cortado
+\echo 'ATENÇÃO: há mais de 1000 tickets; a seção 4 mostra só os 1000 mais antigos. Os totais das seções 5 e 6 contam todos.'
+\endif
 
 \echo
 \echo '=== 5. Resumo dos tickets ==='
@@ -480,7 +587,7 @@ WITH codes AS (
   WHERE btrim(c) <> ''
 ),
 wrong_aliases AS (
-  SELECT a.id
+  SELECT a.id, a.external_id
   FROM weighing.participant_aliases a
   JOIN codes c ON c.code = a.external_id
   WHERE a.company_id = :'company_id'::uuid
@@ -489,7 +596,7 @@ wrong_aliases AS (
     AND a.partner_id = :'logistics_id'::uuid
 ),
 tk AS (
-  SELECT t.id, t.scale_id, t.deleted_at, t.final_weight_grams, k.stock_status, k.stock_movement_id
+  SELECT DISTINCT t.id, t.scale_id, t.deleted_at, t.final_weight_grams, k.stock_status, k.stock_movement_id
   FROM weighing.tickets t
   JOIN weighing.ticket_participants tp ON tp.ticket_id = t.id AND tp.partner_type = 'producer'
   JOIN wrong_aliases wa ON wa.id = tp.alias_id
@@ -506,12 +613,63 @@ tk AS (
                       AND m.origin_id = t.id
                       AND l.product_id = :'product_id'::uuid))
 ),
+wd AS (
+  SELECT w.ticket_id,
+         bool_or(w.status = 'reverted') AS retirada_estornada,
+         bool_or(ti.id IS NOT NULL
+                 AND (EXISTS (SELECT 1 FROM finance.settlements st
+                              WHERE st.company_id = w.company_id AND st.title_id = ti.id
+                                AND st.deleted_at IS NULL)
+                      OR EXISTS (SELECT 1 FROM finance.installments i
+                                 WHERE i.title_id = ti.id AND i.settled > 0))) AS cobranca_paga,
+         bool_or(ti.id IS NOT NULL
+                 AND EXISTS (SELECT 1 FROM finance.fiscal_notes fn
+                             WHERE fn.company_id = w.company_id AND fn.status = 'active'
+                               AND fn.title_id = ti.id)) AS nota_fiscal,
+         bool_or(ti.id IS NOT NULL
+                 AND EXISTS (SELECT 1 FROM finance.document_links dl
+                             WHERE dl.company_id = w.company_id AND dl.target = 'title'
+                               AND dl.title_id = ti.id AND dl.unlinked_at IS NULL)) AS documento
+  FROM finance.withdrawals w
+  LEFT JOIN finance.titles ti
+    ON ti.company_id = w.company_id AND ti.origin = 'withdrawal' AND ti.origin_id = w.id
+   AND ti.deleted_at IS NULL
+  WHERE w.company_id = :'company_id'::uuid
+    AND w.ticket_id IN (SELECT id FROM tk)
+  GROUP BY w.ticket_id
+),
+sl AS (
+  SELECT sa.ticket_id,
+         count(*) FILTER (WHERE sa.status <> 'canceled') AS vendas_ativas,
+         bool_or(EXISTS (SELECT 1 FROM finance.fiscal_notes fn
+                         WHERE fn.company_id = sa.company_id AND fn.status = 'active'
+                           AND fn.operation = 'sale' AND fn.operation_id = sa.id)) AS nota_fiscal_venda
+  FROM finance.sales sa
+  WHERE sa.company_id = :'company_id'::uuid
+    AND sa.ticket_id IN (SELECT id FROM tk)
+  GROUP BY sa.ticket_id
+),
 rows AS (
   SELECT tk.*,
-         -l.quantity AS qty,
          l.owner_id,
-         w.status AS retirada,
-         ti.id AS title_id,
+         l.harvest_id,
+         l.product_id AS produto_lancado,
+         -l.quantity AS qty,
+         coalesce(wd.retirada_estornada, false) AS b_estornada,
+         coalesce(wd.cobranca_paga, false) AS b_pago,
+         coalesce(wd.nota_fiscal, false) OR coalesce(sl.nota_fiscal_venda, false) AS b_nf,
+         coalesce(wd.documento, false) AS b_documento,
+         coalesce(sl.vendas_ativas, 0) > 0 AS b_venda,
+         EXISTS (SELECT 1 FROM party.partners dp
+                 WHERE dp.id = :'depositor_id'::uuid AND dp.company_id = :'company_id'::uuid
+                   AND dp.deleted_at IS NOT NULL) AS depositante_removido,
+         EXISTS (SELECT 1 FROM finance.harvest_closings hc
+                 WHERE hc.company_id = :'company_id'::uuid AND hc.reopened_at IS NULL
+                   AND tk.stock_status = 'posted' AND hc.harvest_id = l.harvest_id) AS safra_fechada,
+         EXISTS (SELECT 1 FROM finance.harvest_closings hc
+                 WHERE hc.company_id = :'company_id'::uuid AND hc.reopened_at IS NULL
+                   AND hc.harvest_id = CASE WHEN :'target_harvest_id' = '' THEN l.harvest_id
+                                            ELSE nullif(:'target_harvest_id', '')::uuid END) AS destino_fechado,
          EXISTS (SELECT 1 FROM weighing.participant_aliases da
                  WHERE da.company_id = :'company_id'::uuid AND da.scale_id = tk.scale_id
                    AND da.partner_type = 'producer' AND NOT da.own_stock
@@ -519,42 +677,40 @@ rows AS (
   FROM tk
   LEFT JOIN inventory.movement_lines l
     ON l.movement_id = tk.stock_movement_id AND l.company_id = :'company_id'::uuid AND l.line = 1
-  LEFT JOIN finance.withdrawals w
-    ON w.company_id = :'company_id'::uuid AND w.movement_id = tk.stock_movement_id
-  LEFT JOIN finance.titles ti
-    ON ti.company_id = :'company_id'::uuid AND ti.origin = 'withdrawal' AND ti.origin_id = w.id
-   AND ti.deleted_at IS NULL
+  LEFT JOIN wd ON wd.ticket_id = tk.id
+  LEFT JOIN sl ON sl.ticket_id = tk.id
+),
+flagged AS (
+  SELECT r.*,
+         (r.deleted_at IS NULL AND r.stock_status IN ('posted', 'rejected', 'reverted', 'awaiting_links')) AS acionavel
+  FROM rows r
+),
+blocked AS (
+  SELECT f.*,
+         (f.acionavel AND NOT f.tem_codigo) AS b_codigo,
+         (f.acionavel AND f.depositante_removido) AS b_dep_removido,
+         (f.deleted_at IS NOT NULL AND f.stock_status = 'posted') AS b_removido,
+         (f.stock_status = 'posted' AND f.owner_id IS DISTINCT FROM :'logistics_id'::uuid) AS b_dono,
+         (f.stock_status = 'posted' AND f.produto_lancado IS DISTINCT FROM :'product_id'::uuid) AS b_produto,
+         (f.acionavel AND (f.safra_fechada
+                           OR (f.destino_fechado AND (f.stock_status = 'posted' OR :'target_harvest_id' <> ''))))
+           AS b_safra_fechada
+  FROM flagged f
 ),
 judged AS (
-  SELECT r.*,
-         (r.deleted_at IS NULL AND r.stock_status NOT IN ('skipped', 'requested', 'reversal_requested')
-          AND NOT r.tem_codigo) AS b_codigo,
-         (r.deleted_at IS NOT NULL AND r.stock_status = 'posted') AS b_removido,
-         (r.stock_status = 'posted' AND r.owner_id IS DISTINCT FROM :'logistics_id'::uuid) AS b_dono,
-         (EXISTS (SELECT 1 FROM finance.settlements st
-                  WHERE st.company_id = :'company_id'::uuid AND st.title_id = r.title_id AND st.deleted_at IS NULL)
-          OR coalesce((SELECT sum(i.settled) FROM finance.installments i WHERE i.title_id = r.title_id), 0) > 0) AS b_pago,
-         (EXISTS (SELECT 1 FROM finance.fiscal_notes fn
-                  WHERE fn.company_id = :'company_id'::uuid AND fn.status = 'active'
-                    AND (fn.title_id = r.title_id
-                         OR (fn.operation = 'sale'
-                             AND fn.operation_id IN (SELECT sa.id FROM finance.sales sa
-                                                     WHERE sa.company_id = :'company_id'::uuid
-                                                       AND sa.ticket_id = r.id))))
-          OR EXISTS (SELECT 1 FROM finance.document_links dl
-                     WHERE dl.company_id = :'company_id'::uuid AND dl.target = 'title'
-                       AND dl.title_id = r.title_id AND dl.doc_type = 'nota_fiscal'
-                       AND dl.unlinked_at IS NULL)) AS b_nf,
-         EXISTS (SELECT 1 FROM finance.sales sa
-                 WHERE sa.company_id = :'company_id'::uuid AND sa.ticket_id = r.id
-                   AND sa.status <> 'canceled') AS b_venda,
-         (r.retirada = 'reverted') AS b_estornada
-  FROM rows r
+  SELECT b.*,
+         ((b.acionavel OR b.b_removido) AND b.b_pago) AS c_pago,
+         ((b.acionavel OR b.b_removido) AND b.b_nf) AS c_nf,
+         ((b.acionavel OR b.b_removido) AND b.b_documento) AS c_documento,
+         ((b.acionavel OR b.b_removido) AND b.b_venda) AS c_venda,
+         ((b.acionavel OR b.b_removido) AND b.b_estornada) AS c_estornada
+  FROM blocked b
 ),
 classified AS (
   SELECT j.*,
          CASE WHEN j.deleted_at IS NOT NULL AND NOT j.b_removido THEN '9 nada: ticket removido'
-              WHEN j.b_codigo OR j.b_removido OR j.b_dono OR j.b_pago OR j.b_nf OR j.b_venda OR j.b_estornada
+              WHEN j.b_codigo OR j.b_dep_removido OR j.b_removido OR j.b_dono OR j.b_produto
+                   OR j.b_safra_fechada OR j.c_pago OR j.c_nf OR j.c_documento OR j.c_venda OR j.c_estornada
                 THEN '2 bloqueado: parar e mostrar ao usuário'
               WHEN j.stock_status = 'posted' THEN '1 simulado: estornar, corrigir, relançar'
               WHEN j.stock_status IN ('rejected', 'reverted', 'awaiting_links') THEN '3 fora do estoque hoje: só corrigir (e relançar)'
@@ -566,12 +722,16 @@ SELECT grupo,
        count(*) AS tickets,
        (sum(coalesce(qty, final_weight_grams)) / 60000.0)::numeric(16, 2) AS sacas,
        count(*) FILTER (WHERE b_codigo) AS sem_codigo_do_depositante,
-       count(*) FILTER (WHERE b_pago) AS taxa_com_pagamento,
-       count(*) FILTER (WHERE b_nf) AS com_nota_fiscal,
-       count(*) FILTER (WHERE b_venda) AS com_venda,
+       count(*) FILTER (WHERE b_dep_removido) AS depositante_removido,
+       count(*) FILTER (WHERE b_safra_fechada) AS safra_fechada,
+       count(*) FILTER (WHERE c_pago) AS cobranca_paga,
+       count(*) FILTER (WHERE c_nf) AS nota_fiscal,
+       count(*) FILTER (WHERE c_documento) AS documento_na_cobranca,
+       count(*) FILTER (WHERE c_venda) AS venda,
+       count(*) FILTER (WHERE c_estornada) AS retirada_estornada,
        count(*) FILTER (WHERE b_dono) AS dono_nao_e_o_logistico,
-       count(*) FILTER (WHERE b_removido) AS removido_lancado,
-       count(*) FILTER (WHERE b_estornada) AS retirada_estornada
+       count(*) FILTER (WHERE b_produto) AS outro_produto,
+       count(*) FILTER (WHERE b_removido) AS removido_lancado
 FROM classified
 GROUP BY ROLLUP (grupo)
 ORDER BY grupo NULLS LAST;
@@ -594,7 +754,7 @@ wrong_aliases AS (
     AND a.partner_id = :'logistics_id'::uuid
 ),
 tk AS (
-  SELECT t.id, t.scale_id, k.stock_movement_id
+  SELECT DISTINCT t.id, t.scale_id, k.stock_movement_id
   FROM weighing.tickets t
   JOIN weighing.ticket_participants tp ON tp.ticket_id = t.id AND tp.partner_type = 'producer'
   JOIN wrong_aliases wa ON wa.id = tp.alias_id
@@ -611,35 +771,44 @@ moves AS (
   FROM tk
   JOIN inventory.movement_lines l
     ON l.movement_id = tk.stock_movement_id AND l.company_id = :'company_id'::uuid AND l.line = 1
-  LEFT JOIN finance.withdrawals w
-    ON w.company_id = :'company_id'::uuid AND w.movement_id = tk.stock_movement_id
-  LEFT JOIN finance.titles ti
-    ON ti.company_id = :'company_id'::uuid AND ti.origin = 'withdrawal' AND ti.origin_id = w.id
-   AND ti.deleted_at IS NULL
   WHERE l.product_id = :'product_id'::uuid
     AND l.owner_id = :'logistics_id'::uuid
     AND EXISTS (SELECT 1 FROM weighing.participant_aliases da
                 WHERE da.company_id = :'company_id'::uuid AND da.scale_id = tk.scale_id
                   AND da.partner_type = 'producer' AND NOT da.own_stock
                   AND da.partner_id = :'depositor_id'::uuid)
-    AND w.status IS DISTINCT FROM 'reverted'
-    AND NOT EXISTS (SELECT 1 FROM finance.settlements st
-                    WHERE st.company_id = :'company_id'::uuid AND st.title_id = ti.id AND st.deleted_at IS NULL)
-    AND coalesce((SELECT sum(i.settled) FROM finance.installments i WHERE i.title_id = ti.id), 0) = 0
-    AND NOT EXISTS (SELECT 1 FROM finance.fiscal_notes fn
-                    WHERE fn.company_id = :'company_id'::uuid AND fn.status = 'active'
-                      AND (fn.title_id = ti.id
-                           OR (fn.operation = 'sale'
-                               AND fn.operation_id IN (SELECT sa.id FROM finance.sales sa
-                                                       WHERE sa.company_id = :'company_id'::uuid
-                                                         AND sa.ticket_id = tk.id))))
-    AND NOT EXISTS (SELECT 1 FROM finance.document_links dl
-                    WHERE dl.company_id = :'company_id'::uuid AND dl.target = 'title'
-                      AND dl.title_id = ti.id AND dl.doc_type = 'nota_fiscal'
-                      AND dl.unlinked_at IS NULL)
+    AND NOT EXISTS (SELECT 1 FROM party.partners dp
+                    WHERE dp.id = :'depositor_id'::uuid AND dp.company_id = :'company_id'::uuid
+                      AND dp.deleted_at IS NOT NULL)
+    AND NOT EXISTS (SELECT 1 FROM finance.harvest_closings hc
+                    WHERE hc.company_id = :'company_id'::uuid AND hc.reopened_at IS NULL
+                      AND (hc.harvest_id = l.harvest_id
+                           OR hc.harvest_id = nullif(:'target_harvest_id', '')::uuid))
+    AND NOT EXISTS (SELECT 1 FROM finance.withdrawals w
+                    LEFT JOIN finance.titles ti
+                      ON ti.company_id = w.company_id AND ti.origin = 'withdrawal' AND ti.origin_id = w.id
+                     AND ti.deleted_at IS NULL
+                    WHERE w.company_id = :'company_id'::uuid
+                      AND w.ticket_id = tk.id
+                      AND (w.status = 'reverted'
+                           OR (ti.id IS NOT NULL
+                               AND (EXISTS (SELECT 1 FROM finance.settlements st
+                                            WHERE st.company_id = w.company_id AND st.title_id = ti.id
+                                              AND st.deleted_at IS NULL)
+                                    OR EXISTS (SELECT 1 FROM finance.installments i
+                                               WHERE i.title_id = ti.id AND i.settled > 0)
+                                    OR EXISTS (SELECT 1 FROM finance.fiscal_notes fn
+                                               WHERE fn.company_id = w.company_id AND fn.status = 'active'
+                                                 AND fn.title_id = ti.id)
+                                    OR EXISTS (SELECT 1 FROM finance.document_links dl
+                                               WHERE dl.company_id = w.company_id AND dl.target = 'title'
+                                                 AND dl.title_id = ti.id AND dl.unlinked_at IS NULL)))))
     AND NOT EXISTS (SELECT 1 FROM finance.sales sa
                     WHERE sa.company_id = :'company_id'::uuid AND sa.ticket_id = tk.id
-                      AND sa.status <> 'canceled')
+                      AND (sa.status <> 'canceled'
+                           OR EXISTS (SELECT 1 FROM finance.fiscal_notes fn
+                                      WHERE fn.company_id = sa.company_id AND fn.status = 'active'
+                                        AND fn.operation = 'sale' AND fn.operation_id = sa.id)))
 ),
 log_delta AS (
   SELECT harvest_id, sum(qty) AS qty FROM moves GROUP BY harvest_id
@@ -759,7 +928,7 @@ WHERE s.company_id = :'company_id'::uuid
   AND s.status <> 'canceled'
 ORDER BY s.sold_on, s.id
 LIMIT 200;
-\echo 'Uma venda por transferência para ele cobriu um saldo negativo que, depois da correção, não existe mais. O que fazer com ela é decisão do usuário (estornar a transferência pelo sistema ou manter).'
+\echo 'Uma venda por transferência para ele cobriu um saldo negativo que, depois da correção, não existe mais. O que fazer com ela é decisão do usuário (estornar a transferência pelo sistema ou manter). Mostra até 200.'
 
 \echo
 \echo '=== 8. Outros códigos candidatos (produtor só em saídas, parceiro sem entradas ou negativo) ==='
@@ -828,7 +997,7 @@ WHERE a.company_id = :'company_id'::uuid
   AND NOT (a.partner_id = :'logistics_id'::uuid AND a.external_id IN (SELECT code FROM codes))
 ORDER BY coalesce(ps.saldo, 0), s.name, a.external_id
 LIMIT 100;
-\echo 'Achados só pelo uso (o código só aparece em saídas e o parceiro não trouxe o produto ou está negativo). Quem levou o grão de verdade não se sabe por aqui: confirme cada um antes de incluir numa correção.'
+\echo 'Achados só pelo uso (o código só aparece em saídas e o parceiro não trouxe o produto ou está negativo). Quem levou o grão de verdade não se sabe por aqui: confirme cada um antes de incluir numa correção. Mostra até 100.'
 
 \echo
 \echo '=== 9. Conferência depois de aplicar: tickets cuja saída do parceiro logístico já foi estornada ==='
@@ -892,6 +1061,38 @@ LEFT JOIN inventory.harvests ha ON ha.id = r.safra_antiga AND ha.company_id = :'
 LEFT JOIN inventory.harvests hn ON hn.id = r.safra_nova AND hn.company_id = :'company_id'::uuid
 ORDER BY r.second_weighing_at, r.id
 LIMIT 1000;
-\echo 'Antes de aplicar, esta seção mostra só correções antigas. Depois, cada ticket corrigido aparece aqui: dono_agora = depositante, retirada_antiga Cancelada e retirada_nova criada (isenta pelo contrato de serviço ou com taxa). Um ticket ainda "reverted" foi estornado e falta relançar.'
+\echo 'Antes de aplicar, esta seção mostra só correções antigas. Depois, cada ticket corrigido aparece aqui: dono_agora = depositante, retirada_antiga Cancelada e retirada_nova criada (isenta pelo contrato de serviço, isenta de sócio, ou com taxa). Um ticket ainda "reverted" foi estornado e falta relançar. Mostra até 1000.'
+
+\echo
+\echo '=== 10. Saídas ainda no saldo do parceiro logístico com código de produtor não vinculado a ele ==='
+SELECT (t.second_weighing_at AT TIME ZONE 'America/Sao_Paulo')::date AS data_brasilia,
+       t.scale_code AS ticket,
+       s.name AS balanca,
+       a.external_id AS codigo_produtor,
+       CASE WHEN a.id IS NULL THEN '(sem produtor no ticket)'
+            WHEN a.own_stock THEN 'estoque próprio'
+            WHEN a.partner_id IS NULL THEN '(sem vínculo)'
+            ELSE p.name END AS codigo_vinculado_a,
+       k.stock_status AS situacao,
+       (-l.quantity / 60000.0)::numeric(16, 2) AS peso_sc,
+       coalesce(h.name, CASE WHEN l.harvest_id IS NULL THEN 'sem safra' END) AS safra_lancada,
+       t.id AS ticket_id
+FROM weighing.tickets t
+JOIN weighing.ticket_stock k ON k.ticket_id = t.id AND k.stock_status IN ('posted', 'reversal_requested')
+JOIN inventory.movement_lines l
+  ON l.movement_id = k.stock_movement_id AND l.company_id = t.company_id AND l.line = 1
+JOIN weighing.scales s ON s.id = t.scale_id AND s.company_id = t.company_id
+LEFT JOIN weighing.ticket_participants tp ON tp.ticket_id = t.id AND tp.partner_type = 'producer'
+LEFT JOIN weighing.participant_aliases a ON a.id = tp.alias_id AND a.company_id = t.company_id
+LEFT JOIN party.partners p ON p.id = a.partner_id AND p.company_id = t.company_id
+LEFT JOIN inventory.harvests h ON h.id = l.harvest_id AND h.company_id = t.company_id
+WHERE t.company_id = :'company_id'::uuid
+  AND t.direction = 'outbound'
+  AND l.product_id = :'product_id'::uuid
+  AND l.owner_id = :'logistics_id'::uuid
+  AND a.partner_id IS DISTINCT FROM :'logistics_id'::uuid
+ORDER BY t.second_weighing_at, t.id
+LIMIT 1000;
+\echo 'Depois de desvincular (ou religar) um código, os tickets que ficaram de fora (bloqueados) aparecem aqui, e não mais na seção 4. Mostra até 1000.'
 
 ROLLBACK;
