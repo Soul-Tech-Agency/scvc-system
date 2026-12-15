@@ -1,7 +1,8 @@
 # ADR 0049: Manual tickets (#132): storage model
 
-**Status:** Proposed, revision 4 (2026-12-15), revision 2 approved by the Database Architect and QA [Security], Software Architect with the Database Architect's view of the migration. Nothing built. Track **Full** (stock, money downstream, a migration on `weighing`'s core tables, a new permission).
+**Status:** Proposed, revision 5 (2026-12-15), revision 2 approved by the Database Architect and QA [Security], Software Architect with the Database Architect's view of the migration. Nothing built. Track **Full** (stock, money downstream, a migration on `weighing`'s core tables, a new permission).
 
+- **Revision 5 (2026-12-15, text only):** D13 names the two length `CHECK`s of `manual_tickets` (`manual_tickets_reason_text_length_check`, `manual_tickets_source_document_length_check`), whose automatic names collided with the named constraints (S1a build); rules unchanged.
 - **Revision 4 (2026-12-15):** the user answered Q-14 (manual): "10 caracteres no mínimo, 200 no máximo, igual ao 'Não cobrar'". The "Outro" text is 10 to 200 characters, under the "Não cobrar" reason rule of ADR 0042 D2.4 (trimmed, counted in characters, no control character, so no line break); the migration's `CHECK` is `<= 200`; Q-14 leaves the open questions and S1a's dependencies (D7.1, D13, tests 3 and 7).
 - **Revision 3 (2026-12-15, text only):** the approvals' remaining notes. The id searches are ordered before the limit, keep soft-removed partners and products, match the name only, escape `LIKE`, and answer `[]` for an empty term (DBA S1, Security N-1, N-2; D9, D14, test 29). An empty document key is 422 `invalid` (DBA S2; D7.1, test 8). D9 says how the list gets the scale's kind and names (DBA S3; test 23). `register` relies on the column's default (DBA nit; D3). The duplicate check is one query (DBA, D11).
 - **Revision 2 (2026-12-15):** the review of revision 1 (`dcacf9d7`) by the Database Architect and QA [Security], both "approved with changes", folded in: D3 is a rule, not a list, with every raw SQL on `weighing.scales` classified (DBA M1); the alias filter lives in the alias routes only (DBA M2); the kinds' lock and the FK race (DBA M3); a plain `CHECK` on `scales.kind`, length `CHECK`s on `manual_tickets`, the pre-deploy check, "not removed", the list filters, `PartnerPurged`, the manual scale's rehydration (DBA L1-L7); `manual_ticket:create` is owner-granted (Security M-1, the user's own words in Q-3); one `personal_fields` function for every record carrying a manual ticket, and the audit nests the manual data under `manual` (Security M-2); the duplicate check answers ids and codes only with `ticket:read` (L-1); the assistant's operation classes (L-3); `auth`'s own text per forbidden prefix (L-4); **no name on manual aliases**, search through the registries' ids (L-5); `reason_text` only in the ticket's detail (L-6); every `manual_tickets` query filtered by the ticket's company (I-3); at most 5 trailer plates (I-4); no plate, reason text or document in a log (I-6). The open questions are now numbered by the PO: Q-20 and Q-16 (manual); Q-14 (manual) is still open.
@@ -296,8 +297,10 @@ CREATE TABLE weighing.manual_tickets (
   number              BIGINT NOT NULL CHECK (number > 0),
   reason              TEXT NOT NULL
                       CHECK (reason IN ('scale_down', 'other_scale', 'paper_ticket', 'other')),
-  reason_text         TEXT CHECK (char_length(reason_text) <= 200),
-  source_document     TEXT CHECK (char_length(source_document) <= 200),
+  reason_text         TEXT
+    CONSTRAINT manual_tickets_reason_text_length_check CHECK (char_length(reason_text) <= 200),
+  source_document     TEXT
+    CONSTRAINT manual_tickets_source_document_length_check CHECK (char_length(source_document) <= 200),
   source_document_key TEXT CHECK (source_document_key <> ''),
   created_by_user_id  UUID NOT NULL,
   via_assistant       BOOLEAN NOT NULL DEFAULT false,
@@ -310,6 +313,7 @@ CREATE TABLE weighing.manual_tickets (
 ```
 
 - `scales_kind_check` is a plain, validated `CHECK` (DBA L1): `weighing.scales` is a tiny table, the scan is instant, and every existing row takes the default `'scale'`, as B1's precedent on this table. The plain `CREATE UNIQUE INDEX` (not `CONCURRENTLY`) indexes zero rows. No column is added to `weighing.tickets` or its child tables, so the large tables take no lock.
+- The two length `CHECK`s are named `manual_tickets_reason_text_length_check` and `manual_tickets_source_document_length_check`: left unnamed inline, Postgres would name them `manual_tickets_reason_text_check` and `manual_tickets_source_document_check`, which collide with the table constraints of those names (found in the S1a build, `agent/s1a`). The rules are unchanged.
 - No minimum length for `reason_text` in a `CHECK` (DBA L7): the value object enforces the minimum of 10 (Q-14), and the `CHECK` guards only the maximum, as the finance reasons' `CHECK`s do.
 - **Down file** (development only): a `DO` block raises an exception when any `weighing.scales` row has `kind = 'manual'` ("manual tickets exist: roll forward"); otherwise it drops `manual_tickets`, `manual_ticket_counters`, `scales_manual_key`, the check and the column.
 - **No user approval is needed**: no `NOT NULL` is dropped, no existing value changes, and the only constraints on an existing table are on the new column, whose every existing value is the default the constraint accepts. Pre-deploy read-only checks for the Maestro (both expected 0): `SELECT count(*) FROM weighing.scales WHERE btrim(name) = '';` and the `M-<digits>` check of D4.
