@@ -13,8 +13,10 @@ paths:
       tags: [finance]
       description: >-
         Records an encontro de contas (ADR 0048 D2). Owner or settlement:create; a person only (integration key 403).
-        Non-owner refused 403 encontro_requires_owner when the payable is the caller's own or of unknown author and was
-        created at or after the receivable (D4.2). Assistant class: closed until E7, then write_s.
+        A non-owner gets 403 forbidden (ForbiddenBecause, permission owner) when the payable is the caller's own, of unknown
+        author, or created through an integration key, and was created at or after the receivable (D4.2).
+        settled_on must be <= today and >= the issue date of the newer of the two titles (D2.2 step 4).
+        Assistant class: closed until E7, then write_s.
       requestBody:
         required: true
         content:
@@ -40,7 +42,7 @@ paths:
     get:
       operationId: finance_offset_list
       tags: [finance]
-      description: Encontros of the company (D4.3), owner or settlement:read; titles the caller can't read are left out. Paginated as http.md.
+      description: Encontros of the company (D4.3), owner or (settlement:read and title:read); titles the caller can't read are left out. Paginated as http.md.
       parameters:
         - { name: purpose, in: query, required: true, schema: { type: string, enum: [encontro] } }
         - { name: from, in: query, schema: { type: string, format: date } }
@@ -51,7 +53,7 @@ paths:
         - { name: payable_author, in: query, schema: { type: string, enum: [same, different, unknown, system, integration] } }
         - { name: status, in: query, schema: { type: string, enum: [live, reversed, all], default: all } }
         - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
-        - { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
       responses:
         '200':
           description: The list.
@@ -68,7 +70,9 @@ paths:
     get:
       operationId: finance_offset_list_export
       tags: [finance]
-      description: The same parameters (no paging) and columns as finance_offset_list, as the module's CSV (;, UTF-8 BOM).
+      description: >-
+        The same permission, parameters (no paging) and columns as finance_offset_list, as the module's CSV (;, UTF-8 BOM).
+        Every cell through the guarded cell type; keyset-streamed, capped with a final "truncado" line. Assistant class: closed.
       responses:
         '200': { description: CSV, content: { text/csv: { schema: { type: string } } } }
         '403': { $ref: '#/components/responses/Error' }
@@ -77,9 +81,11 @@ paths:
       operationId: finance_offset_reverse
       tags: [finance]
       description: >-
-        N1b1's route. For purpose encontro (ADR 0048 D3): owner or settlement:delete, a person only; reason required (1..200);
-        title_id required (one of the two titles) and version is that title's. Reverses both settlements and the row in one commit,
-        marks only, nothing deleted. Refused with period_closed when the encontro's month is closed.
+        N1b1's route, gate unchanged: a person (integration key 403) and an owner (403 forbidden), checked before the body is read,
+        for every purpose (user, 2026-12-15). Then the offset is loaded by company (404 otherwise). For purpose encontro (ADR 0048 D3):
+        reason 10..200 after trim (as Not charged); title_id required, and for any purpose it must be one of the offset's titles
+        (422 invalid); version is that title's. Reverses both settlements and the row in one commit, marks only, nothing deleted.
+        Refused with period_closed while the encontro's month is closed. Answers the acting title. Assistant class: closed.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       requestBody:
@@ -91,16 +97,16 @@ paths:
               additionalProperties: false
               required: [reason, version]
               properties:
-                reason: { type: string, minLength: 1, maxLength: 200 }
-                title_id: { type: string, format: uuid, description: Required for encontro. }
+                reason: { type: string, minLength: 10, maxLength: 200, description: 10..200 after trim, for every purpose on this route. }
+                title_id: { type: string, format: uuid, description: Required for encontro; when present it must be one of the offset's titles. }
                 version: { type: integer }
             example: { reason: "Lançado com o valor errado", title_id: "0e000000-0000-4000-8000-000000000001", version: 4 }
       responses:
         '200':
-          description: The reversed encontro.
+          description: The acting title (title_id), as N1b1 answers; its settlements show the encontro as reversed.
           content:
             application/json:
-              schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/Encontro' } } }
+              schema: { type: object, required: [data], properties: { data: { type: object, description: The title read of N1b1 (Title). } } }
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
@@ -110,7 +116,7 @@ paths:
       operationId: finance_offset_encontro_review_list
       tags: [finance]
       description: >-
-        Derived (D6.4): operations Reverted by the stock whose title still has a live encontro. Owner or settlement:read.
+        Derived (D6.4): operations Reverted by the stock whose title still has a live encontro. Owner or (settlement:read and title:read).
         Text per item "Operação desfeita no estoque com encontro de contas ativo: confira o encontro." (proposed).
       responses:
         '200':
@@ -164,13 +170,14 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [title_id, kind, description, origin, installment_number, due_on, open_amount, version, requires_owner]
+                      required: [title_id, kind, description, origin, installment_number, issued_on, due_on, open_amount, version, requires_owner]
                       properties:
                         title_id: { type: string, format: uuid }
                         kind: { type: string, enum: [payable, receivable] }
                         description: { type: string }
                         origin: { type: string }
                         installment_number: { type: integer }
+                        issued_on: { type: string, format: date }
                         due_on: { type: string, format: date }
                         open_amount: { type: integer }
                         version: { type: integer }
@@ -244,7 +251,7 @@ components:
       type: [object, 'null']
       properties:
         id: { type: string, format: uuid }
-        purpose: { type: string, enum: [barter, encontro, not_charged, creditor_forgave] }
+        purpose: { type: string, description: "Open set: barter, encontro, not_charged, creditor_forgave, intercompany_not_charged; later intercompany_offset, ledger, reversal, transaction_link. Show an unknown value as Compensação." }
         contract_id: { type: [string, 'null'], format: uuid }
         sale_id: { type: [string, 'null'], format: uuid }
         reason: { type: [string, 'null'] }
@@ -259,10 +266,10 @@ components:
   responses:
     Error:
       description: >-
-        Error. Codes: forbidden, encontro_requires_owner (403, detail.cause own_payable|unknown_author), not_found, conflict,
+        Error. Codes: forbidden (403; the owner rule's three texts through ForbiddenBecause), not_found, conflict,
         invalid, encontro_title_kinds, encontro_title_excluded, offset_title_intercompany, encontro_partner_mismatch,
         encontro_shareholder, settlement_exceeds_installment (field names the side), period_closed, offset_reason_required,
-        settlement_is_offset, offset_is_shareholder_ledger, offset_is_intercompany, reversal_is_final.
+        settlement_is_offset, offset_is_shareholder_ledger, offset_is_intercompany, reversal_is_final, title_has_offset_history.
       content:
         application/json:
           schema:
@@ -275,5 +282,4 @@ components:
                   code: { type: string }
                   message: { type: string }
                   field: { type: string }
-                  detail: { type: object }
           example: { error: { code: encontro_shareholder, message: "Encontro de contas de sócio é feito na conta corrente do sócio." } }
