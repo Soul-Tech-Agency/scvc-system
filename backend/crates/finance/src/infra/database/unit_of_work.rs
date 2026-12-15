@@ -666,11 +666,12 @@ async fn write_offset(
             sqlx::query(
                 "INSERT INTO finance.offsets
                    (id, company_id, contract_id, sale_id, amount, settled_on, created_at,
-                    deleted_at, allocation_id)
+                    deleted_at, allocation_id, purpose)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
                          (SELECT a.id FROM finance.sale_allocations a
                           WHERE a.sale_id = $4 AND a.contract_id = $3 AND a.company_id = $2
-                            AND a.ended_at IS NULL))",
+                            AND a.ended_at IS NULL),
+                         $9)",
             )
             .bind(offset.id())
             .bind(offset.company_id())
@@ -680,6 +681,7 @@ async fn write_offset(
             .bind(offset.settled_on())
             .bind(offset.created_at())
             .bind(offset.deleted_at())
+            .bind(offset.purpose().as_str())
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;

@@ -2425,8 +2425,8 @@ async fn partner_contracts(
 #[derive(FromRow)]
 struct OffsetRow {
     id: Uuid,
-    contract_id: Uuid,
-    sale_id: Uuid,
+    contract_id: Option<Uuid>,
+    sale_id: Option<Uuid>,
     amount: i64,
     settled_on: NaiveDate,
     created_at: DateTime<Utc>,
@@ -2459,8 +2459,8 @@ async fn offsets(
         |row: OffsetRow| {
             csv.row([
                 CsvField::uuid(row.id),
-                CsvField::uuid(row.contract_id),
-                CsvField::uuid(row.sale_id),
+                row.contract_id.map(CsvField::uuid).unwrap_or_default(),
+                row.sale_id.map(CsvField::uuid).unwrap_or_default(),
                 CsvField::money(row.amount),
                 CsvField::date(row.settled_on),
                 CsvField::date_time(row.created_at),

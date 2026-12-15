@@ -70,7 +70,8 @@ impl SettlementRow {
 
 macro_rules! select_offsets {
     () => {
-        "SELECT id, company_id, contract_id, sale_id, amount, settled_on, created_at, deleted_at
+        "SELECT id, company_id, purpose, contract_id, sale_id, amount, settled_on, created_at,
+                deleted_at
          FROM finance.offsets"
     };
 }
@@ -79,8 +80,9 @@ macro_rules! select_offsets {
 struct OffsetRow {
     id: Uuid,
     company_id: Uuid,
-    contract_id: Uuid,
-    sale_id: Uuid,
+    purpose: String,
+    contract_id: Option<Uuid>,
+    sale_id: Option<Uuid>,
     amount: i64,
     settled_on: NaiveDate,
     created_at: DateTime<Utc>,
@@ -92,6 +94,7 @@ impl OffsetRow {
         Offset::restore(OffsetRecord {
             id: self.id,
             company_id: self.company_id,
+            purpose: self.purpose.parse().map_err(corrupt)?,
             contract_id: self.contract_id,
             sale_id: self.sale_id,
             amount: self.amount,
@@ -245,7 +248,8 @@ impl SettlementRepository for PgSettlementRepository {
     ) -> Result<Vec<Offset>, RepositoryError> {
         sqlx::query_as::<_, OffsetRow>(concat!(
             select_offsets!(),
-            " WHERE company_id = $1 AND contract_id = $2 AND deleted_at IS NULL
+            " WHERE company_id = $1 AND contract_id = $2 AND purpose = 'barter'
+                AND deleted_at IS NULL
               ORDER BY created_at, id"
         ))
         .bind(company_id)
@@ -264,7 +268,8 @@ impl SettlementRepository for PgSettlementRepository {
     ) -> Result<Vec<Offset>, RepositoryError> {
         sqlx::query_as::<_, OffsetRow>(concat!(
             select_offsets!(),
-            " WHERE company_id = $1 AND sale_id = $2 AND deleted_at IS NULL
+            " WHERE company_id = $1 AND sale_id = $2 AND purpose = 'barter'
+                AND deleted_at IS NULL
               ORDER BY created_at, id"
         ))
         .bind(company_id)

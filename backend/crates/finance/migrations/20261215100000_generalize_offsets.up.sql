@@ -1,0 +1,93 @@
+-- ADR 0042 D9 M1 with the #140 amendment (A6, A11.1, A11.11, A12.1), slice N1a. Every existing
+-- offset reads as barter; the CHECKs over existing rows are Q-A's (approved 2026-12-11), added
+-- NOT VALID and validated by 20261215100100_validate_offsets.
+SET LOCAL lock_timeout = '5s';
+
+CREATE OR REPLACE FUNCTION finance.assert_offsets_checks_known()
+RETURNS void
+LANGUAGE plpgsql
+SET search_path = pg_catalog
+AS $fn$
+DECLARE
+  known_purposes CONSTANT text[] := ARRAY[
+    'barter', 'encontro', 'not_charged', 'creditor_forgave', 'intercompany_not_charged',
+    'intercompany_offset', 'reversal', 'transaction_link'
+  ];
+  purpose_shapes CONSTANT text[] := ARRAY[
+    $t$CHECK ((((purpose = 'barter'::text) AND (contract_id IS NOT NULL) AND (sale_id IS NOT NULL)) OR ((purpose <> 'barter'::text) AND (contract_id IS NULL) AND (sale_id IS NULL) AND (allocation_id IS NULL) AND (reason IS NOT NULL) AND (created_by IS NOT NULL))))$t$,
+    $t$CHECK ((((purpose = 'barter'::text) AND (contract_id IS NOT NULL) AND (sale_id IS NOT NULL)) OR ((purpose <> 'barter'::text) AND (contract_id IS NULL) AND (sale_id IS NULL) AND (allocation_id IS NULL) AND (reason IS NOT NULL) AND (created_by IS NOT NULL)) OR ((purpose = 'reversal'::text) AND (contract_id IS NULL) AND (reason IS NOT NULL) AND (reason_code IS NOT NULL) AND ((allocation_id IS NULL) OR (sale_id IS NOT NULL)) AND (deleted_at IS NULL) AND (reversed_by IS NULL) AND (reversal_reason IS NULL))))$t$
+  ];
+  reversal_shape CONSTANT text :=
+    $t$CHECK (((purpose = 'barter'::text) OR (deleted_at IS NULL) OR ((reversed_by IS NOT NULL) AND (reversal_reason IS NOT NULL))))$t$;
+  intercompany_shape CONSTANT text :=
+    $t$CHECK (((intercompany_settlement_id IS NOT NULL) = (purpose = ANY (ARRAY['intercompany_offset'::text, 'intercompany_not_charged'::text]))))$t$;
+  reason_bound CONSTANT text :=
+    $t$CHECK (((reason IS NULL) OR ((length(reason) >= 1) AND (length(reason) <= 200))))$t$;
+  reversal_reason_bound CONSTANT text :=
+    $t$CHECK (((reversal_reason IS NULL) OR ((length(reversal_reason) >= 1) AND (length(reversal_reason) <= 200))))$t$;
+  not_charged_reason CONSTANT text :=
+    $t$CHECK (((purpose <> ALL (ARRAY['not_charged'::text, 'creditor_forgave'::text, 'intercompany_not_charged'::text])) OR ((reason !~ '[[:cntrl:]]'::text) AND ((reversal_reason IS NULL) OR (reversal_reason !~ '[[:cntrl:]]'::text)) AND (length(regexp_replace(reason, '^[[:space:]\xa0\x2000-\x200b\x3000]+|[[:space:]\xa0\x2000-\x200b\x3000]+$'::text, ''::text, 'g'::text)) >= 10) AND ((reversal_reason IS NULL) OR (length(regexp_replace(reversal_reason, '^[[:space:]\xa0\x2000-\x200b\x3000]+|[[:space:]\xa0\x2000-\x200b\x3000]+$'::text, ''::text, 'g'::text)) >= 10)))))$t$;
+  item record;
+  body text;
+  found text[];
+BEGIN
+  FOR item IN
+    SELECT c.conname::text AS name, pg_get_constraintdef(c.oid) AS def
+    FROM pg_constraint c
+    WHERE c.conrelid = 'finance.offsets'::regclass
+      AND c.contype = 'c'
+      AND c.conname IN ('offsets_purpose_check', 'offsets_purpose_shape', 'offsets_reversal_shape',
+                        'offsets_intercompany_shape', 'offsets_reason_check',
+                        'offsets_reversal_reason_check', 'offsets_not_charged_reason_check')
+  LOOP
+    body := regexp_replace(item.def, ' NOT VALID$', '');
+    IF item.name = 'offsets_purpose_check' THEN
+      IF body !~ $re$^CHECK \(\(purpose = ANY \(ARRAY\['[a-z_]+'::text(, '[a-z_]+'::text)*\]\)\)\)$$re$ THEN
+        RAISE EXCEPTION 'finance.offsets: offsets_purpose_check has an unknown text: %', item.def;
+      END IF;
+      SELECT array_agg(m[1]) INTO found
+      FROM regexp_matches(body, $re$'([a-z_]+)'::text$re$, 'g') AS m;
+      IF NOT (found <@ known_purposes) OR NOT (ARRAY['barter', 'encontro'] <@ found) THEN
+        RAISE EXCEPTION 'finance.offsets: offsets_purpose_check names an unknown purpose set: %',
+          item.def;
+      END IF;
+    ELSIF item.name = 'offsets_purpose_shape' AND NOT (body = ANY (purpose_shapes))
+       OR item.name = 'offsets_reversal_shape' AND body <> reversal_shape
+       OR item.name = 'offsets_intercompany_shape' AND body <> intercompany_shape
+       OR item.name = 'offsets_reason_check' AND body <> reason_bound
+       OR item.name = 'offsets_reversal_reason_check' AND body <> reversal_reason_bound
+       OR item.name = 'offsets_not_charged_reason_check' AND body <> not_charged_reason THEN
+      RAISE EXCEPTION 'finance.offsets: % has an unknown text: %', item.name, item.def;
+    END IF;
+  END LOOP;
+END
+$fn$;
+
+SELECT finance.assert_offsets_checks_known();
+
+ALTER TABLE finance.offsets
+  ADD COLUMN purpose TEXT NOT NULL DEFAULT 'barter',
+  ADD COLUMN reason TEXT,
+  ADD COLUMN created_by UUID,
+  ADD COLUMN reversed_by UUID,
+  ADD COLUMN reversal_reason TEXT,
+  ALTER COLUMN contract_id DROP NOT NULL,
+  ALTER COLUMN sale_id DROP NOT NULL;
+
+ALTER TABLE finance.offsets
+  ADD CONSTRAINT offsets_purpose_check
+    CHECK (purpose IN ('barter', 'encontro', 'not_charged', 'creditor_forgave')) NOT VALID,
+  ADD CONSTRAINT offsets_reason_check
+    CHECK (reason IS NULL OR length(reason) BETWEEN 1 AND 200) NOT VALID,
+  ADD CONSTRAINT offsets_purpose_shape
+    CHECK ((purpose = 'barter' AND contract_id IS NOT NULL AND sale_id IS NOT NULL)
+           OR (purpose <> 'barter' AND contract_id IS NULL AND sale_id IS NULL
+               AND allocation_id IS NULL AND reason IS NOT NULL AND created_by IS NOT NULL))
+    NOT VALID,
+  ADD CONSTRAINT offsets_reversal_shape
+    CHECK (purpose = 'barter' OR deleted_at IS NULL
+           OR (reversed_by IS NOT NULL AND reversal_reason IS NOT NULL)) NOT VALID,
+  ADD CONSTRAINT offsets_reversal_reason_check
+    CHECK (reversal_reason IS NULL OR length(reversal_reason) BETWEEN 1 AND 200) NOT VALID;
+
+SELECT finance.assert_offsets_checks_known();

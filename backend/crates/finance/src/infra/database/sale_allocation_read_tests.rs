@@ -726,6 +726,7 @@ async fn the_foreign_key_migration_refuses_a_crossed_offset_and_changes_nothing(
 #[sqlx::test(migrations = false)]
 async fn the_foreign_key_migration_skips_offsets_without_a_sale_and_runs_again(pool: PgPool) {
     let pg = Pg::new(&pool).await;
+    super::testing::revert_after(&pool, "20261211120100").await;
     let contract = pg.sale_contract(100).await;
     let sale = pg.sale(sacks(10), None, "pending").await;
     run(&pool, DOWN).await.unwrap();

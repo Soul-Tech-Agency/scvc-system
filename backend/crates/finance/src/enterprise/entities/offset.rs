@@ -5,13 +5,15 @@ use uuid::Uuid;
 use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::money::{GRAMS_PER_SACK, cents, round_div};
+use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Offset {
     id: Uuid,
     company_id: Uuid,
-    contract_id: Uuid,
-    sale_id: Uuid,
+    purpose: OffsetPurpose,
+    contract_id: Option<Uuid>,
+    sale_id: Option<Uuid>,
     amount: i64,
     settled_on: NaiveDate,
     created_at: DateTime<Utc>,
@@ -21,8 +23,9 @@ pub struct Offset {
 pub struct OffsetRecord {
     pub id: Uuid,
     pub company_id: Uuid,
-    pub contract_id: Uuid,
-    pub sale_id: Uuid,
+    pub purpose: OffsetPurpose,
+    pub contract_id: Option<Uuid>,
+    pub sale_id: Option<Uuid>,
     pub amount: i64,
     pub settled_on: NaiveDate,
     pub created_at: DateTime<Utc>,
@@ -113,8 +116,9 @@ impl Offset {
         let offset = Offset {
             id: Uuid::now_v7(),
             company_id: draft.company_id,
-            contract_id: draft.contract_id,
-            sale_id: draft.sale_id,
+            purpose: OffsetPurpose::Barter,
+            contract_id: Some(draft.contract_id),
+            sale_id: Some(draft.sale_id),
             amount,
             settled_on: draft.settled_on,
             created_at: Utc::now(),
@@ -145,9 +149,17 @@ impl Offset {
                 message: "O valor deve ser maior que zero.".to_string(),
             });
         }
+        let barter = record.purpose == OffsetPurpose::Barter;
+        if record.contract_id.is_some() != barter || record.sale_id.is_some() != barter {
+            return Err(DomainError::Invalid {
+                field: "purpose",
+                message: "Só a compensação na troca tem contrato e venda.".to_string(),
+            });
+        }
         Ok(Self {
             id: record.id,
             company_id: record.company_id,
+            purpose: record.purpose,
             contract_id: record.contract_id,
             sale_id: record.sale_id,
             amount: record.amount,
@@ -165,11 +177,15 @@ impl Offset {
         self.company_id
     }
 
-    pub fn contract_id(&self) -> Uuid {
+    pub fn purpose(&self) -> OffsetPurpose {
+        self.purpose
+    }
+
+    pub fn contract_id(&self) -> Option<Uuid> {
         self.contract_id
     }
 
-    pub fn sale_id(&self) -> Uuid {
+    pub fn sale_id(&self) -> Option<Uuid> {
         self.sale_id
     }
 
@@ -307,6 +323,105 @@ mod tests {
             .map(Settlement::amount)
             .collect();
         assert_eq!(paid, [100, 300, 100]);
+    }
+
+    fn record(
+        purpose: OffsetPurpose,
+        contract_id: Option<Uuid>,
+        sale_id: Option<Uuid>,
+    ) -> OffsetRecord {
+        OffsetRecord {
+            id: Uuid::now_v7(),
+            company_id: Uuid::nil(),
+            purpose,
+            contract_id,
+            sale_id,
+            amount: 100,
+            settled_on: "2026-03-20".parse().unwrap(),
+            created_at: Utc::now(),
+            deleted_at: None,
+        }
+    }
+
+    #[test]
+    fn a_planned_offset_is_a_barter_with_its_contract_and_sale() {
+        let mut receivable = title(TitleKind::Receivable, &[("2026-03-20", 500)]);
+        let mut payables = [title(TitleKind::Payable, &[("2026-06-01", 300)])];
+        let draft = draft();
+        let (contract_id, sale_id) = (draft.contract_id, draft.sale_id);
+
+        let planned = Offset::plan(draft, 500, &mut receivable, &mut payables)
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(planned.offset.purpose(), OffsetPurpose::Barter);
+        assert_eq!(planned.offset.contract_id(), Some(contract_id));
+        assert_eq!(planned.offset.sale_id(), Some(sale_id));
+    }
+
+    #[test]
+    fn a_stored_barter_restores_with_its_contract_and_sale() {
+        let (contract_id, sale_id) = (Uuid::now_v7(), Uuid::now_v7());
+
+        let offset = Offset::restore(record(
+            OffsetPurpose::Barter,
+            Some(contract_id),
+            Some(sale_id),
+        ))
+        .unwrap();
+
+        assert_eq!(offset.purpose(), OffsetPurpose::Barter);
+        assert_eq!(offset.contract_id(), Some(contract_id));
+        assert_eq!(offset.sale_id(), Some(sale_id));
+    }
+
+    #[test]
+    fn a_stored_offset_of_another_purpose_restores_without_contract_or_sale() {
+        for purpose in [
+            OffsetPurpose::Encontro,
+            OffsetPurpose::NotCharged,
+            OffsetPurpose::CreditorForgave,
+        ] {
+            let offset = Offset::restore(record(purpose, None, None)).unwrap();
+
+            assert_eq!(offset.purpose(), purpose);
+            assert_eq!(offset.contract_id(), None);
+            assert_eq!(offset.sale_id(), None);
+        }
+    }
+
+    #[test]
+    fn rejects_a_barter_without_its_contract_or_sale() {
+        for (contract_id, sale_id) in [
+            (None, Some(Uuid::now_v7())),
+            (Some(Uuid::now_v7()), None),
+            (None, None),
+        ] {
+            assert!(matches!(
+                Offset::restore(record(OffsetPurpose::Barter, contract_id, sale_id)),
+                Err(DomainError::Invalid {
+                    field: "purpose",
+                    ..
+                })
+            ));
+        }
+    }
+
+    #[test]
+    fn rejects_another_purpose_with_a_contract_or_sale() {
+        for (contract_id, sale_id) in [
+            (Some(Uuid::now_v7()), None),
+            (None, Some(Uuid::now_v7())),
+            (Some(Uuid::now_v7()), Some(Uuid::now_v7())),
+        ] {
+            assert!(matches!(
+                Offset::restore(record(OffsetPurpose::NotCharged, contract_id, sale_id)),
+                Err(DomainError::Invalid {
+                    field: "purpose",
+                    ..
+                })
+            ));
+        }
     }
 
     #[test]

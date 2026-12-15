@@ -8,6 +8,7 @@ use crate::application::repositories::traits::settlement_repository::{
 };
 use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::settlement::Settlement;
+use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 
 #[async_trait]
 impl SettlementRepository for FakeFinance {
@@ -138,7 +139,8 @@ impl SettlementRepository for FakeFinance {
             .iter()
             .filter(|offset| {
                 offset.company_id() == company_id
-                    && offset.contract_id() == contract_id
+                    && offset.purpose() == OffsetPurpose::Barter
+                    && offset.contract_id() == Some(contract_id)
                     && !offset.is_removed()
             })
             .cloned()
@@ -156,7 +158,8 @@ impl SettlementRepository for FakeFinance {
             .iter()
             .filter(|offset| {
                 offset.company_id() == company_id
-                    && offset.sale_id() == sale_id
+                    && offset.purpose() == OffsetPurpose::Barter
+                    && offset.sale_id() == Some(sale_id)
                     && !offset.is_removed()
             })
             .cloned()
