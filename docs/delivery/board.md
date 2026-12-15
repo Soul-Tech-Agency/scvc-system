@@ -153,7 +153,7 @@ Production: build/first-round = main 3c31c945 (PR #14 merged 2026-12-14: scale B
 | #127 M-I0 indexes (R2-Q8) | in progress | agent/g1-inventory | — | backend-dev, then backend-qa + DBA |
 | #127 G1 | blocked | — | — | needs agent/ik8 on main and ADR 0046 I-0 (shared_kernel: TransferPurpose::DebtWaived, event fields) as the next Integration task, after rel-scale |
 | Security round 2: checks-1215, fix-owner-dest, dryrun-alloc | APPROVED WITH CHANGES (0 critical/high/medium, 5 low, 4 info) | checks-1215 0b77821c; fix-owner-dest facb7023; dryrun-alloc fba4f7b8 | QA [Security] round 2 | low fixes (separate dry-run roles, owner gate in the ticket check, least-privilege role for owner-vs-destination, output minimization, converter number bounds) queued for the fix-1096 agent when its slot frees; then hand to the user |
-| #126 encontro de contas ADR (with #128/#131) | in progress | agent/arch-offset | — | Architect, then DBA + CR + Security |
+| #126 encontro de contas ADR 0048 (with #128/#131) | written | agent/arch-offset 2035cb61 | DBA, CR, Security reviews running | user Q-1 (encontro), Q-2 (encontro); slices E0-UX..E7; finance slices after N1a/N1b1 on main and #123 in production; E6-W/E6-I can start earlier |
 | #127 spec rev 5: Q-28 (estoque) rule, ticket 1096 facts, P3 seed (only item, confirmed) | written | agent/po-inventory 60d27524 | — | Q-32 (estoque) to the user |
 | Allocation dry run from the user's sheet (deliverable 6) | in progress | agent/dryrun-alloc | — | QA [Security], then user runs |
 | Earlier read-only checks: waive-s0, title-partner, negative balances | approved | agent/waive-s0 5960161d, agent/ik8 | QA [Security] APPROVED | user ran equivalents through the assistant (2026-12-15) |
