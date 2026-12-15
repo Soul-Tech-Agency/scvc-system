@@ -1094,3 +1094,7 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 
 - **User:** "Q-14: 10 caracteres no mínimo, 200 no máximo, igual ao 'Não cobrar'." The "Outro" reason text is 10 to 200 characters (supersedes the 500 maximum proposed in ADR 0049 and the spec). Canonical: docs/product/features/manual-ticket.md, weighing docs/tickets.md, ADR 0049 D7.1/D13.
 - **User asked to confirm S1 includes:** Q-9 (60 t confirmation, 100 t cap) yes; Q-7 the simple duplicate warning yes (AC-26); Q-11: in S1 the assistant cannot create manual tickets at all (operation `closed`); when the assistant's tool ships, only with "Criar ticket manual" (AC-23).
+
+## 2026-12-15 (America/Sao_Paulo), title_has_offset_history text
+
+- **User:** "pode fazer com a mensagem recomendada". The 422 `title_has_offset_history` (purge of a title with offset history, #140 N1 H1 / ADR 0048 D3.4) reads "Esta conta tem compensações no histórico e não pode ser excluída definitivamente." Rejected: "Esta conta tem histórico de compensação sem dinheiro e não pode ser excluída definitivamente." Canonical: ADR 0048 D3.4, finance docs/titles-and-settlements.md.
