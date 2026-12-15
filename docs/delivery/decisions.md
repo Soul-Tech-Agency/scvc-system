@@ -976,3 +976,22 @@ The user ran the read-only S0 report (docs/ops/checks/waive-s0-intercompany.sql,
 - Z-4 (changes the recommendation): the reason is visible to whoever can see the title, on screens and in the audit (not restricted as personal data). The assistant also reads it, and may build the "Não cobrar" preview, but never applies or reverses it: only the owner applies, on screen.
 - Z-5 (changes the recommendation): chosen at the moment. When the title has a commission, the dialog asks "Estornar a comissão também?" with "Não" preselected. With "Sim" and the commission already paid, the system proposes the broker debit, with a preview.
 - Item 6 accepted: the amount comes prefilled with the open amount, with a "Tudo" button; the date stays empty with a "Hoje" button.
+
+## 2026-12-15 — answers to questions-2026-12-15.md (user)
+
+The user accepted every recommendation of docs/delivery/questions-2026-12-15.md, except:
+- **G-18 (Porto): on hold.** The user confirms with the Porto whether the fee is per saca received or per saca delivered. General rule reminder: cleaning/drying are charged at withdrawal (retirada). Nothing of #127 S6/S7 is built until the answer.
+- **P-1 (#127/#128 conversion of S1's grain debt): conditional.** Before keeping "refused when own stock lacks the corn", run the simulation with S1's real debt. If it would be refused (because the corn already left physically), bring it back to the user: the rule would be wrong.
+- **U-6 (ADR 0043): conditional.** Accepted only if the monthly Funrural guide is a derived value, not a stored ledger entry (append-only rule). To be confirmed by the Architect.
+- **Codes:** duplicated question codes are always written with their suffix, e.g. Q-23 (sócio), Q-28 (fech.).
+
+Data:
+- S1's initial corn = 0 sc: Q-23 (sócio) and R2-Q5 have no opening balance to enter; S1's whole negative corn balance is debt.
+- Carlos's R$ 50.000,00 is recorded as an aporte (P-3 answered).
+- Residues (quirera etc.) may or may not be charged, case by case; "Não cobrar" when applicable.
+- P2/P3 quantities, seed and price for P3, physical residue count: later. Sicredi OFX/CSV sample: the user sends next. Spreadsheet: ok.
+
+Production checks the user ran through the assistant (not the .sql files):
+1. Ticket 1096: outbound 180 kg (3 sc) soybean seed to P3, 2026-11-17, posted; its title is a manual receivable of R$ 2.212,20 in the Cerealista, open, no NF, partner matches the ticket. The description says the seed is the Fazenda's while the title sits in the Cerealista: to check.
+2. Inter-company: 3 records (São Luiz R$ 133,00; L200 maintenance R$ 1.405,00; an NFS-e of R$ 2.000,00, reversed). The W-10 bills (R$ 533,50) are not among them.
+3. R2-Q6, negative partner balances (Cerealista): corn ~3.010 sc (S1 3.006,35; two producers ~3,7); corn residue 299 sc in 7 partners (S1 192); soybean residue 303,67 sc in 4 partners; soybean of a logistics company −28.622,67 sc (24.221,67 in Soja verão 2026/27 + 4.401 sem safra) — investigate first: likely its inbound soybean was not posted in its name.
