@@ -153,10 +153,11 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
   const [reasonOpen, setReasonOpen] = useState(false);
   const title = ticketTitle(ticket);
   const held = isHeldAtScale(ticket);
+  const isManual = isManualTicket(ticket);
   const manual = manualOf(ticket);
-  const description = manual ? (
+  const description = isManual ? (
     <>
-      <span className="block">{manualCreatedLine(ticket, manual)}</span>
+      {manual ? <span className="block">{manualCreatedLine(ticket, manual)}</span> : null}
       {ticket.corrected ? (
         <span className="block">
           <CorrectedLine ticket={ticket} />
@@ -211,7 +212,7 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
           <>
             <DirectionBadge direction={ticket.direction} />
             <SituationBadge status={ticket.stock_status} />
-            <TicketMarks ticket={ticket} manual={manual !== null} />
+            <TicketMarks ticket={ticket} manual={isManual} />
             <ScaleRemovalMarks removal={ticket.scale_removal} />
             <ScaleChangeBadge ticket={ticket} />
           </>
@@ -255,7 +256,7 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
           onRefresh,
         }}
       />
-      {manual ? <ManualTicketSection ticket={ticket} manual={manual} /> : null}
+      {isManual && manual ? <ManualTicketSection ticket={ticket} manual={manual} /> : null}
       <TicketFacts ticket={ticket} />
       <TransportSection ticket={ticket} onLink={link} />
       <WeightsSection ticket={ticket} />

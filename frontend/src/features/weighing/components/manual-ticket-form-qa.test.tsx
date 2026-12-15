@@ -349,7 +349,7 @@ describe("ManualTicketPage QA", () => {
       }
     });
 
-    it.fails("keeps the plate out of every live region, the duplicate warning included", async () => {
+    it("keeps the plate out of every live region, the duplicate warning included", async () => {
       serveManual({ duplicates: () => ({ count: 1, matches: [ONE_MATCH] }) });
       renderManual(<ManualTicketPage />);
       await reachReview({ plate: "ABC1D23" });
@@ -521,7 +521,7 @@ describe("ManualTicketPage QA", () => {
       for (const call of success.mock.calls) expect(String(call[0])).not.toContain("ABC1D23");
     });
 
-    it.fails("offers Mudar a data on the closed harvest refusal and opens the 2ª pesagem", async () => {
+    it("offers Mudar a data on the closed harvest refusal and opens the 2ª pesagem", async () => {
       serveManual({
         answer: () => ({
           status: 422,

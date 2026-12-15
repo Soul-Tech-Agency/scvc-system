@@ -41,12 +41,12 @@ export function useDuplicateCheck(body: DuplicateCheckBody | null) {
   });
 }
 
-export function useRegisterManualTicket() {
+export function useRegisterManualTicket({ cacheDetail = true }: { cacheDetail?: boolean } = {}) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: registerManualTicket,
     onSuccess: (ticket) => {
-      queryClient.setQueryData(ticketKeys.detail(ticket.id), ticket);
+      if (cacheDetail) queryClient.setQueryData(ticketKeys.detail(ticket.id), ticket);
       return Promise.all([
         queryClient.invalidateQueries({ queryKey: ticketKeys.lists() }),
         queryClient.invalidateQueries({ queryKey: ticketKeys.counts() }),

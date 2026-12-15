@@ -28,7 +28,7 @@ export function DuplicateWarning({ plate, answer }: { plate: string; answer: Dup
   const matches = answer.matches ?? [];
   return (
     <div className="mb-6">
-      <Alert variant="warning">
+      <Alert variant="warning" role={undefined}>
         <TriangleAlert aria-hidden="true" />
         <AlertTitle>{DUPLICATE_TITLE}</AlertTitle>
         <AlertDescription className="flex flex-col items-start gap-2">
@@ -52,9 +52,6 @@ export function DuplicateWarning({ plate, answer }: { plate: string; answer: Dup
           ) : null}
         </AlertDescription>
       </Alert>
-      <p role="status" aria-live="polite" className="sr-only">
-        {DUPLICATE_STATUS}
-      </p>
     </div>
   );
 }

@@ -13,14 +13,22 @@ import {
 import type { Direction } from "../api/tickets";
 import { brasiliaInstant, isTime, normalizePlate } from "./correction-schema";
 
-export const MANUAL_REASON_OTHER_MIN = 10;
-export const MANUAL_REASON_OTHER_MAX = 200;
-export const MANUAL_SOURCE_DOCUMENT_MAX = 200;
-export const MANUAL_SOURCE_DOCUMENT_COUNTER_FROM = 160;
-export const MANUAL_GROSS_CONFIRM_FROM_KG = 60_000;
-export const MANUAL_GROSS_MAX_KG = 100_000;
-export const MAX_TRAILER_PLATES = 5;
-export const OWN_STOCK = "estoque-da-companhia";
+import {
+  MANUAL_GROSS_CONFIRM_FROM_KG,
+  MANUAL_GROSS_MAX_KG,
+  MANUAL_LIMIT_MESSAGES,
+  MANUAL_MAX_TRAILER_PLATES,
+  MANUAL_OWN_STOCK,
+  MANUAL_REASON_OTHER_MIN,
+  MANUAL_SOURCE_DOCUMENT_COUNTER_FROM,
+  MANUAL_TEXT_MAX,
+} from "../lib/manual-limits";
+
+export const MANUAL_REASON_OTHER_MAX = MANUAL_TEXT_MAX;
+export const MANUAL_SOURCE_DOCUMENT_MAX = MANUAL_TEXT_MAX;
+export const MAX_TRAILER_PLATES = MANUAL_MAX_TRAILER_PLATES;
+export const OWN_STOCK = MANUAL_OWN_STOCK;
+export { MANUAL_GROSS_CONFIRM_FROM_KG, MANUAL_GROSS_MAX_KG, MANUAL_REASON_OTHER_MIN, MANUAL_SOURCE_DOCUMENT_COUNTER_FROM };
 export const LET_STOCK_CHOOSE = "estoque-escolhe";
 
 export const MANUAL_MESSAGES = {
@@ -29,7 +37,8 @@ export const MANUAL_MESSAGES = {
   producer: "Escolha o produtor ou o estoque da companhia.",
   gross: "Informe o peso bruto.",
   grossBelowTare: "O peso bruto não pode ser menor que a tara.",
-  grossAboveMax: "O peso bruto não pode passar de 100.000 kg.",
+  grossAboveMax: MANUAL_LIMIT_MESSAGES.grossAboveMax,
+  trailerPlatesMax: MANUAL_LIMIT_MESSAGES.trailerPlatesMax,
   tare: "Informe a tara.",
   tarePositive: "A tara deve ser maior que zero.",
   secondRequired: "Informe a data e a hora da 2ª pesagem.",
@@ -41,9 +50,9 @@ export const MANUAL_MESSAGES = {
   reason: "Escolha o motivo.",
   reasonText: "Explique o motivo.",
   reasonTextShort: "Use pelo menos 10 caracteres.",
-  reasonTextLong: "Use no máximo 200 caracteres.",
+  reasonTextLong: MANUAL_LIMIT_MESSAGES.textLong,
   reasonTextControl: "O motivo não pode ter quebra de linha nem caracteres de controle.",
-  sourceDocumentLong: "Use no máximo 200 caracteres.",
+  sourceDocumentLong: MANUAL_LIMIT_MESSAGES.textLong,
   missingRecord: "Algum cadastro deixou de existir: o produto, um parceiro ou a safra. Escolha de novo.",
 };
 
@@ -216,6 +225,9 @@ export function manualTicketIssues(values: ManualTicketInput, now: number = Date
   if (values.reason === "other") {
     const message = reasonTextIssue(values.reason_text);
     if (message) issues.push({ path: "reason_text", message });
+  }
+  if (trailerPlates(values).length > MAX_TRAILER_PLATES) {
+    issues.push({ path: "trailer_plates", message: MANUAL_MESSAGES.trailerPlatesMax });
   }
   if (textLength(values.source_document) > MANUAL_SOURCE_DOCUMENT_MAX) {
     issues.push({ path: "source_document", message: MANUAL_MESSAGES.sourceDocumentLong });

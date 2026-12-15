@@ -9,6 +9,12 @@ import { isCalendarDate } from "@/lib/validators";
 
 import type { Direction } from "../api/tickets";
 import type { CodeChoice } from "../lib/code-choice";
+import {
+  MANUAL_GROSS_MAX_KG,
+  MANUAL_LIMIT_MESSAGES,
+  MANUAL_MAX_TRAILER_PLATES,
+  MANUAL_TEXT_MAX,
+} from "../lib/manual-limits";
 import { reasonSchema } from "./reason-schema";
 
 export const CORRECTION_MESSAGES = {
@@ -30,14 +36,8 @@ export const CORRECTION_MESSAGES = {
   discountWeight: "Informe o peso descontado.",
   manualProduct: "Escolha o produto.",
   manualProducer: "Escolha o produtor ou o estoque da companhia.",
-  grossAboveMax: "O peso bruto não pode passar de 100.000 kg.",
-  trailerPlatesMax: "Informe no máximo 5 placas da carreta.",
-  sourceDocumentLong: "Use no máximo 200 caracteres.",
+  ...MANUAL_LIMIT_MESSAGES,
 };
-
-export const CORRECTION_GROSS_MAX_KG = 100_000;
-export const CORRECTION_MAX_TRAILER_PLATES = 5;
-export const CORRECTION_SOURCE_DOCUMENT_MAX = 200;
 
 export function discountsAboveNet(totalGrams: number, netGrams: number): string {
   return `Os descontos somam ${formatQuantity(totalGrams, "kg")} e passam do peso líquido (${formatQuantity(netGrams, "kg")}). Confira os pesos.`;
@@ -151,15 +151,15 @@ function manualIssues(values: CorrectionInput): Issue[] {
   if (!values.product) issues.push({ path: ["product"], message: CORRECTION_MESSAGES.manualProduct });
   if (!values.producer) issues.push({ path: ["producer"], message: CORRECTION_MESSAGES.manualProducer });
   const gross = wholeNumber(values.gross_weight_kg);
-  if (gross !== null && gross > CORRECTION_GROSS_MAX_KG) {
+  if (gross !== null && gross > MANUAL_GROSS_MAX_KG) {
     issues.push({ path: ["gross_weight_kg"], message: CORRECTION_MESSAGES.grossAboveMax });
   }
   const plates = values.trailer_plates.filter((each) => normalizePlate(each.value) !== "").length;
-  if (plates > CORRECTION_MAX_TRAILER_PLATES) {
+  if (plates > MANUAL_MAX_TRAILER_PLATES) {
     issues.push({ path: ["trailer_plates"], message: CORRECTION_MESSAGES.trailerPlatesMax });
   }
-  if ([...values.source_document.trim()].length > CORRECTION_SOURCE_DOCUMENT_MAX) {
-    issues.push({ path: ["source_document"], message: CORRECTION_MESSAGES.sourceDocumentLong });
+  if ([...values.source_document.trim()].length > MANUAL_TEXT_MAX) {
+    issues.push({ path: ["source_document"], message: CORRECTION_MESSAGES.textLong });
   }
   return issues;
 }

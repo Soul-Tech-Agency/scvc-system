@@ -6,7 +6,7 @@ import { CircleAlert, Info, Lock, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { parseAsInteger, useQueryState } from "nuqs";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useFieldArray, useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 import { toast } from "sonner";
 
@@ -15,7 +15,14 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { FormField } from "@/components/shared/form-field";
 import { HarvestSelect, LET_STOCK_CHOOSE_LABEL, HARVEST_PAGE_SIZE } from "@/components/shared/harvest-select";
 import { LabeledValue } from "@/components/shared/labeled-value";
-import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
+import { BREADCRUMB_LABEL, PageBreadcrumb } from "@/components/shared/page-breadcrumb";
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "@/components/ui/breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { COMPANY_STOCK_LABEL, PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/partner-combobox";
 import { PRODUCTS_NO_PERMISSION, ProductCombobox } from "@/components/shared/product-combobox";
@@ -78,10 +85,11 @@ import {
 } from "../schemas/manual-ticket-schema";
 import { normalizePlate } from "../schemas/correction-schema";
 import { PLATE_HELP, TrailerPlates } from "./correction-parts";
-import { DuplicateWarning } from "./manual-ticket-duplicates";
+import { DUPLICATE_STATUS, DuplicateWarning } from "./manual-ticket-duplicates";
 import {
   WEIGHT_NOT_CONFIRMED,
   isWeightConfirmationRequired,
+  notConfirmedError,
   useWeightConfirm,
 } from "./weight-confirm";
 
@@ -92,13 +100,14 @@ export const OUTBOUND_HARVEST_LINE = "Na saída, o estoque escolhe a safra.";
 export const HEAVY_WEIGHT_NOTE = "Peso alto: você vai confirmar de novo ao registrar.";
 export const NET_ZERO_LINE = "O peso líquido fica em 0 kg: o ticket não vai para o estoque.";
 export const STOCK_CHOOSES = "O estoque escolhe";
+export const CHANGE_DATE_LABEL = "Mudar a data";
+const HARVEST_CLOSED_CODE = "manual_ticket_harvest_closed";
 
 const FORM_ID = "ticket-manual";
 const DRAFT_VERSION = 1;
 const PENDING_LABEL = "Registrando…";
 const SUBMIT_LABEL = "Registrar ticket";
 const ANOTHER_LABEL = "Registrar e adicionar outro";
-const REVIEW_PAGE = 5;
 const TRAIL = [{ label: "Tickets", href: TICKETS_PATH }] as const;
 const SENSITIVE_PLATES = "placas";
 
@@ -132,7 +141,7 @@ const API_ERRORS: ApiErrorOptions<ManualTicketInput> = {
   },
   codes: {
     product_not_in_kilograms: "product_id",
-    manual_ticket_harvest_closed: "alert",
+    [HARVEST_CLOSED_CODE]: "none",
     [MISSING_RECORD_CODE]: "records",
     [WEIGHT_NOT_CONFIRMED]: "none",
   },
@@ -440,6 +449,55 @@ function MissingRecordAlert({ form }: { form: FormApi }) {
   );
 }
 
+function PlainBreadcrumb() {
+  return (
+    <Breadcrumb aria-label={BREADCRUMB_LABEL} className="max-sm:hidden">
+      <BreadcrumbList>
+        <BreadcrumbItem>{TRAIL[0].label}</BreadcrumbItem>
+        <BreadcrumbSeparator>/</BreadcrumbSeparator>
+        <BreadcrumbItem>
+          <BreadcrumbPage>{NEW_MANUAL_TICKET_LABEL}</BreadcrumbPage>
+        </BreadcrumbItem>
+      </BreadcrumbList>
+    </Breadcrumb>
+  );
+}
+
+function FocusSecondDate({ form, onDone }: { form: FormApi; onDone: () => void }) {
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      form.setFocus("second_date");
+      onDone();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [form, onDone]);
+  return null;
+}
+
+function ClosedHarvestAlert({ message, onChangeDate }: { message: string; onChangeDate: () => void }) {
+  const alert = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    alert.current?.focus();
+  }, []);
+  return (
+    <Alert
+      ref={alert}
+      variant="destructive"
+      role="alert"
+      tabIndex={-1}
+      className="mb-6"
+    >
+      <CircleAlert aria-hidden="true" />
+      <AlertDescription className="flex flex-col items-start gap-3">
+        <p>{message}</p>
+        <Button type="button" variant="outline" className="text-foreground max-md:h-11" onClick={onChangeDate}>
+          {CHANGE_DATE_LABEL}
+        </Button>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 function consequenceText(values: ManualTicketInput, productName: string | null): string | null {
   const net = netKilos(values);
   if (net === null || !isDirection(values.direction)) return null;
@@ -455,8 +513,12 @@ function ManualTicketForm() {
   const canReadProducts = useCan("product:read");
   const canReadPartners = useCan("partner:read");
   const canReadHarvests = useCan("harvest:read");
-  const register = useRegisterManualTicket();
+  const canReadTickets = useCan("ticket:read");
+  const register = useRegisterManualTicket({ cacheDetail: canReadTickets });
   const lastCode = useRef("");
+  const [formKey, setFormKey] = useState(0);
+  const [closedHarvest, setClosedHarvest] = useState<string | null>(null);
+  const [focusSecond, setFocusSecond] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const form = useForm<ManualTicketInput, unknown, ManualTicketValues>({
     resolver: zodResolver(manualTicketSchema),
@@ -467,7 +529,7 @@ function ManualTicketForm() {
     confirmLabel: "Confirmar e registrar",
     pendingLabel: PENDING_LABEL,
   });
-  const [etapa] = useQueryState("etapa", parseAsInteger);
+  const [etapa, setEtapa] = useQueryState("etapa", parseAsInteger);
   useWatch({ control: form.control });
   const values = form.getValues();
   const product = useQuery({
@@ -481,8 +543,6 @@ function ManualTicketForm() {
     ...harvestListQueryOptions({ per_page: HARVEST_PAGE_SIZE, ...(crop ? { crop } : {}) }),
     enabled: showsHarvest,
   });
-  const onReview = etapa === REVIEW_PAGE;
-  const duplicates = useDuplicateCheck(onReview ? duplicateCheckBody(values) : null);
   const [seenHarvest, setSeenHarvest] = useState(showsHarvest);
   const [seenOther, setSeenOther] = useState(values.reason === "other");
 
@@ -516,6 +576,10 @@ function ManualTicketForm() {
 
   const translate = (error: unknown): unknown => {
     if (!isApiError(error)) return error;
+    if (error.code === HARVEST_CLOSED_CODE) {
+      setClosedHarvest(error.message);
+      return error;
+    }
     if (error.status === 403) {
       void queryClient.invalidateQueries({ queryKey: accountKeys.companies() });
       return error;
@@ -535,10 +599,11 @@ function ManualTicketForm() {
 
   const onSubmit = async (_valid: ManualTicketValues, context: StepSubmitContext) => {
     const current = form.getValues();
+    setClosedHarvest(null);
     const gross = wholeKilos(current.gross_weight_kg);
     const send = (confirmed: boolean) => {
       const body = manualTicketBody(current, { weightConfirmed: confirmed, withHarvest: showsHarvest });
-      if (!body) return Promise.reject(new ApiError({ status: 0, code: WEIGHT_NOT_CONFIRMED, message: "" }));
+      if (!body) return Promise.reject(notConfirmedError());
       return register.mutateAsync(body);
     };
     const net = netKilos(current);
@@ -560,18 +625,28 @@ function ManualTicketForm() {
       }
     }
     const code = ticket.scale_code;
-    if (!context.another) {
+    if (!context.another && canReadTickets) {
       notify.success(`Ticket manual ${code} registrado.`);
       router.push(ticketHref(ticket.id));
       return;
     }
-    const href = ticketHref(ticket.id);
+    const cleared = `Ticket manual ${code} registrado. Formulário limpo.`;
     lastCode.current = code;
-    toast.success(`Ticket manual ${code} registrado. Formulário limpo.`, {
-      duration: SUCCESS_TOAST_DURATION,
-      action: { label: "Ver ticket", onClick: () => router.push(href) },
-    });
+    if (canReadTickets) {
+      const href = ticketHref(ticket.id);
+      toast.success(cleared, {
+        duration: SUCCESS_TOAST_DURATION,
+        action: { label: "Ver ticket", onClick: () => router.push(href) },
+      });
+    } else {
+      notify.success(cleared);
+    }
     form.reset(keptForAnother(current, today));
+    if (!canReadTickets) {
+      void setEtapa(null);
+      setFormKey((key) => key + 1);
+      setAnnouncement(`${cleared} Etapa 1 de ${steps.length + 1}.`);
+    }
   };
 
   const reviewValue = (label: string, value: string | null) => <LabeledValue label={label} value={value} />;
@@ -676,6 +751,7 @@ function ManualTicketForm() {
       fields: ["gross_weight_kg", "tare_weight_kg", "second_date", "second_time", "first_date", "first_time"],
       render: () => (
         <>
+          {focusSecond ? <FocusSecondDate form={form} onDone={() => setFocusSecond(false)} /> : null}
           <WeightFields form={form} grain={grain} />
           <div className="grid gap-4 md:grid-cols-2">
             <WeighingPair form={form} which="second" />
@@ -758,22 +834,37 @@ function ManualTicketForm() {
     },
   ];
 
+  const onReview = etapa === steps.length + 1;
   const duplicateBody = onReview ? duplicateCheckBody(values) : null;
+  const duplicates = useDuplicateCheck(duplicateBody);
+  const duplicateShown = duplicateBody !== null && (duplicates.data?.count ?? 0) > 0;
+  const changeDate = () => {
+    setClosedHarvest(null);
+    setFocusSecond(true);
+    void setEtapa(2);
+  };
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col">
       <PageHeader
         title={NEW_MANUAL_TICKET_LABEL}
         description={MANUAL_FORM_DESCRIPTION}
-        breadcrumb={<PageBreadcrumb trail={TRAIL} current={NEW_MANUAL_TICKET_LABEL} />}
+        breadcrumb={
+          canReadTickets ? <PageBreadcrumb trail={TRAIL} current={NEW_MANUAL_TICKET_LABEL} /> : <PlainBreadcrumb />
+        }
       />
       <p role="status" aria-live="polite" className="sr-only">
         {announcement}
       </p>
-      {duplicateBody && duplicates.data && duplicates.data.count > 0 ? (
+      <p role="status" aria-live="polite" className="sr-only">
+        {duplicateShown ? DUPLICATE_STATUS : ""}
+      </p>
+      {onReview && closedHarvest ? <ClosedHarvestAlert message={closedHarvest} onChangeDate={changeDate} /> : null}
+      {duplicateBody && duplicates.data && duplicateShown ? (
         <DuplicateWarning plate={duplicateBody.tractor_plate} answer={duplicates.data} />
       ) : null}
       <StepForm
+        key={formKey}
         form={form}
         steps={steps}
         mode="steps"
@@ -782,16 +873,20 @@ function ManualTicketForm() {
         submitLabel={SUBMIT_LABEL}
         pendingLabel={PENDING_LABEL}
         onSubmit={onSubmit}
-        onCancel={() => router.push(TICKETS_PATH)}
+        onCancel={() => router.push(canReadTickets ? TICKETS_PATH : "/")}
         apiErrors={API_ERRORS}
         review={{
           consequence: (current) => consequenceText(current, product.data?.name ?? null),
         }}
-        another={{
-          label: ANOTHER_LABEL,
-          pendingLabel: PENDING_LABEL,
-          announcement: () => `Ticket manual ${lastCode.current} registrado. Formulário limpo.`,
-        }}
+        another={
+          canReadTickets
+            ? {
+                label: ANOTHER_LABEL,
+                pendingLabel: PENDING_LABEL,
+                announcement: () => `Ticket manual ${lastCode.current} registrado. Formulário limpo.`,
+              }
+            : undefined
+        }
         submitDisabled={blockers.length > 0}
       />
       {weight.dialog}
@@ -808,7 +903,7 @@ function ManualTicketForbidden() {
       description={MANUAL_FORBIDDEN_TEXT}
       action={
         <Button asChild>
-          {canReadTickets ? <Link href={TICKETS_PATH}>Voltar para tickets</Link> : <Link href="/">Voltar ao início</Link>}
+          {canReadTickets ? <Link href={TICKETS_PATH}>Voltar para tickets</Link> : <Link href="/">Ir para o início</Link>}
         </Button>
       }
     />

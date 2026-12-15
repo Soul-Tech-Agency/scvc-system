@@ -36,6 +36,7 @@ export function useWeightConfirm<T>({ confirmLabel, pendingLabel }: { confirmLab
   const [pending, setPending] = useState<Pending<T> | null>(null);
   const [open, setOpen] = useState(false);
   const settled = useRef(false);
+  const closedByConfirm = useRef(false);
 
   const ask = (grossKg: number, send: () => Promise<T>, details: ReactNode = null) =>
     new Promise<T>((resolve, reject) => {
@@ -47,15 +48,24 @@ export function useWeightConfirm<T>({ confirmLabel, pendingLabel }: { confirmLab
   const handleConfirm = async () => {
     if (!pending) return;
     settled.current = true;
+    let outcome: { ok: true; value: T } | { ok: false; error: unknown };
     try {
-      pending.resolve(await pending.send());
+      outcome = { ok: true, value: await pending.send() };
     } catch (error) {
-      pending.reject(error);
+      outcome = { ok: false, error };
     }
+    setOpen(false);
+    closedByConfirm.current = true;
+    if (outcome.ok) pending.resolve(outcome.value);
+    else pending.reject(outcome.error);
   };
 
   const handleOpenChange = (next: boolean) => {
     if (next) return;
+    if (closedByConfirm.current) {
+      closedByConfirm.current = false;
+      return;
+    }
     setOpen(false);
     if (!pending || settled.current) return;
     settled.current = true;

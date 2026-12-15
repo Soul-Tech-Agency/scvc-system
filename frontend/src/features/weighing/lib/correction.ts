@@ -15,6 +15,7 @@ import {
 } from "../schemas/correction-schema";
 import type { CodeChoice } from "./code-choice";
 import { DIRECTION_LABELS, NOT_LINKED, OWN_STOCK_LABEL, REMOVED_PARTNER } from "./labels";
+import { MANUAL_OWN_STOCK } from "./manual-limits";
 import { TICKET_FIELD_LABELS } from "./ticket-fields";
 import { decimalWithComma, isGrainTicket, participantOf } from "./ticket-view";
 
@@ -52,7 +53,7 @@ export function participantChoice(participant: TicketParticipant | null): CodeCh
   };
 }
 
-export const MANUAL_OWN_STOCK = "estoque-da-companhia";
+export { MANUAL_OWN_STOCK };
 
 export function manualProductChoice(product: TicketProduct | null): CodeChoice | null {
   if (!product || product.product_id === null) return null;

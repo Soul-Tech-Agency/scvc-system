@@ -81,6 +81,14 @@ describe("manualTicketIssues", () => {
     expect(singleLine("linha um\nlinha dois")).toBe("linha um linha dois");
   });
 
+  it("refuses a sixth trailer plate and ignores blank slots", () => {
+    const five = ["A1", "A2", "A3", "A4", "A5"].map((value) => ({ value }));
+    expect(messages(filled({ trailer_plates: [...five, { value: "" }] }))).toEqual([]);
+    expect(messages(filled({ trailer_plates: [...five, { value: "A6" }] }))).toEqual([
+      "trailer_plates: Informe no máximo 5 placas da carreta.",
+    ]);
+  });
+
   it("asks for confirmation from 60.000 kg up to the limit", () => {
     expect(needsWeightConfirmation(59_999)).toBe(false);
     expect(needsWeightConfirmation(60_000)).toBe(true);

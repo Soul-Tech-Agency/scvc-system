@@ -219,6 +219,50 @@ describe("ManualTicketPage", () => {
     expect(await screen.findByText("O ticket só aceita produto medido em quilos.")).toBeInTheDocument();
   });
 
+  it("never puts the plate in the URL", async () => {
+    const updates: string[] = [];
+    serveManual({ duplicates: () => ({ count: 1 }) });
+    renderManual(<ManualTicketPage />, { onUrlUpdate: (event) => updates.push(event.queryString) });
+    await reachReview({ plate: "ABC1D23" });
+    await screen.findByText(/Já existe um ticket com a placa ABC1D23/);
+    expect(updates.length).toBeGreaterThan(0);
+    for (const update of updates) expect(update).not.toContain("ABC1D23");
+  });
+
+  describe("a clerk without ticket:read", () => {
+    const clerk = restrictedTo("manual_ticket:create", "product:read", "partner:read");
+
+    it("stays on the cleared form with one save button and a toast without Ver ticket", async () => {
+      const success = vi.spyOn(notify, "success").mockImplementation(() => 1);
+      serveManual();
+      const { queryClient } = renderManual(<ManualTicketPage />, { membership: clerk });
+      expect(screen.queryByRole("link", { name: "Tickets" })).not.toBeInTheDocument();
+      await reachReview();
+      expect(screen.queryByRole("button", { name: "Registrar e adicionar outro" })).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole("button", { name: "Registrar ticket" }));
+
+      await stepHeading("O ticket");
+      expect(success).toHaveBeenCalledWith("Ticket manual M-12 registrado. Formulário limpo.");
+      expect(router.push).not.toHaveBeenCalled();
+      expect(screen.getByRole("radio", { name: "Entrada" })).toBeChecked();
+      expect(screen.getByText("Ticket manual M-12 registrado. Formulário limpo. Etapa 1 de 5.")).toBeInTheDocument();
+      expect(queryClient.getQueryData(["weighing", "tickets", "detail", MANUAL_TICKET_ID])).toBeUndefined();
+    });
+
+    it("cancels to the home and offers Ir para o início without permission", async () => {
+      renderManual(<ManualTicketPage />, { membership: clerk });
+      await stepHeading("O ticket");
+      await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+      expect(router.push).toHaveBeenCalledWith("/");
+    });
+
+    it("offers Ir para o início in the no-permission state", () => {
+      renderManual(<ManualTicketPage />, { membership: restrictedTo("product:read") });
+      expect(screen.getByRole("link", { name: "Ir para o início" })).toHaveAttribute("href", "/");
+    });
+  });
+
   it("shows the closed harvest refusal on the review", async () => {
     serveManual({
       answer: () => ({
@@ -233,6 +277,9 @@ describe("ManualTicketPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "A safra Soja 2025/26 está fechada. Reabra a safra para lançar um ticket nela.",
     );
+    await userEvent.click(screen.getByRole("button", { name: "Mudar a data" }));
+    await stepHeading("As pesagens");
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "2ª pesagem" })).toHaveFocus());
   });
 
   it("goes back to step 1 with the missing record notice on a 404", async () => {
