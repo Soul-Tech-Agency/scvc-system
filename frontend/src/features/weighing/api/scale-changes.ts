@@ -1,12 +1,13 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { API_BASE_URL, createApiClient, dataOf } from "@/lib/api/client";
+import type { components } from "@/lib/api/schema";
 
 import { scaleReviewKeys, ticketKeys } from "./keys";
 import type { TicketLink } from "./scale-removals";
 import { fetchTickets, type Ticket, type TicketCorrection, type TicketListParams } from "./tickets";
 
-export type FieldChange = { field: string; before: unknown; after: unknown };
+export type FieldChange = components["schemas"]["FieldChangeData"];
 
 export type ScaleChangeStatus =
   | "open"
