@@ -642,18 +642,18 @@ LATERAL (VALUES
    'P3 não cadastrado ou já cadastrado', 'P3 cadastrado na Fazenda com o mesmo CPF/CNPJ'),
   ('A', 2, 'Fazenda', 'Nova conta a receber (manual), cliente P3',
    'nenhuma', 'R$ ' || translate(to_char(v / 100.0, 'FM999G999G990D00'), ',.', '.,') || ' em aberto, mesmos vencimentos da seção 6'),
-  ('A', 3, 'Fazenda', 'Saída manual do estoque próprio de semente (contraparte P3, data do ticket)',
+  ('A', 3, 'Cerealista', 'Conta a receber manual de P3 (seção 6): Editar a descrição (motivo) e Remover, logo depois do passo da Fazenda; sem baixa',
+   'R$ ' || translate(to_char(v / 100.0, 'FM999G999G990D00'), ',.', '.,') || ' em aberto',
+   'removida (exclusão lógica, com auditoria), descrição "Removida: a venda é da Fazenda..."'),
+  ('A', 4, 'Fazenda', 'Saída manual do estoque próprio de semente (contraparte P3, data do ticket)',
    translate(to_char(faz_propria / 1000.0, 'FM999G999G990D000'), ',.', '.,') || ' kg',
    translate(to_char((faz_propria - q) / 1000.0, 'FM999G999G990D000'), ',.', '.,') || ' kg'
    || CASE WHEN faz_propria < q THEN ' (RECUSADA: estoque próprio não fica negativo)' ELSE '' END),
-  ('A', 4, 'Cerealista', 'Ticket: Desfazer lançamento (estorno da saída de P3)',
+  ('A', 5, 'Cerealista', 'Ticket: Desfazer lançamento (estorno da saída de P3)',
    'P3: ' || translate(to_char(p3 / 1000.0, 'FM999G999G990D000'), ',.', '.,') || ' kg',
    'P3: ' || translate(to_char((p3 + q) / 1000.0, 'FM999G999G990D000'), ',.', '.,') || ' kg'),
-  ('A', 5, 'Cerealista', 'Ticket: Corrigir ticket -> pesagem avulsa, com motivo',
+  ('A', 6, 'Cerealista', 'Ticket: Corrigir ticket -> pesagem avulsa, com motivo',
    'ticket no estoque (Estornado)', 'ticket fora do estoque (Ignorado), marca Corrigido'),
-  ('A', 6, 'Cerealista', 'Conta a receber manual de P3 (seção 6)',
-   'R$ ' || translate(to_char(v / 100.0, 'FM999G999G990D00'), ',.', '.,') || ' em aberto',
-   'fora das contas a receber (ver pergunta sobre "Estornado")'),
   ('B', 1, 'Cerealista', 'Ticket: Desfazer lançamento (estorno da saída de P3)',
    'P3: ' || translate(to_char(p3 / 1000.0, 'FM999G999G990D000'), ',.', '.,') || ' kg',
    'P3: ' || translate(to_char((p3 + q) / 1000.0, 'FM999G999G990D000'), ',.', '.,') || ' kg'),
@@ -666,9 +666,9 @@ LATERAL (VALUES
    || CASE WHEN faz_aqui < q THEN ' (NEGATIVO: a Fazenda ficaria devendo semente à Cerealista)' ELSE '' END),
   ('B', 4, 'Fazenda', 'Cadastrar P3 (se a seção 7 não o achou) e nova conta a receber (manual), cliente P3',
    'nenhuma', 'R$ ' || translate(to_char(v / 100.0, 'FM999G999G990D00'), ',.', '.,') || ' em aberto'),
-  ('B', 5, 'Cerealista', 'Conta a receber manual de P3 (seção 6)',
+  ('B', 5, 'Cerealista', 'Conta a receber manual de P3 (seção 6): Editar a descrição (motivo) e Remover, logo depois do passo da Fazenda; sem baixa',
    'R$ ' || translate(to_char(v / 100.0, 'FM999G999G990D00'), ',.', '.,') || ' em aberto',
-   'fora das contas a receber (ver pergunta sobre "Estornado")')
+   'removida (exclusão lógica, com auditoria), descrição "Removida: a venda é da Fazenda..."')
 ) AS o(opcao, passo, empresa, operacao_no_sistema, antes, depois)
 ORDER BY o.opcao, o.passo;
 \echo 'Nas duas opções: o saldo de P3 volta ao "saldo_sem_o_ticket_kg" da seção 3; o estoque próprio da Cerealista não muda; o financeiro não gera nada para semente.'
@@ -695,6 +695,9 @@ FROM (VALUES
       CASE WHEN EXISTS (SELECT 1 FROM finance.titles x WHERE x.id = :'cid'::uuid
                         AND x.company_id = :'company_id'::uuid AND x.deleted_at IS NOT NULL)
            THEN 'já fora'
+           WHEN EXISTS (SELECT 1 FROM finance.settlements s WHERE s.company_id = :'company_id'::uuid
+                        AND s.title_id = :'cid'::uuid AND s.deleted_at IS NULL)
+           THEN 'FALHA: não remover'
            WHEN :'tem_conta'::boolean
             AND EXISTS (SELECT 1 FROM finance.titles x WHERE x.id = :'cid'::uuid AND x.company_id = :'company_id'::uuid
                         AND x.origin = 'manual' AND x.fiscal_invoice_id IS NULL AND x.deleted_at IS NULL)
@@ -707,7 +710,7 @@ FROM (VALUES
             AND NOT EXISTS (SELECT 1 FROM finance.shareholder_bill_marks s WHERE s.company_id = :'company_id'::uuid
                             AND s.title_id = :'cid'::uuid AND s.unmarked_at IS NULL)
            THEN 'ok' ELSE 'FALHA' END,
-      'com baixa, documento, nota ou marca: parar e decidir antes'),
+      'com baixa: NÃO REMOVER (a decisão de remover vale só sem baixa); documento, nota ou marca: parar e decidir antes'),
   (7, 'Nada mais ligado ao ticket', CASE WHEN EXISTS (SELECT 1 FROM finance.sales s WHERE s.company_id = :'company_id'::uuid AND s.ticket_id = :'tid'::uuid)
                                           OR EXISTS (SELECT 1 FROM finance.withdrawals w WHERE w.company_id = :'company_id'::uuid AND w.ticket_id = :'tid'::uuid)
                                           OR EXISTS (SELECT 1 FROM finance.service_ticket_links s WHERE s.company_id = :'company_id'::uuid AND s.ticket_id = :'tid'::uuid)
@@ -749,7 +752,27 @@ SELECT (SELECT k.stock_status FROM weighing.ticket_stock k WHERE k.ticket_id = :
         WHERE k.ticket_id = :'tid'::uuid LIMIT 1) AS dono_agora,
        (:p3_hoje_g / 1000.0)::numeric(14, 3) AS saldo_p3_kg,
        (SELECT x.deleted_at IS NOT NULL FROM finance.titles x
-        WHERE x.id = :'cid'::uuid AND x.company_id = :'company_id'::uuid) AS conta_da_cerealista_fora;
+        WHERE x.id = :'cid'::uuid AND x.company_id = :'company_id'::uuid) AS conta_da_cerealista_fora,
+       (SELECT x.description LIKE 'Removida: %' FROM finance.titles x
+        WHERE x.id = :'cid'::uuid AND x.company_id = :'company_id'::uuid) AS motivo_na_descricao;
+\if :fazenda_ok
+SELECT CASE WHEN fora AND fazenda = 1 THEN 'ok: a conta saiu da Cerealista e está na Fazenda'
+            WHEN fora AND fazenda = 0 THEN 'FALHA: a conta saiu da Cerealista e NÃO está na Fazenda'
+            WHEN NOT fora AND fazenda = 1 THEN 'FALHA: a conta está nas duas empresas; termine a remoção na Cerealista'
+            WHEN fazenda > 1 THEN 'FALHA: mais de uma conta igual na Fazenda'
+            ELSE 'antes da aplicação: a conta está só na Cerealista' END AS as_duas_contas
+FROM (SELECT coalesce((SELECT x.deleted_at IS NOT NULL FROM finance.titles x
+                       WHERE x.id = :'cid'::uuid AND x.company_id = :'company_id'::uuid), false) AS fora,
+             (SELECT count(*) FROM finance.titles x
+              JOIN party.partners p ON p.id = x.partner_id AND p.company_id = x.company_id
+              JOIN party.partners q ON q.id = :'p3_id'::uuid AND q.company_id = :'company_id'::uuid
+              WHERE x.company_id = :'farm_company_id'::uuid
+                AND x.kind = 'receivable'
+                AND x.deleted_at IS NULL
+                AND regexp_replace(coalesce(q.document, ''), '\D', '', 'g') <> ''
+                AND regexp_replace(coalesce(p.document, ''), '\D', '', 'g') = regexp_replace(q.document, '\D', '', 'g')
+                AND (SELECT sum(i.amount) FROM finance.installments i WHERE i.title_id = x.id)::text = :'valor_centavos') AS fazenda) z;
+\endif
 \if :fazenda_ok
 SELECT m.id AS saida_na_fazenda,
        (m.occurred_at AT TIME ZONE 'America/Sao_Paulo')::timestamp(0) AS ocorreu_brasilia,
