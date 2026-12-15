@@ -425,7 +425,7 @@ Source: the user's answer through the Maestro, 2026-12-15 night ("aceito as reco
 
 ### A13.2 NC-19: the origin text
 
-The refusal when an origin operation is undone under a live "Não cobrar" (A2.5 D2.7, A11.2) is **"Estorne o Não cobrado antes."** (user, 2026-12-15 night, the voice rule "antes"), replacing the proposed "Estorne o Não cobrar primeiro."; changed in place in A2.5 and A11.2.
+The refusal when an origin operation is undone under a live "Não cobrar" (A2.5 D2.7, A11.2) is **"Estorne o Não cobrado antes."** (user, 2026-12-15 night, the voice rule "antes"), replacing the proposed "Estorne o Não cobrado antes."; changed in place in A2.5 and A11.2.
 
 ### A13.3 Shared key
 
