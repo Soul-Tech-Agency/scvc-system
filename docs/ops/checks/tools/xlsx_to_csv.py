@@ -26,7 +26,7 @@ import sys
 import unicodedata
 import zipfile
 import xml.etree.ElementTree as ET
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
 
 NS = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 REL_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
@@ -36,6 +36,7 @@ MAX_SHEETS = 50
 MAX_ROWS = 100_000
 MAX_COLS = 200
 MAX_NUMBER_DIGITS = 15
+NUMBER_SCALE = Decimal("0.0000001")
 BUILTIN_DATE_FORMATS = set(range(14, 23)) | {45, 46, 47}
 EXCEL_EPOCH = datetime.date(1899, 12, 30)
 XML_DECLARATION = re.compile(rb"^\s*<\?xml[^>]*?encoding\s*=\s*[\"']([A-Za-z0-9._-]+)[\"']")
@@ -150,6 +151,13 @@ def bounded_number(text):
     return number
 
 
+def plain_number(number):
+    rounded = number.quantize(NUMBER_SCALE, rounding=ROUND_HALF_EVEN)
+    if rounded.is_zero():
+        return "0"
+    return format(rounded.normalize(), "f")
+
+
 def cell_value(cell, strings, dates, where):
     kind = cell.get("t")
     value = cell.find("m:v", NS)
@@ -176,7 +184,7 @@ def cell_value(cell, strings, dates, where):
     number = bounded_number(text)
     if number is None:
         fail(f"{where}: número inválido ou grande demais")
-    return format(number.quantize(Decimal("0.0000001")).normalize(), "f")
+    return plain_number(number)
 
 
 def read_sheet(archive, path, strings, dates):
@@ -361,7 +369,7 @@ def typed(value, kind, where):
         number = bounded_number(value)
         if number is None:
             fail(f"{where}: número inválido ou grande demais")
-        return format(number, "f")
+        return plain_number(number)
     if kind == "ticket":
         if not re.fullmatch(r"\d{1,9}", value):
             fail(f"{where}: ticket deve ter só dígitos")
