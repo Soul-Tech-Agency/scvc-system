@@ -134,7 +134,7 @@ The header badges follow `patterns-not-charged.md` section 5 (status, then the s
 
 ### Parcelas
 
-The "Pago" column keeps `settled`. Until the API gives the Não cobrado per parcela (Shared change 2), a line under the table says, only when `not_charged_amount` is above 0: "Pago e Recebido incluem R$ {x} não cobrados. Veja a seção Não cobrado." (proposed). With the field, the column splits as "Recebido" and a new "Não cobrado".
+The "Pago" column keeps `settled`. Until the API gives the Não cobrado per parcela (Shared change 2), a line under the table says, only when `not_charged_amount` is above 0: "Pago e Recebido incluem R$ {x} não cobrados. Veja a seção Não cobrado." (approved as **TEMPORARY**: remove the notice when the API separates the Não cobrado from paid/received per parcela, Shared change 2). With the field, the column splits as "Recebido" and a new "Não cobrado".
 
 ### Baixas
 
@@ -164,7 +164,7 @@ Ver o histórico desta conta
 
 ### "Remover" and "Editar" with a live Não cobrado
 
-"Remover" is disabled with the second line "Estorne o Não cobrado antes." (proposed; the existing "Estorne as baixas antes." stays when there is a baixa). The origin's own cancel screens show the API's refusal "Estorne o Não cobrado primeiro." (proposed) in their `Alert` (AC-7). A Não cobrado line has no "Editar": it is never edited (AC-6); `PATCH /settlements/{id}` is not called.
+"Remover" is disabled with the second line "Estorne o Não cobrado antes." (approved; the existing "Estorne as baixas antes." stays when there is a baixa). The origin's own cancel screens show the API's refusal "Estorne o Não cobrado antes." (approved) in their `Alert` (AC-7). A Não cobrado line has no "Editar": it is never edited (AC-6); `PATCH /settlements/{id}` is not called.
 
 ### History
 
@@ -175,14 +175,14 @@ Ver o histórico desta conta
 | Part | Change |
 |---|---|
 | Situação column and the phone item | the badges of `patterns-not-charged.md` section 5: status "Não cobrado" (W-8 (a)) when only it closed the conta; the selo "Não cobrado: R$ {x}" beside Paga/Recebida, Parcial or Em aberto when part was waived. In the cell the selo's reason is never shown |
-| Filter "Não cobrado" | a `Select` "Não cobrado: Todas" with the options "Todas" and "Só com não cobrado" (`not_charged=true`), in "Mais filtros" (6.26; until the list migrates, the sixth control of its bar). URL `nao-cobrado=sim`. Chip "Só com não cobrado" (`secondary` button named "Só com não cobrado (remover filtro)") |
-| The default Situação | choosing "Só com não cobrado" sets "Situação: Todas" (a conta fully not charged has nothing open and would vanish from "Em aberto"), as a page opened with `origem_id` does; "Limpar filtros" restores the defaults |
+| Filter "Não cobrado" | a `Select` "Não cobrado: Todas" with the options "Todas" and "Só com Não cobrado" (`not_charged=true`), in "Mais filtros" (6.26; until the list migrates, the sixth control of its bar). URL `nao-cobrado=sim`. Chip "Só com Não cobrado" (`secondary` button named "Só com Não cobrado (remover filtro)") |
+| The default Situação | choosing "Só com Não cobrado" sets "Situação: Todas" (a conta fully not charged has nothing open and would vanish from "Em aberto"), as a page opened with `origem_id` does; "Limpar filtros" restores the defaults |
 | Column "Não cobrado" | only while the filter is on; `Money`, right, `not_charged_amount`; below 1280 px it is a line of the first column ("Não cobrado R$ …") |
 | Totals line | unchanged: "Em aberto" and "Vencido" already leave waived amounts out (they are no longer open) |
 | Row menu | the item "Não cobrar" (section 1) |
 | Attention strip | unchanged (a Não cobrado is not overdue) |
 
-States of the filter: empty with the filter on (and no search by others): `Empty` `CircleSlash`, title "Nenhuma conta com não cobrado", text "Quando você deixar de cobrar uma conta, ela aparece aqui, com o valor." (proposed); the rest of the lists' states stay.
+States of the filter: empty with the filter on (and no search by others): `Empty` `CircleSlash`, title "Nenhuma conta com Não cobrado", text "Quando você deixar de cobrar uma conta, ela aparece aqui, com o valor." (proposed); the rest of the lists' states stay.
 
 ## 5. States
 
@@ -220,7 +220,7 @@ AC-1 (the line: conta page, history), AC-2 (owner only: not drawn; 403 text), AC
 2. **Per parcela.** `installments[]` needs `not_charged` (live sum per parcela) so "Pago" and "Recebido" are true; otherwise the footnote of section 3 is the fallback.
 3. **`settled_amount`.** Confirm it includes the Não cobrado (the screen subtracts `not_charged_amount`); if the API already excludes it, the subtraction is removed.
 4. **List item** needs `version` and `not_charged_amount` (to open the dialog from a row without another read, and for the filter's column).
-5. **`status` filter.** Which `status` value a conta of status `not_charged` falls under (`settled`?). The design does not depend on it: the filter "Só com não cobrado" plus "Situação: Todas" always finds it.
+5. **`status` filter.** Which `status` value a conta of status `not_charged` falls under (`settled`?). The design does not depend on it: the filter "Só com Não cobrado" plus "Situação: Todas" always finds it.
 6. **`not_charged[]`** must carry the pair's id and the purpose `intercompany_not_charged` (see `not-charged-pair.md`).
 7. **Commission (Z-5).** The title or its preview needs `has_commission`; the request needs `reverse_commission`; the preview needs `commission_reversal` (amount, broker name) and `broker_debit_proposal` (amount, broker name, present only when the commission was paid). Names are provisional until the ADR amendment (`reverse_commission`) is final; the screen follows the final names.
 8. **Assistant.** A preview prepared by the assistant needs a way to open the dialog at step 2 (a link with the preview's reference, or the owner re-running the preview); the Architect decides. The apply is never the assistant's.

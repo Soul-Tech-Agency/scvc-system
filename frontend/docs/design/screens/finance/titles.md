@@ -109,7 +109,7 @@ A conta whose operation was undone but whose baixa kept it (`origin_status` is `
 
 ## Não cobrado (#140)
 
-The Situação column gains the status "Não cobrado" or the selo "Não cobrado: {R$}"; a control "Não cobrado: Todas / Só com não cobrado" (`nao-cobrado=sim`, API `not_charged=true`, which also sets "Situação: Todas") with its chip; a column "Não cobrado" while that filter is on; and the row item "Não cobrar" for the owner. Details: `not-charged-dialog.md` section 4.
+The Situação column gains the status "Não cobrado" or the selo "Não cobrado: {R$}"; a control "Não cobrado: Todas / Só com Não cobrado" (`nao-cobrado=sim`, API `not_charged=true`, which also sets "Situação: Todas") with its chip; a column "Não cobrado" while that filter is on; and the row item "Não cobrar" for the owner. Details: `not-charged-dialog.md` section 4.
 
 ## Row actions
 
