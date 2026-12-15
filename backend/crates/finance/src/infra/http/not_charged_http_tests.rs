@@ -343,3 +343,189 @@ async fn purging_a_title_with_a_reversed_not_charged_is_422_title_has_offset_his
     assert_eq!(body["error"]["code"], "title_has_offset_history");
     assert_eq!(http.rows().await, (1, 1, 0));
 }
+
+impl Http {
+    async fn get(&self, actor: Actor, uri: &str) -> (StatusCode, Value) {
+        let mut request = Request::builder()
+            .method(Method::GET)
+            .uri(uri)
+            .body(Body::empty())
+            .unwrap();
+        let extensions = request.extensions_mut();
+        extensions.insert(actor.caller().clone());
+        extensions.insert(actor);
+        let response = self.router.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    async fn not_charge(&self, owner: &Actor, amount: i64) {
+        let (_, preview) = self
+            .call(
+                owner.clone(),
+                &self.preview_uri(),
+                self.body(amount).to_string(),
+            )
+            .await;
+        let mut register = self.body(amount);
+        register["preview_token"] = preview["data"]["preview_token"].clone();
+        let (status, body) = self
+            .call(owner.clone(), &self.register_uri(), register.to_string())
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+
+    fn title_uri(&self) -> String {
+        format!("/titles/{}", self.title.id())
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_title_answers_its_not_charged_lines_amounts_and_flags(pool: PgPool) {
+    let http = Http::new(&pool, &[100_000, 40_500]).await;
+    let owner = http.kit.owner();
+    http.kit
+        .members
+        .set(http.kit.company_id, owner.user_id().unwrap(), "Dono");
+    http.not_charge(&owner, 120_000).await;
+
+    let (status, body) = http.get(owner.clone(), &http.title_uri()).await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let data = &body["data"];
+    assert_eq!(data["not_charged_amount"], 120_000);
+    assert_eq!(data["settled_amount"], 0);
+    assert_eq!(data["open_amount"], 20_500);
+    assert_eq!(data["status"], "partial");
+    assert_eq!(data["installments"][0]["not_charged"], 100_000);
+    assert_eq!(data["installments"][0]["settled_money"], 0);
+    assert_eq!(data["installments"][1]["not_charged"], 20_000);
+    assert_eq!(data["settlements"][0]["not_charged"], true);
+    assert_eq!(data["settlements"][0]["offset_purpose"], "not_charged");
+    let line = &data["not_charged"][0];
+    assert_eq!(line["purpose"], "not_charged");
+    assert_eq!(line["amount"], 120_000);
+    assert_eq!(line["reason"], REASON);
+    assert_eq!(line["created_by_name"], "Dono");
+    assert_eq!(line["reversed"], Value::Null);
+    assert_eq!(line["intercompany_settlement_id"], Value::Null);
+    assert_eq!(data["can_not_charge"], true);
+
+    let (_, read_only) = http
+        .get(http.kit.member(&["title:read"]), &http.title_uri())
+        .await;
+    assert_eq!(read_only["data"]["can_not_charge"], false);
+    assert_eq!(read_only["data"]["not_charged"][0]["reason"], REASON);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_reversed_not_charged_stays_in_the_history_with_who_when_and_why(pool: PgPool) {
+    let http = Http::new(&pool, &[9_000]).await;
+    let owner = http.kit.owner();
+    http.kit
+        .members
+        .set(http.kit.company_id, owner.user_id().unwrap(), "Dono");
+    http.not_charge(&owner, 9_000).await;
+    let offset_id: Uuid = sqlx::query_scalar("SELECT id FROM finance.offsets")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let reverse =
+        json!({"reason": "Lançado na conta errada.", "version": http.title.version() + 1});
+    let (status, _) = http
+        .call(
+            owner.clone(),
+            &format!("/offsets/{offset_id}/reverse"),
+            reverse.to_string(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (_, body) = http.get(owner, &http.title_uri()).await;
+
+    let data = &body["data"];
+    assert_eq!(data["not_charged_amount"], 0);
+    assert_eq!(data["status"], "open");
+    let reversed = &data["not_charged"][0]["reversed"];
+    assert_eq!(reversed["by_name"], "Dono");
+    assert_eq!(reversed["reason"], "Lançado na conta errada.");
+    assert!(reversed["at"].is_string());
+    assert_eq!(data["not_charged"][0]["amount"], 9_000);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_title_closed_only_by_not_charged_has_its_own_status_and_filter(pool: PgPool) {
+    let http = Http::new(&pool, &[9_000]).await;
+    let owner = http.kit.owner();
+    http.not_charge(&owner, 9_000).await;
+    let ids = |body: &Value| -> Vec<String> {
+        body["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let id = http.title.id().to_string();
+
+    let (_, detail) = http.get(owner.clone(), &http.title_uri()).await;
+    assert_eq!(detail["data"]["status"], "not_charged");
+    let (_, settled) = http.get(owner.clone(), "/titles?status=settled").await;
+    assert!(!ids(&settled).contains(&id));
+    let (_, not_charged) = http.get(owner.clone(), "/titles?status=not_charged").await;
+    assert_eq!(ids(&not_charged), std::slice::from_ref(&id));
+    assert_eq!(not_charged["data"][0]["not_charged_amount"], 9_000);
+    assert_eq!(not_charged["data"][0]["settled_amount"], 0);
+    assert!(not_charged["data"][0]["version"].is_number());
+    let (_, filtered) = http.get(owner.clone(), "/titles?not_charged=true").await;
+    assert_eq!(ids(&filtered), [id]);
+    let (_, open) = http.get(owner, "/titles?status=open").await;
+    assert_eq!(open["meta"]["totals"]["open_amount"], 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_title_closed_by_money_and_not_charged_is_settled_and_still_found_by_the_filter(
+    pool: PgPool,
+) {
+    let http = Http::new(&pool, &[9_000]).await;
+    let owner = http.kit.owner();
+    http.not_charge(&owner, 4_000).await;
+    let account = http.kit.account("Caixa", 0);
+    let mut changes = audited();
+    changes.accounts.push(Stored::New(account.clone()));
+    assert!(
+        crate::infra::database::repositories(&pool)
+            .unit_of_work
+            .commit(changes)
+            .await
+            .unwrap()
+    );
+    let (status, body) = http
+        .call(
+            owner.clone(),
+            "/settlements",
+            json!({
+                "title_id": http.title.id(),
+                "installment_number": 1,
+                "account_id": account.id(),
+                "amount": 5_000,
+                "settled_on": today().to_string(),
+            })
+            .to_string(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+
+    let (_, detail) = http.get(owner.clone(), &http.title_uri()).await;
+    assert_eq!(detail["data"]["status"], "settled");
+    assert_eq!(detail["data"]["settled_amount"], 5_000);
+    assert_eq!(detail["data"]["not_charged_amount"], 4_000);
+    let (_, filtered) = http.get(owner.clone(), "/titles?not_charged=true").await;
+    assert_eq!(filtered["data"].as_array().unwrap().len(), 1);
+    let (_, settled) = http.get(owner, "/titles?status=settled").await;
+    assert_eq!(settled["data"].as_array().unwrap().len(), 1);
+}

@@ -95,6 +95,7 @@ pub fn label_ids<'a>(
         }
         ids.intercompany_payments
             .extend(title.origin().intercompany_payment_id());
+        ids.not_charged_titles.push(title.id());
     }
     ids.intercompany_payments.extend(
         settlements

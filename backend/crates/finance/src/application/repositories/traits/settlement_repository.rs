@@ -13,6 +13,14 @@ pub struct SettlementFilter {
     pub period: DatePeriod,
 }
 
+/// A "Não cobrar" offset (`not_charged`, `creditor_forgave`, `intercompany_not_charged`), live or
+/// reversed, with its settlements on the titles asked for, removed ones included.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotChargedOfTitles {
+    pub offset: Offset,
+    pub settlements: Vec<Settlement>,
+}
+
 #[async_trait]
 pub trait SettlementRepository: Send + Sync {
     async fn find(&self, company_id: Uuid, id: Uuid)
@@ -60,6 +68,13 @@ pub trait SettlementRepository: Send + Sync {
         company_id: Uuid,
         title_id: Uuid,
     ) -> Result<i64, RepositoryError>;
+
+    /// #140 A2.6: every "Não cobrar" offset with a settlement on one of the titles, oldest first.
+    async fn not_charged_of_titles(
+        &self,
+        company_id: Uuid,
+        title_ids: &[Uuid],
+    ) -> Result<Vec<NotChargedOfTitles>, RepositoryError>;
 
     async fn offset(&self, company_id: Uuid, id: Uuid) -> Result<Option<Offset>, RepositoryError>;
 

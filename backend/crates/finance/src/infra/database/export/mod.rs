@@ -700,7 +700,7 @@ async fn settlements(
                 s.discount, s.settled_on, s.created_at, s.deleted_at, s.kind, s.offset_id,
                 o.purpose, t.kind AS title_kind
          FROM finance.settlements s
-         JOIN finance.titles t ON t.id = s.title_id
+         JOIN finance.titles t ON t.id = s.title_id AND t.company_id = s.company_id
          LEFT JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
          WHERE s.company_id = $1 AND s.id > $2
          ORDER BY s.id

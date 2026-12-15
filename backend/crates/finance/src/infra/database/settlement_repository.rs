@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use super::corrupt;
 use crate::application::repositories::traits::settlement_repository::{
-    SettlementFilter, SettlementRepository,
+    NotChargedOfTitles, SettlementFilter, SettlementRepository,
 };
 use crate::enterprise::entities::offset::{Offset, OffsetRecord};
 use crate::enterprise::entities::settlement::{Settlement, SettlementRecord};
@@ -244,6 +244,65 @@ impl SettlementRepository for PgSettlementRepository {
         .bind(title_ids)
         .fetch_one(&self.pool)
         .await?)
+    }
+
+    async fn not_charged_of_titles(
+        &self,
+        company_id: Uuid,
+        title_ids: &[Uuid],
+    ) -> Result<Vec<NotChargedOfTitles>, RepositoryError> {
+        if title_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            .execute(&mut *tx)
+            .await?;
+        let settlements: Vec<Settlement> = sqlx::query_as::<_, SettlementRow>(concat!(
+            select_settlements!(),
+            " WHERE company_id = $1 AND title_id = ANY($2)
+                AND offset_id IN (
+                  SELECT id FROM finance.offsets
+                  WHERE company_id = $1
+                    AND purpose IN ('not_charged', 'creditor_forgave', 'intercompany_not_charged'))
+              ORDER BY settled_on, created_at, id"
+        ))
+        .bind(company_id)
+        .bind(title_ids)
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .map(SettlementRow::into_settlement)
+        .collect::<Result<_, _>>()?;
+        let mut offset_ids: Vec<Uuid> = settlements
+            .iter()
+            .filter_map(Settlement::offset_id)
+            .collect();
+        offset_ids.sort();
+        offset_ids.dedup();
+        let offsets: Vec<Offset> = sqlx::query_as::<_, OffsetRow>(concat!(
+            select_offsets!(),
+            " WHERE company_id = $1 AND id = ANY($2) ORDER BY created_at, id"
+        ))
+        .bind(company_id)
+        .bind(&offset_ids)
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .map(OffsetRow::into_offset)
+        .collect::<Result<_, _>>()?;
+        tx.commit().await?;
+        Ok(offsets
+            .into_iter()
+            .map(|offset| NotChargedOfTitles {
+                settlements: settlements
+                    .iter()
+                    .filter(|settlement| settlement.offset_id() == Some(offset.id()))
+                    .cloned()
+                    .collect(),
+                offset,
+            })
+            .collect())
     }
 
     async fn live_not_charged_amount(

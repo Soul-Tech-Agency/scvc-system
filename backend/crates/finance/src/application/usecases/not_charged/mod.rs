@@ -6,6 +6,8 @@ pub mod origin_guard;
 mod origin_guard_tests;
 pub mod preview;
 pub mod register;
+#[cfg(test)]
+mod reports_tests;
 pub mod reverse;
 #[cfg(test)]
 mod tests;
@@ -144,6 +146,35 @@ async fn has_live_commission(
         .await?
         .iter()
         .any(|commission| live(commission.status())))
+}
+
+/// A11.10 `can_not_charge`: whether the actor, an owner as a user, may "Não cobrar" the title now
+/// (open, not inter-company, of an allowed origin and category, with no live commission). The
+/// screen hides the action otherwise; the register still checks everything.
+pub async fn can_not_charge(
+    repositories: &Repositories,
+    actor: &Actor,
+    title: &Title,
+) -> Result<bool, UseCaseError> {
+    if require_owner(actor).is_err()
+        || title.open_amount() <= 0
+        || title.origin().is_intercompany()
+        || matches!(
+            title.origin(),
+            TitleOrigin::EmployeePayment(_) | TitleOrigin::MonthlyWithholding(_)
+        )
+    {
+        return Ok(false);
+    }
+    let payroll = repositories
+        .categories
+        .find(actor.company_id(), title.category_id())
+        .await?
+        .is_some_and(|category| category.is_payroll());
+    if payroll {
+        return Ok(false);
+    }
+    Ok(!has_live_commission(repositories, actor.company_id(), title).await?)
 }
 
 /// A2.2's checks in order, every one before any write; plans the offset on a copy of the title.

@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use super::{FakeFinance, State, paginate};
 use crate::application::repositories::traits::settlement_repository::{
-    SettlementFilter, SettlementRepository,
+    NotChargedOfTitles, SettlementFilter, SettlementRepository,
 };
 use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::settlement::{Settlement, SettlementKind};
@@ -121,6 +121,43 @@ impl SettlementRepository for FakeFinance {
             .settlements
             .iter()
             .any(|settlement| live_not_charged(&state, company_id, title_ids, settlement)))
+    }
+
+    async fn not_charged_of_titles(
+        &self,
+        company_id: Uuid,
+        title_ids: &[Uuid],
+    ) -> Result<Vec<NotChargedOfTitles>, RepositoryError> {
+        let state = self.state();
+        let mut found: Vec<NotChargedOfTitles> = state
+            .offsets
+            .iter()
+            .filter(|offset| {
+                offset.company_id() == company_id
+                    && matches!(
+                        offset.purpose(),
+                        OffsetPurpose::NotCharged
+                            | OffsetPurpose::CreditorForgave
+                            | OffsetPurpose::IntercompanyNotCharged
+                    )
+            })
+            .map(|offset| NotChargedOfTitles {
+                offset: offset.clone(),
+                settlements: state
+                    .settlements
+                    .iter()
+                    .filter(|settlement| {
+                        settlement.company_id() == company_id
+                            && settlement.offset_id() == Some(offset.id())
+                            && title_ids.contains(&settlement.title_id())
+                    })
+                    .cloned()
+                    .collect(),
+            })
+            .filter(|entry| !entry.settlements.is_empty())
+            .collect();
+        found.sort_by_key(|entry| (entry.offset.created_at(), entry.offset.id()));
+        Ok(found)
     }
 
     async fn live_not_charged_amount(

@@ -58,6 +58,12 @@ impl ExpenseReportRepository for FakeFinance {
                 settlement.title_id() == title.id()
                     && !settlement.is_removed()
                     && within(settlement.settled_on())
+                    && !settlement.offset_id().is_some_and(|offset_id| {
+                        state
+                            .offsets
+                            .iter()
+                            .any(|offset| offset.id() == offset_id && offset.is_not_charged())
+                    })
             }) {
                 let entry = lines.entry(key).or_default();
                 entry.0 += settlement.net();

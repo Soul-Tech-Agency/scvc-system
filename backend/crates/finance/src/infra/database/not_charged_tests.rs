@@ -822,3 +822,81 @@ async fn has_live_not_charged_sees_only_a_live_not_charged_or_creditor_forgivene
         4_000
     );
 }
+
+async fn pay_with_money(pool: &PgPool, kit: &Kit, title: &Title, amount: i64) {
+    let account = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO finance.accounts
+           (id, company_id, name, kind, opening_balance, opening_on, created_at)
+         VALUES ($1, $2, 'Caixa', 'cash', 0, '2026-01-01', now())",
+    )
+    .bind(account)
+    .bind(kit.company_id)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO finance.settlements
+           (id, company_id, title_id, installment_number, account_id, amount, interest, discount,
+            settled_on, created_at, kind)
+         VALUES ($1, $2, $3, 1, $4, $5, 0, 0, $6, now(), 'payment')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(kit.company_id)
+    .bind(title.id())
+    .bind(account)
+    .bind(amount)
+    .bind(today())
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_reports_keep_a_not_charged_out_of_done_and_paid(pool: PgPool) {
+    use crate::application::repositories::traits::expense_report_repository::ExpenseRange;
+
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let (repositories, title) = seeded_kind(&pool, &kit, TitleKind::Payable, &[9_000]).await;
+    let preview_token = token(&repositories, &kit, &owner, input(&title, 4_000, REASON)).await;
+    register(
+        &repositories,
+        &kit,
+        &owner,
+        input(&title, 4_000, REASON),
+        preview_token,
+    )
+    .await
+    .unwrap();
+    pay_with_money(&pool, &kit, &title, 3_000).await;
+    let (from, to) = (today() - Duration::days(1), today() + Duration::days(1));
+
+    let categories = repositories
+        .categories
+        .report(kit.company_id, from, to)
+        .await
+        .unwrap();
+    let line = categories
+        .iter()
+        .find(|line| line.category_id == title.category_id())
+        .unwrap();
+    assert_eq!((line.done, line.not_charged), (3_000, 4_000));
+
+    let expenses = repositories
+        .expense_report
+        .sums(kit.company_id, ExpenseRange { from, to }, false)
+        .await
+        .unwrap();
+    let paid: i64 = expenses
+        .iter()
+        .filter(|line| line.category_id == title.category_id())
+        .map(|line| line.paid)
+        .sum();
+    let offset_paid: i64 = expenses
+        .iter()
+        .filter(|line| line.category_id == title.category_id())
+        .map(|line| line.offset_paid)
+        .sum();
+    assert_eq!((paid, offset_paid), (3_000, 0));
+}

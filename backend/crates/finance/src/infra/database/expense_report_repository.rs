@@ -17,9 +17,12 @@ const SETTLEMENTS: &str = "SELECT t.category_id,
      FROM finance.settlements s
      JOIN finance.titles t ON t.id = s.title_id
      JOIN finance.categories c ON c.id = t.category_id
+     LEFT JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
      WHERE s.company_id = $1 AND s.settled_on BETWEEN $2 AND $3 AND s.deleted_at IS NULL
        AND t.company_id = $1 AND t.deleted_at IS NULL AND t.kind = 'payable'
        AND c.kind = 'expense'
+       AND o.purpose IS DISTINCT FROM 'not_charged'
+       AND o.purpose IS DISTINCT FROM 'creditor_forgave'
      GROUP BY 1, 2, 3";
 
 const TRANSACTIONS: &str = "SELECT x.category_id, c.is_payroll, SUM(x.amount)::bigint
