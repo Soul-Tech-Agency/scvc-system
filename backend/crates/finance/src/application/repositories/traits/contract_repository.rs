@@ -20,6 +20,7 @@ pub struct ContractFilter {
     pub number: Option<String>,
     pub broker_id: Option<Uuid>,
     pub signed: Option<bool>,
+    pub complete: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

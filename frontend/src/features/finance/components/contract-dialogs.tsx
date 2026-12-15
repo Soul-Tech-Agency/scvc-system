@@ -186,7 +186,7 @@ export function RemoveFixationDialog({
       description={CONTRACT_DIALOG_TEXTS.fixationText}
       confirmLabel="Remover"
       pendingLabel="Removendo…"
-      codes={["fixation_in_use"]}
+      codes={["fixation_in_use", "title_has_offset_history"]}
       codeHints={{ fixation_in_use: target ? <FixationInUseHint contractId={target.contract_id} /> : null }}
       onConfirm={async () => {
         if (!target) return;

@@ -21,6 +21,8 @@ use crate::enterprise::value_objects::title_origin::TitleOrigin;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ContractFigures {
     pub delivered: i64,
+    pub complete: bool,
+    pub over_delivered: bool,
     pub fixed: i64,
     pub covered: i64,
     pub uncovered: i64,
@@ -177,6 +179,8 @@ pub fn compute(
     };
     ContractFigures {
         delivered: totals.delivered,
+        complete: totals.delivered >= contract.quantity(),
+        over_delivered: totals.delivered > contract.quantity(),
         fixed: totals.fixed,
         covered: totals.covered,
         uncovered: contract.quantity() - totals.covered,

@@ -130,10 +130,12 @@ impl SettlementData {
             offset: settlement
                 .offset_id()
                 .and_then(|id| labels.offset(id))
-                .map(|offset| SettlementOffsetData {
-                    id: offset.id(),
-                    contract_id: offset.contract_id(),
-                    sale_id: offset.sale_id(),
+                .and_then(|offset| {
+                    Some(SettlementOffsetData {
+                        id: offset.id(),
+                        contract_id: offset.contract_id()?,
+                        sale_id: offset.sale_id()?,
+                    })
                 }),
             intercompany: settlement
                 .intercompany_payment_id()

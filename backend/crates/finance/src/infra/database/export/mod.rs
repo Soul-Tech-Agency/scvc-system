@@ -2,6 +2,7 @@ mod contract_attachments;
 mod documents;
 mod labels;
 mod partner_attachments;
+mod sale_allocations;
 mod service;
 mod service_attachments;
 mod shareholder;
@@ -117,6 +118,7 @@ async fn tables(
         purchase_items(&mut tx, company_id).await?,
         sales(&mut tx, company_id).await?,
         sale_items(&mut tx, company_id).await?,
+        sale_allocations::allocations(&mut tx, company_id).await?,
         withdrawals(&mut tx, company_id).await?,
         input_purchases(&mut tx, company_id).await?,
         input_purchase_items(&mut tx, company_id).await?,
@@ -1063,6 +1065,7 @@ struct SaleItemRow {
     fixation_id: Option<Uuid>,
     board_price_id: Option<Uuid>,
     value: Option<i64>,
+    allocation_id: Option<Uuid>,
 }
 
 async fn sale_items(
@@ -1077,11 +1080,12 @@ async fn sale_items(
         "Id da fixação",
         "Id da lousa",
         "Valor",
+        "Id da alocação",
     ]);
     each_row(
         conn,
         "SELECT i.sale_id, i.line, i.quantity, i.price_per_sack, i.fixation_id, i.board_price_id,
-                i.value
+                i.value, i.allocation_id
          FROM finance.sale_items i
          JOIN finance.sales s ON s.id = i.sale_id
          WHERE s.company_id = $1 AND (i.sale_id, i.line) > ($2, $3)
@@ -1099,6 +1103,7 @@ async fn sale_items(
                 row.fixation_id.map(CsvField::uuid).unwrap_or_default(),
                 row.board_price_id.map(CsvField::uuid).unwrap_or_default(),
                 row.value.map(CsvField::money).unwrap_or_default(),
+                row.allocation_id.map(CsvField::uuid).unwrap_or_default(),
             ]);
             Ok(())
         },
@@ -2420,8 +2425,8 @@ async fn partner_contracts(
 #[derive(FromRow)]
 struct OffsetRow {
     id: Uuid,
-    contract_id: Uuid,
-    sale_id: Uuid,
+    contract_id: Option<Uuid>,
+    sale_id: Option<Uuid>,
     amount: i64,
     settled_on: NaiveDate,
     created_at: DateTime<Utc>,
@@ -2454,8 +2459,8 @@ async fn offsets(
         |row: OffsetRow| {
             csv.row([
                 CsvField::uuid(row.id),
-                CsvField::uuid(row.contract_id),
-                CsvField::uuid(row.sale_id),
+                row.contract_id.map(CsvField::uuid).unwrap_or_default(),
+                row.sale_id.map(CsvField::uuid).unwrap_or_default(),
                 CsvField::money(row.amount),
                 CsvField::date(row.settled_on),
                 CsvField::date_time(row.created_at),

@@ -70,7 +70,8 @@ impl SettlementRow {
 
 macro_rules! select_offsets {
     () => {
-        "SELECT id, company_id, contract_id, sale_id, amount, settled_on, created_at, deleted_at
+        "SELECT id, company_id, purpose, contract_id, sale_id, amount, settled_on, created_at,
+                deleted_at, reason, created_by, reversed_by, reversal_reason
          FROM finance.offsets"
     };
 }
@@ -79,12 +80,17 @@ macro_rules! select_offsets {
 struct OffsetRow {
     id: Uuid,
     company_id: Uuid,
-    contract_id: Uuid,
-    sale_id: Uuid,
+    purpose: String,
+    contract_id: Option<Uuid>,
+    sale_id: Option<Uuid>,
     amount: i64,
     settled_on: NaiveDate,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    reason: Option<String>,
+    created_by: Option<Uuid>,
+    reversed_by: Option<Uuid>,
+    reversal_reason: Option<String>,
 }
 
 impl OffsetRow {
@@ -92,12 +98,17 @@ impl OffsetRow {
         Offset::restore(OffsetRecord {
             id: self.id,
             company_id: self.company_id,
+            purpose: self.purpose.parse().map_err(corrupt)?,
             contract_id: self.contract_id,
             sale_id: self.sale_id,
             amount: self.amount,
             settled_on: self.settled_on,
             created_at: self.created_at,
             deleted_at: self.deleted_at,
+            reason: self.reason,
+            created_by: self.created_by,
+            reversed_by: self.reversed_by,
+            reversal_reason: self.reversal_reason,
         })
         .map_err(corrupt)
     }
@@ -207,6 +218,15 @@ impl SettlementRepository for PgSettlementRepository {
         .collect()
     }
 
+    async fn has_offset_history(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+    ) -> Result<bool, RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        has_offset_history(&mut conn, company_id, title_id).await
+    }
+
     async fn offset(&self, company_id: Uuid, id: Uuid) -> Result<Option<Offset>, RepositoryError> {
         sqlx::query_as::<_, OffsetRow>(concat!(
             select_offsets!(),
@@ -245,7 +265,8 @@ impl SettlementRepository for PgSettlementRepository {
     ) -> Result<Vec<Offset>, RepositoryError> {
         sqlx::query_as::<_, OffsetRow>(concat!(
             select_offsets!(),
-            " WHERE company_id = $1 AND contract_id = $2 AND deleted_at IS NULL
+            " WHERE company_id = $1 AND contract_id = $2 AND purpose = 'barter'
+                AND deleted_at IS NULL
               ORDER BY created_at, id"
         ))
         .bind(company_id)
@@ -264,7 +285,8 @@ impl SettlementRepository for PgSettlementRepository {
     ) -> Result<Vec<Offset>, RepositoryError> {
         sqlx::query_as::<_, OffsetRow>(concat!(
             select_offsets!(),
-            " WHERE company_id = $1 AND sale_id = $2 AND deleted_at IS NULL
+            " WHERE company_id = $1 AND sale_id = $2 AND purpose = 'barter'
+                AND deleted_at IS NULL
               ORDER BY created_at, id"
         ))
         .bind(company_id)
@@ -275,4 +297,21 @@ impl SettlementRepository for PgSettlementRepository {
         .map(OffsetRow::into_offset)
         .collect()
     }
+}
+
+pub(super) async fn has_offset_history(
+    conn: &mut sqlx::PgConnection,
+    company_id: Uuid,
+    title_id: Uuid,
+) -> Result<bool, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (
+           SELECT 1 FROM finance.settlements s
+           JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
+           WHERE s.company_id = $1 AND s.title_id = $2 AND o.purpose <> 'barter')",
+    )
+    .bind(company_id)
+    .bind(title_id)
+    .fetch_one(&mut *conn)
+    .await?)
 }

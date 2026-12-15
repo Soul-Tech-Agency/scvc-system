@@ -115,6 +115,8 @@ Money (group Financeiro). `{tipo}` is `contas-a-pagar` or `contas-a-receber`:
 | Editar a baixa (dialog opened from the conta's Baixas) | none | `screens/finance/settlement-edit-dialog.md` |
 | Anexar pelo assistente (the page of the assistant's link: contas, baixas, via assinada) | `/anexar` | `screens/finance/assistant-attach.md` |
 | Documentos das contas (section of the conta, attach dialog, comprovante on the baixa, markers and 3 filters in the lists; payroll restriction) | none (section of `title.md`, dialogs, `titles.md`) | `screens/finance/document-attachments.md` |
+| Não cobrar uma conta (dialog with preview, "Não cobrado" section, selo, filter, estorno with reason; #140 N1) | none (changes the conta's page and the lists) | `screens/finance/not-charged-dialog.md` |
+| Não cobrar entre companhias (dialog with both sides, estorno in both; #140 N2) | none (changes the conta's page and the lists of an inter-company conta) | `screens/finance/not-charged-pair.md` |
 | Contas e caixa | `/financeiro/contas` | `screens/finance/accounts.md` |
 | Cadastrar ou editar conta bancária, caixa ou cartão | `/financeiro/contas/nova`, `/financeiro/contas/{id}` | `screens/finance/account-form.md` |
 | Contas entre companhias (vínculo e contas oferecidas, #78) | `/financeiro/contas/entre-companhias` | `screens/finance/shared-accounts.md` |

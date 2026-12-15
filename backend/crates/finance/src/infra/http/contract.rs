@@ -324,6 +324,8 @@ pub struct ContractData {
     #[schema(required = true)]
     closed_at: Option<DateTime<Utc>>,
     delivered: i64,
+    complete: bool,
+    over_delivered: bool,
     fixed: i64,
     covered: i64,
     uncovered: i64,
@@ -402,6 +404,8 @@ impl ContractData {
             },
             closed_at: contract.closed_at(),
             delivered: figures.delivered,
+            complete: figures.complete,
+            over_delivered: figures.over_delivered,
             fixed: figures.fixed,
             covered: figures.covered,
             uncovered: figures.uncovered,
@@ -459,6 +463,8 @@ pub struct ContractListQuery {
     broker_id: Option<Uuid>,
     #[param(example = "false")]
     signed: Option<String>,
+    #[param(example = "false")]
+    complete: Option<String>,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -550,11 +556,11 @@ pub async fn register(
     security(("session" = []), ("integration_key" = [])),
     params(ContractListQuery),
     responses(
-        (status = 200, description = "The company's contracts not removed, latest first (`created_at`, then `id`); `status` is `open` or `closed`; `number` finds the contract with that whole number, compared trimmed and without case; `broker_id` keeps the contracts whose current brokerage has that broker; `partner_id` finds a contract by its principal or by any additional buyer. Each one comes with its figures, its brokerage, and its `additional_buyers_count`, without `buyers` (see `finance_contract_get`)", body = ContractListBody),
+        (status = 200, description = "The company's contracts not removed, latest first (`created_at`, then `id`); `status` is `open` or `closed`; `number` finds the contract with that whole number, compared trimmed and without case; `broker_id` keeps the contracts whose current brokerage has that broker; `partner_id` finds a contract by its principal or by any additional buyer; `complete` (`true` or `false`) keeps the contracts whose `delivered` reaches their `quantity` (\"Contrato completo\") or not, before the page is cut. Each one comes with its figures (`complete` when `delivered` reaches `quantity`, `over_delivered` when it passes it, both derived, never stored), its brokerage, and its `additional_buyers_count`, without `buyers` (see `finance_contract_get`)", body = ContractListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `contract:read` (`forbidden`)", body = ErrorBody),
-        (status = 422, description = "Invalid page, kind, modality, or status (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "Invalid page, kind, modality, status, `signed`, or `complete` (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -578,6 +584,7 @@ pub async fn list(
                 number: query.number,
                 broker_id: query.broker_id,
                 signed: query.signed,
+                complete: query.complete,
             },
         )
         .await?;

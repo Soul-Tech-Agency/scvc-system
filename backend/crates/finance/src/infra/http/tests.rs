@@ -2059,6 +2059,8 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && !path.ends_with("/reopen")
                 && path != "/service-statements/preview"
                 && path != "/service-statements/{id}/reverse"
+                && path != "/titles/{id}/not-charged/preview"
+                && path != "/offsets/{id}/reverse"
                 && !path.ends_with("/recompute-competence")
                 && !path.ends_with("/approve")
                 && !path.ends_with("/dismiss")
@@ -2148,7 +2150,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 163);
+    assert_eq!(total, 166);
 }
 
 impl Api {

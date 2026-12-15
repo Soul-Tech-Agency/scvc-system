@@ -17,6 +17,7 @@ mod harvest_closing;
 mod harvest_position;
 mod input_purchase;
 mod intercompany;
+mod not_charged;
 mod partner_contract;
 mod partner_contract_attachment;
 mod purchase;
@@ -63,6 +64,8 @@ use shared_kernel::nfe::TrustAnchors;
 
 pub use attach_targets::attach_targets_router;
 pub use sharing::sharing_router;
+
+pub use crate::application::usecases::not_charged::token::PreviewKey as NotChargedPreviewKey;
 
 #[allow(clippy::too_many_arguments)]
 pub fn router(
@@ -432,6 +435,48 @@ pub fn service_contracts_router(
         .with_state(Arc::new(finance))
 }
 
+/// "Não cobrar" on one title (#140 N1, ADR 0042 amendment A2): preview, register and reverse,
+/// owner only. `app` derives `key` from its signing secret (HKDF-SHA256, label
+/// `not-charged-preview`) and mounts this router with `COMPANY_KINDS`.
+#[allow(clippy::too_many_arguments)]
+pub fn not_charged_router(
+    pool: PgPool,
+    partners: Arc<dyn PartnerDirectory>,
+    products: Arc<dyn ProductCatalog>,
+    harvests: Arc<dyn HarvestCatalog>,
+    tickets: Arc<dyn TicketDirectory>,
+    stock: Arc<dyn StockDirectory>,
+    members: Arc<dyn MemberDirectory>,
+    plantings: Arc<dyn PlantingDirectory>,
+    file_storage: Arc<dyn FileStorage>,
+    key: NotChargedPreviewKey,
+) -> Router {
+    let finance = Finance {
+        repositories: repositories(&pool),
+        ports: Ports {
+            partners,
+            products,
+            harvests,
+            tickets,
+            stock,
+            members,
+            plantings,
+        },
+        file_storage,
+        competence: Arc::new(crate::infra::database::competence::PgCompetence::new(
+            pool.clone(),
+        )),
+    };
+    Router::new()
+        .route(
+            "/titles/{id}/not-charged/preview",
+            post(not_charged::preview),
+        )
+        .route("/titles/{id}/not-charged", post(not_charged::register))
+        .route("/offsets/{id}/reverse", post(not_charged::reverse))
+        .with_state(Arc::new(not_charged::NotChargedHttp { finance, key }))
+}
+
 /// The sócio's position (ADR 0042 D8). `app` mounts this router behind its company-kind gate with
 /// `SHAREHOLDER_COMPANY_KINDS`, so a farm gets 404 on all of them.
 #[allow(clippy::too_many_arguments)]
@@ -693,6 +738,9 @@ pub struct DocumentsApiDoc;
         shareholder::set_reference_price,
         shareholder::register_bill_mark,
         shareholder::unmark_bill_mark,
+        not_charged::preview,
+        not_charged::register,
+        not_charged::reverse,
         service_contract::register,
         service_contract::list,
         service_contract::next_number,
@@ -979,6 +1027,7 @@ pub struct DocumentsApiDoc;
         purchase::PurchaseListBody,
         sale::UpdateSaleBody,
         sale::SaleItemData,
+        sale::SaleAllocationData,
         sale::SaleData,
         sale::SaleBody,
         sale::SaleListBody,
@@ -1123,6 +1172,15 @@ pub struct DocumentsApiDoc;
         attach_targets::TitleLabelData,
         attach_targets::SettlementLabelData,
         attach_targets::ContractLabelData,
+        not_charged::NotChargedBody,
+        not_charged::RegisterNotChargedBody,
+        not_charged::ReverseOffsetBody,
+        not_charged::NotChargedPreviewTitleData,
+        not_charged::NotChargedInstallmentData,
+        not_charged::NotChargedCommissionData,
+        not_charged::NotChargedPreviewData,
+        not_charged::NotChargedPreviewBody,
+        not_charged::NotChargedTitleBody,
     )),
     modifiers(&ActiveCompanyHeader),
     tags((name = "finance", description = "Accounts, payables and receivables, contracts, the lousa, purchases, sales, withdrawals, input purchases, freight, the taxes withheld on purchases, and the brokers' commissions"))
@@ -1159,6 +1217,8 @@ mod attach_targets_tests;
 mod document_tests;
 #[cfg(test)]
 mod intercompany_tests;
+#[cfg(test)]
+mod not_charged_http_tests;
 #[cfg(test)]
 mod qa_intercompany_tests;
 #[cfg(test)]
