@@ -4,6 +4,8 @@ What is built (slice B1 of ADR 0008 Delta 1 and Revision 4, `docs/adr/0008-ticke
 
 Not built yet: the automatic reversal (the resolver, its gates and daily cap), the link directory, the notifications and the daily summary (B2); changed tickets, transport fill-in and the redo pairing (B3); the external-ids route for the app's reconciliation (B4). Until B2, **every** deletion goes to review.
 
+A manual ticket (decided 2026-12-15, not built, #132; see Manual ticket in `docs/tickets.md`) has no scale and stays out of everything here: no presence report, no episode, no daily cap or average, no reconciliation, and it is never the redo ticket of a ticket deleted at the scale, for now.
+
 ## The presence report
 
 `PUT /scales/{scale_id}/tickets/{external_id}/presence` (`ReportScalePresenceUseCase`), owner or `ticket:create` (the scale automation's key). Body `{ present, observed_at, removed_at_scale_at?, backlog?, source? }`, answered `204`.
