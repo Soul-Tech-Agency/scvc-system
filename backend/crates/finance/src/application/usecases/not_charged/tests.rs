@@ -1631,7 +1631,19 @@ async fn purging_a_title_whose_not_charged_was_reversed_is_refused_and_nothing_i
         .handle(&owner, PurgeTitleRequest { id: title.id() })
         .await;
 
-    assert_code(result.map(|_| ()), "title_has_offset_history");
+    match result {
+        Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
+            assert_eq!(code, "title_has_offset_history");
+            assert_eq!(
+                message,
+                "Esta conta tem compensações no histórico e não pode ser excluída definitivamente."
+            );
+        }
+        other => panic!(
+            "expected title_has_offset_history, got {:?}",
+            other.map(|_| ())
+        ),
+    }
     assert_eq!(snapshot(&kit), before);
 }
 

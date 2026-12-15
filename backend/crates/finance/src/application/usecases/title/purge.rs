@@ -46,7 +46,7 @@ pub async fn audit_purged_links(
 }
 
 pub const TITLE_HAS_OFFSET_HISTORY: &str =
-    "Esta conta tem histórico de compensação sem dinheiro e não pode ser excluída definitivamente.";
+    "Esta conta tem compensações no histórico e não pode ser excluída definitivamente.";
 
 pub fn title_has_offset_history() -> UseCaseError {
     rule("title_has_offset_history", TITLE_HAS_OFFSET_HISTORY)

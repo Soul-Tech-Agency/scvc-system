@@ -123,7 +123,7 @@ An **offset** (compensação) of a barter settles a receivable and a payable of 
 | `not_charged_origin_excluded` | 422 | Esta conta não pode deixar de ser cobrada (folha de pagamento ou guia de impostos). | "Não cobrar" on an employee's pay, a month's withheld tax or a payroll title |
 | `not_charged_commission_pending` | 422 | Esta conta tem comissão de corretor. O Não cobrar dela estará disponível junto com o estorno de comissões. | "Não cobrar" on a title with a live commission (until N1d) |
 | `preview_stale` | 409 | A conta mudou depois da prévia. Confira de novo antes de confirmar. | "Não cobrar" register whose token doesn't match the current title and body, another actor, or expired |
-| `title_has_offset_history` | 422 | Esta conta tem histórico de compensação sem dinheiro e não pode ser excluída definitivamente. (proposed) | the purge of a single title with a settlement, live or reversed, of a non-barter offset |
+| `title_has_offset_history` | 422 | Esta conta tem compensações no histórico e não pode ser excluída definitivamente. | the purge of a single title with a settlement, live or reversed, of a non-barter offset |
 | `offset_reason_required` | 422 | Esta baixa é um Não cobrado: estorne pela conta, com o motivo do estorno. (proposed) | settlement `remove` of a non-barter offset |
 | `offset_is_intercompany` | 422 | Este Não cobrado vale para as duas companhias. Estorne pelo acerto entre companhias. (proposed) | `POST /offsets/{id}/reverse` of an `intercompany_not_charged` offset |
 | `settlement_is_offset` | 422 | Esta baixa é uma compensação da troca e não pode ser editada. Estorne a compensação para refazê-la. | settlement `update` of a barter offset |
