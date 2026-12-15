@@ -1098,3 +1098,7 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 ## 2026-12-15 (America/Sao_Paulo), title_has_offset_history text
 
 - **User:** "pode fazer com a mensagem recomendada". The 422 `title_has_offset_history` (purge of a title with offset history, #140 N1 H1 / ADR 0048 D3.4) reads "Esta conta tem compensações no histórico e não pode ser excluída definitivamente." Rejected: "Esta conta tem histórico de compensação sem dinheiro e não pode ser excluída definitivamente." Canonical: ADR 0048 D3.4, finance docs/titles-and-settlements.md.
+
+## 2026-12-15 (America/Sao_Paulo), server speed (A, B, C)
+
+- **User:** "faça o recomendado A B C". (A) every test Postgres runs on tmpfs with fsync off. (B) e2e per PR = desktop project + specs the PR adds/changes and specs of the routes it touches in all projects; the full matrix once on the exact main revision before each production deploy. (C) free disk: build folders of our merged worktrees deleted (307 G → 288 G used). Rejected: the full e2e matrix on every PR (~10 h per run on this SSD). Canonical: docs/ops/delivery-and-resources.md §6/§10, PR #15 (docs-only, waits for the user's merge).
