@@ -564,13 +564,11 @@ describe("the Não cobrado section: more", () => {
     expect(remove).toHaveAccessibleDescription(/Estorne as baixas antes/);
   });
 
-  it.fails("shows the temporary notice that Pago and Recebido include the Não cobrado (AC-29a, title.md, Parcelas)", async () => {
+  it("does not show a notice that Pago and Recebido include the Não cobrado (settled_amount is money only)", async () => {
     serveTitle(() => waived());
     renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
     await screen.findByRole("heading", { name: "Não cobrado", level: 2 });
-    expect(
-      screen.getByText("Pago e Recebido incluem R$ 1.405,00 não cobrados. Veja a seção Não cobrado."),
-    ).toBeInTheDocument();
+    expect(screen.queryByText(/Pago e Recebido incluem/)).not.toBeInTheDocument();
   });
 });
 

@@ -20,7 +20,14 @@ import {
   type NotChargedTitle,
 } from "../api/not-charged";
 import type { TitleKind } from "../lib/labels";
-import { NOT_CHARGED_KIND_TEXTS, NOT_CHARGED_TEXTS, notChargedLineText, notChargedSeal } from "../lib/not-charged-texts";
+import {
+  NOT_CHARGED_KIND_TEXTS,
+  NOT_CHARGED_REVERSE_TEXTS,
+  NOT_CHARGED_TEXTS,
+  notChargedLineText,
+  notChargedSeal,
+  reverseKindOf,
+} from "../lib/not-charged-texts";
 import { NotChargedDialog } from "./not-charged-dialog";
 import type { RowAction } from "./row-actions";
 import { ReverseNotChargedDialog, type ReverseNotChargedTarget } from "./reverse-not-charged-dialog";
@@ -108,7 +115,7 @@ function NotChargedSection({
                   type="button"
                   variant="outline"
                   size="sm"
-                  aria-label={NOT_CHARGED_TEXTS.reverseName(entry.settled_on, entry.amount)}
+                  aria-label={NOT_CHARGED_REVERSE_TEXTS[reverseKindOf(entry.purpose)].buttonName(entry.settled_on, entry.amount)}
                   className="shrink-0 max-sm:h-11 max-sm:w-full"
                   onClick={() => onReverse(entry)}
                 >

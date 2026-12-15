@@ -3,6 +3,7 @@ import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-q
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import { API_BASE_URL, createApiClient, dataOf } from "@/lib/api/client";
 
+import { commissionKeys, contractKeys, settlementKeys } from "./keys";
 import type {
   NotChargedBody,
   NotChargedPaths,
@@ -55,8 +56,16 @@ export async function reverseNotCharged(offsetId: string, body: ReverseOffsetBod
     .data;
 }
 
+export const CHANGE_RECORDS_KEY = ["change-records"] as const;
+
 export function refreshAfterNotCharged(queryClient: QueryClient) {
-  return refreshTitleQueries(queryClient);
+  return Promise.all([
+    refreshTitleQueries(queryClient),
+    queryClient.invalidateQueries({ queryKey: settlementKeys.all }),
+    queryClient.invalidateQueries({ queryKey: contractKeys.all }),
+    queryClient.invalidateQueries({ queryKey: commissionKeys.all }),
+    queryClient.invalidateQueries({ queryKey: CHANGE_RECORDS_KEY }),
+  ]);
 }
 
 export function usePreviewNotCharged(titleId: string) {
@@ -88,12 +97,19 @@ export function useReverseNotCharged() {
 const EXCLUDED_ORIGINS = ["employee_payment", "monthly_withholding", "intercompany_receivable", "intercompany_payable"];
 
 export function canOfferNotCharged(
-  title: Pick<TitleDetail, "open_amount" | "origin" | "origin_status"> & Pick<TitleNotChargedFields, "can_not_charge">,
+  title: Pick<TitleDetail, "open_amount" | "origin" | "origin_status"> & {
+    payroll?: boolean;
+  } & Pick<TitleNotChargedFields, "can_not_charge">,
   isOwner: boolean,
 ): boolean {
   if (!isOwner) return false;
   if (title.can_not_charge !== undefined) return title.can_not_charge;
-  return title.open_amount > 0 && !EXCLUDED_ORIGINS.includes(title.origin) && title.origin_status !== "reverted";
+  return (
+    title.open_amount > 0 &&
+    title.payroll !== true &&
+    !EXCLUDED_ORIGINS.includes(title.origin) &&
+    title.origin_status !== "reverted"
+  );
 }
 
 export function notChargedEntriesOf(title: NotChargedTitle): NotChargedEntry[] {

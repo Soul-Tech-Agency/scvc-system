@@ -297,6 +297,10 @@ function NotChargedFlow({
   const pending = preview.isPending || register.isPending;
 
   useEffect(() => {
+    form.setFocus("amount");
+  }, [form]);
+
+  useEffect(() => {
     if (step === 2 && !problem) backButton.current?.focus();
   }, [step, shown, problem]);
 
@@ -352,7 +356,7 @@ function NotChargedFlow({
       return;
     }
     if (error.status === 403) {
-      setProblem({ tone: "destructive", message: NOT_CHARGED_TEXTS.forbidden, action: "close" });
+      setProblem({ tone: "destructive", message: NOT_CHARGED_KIND_TEXTS[kind].forbidden, action: "close" });
       return;
     }
     if (error.code === NETWORK_ERROR_CODE) {
@@ -375,15 +379,15 @@ function NotChargedFlow({
   };
 
   const confirm = async () => {
-    if (!sent || !shown) return;
+    if (!sent || !shown?.preview_token) return;
     setProblem(null);
     try {
-      await register.mutateAsync({ ...sent, preview_token: shown.preview_token ?? "" });
+      await register.mutateAsync({ ...sent, preview_token: shown.preview_token });
     } catch (error) {
       fail(error);
       return;
     }
-    notify.success(NOT_CHARGED_TEXTS.registered);
+    notify.success(NOT_CHARGED_KIND_TEXTS[kind].registered);
     onDone?.();
     onClose();
   };
@@ -430,6 +434,12 @@ function NotChargedFlow({
             if (sent) void check(sent);
           }}
         />
+      ) : null}
+      {step === 2 && shown && !shown.preview_token ? (
+        <Alert variant="warning" role="status">
+          <TriangleAlert aria-hidden="true" />
+          <AlertDescription>{NOT_CHARGED_TEXTS.confirmOnScreen}</AlertDescription>
+        </Alert>
       ) : null}
       <fieldset disabled={pending} className="flex min-w-0 flex-col gap-4">
         {step === 1 && kind === "payable" ? (
@@ -490,7 +500,7 @@ function NotChargedFlow({
               type="button"
               variant="destructive"
               pending={register.isPending}
-              disabled={preview.isPending}
+              disabled={preview.isPending || !shown?.preview_token}
               pendingLabel={NOT_CHARGED_TEXTS.confirming}
               className="max-sm:h-11 max-sm:w-full"
               onClick={() => void confirm()}

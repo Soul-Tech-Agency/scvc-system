@@ -5,7 +5,7 @@ import type { Control, FieldValues, Path } from "react-hook-form";
 import { FormField } from "@/components/shared/form-field";
 import { Textarea } from "@/components/ui/textarea";
 
-import { REASON_MAX, missingCharacters, oneParagraph } from "../schemas/not-charged-schema";
+import { REASON_MAX, characterCount, missingCharacters, oneParagraph } from "../schemas/not-charged-schema";
 
 export function NotChargedReasonField<TFieldValues extends FieldValues, TTransformed>({
   control,
@@ -29,7 +29,7 @@ export function NotChargedReasonField<TFieldValues extends FieldValues, TTransfo
       name={name}
       label={label}
       description={missing ?? helper}
-      note={<span className="block text-right tabular-nums">{`${value.length}/${REASON_MAX}`}</span>}
+      note={<span className="block text-right tabular-nums">{`${characterCount(value)}/${REASON_MAX}`}</span>}
       render={({ field, controlProps }) => (
         <Textarea
           {...controlProps}

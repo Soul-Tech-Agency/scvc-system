@@ -48,7 +48,7 @@ import { PLANTING_TEXTS, PlantingFilter, useShowsPlanting } from "./planting-fie
 import { RemoveTitleDialog } from "./remove-title-dialog";
 import { NotChargedDialog } from "./not-charged-dialog";
 import { canOfferNotCharged } from "../api/not-charged";
-import { NOT_CHARGED_KIND_TEXTS, NOT_CHARGED_TEXTS } from "../lib/not-charged-texts";
+import { NOT_CHARGED_KIND_TEXTS } from "../lib/not-charged-texts";
 import { RowActions, type RowAction } from "./row-actions";
 import { SettlementDialog } from "./settlement-dialog";
 import { TextLink } from "@/components/shared/text-link";
@@ -222,7 +222,7 @@ function useTitleActions(kind: TitleKind) {
             {
               kind: "select" as const,
               label: NOT_CHARGED_KIND_TEXTS[kind].action,
-              ariaLabel: kind === "receivable" ? NOT_CHARGED_TEXTS.menuName(title.description) : undefined,
+              ariaLabel: NOT_CHARGED_KIND_TEXTS[kind].menuName(title.description),
               onSelect: handlers.notCharge,
             },
           ]

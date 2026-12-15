@@ -158,6 +158,29 @@ describe("Estornar o Não cobrado", () => {
     expect(within(dialog).getByText(button, { selector: "button" })).toBeInTheDocument();
   });
 
+  it("uses the payable texts for a dívida perdoada", async () => {
+    const success = vi.spyOn(notify, "success").mockImplementation(() => 1);
+    const forgiven = () =>
+      waived([anEntry({ purpose: "creditor_forgave" })], { kind: "payable", settlements: [] });
+    serveTitle(forgiven);
+    serveNotCharged({ title: forgiven });
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+    await userEvent.click(
+      await screen.findByRole("button", { name: `Estornar a dívida perdoada de 14/12/2026, ${formatMoney(140_500)}` }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Estornar a dívida perdoada?" });
+    expect(within(dialog).getByText("Manutenção L200 · Perdoada em 14/12/2026 · R$ 1.405,00")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        "A conta volta a ficar em aberto em R$ 1.405,00. A dívida perdoada continua no histórico, com o estorno.",
+      ),
+    ).toBeInTheDocument();
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo do estorno" }), "Foi lançado na conta errada.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(success).toHaveBeenCalledWith("Dívida perdoada estornada. A conta voltou a ficar em aberto.");
+  });
+
   it("puts a 422 invalid reason under the field", async () => {
     serveTitle(() => waived());
     serveNotCharged({

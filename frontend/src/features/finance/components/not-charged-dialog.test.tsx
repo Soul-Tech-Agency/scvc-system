@@ -2,7 +2,11 @@ import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import { delay } from "msw";
+
 import { notify } from "@/lib/notify";
+import { server } from "@/test/msw/server";
+import { http } from "@/test/msw/http";
 import { todayInBrasilia } from "@/lib/period";
 import { restrictedTo } from "@/test/render";
 
@@ -149,6 +153,51 @@ describe("Não cobrar: the two steps", () => {
     const reason = within(dialog).getByRole("textbox", { name: "Motivo" });
     await userEvent.type(reason, "linha um{Enter}linha dois");
     expect(reason).toHaveValue("linha umlinha dois");
+  });
+
+  it("keeps Confirmar disabled when the preview has no token", async () => {
+    serveTitle(() => receivable());
+    const served = serveNotCharged({ title: () => receivable(), previews: [aPreview({ preview_token: null })] });
+    renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
+    const dialog = await openDialog();
+    await toReview(dialog);
+    expect(within(dialog).getByText("Para Não cobrar, confirme na tela da conta.")).toBeInTheDocument();
+    const confirm = within(dialog).getByRole("button", { name: "Confirmar" });
+    expect(confirm).toBeDisabled();
+    await userEvent.click(confirm);
+    expect(served.registers).toEqual([]);
+  });
+
+  it("uses the payable words, toast and 403 text", async () => {
+    const success = vi.spyOn(notify, "success").mockImplementation(() => 1);
+    serveTitle(() => aTitle());
+    serveNotCharged({ title: () => aTitle(), previews: [aPreview({ purpose: "creditor_forgave" })] });
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+    const dialog = await openDialog("Dívida perdoada pelo credor");
+    await toReview(dialog);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Confirmar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(success).toHaveBeenCalledWith("Dívida perdoada pelo credor registrada.");
+  });
+
+  it("shows the payable 403 text", async () => {
+    serveTitle(() => aTitle());
+    serveNotCharged({ title: () => aTitle(), previews: [{ status: 403, code: "forbidden", message: "x" }] });
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+    const dialog = await openDialog("Dívida perdoada pelo credor");
+    await fill(dialog);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Conferir" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Só o dono da companhia pode registrar dívida perdoada pelo credor.",
+    );
+  });
+
+  it("counts characters in the counter", async () => {
+    serveTitle(() => receivable());
+    renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
+    const dialog = await openDialog();
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "👍👍👍");
+    expect(within(dialog).getByText("3/200")).toBeInTheDocument();
   });
 
   it("uses the payable words", async () => {
@@ -302,5 +351,22 @@ describe("Não cobrar from the list", () => {
     const dialog = await screen.findByRole("dialog");
     expect(await within(dialog).findByRole("textbox", { name: "Valor que não será cobrado" })).toHaveValue("1.405,00");
     expect(read.queries.length).toBeGreaterThan(0);
+  });
+
+  it("focuses the amount when the conta arrives after the dialog opened", async () => {
+    serveTitles(() => [receivable()]);
+    server.use(
+      http.get("/titles/{id}", async ({ response }) => {
+        await delay(300);
+        return response(200).json({ data: receivable() });
+      }),
+    );
+    renderPage(<TitlesPage kind="receivable" />);
+    const menus = await screen.findAllByRole("button", { name: "Ações da conta Manutenção L200" });
+    await userEvent.click(menus[0] as HTMLElement);
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Não cobrar a conta Manutenção L200" }));
+    const dialog = await screen.findByRole("dialog");
+    const amount = await within(dialog).findByRole("textbox", { name: "Valor que não será cobrado" });
+    await waitFor(() => expect(amount).toHaveFocus());
   });
 });

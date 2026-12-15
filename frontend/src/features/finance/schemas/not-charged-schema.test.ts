@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   NOT_CHARGED_MESSAGES,
+  characterCount,
   missingCharacters,
   notChargedSchema,
   oneParagraph,
@@ -45,6 +46,13 @@ describe("notChargedSchema", () => {
     });
   });
 
+  it("counts characters, not UTF-16 units", () => {
+    expect(issues({ amount: 1, date: "2026-12-01", reason: "👍".repeat(10) })).toEqual({});
+    expect(issues({ amount: 1, date: "2026-12-01", reason: "👍".repeat(201) })).toEqual({
+      reason: NOT_CHARGED_MESSAGES.tooLong,
+    });
+  });
+
   it("refuses a reason above 200 characters", () => {
     expect(issues({ amount: 1, date: "2026-12-01", reason: "a".repeat(201) })).toEqual({
       reason: NOT_CHARGED_MESSAGES.tooLong,
@@ -70,5 +78,7 @@ describe("reason helpers", () => {
     expect(missingCharacters("abc")).toBe("Faltam 7 caracteres.");
     expect(missingCharacters("123456789")).toBe("Falta 1 caractere.");
     expect(missingCharacters("1234567890")).toBeNull();
+    expect(characterCount("👍👍")).toBe(2);
+    expect(missingCharacters("👍👍👍👍👍👍👍👍👍")).toBe("Falta 1 caractere.");
   });
 });

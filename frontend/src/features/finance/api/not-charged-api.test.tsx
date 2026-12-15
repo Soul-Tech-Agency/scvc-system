@@ -8,8 +8,9 @@ import { createTestQueryClient } from "@/test/render";
 
 import { TITLE_ID, aSettlement, aTitle } from "../test/factories";
 import { OFFSET_ID, REASON, aPreview, anEntry, serveNotCharged } from "../test/not-charged";
-import { titleKeys } from "./keys";
+import { commissionKeys, contractKeys, settlementKeys, titleKeys } from "./keys";
 import {
+  CHANGE_RECORDS_KEY,
   canOfferNotCharged,
   isNotChargedSettlement,
   liveNotChargedAmount,
@@ -47,6 +48,9 @@ describe("Não cobrar hooks", () => {
     await result.current.mutateAsync({ ...BODY, preview_token: "v1.token" });
     expect(served.registers).toEqual([{ ...BODY, preview_token: "v1.token" }]);
     await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: titleKeys.all }));
+    for (const queryKey of [settlementKeys.all, contractKeys.all, commissionKeys.all, CHANGE_RECORDS_KEY]) {
+      expect(invalidate).toHaveBeenCalledWith({ queryKey });
+    }
   });
 
   it("reverses by the offset id with the title's version", async () => {
@@ -56,6 +60,9 @@ describe("Não cobrar hooks", () => {
     await result.current.mutateAsync({ offsetId: OFFSET_ID, reason: "Lançado na conta errada.", version: 4 });
     expect(served.reverses).toEqual([{ id: OFFSET_ID, body: { reason: "Lançado na conta errada.", version: 4 } }]);
     await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: titleKeys.all }));
+    for (const queryKey of [settlementKeys.all, contractKeys.all, commissionKeys.all, CHANGE_RECORDS_KEY]) {
+      expect(invalidate).toHaveBeenCalledWith({ queryKey });
+    }
   });
 
   it("refreshes the permissions on a 403", async () => {
@@ -80,8 +87,13 @@ describe("Não cobrar title helpers", () => {
     expect(canOfferNotCharged(aTitle({ origin: "monthly_withholding" }), true)).toBe(false);
     expect(canOfferNotCharged(aTitle({ origin: "intercompany_receivable" }), true)).toBe(false);
     expect(canOfferNotCharged(aTitle({ origin: "sale", origin_status: "reverted" }), true)).toBe(false);
+    expect(canOfferNotCharged(aTitle({ payroll: true }), true)).toBe(false);
     expect(canOfferNotCharged({ ...aTitle({ open_amount: 0 }), can_not_charge: true }, true)).toBe(true);
     expect(canOfferNotCharged({ ...aTitle(), can_not_charge: false }, true)).toBe(false);
+  });
+
+  it("still offers a title with a live broker's commission until can_not_charge exists: the API refuses it (not_charged_commission_pending) until N1d", () => {
+    expect(canOfferNotCharged(aTitle({ kind: "receivable", origin: "sale", origin_id: "s" }), true)).toBe(true);
   });
 
   it("sums the live lines and lists the newest first", () => {

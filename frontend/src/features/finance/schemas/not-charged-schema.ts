@@ -22,10 +22,14 @@ export function oneParagraph(text: string): string {
   return text.replace(/[\r\n\u2028\u2029]+/g, " ");
 }
 
+export function characterCount(text: string): number {
+  return [...text].length;
+}
+
 function reasonIssue(value: string, shortMessage: string): string | null {
-  const trimmed = value.trim();
-  if (trimmed.length < REASON_MIN) return shortMessage;
-  if (trimmed.length > REASON_MAX) return NOT_CHARGED_MESSAGES.tooLong;
+  const length = characterCount(value.trim());
+  if (length < REASON_MIN) return shortMessage;
+  if (length > REASON_MAX) return NOT_CHARGED_MESSAGES.tooLong;
   return null;
 }
 
@@ -72,7 +76,7 @@ export const reverseNotChargedSchema = z
   });
 
 export function missingCharacters(reason: string): string | null {
-  const length = reason.trim().length;
+  const length = characterCount(reason.trim());
   if (length === 0 || length >= REASON_MIN) return null;
   const missing = REASON_MIN - length;
   return missing === 1 ? "Falta 1 caractere." : `Faltam ${missing} caracteres.`;

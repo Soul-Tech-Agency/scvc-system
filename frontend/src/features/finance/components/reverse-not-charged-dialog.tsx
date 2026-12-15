@@ -23,7 +23,7 @@ import { notify } from "@/lib/notify";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
 import { refreshAfterNotCharged, useReverseNotCharged, type NotChargedEntry } from "../api/not-charged";
-import { NOT_CHARGED_TEXTS } from "../lib/not-charged-texts";
+import { NOT_CHARGED_REVERSE_TEXTS, NOT_CHARGED_TEXTS, reverseKindOf } from "../lib/not-charged-texts";
 import {
   reverseNotChargedSchema,
   type ReverseNotChargedFormInput,
@@ -52,6 +52,7 @@ function ReverseForm({
   reverse: ReturnType<typeof useReverseNotCharged>;
 }) {
   const queryClient = useQueryClient();
+  const texts = NOT_CHARGED_REVERSE_TEXTS[reverseKindOf(target.entry.purpose)];
   const formId = useId();
   const [problem, setProblem] = useState<Problem | null>(null);
   const refreshButton = useRef<HTMLButtonElement>(null);
@@ -75,7 +76,7 @@ function ReverseForm({
     }
     if (isHandledByTheShell(error)) return;
     if (error.status === 404) {
-      notify.error(NOT_CHARGED_TEXTS.alreadyReversed);
+      notify.error(texts.alreadyReversed);
       void refreshAfterNotCharged(queryClient);
       onClose();
       return;
@@ -93,7 +94,7 @@ function ReverseForm({
       return;
     }
     if (error.status === 403) {
-      setProblem({ message: NOT_CHARGED_TEXTS.reverseForbidden, action: "close" });
+      setProblem({ message: texts.forbidden, action: "close" });
       return;
     }
     if (error.code === NETWORK_ERROR_CODE) {
@@ -111,7 +112,7 @@ function ReverseForm({
       fail(error);
       return;
     }
-    notify.success(NOT_CHARGED_TEXTS.reversed);
+    notify.success(texts.done);
     onDone?.();
     onClose();
   };
@@ -207,6 +208,7 @@ export function ReverseNotChargedDialog({
   const reverse = useReverseNotCharged();
   const returnFocus = useReturnFocus(onCloseAutoFocus);
   const busy = reverse.isPending;
+  const texts = NOT_CHARGED_REVERSE_TEXTS[reverseKindOf(target?.entry.purpose ?? "")];
   return (
     <Dialog
       open={target !== null}
@@ -233,15 +235,15 @@ export function ReverseNotChargedDialog({
         }}
       >
         <DialogHeader>
-          <DialogTitle>{NOT_CHARGED_TEXTS.reverseTitle}</DialogTitle>
+          <DialogTitle>{texts.title}</DialogTitle>
           <DialogDescription asChild>
             <div className="flex flex-col gap-2 wrap-anywhere">
               {target ? (
                 <>
                   <span>
-                    {NOT_CHARGED_TEXTS.reverseSummary(target.description, target.entry.settled_on, target.entry.amount)}
+                    {texts.summary(target.description, target.entry.settled_on, target.entry.amount)}
                   </span>
-                  <span>{NOT_CHARGED_TEXTS.reverseEffect(target.entry.amount)}</span>
+                  <span>{texts.effect(target.entry.amount)}</span>
                 </>
               ) : null}
             </div>
