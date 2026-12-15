@@ -62,7 +62,7 @@ Notes:
 
 - **What the options mean** is under the select in a helper line (proposed): “Mesma pessoa: só um dono pode fazer este encontro. Autor desconhecido: a conta é anterior ao registro de quem a lançou.” The words are the spec's (AC-22b).
 - The two member pickers answer “who recorded the encontro” and “who created the payable”, and can be combined with the author select.
-- “Sistema” and “Integração” are the author of a conta created automatically or by an integration key, shown as such; neither triggers the owner rule on its own (Q-21 (encontro) may change the integration case; the list is the same in both variants).
+- “Sistema” and “Integração” are the author of a conta created automatically or by an integration key, shown as such; “Sistema” does not trigger the owner rule; “Integração” does (Q-21 (encontro), decided 2026-12-15), and the filter shows it.
 - Chips: “Encontros por autor: {opção}” and one per other active filter, each a `secondary` button named “{Nome do filtro} (remover filtro)”; “Limpar filtros” (6.26).
 - The scope note (6.26a) is not needed: no filter hides rows by something not shown.
 - Only a title the caller can read is listed; the screen never says that rows were left out.

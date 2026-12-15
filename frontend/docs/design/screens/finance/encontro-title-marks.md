@@ -95,13 +95,13 @@ On the phone, and below 1280 px, each baixa is a block as today: first row “En
 
 ### 2.5 “Remover” and “Editar” with a live encontro
 
-“Remover” is disabled with the second line “Estorne o encontro de contas antes.” (proposed; the existing “Estorne as baixas antes.” stays when there is another baixa). “Editar” and the editing of parcelas follow the existing rule for a conta with a baixa (AC-19: a live encontro counts as settled). Revaluation of a generated conta shows the API's refusal.
+“Remover” is disabled with the second line “Estorne o encontro de contas antes.” (Q-22, decided; the existing “Estorne as baixas antes.” stays when there is another baixa). “Editar” and the editing of parcelas follow the existing rule for a conta with a baixa (AC-19: a live encontro counts as settled). Revaluation of a generated conta shows the API's refusal.
 
 ### 2.6 The origin cannot be undone while the encontro lives (AC-20)
 
-The pages that undo an origin (the purchase's, sale's, withdrawal's and input purchase's cancel and estorno dialogs, the ticket's revert and correction in `weighing`, the manual reversal in `inventory`) already show the API's refusal in their `Alert`; this feature adds one text to them: **“Estorne o encontro de contas primeiro.”** (approved by the user, 2026-12-10), shown as the API sends it. Those screens add nothing else: the API gives no link, so the person goes to the conta (the button “Ver a conta” is not offered because the refusal carries no id).
+The pages that undo an origin (the purchase's, sale's, withdrawal's and input purchase's cancel and estorno dialogs, the ticket's revert and correction in `weighing`, the manual reversal in `inventory`) already show the API's refusal in their `Alert`; this feature adds one text to them: **“Estorne o encontro de contas antes.”** (Q-22 (encontro), user 2026-12-15; it replaces the 2026-12-10 “primeiro”), shown as the API sends it. Those screens add nothing else: the API gives no link, so the person goes to the conta (the button “Ver a conta” is not offered because the refusal carries no id).
 
-The user's voice rule of 2026-12-15 asks to say “antes”, not “primeiro”, for a prior action; this approved text predates it. **Question 1** in the report asks whether to change the API's text to “Estorne o encontro de contas antes.” for consistency with “Estorne o Não cobrado antes.”. The texts written by the screens in this spec already use “antes”.
+Q-22 (encontro), decided 2026-12-15: the text is “Estorne o encontro de contas antes.” everywhere, the API's included (the voice rule: “antes”, not “primeiro”, for a prior action).
 
 ## 3. History
 
@@ -151,7 +151,7 @@ AC-14 (the label, the line, the date, the amount, the reason, no account), AC-15
 
 ## 10. Texts marked “proposed”
 
-“Encontro de contas: {R$}” (selo) · “dos quais por encontro de contas: {R$}” · “inclui {R$} por encontro” · “Pago por encontro de contas: {R$}” · “Compensado com outra conta” · “Encontro de contas não movimenta conta bancária nem caixa.” · “Estorne o encontro de contas antes.” · “Anexar acordo”, “Acordo: ver ({n})” · the notice's text comes from the spec (proposed there). Approved: the line “Compensado com a conta a receber “{descrição}”, parcela {n}” and “Motivo: {motivo}” (Q-10), “Encontro de contas” (the label), “Estorne o encontro de contas primeiro.”, “Removido a pedido do titular”.
+“Encontro de contas: {R$}” (selo) · “dos quais por encontro de contas: {R$}” · “inclui {R$} por encontro” · “Pago por encontro de contas: {R$}” · “Compensado com outra conta” · “Encontro de contas não movimenta conta bancária nem caixa.” · “Anexar acordo”, “Acordo: ver ({n})” · the notice's text comes from the spec (proposed there). Approved: the line “Compensado com a conta a receber “{descrição}”, parcela {n}” and “Motivo: {motivo}” (Q-10), “Encontro de contas” (the label), “Removido a pedido do titular”, and (Q-22) “Estorne o encontro de contas antes.” in the “Remover” line and in the origin screens.
 
 ## 11. Shared changes and gaps
 

@@ -19,7 +19,7 @@ flowchart TD
     B -->|"itens"| D["Lista"]
     D -->|"Ver o encontro"| E["Conta, âncora #encontro-{id}"]
     E -->|"dono: Estornar o encontro"| F["Item sai da lista"]
-    D -->|"Conferido (Q-20 b)"| G["Dialog: marcar como conferido"]
+    D -->|"Conferido (dono)"| G["Dialog: marcar como conferido"]
     G -->|"confirmar"| H["Item sai da lista; fica em Conferidos"]
 ```
 
@@ -33,20 +33,20 @@ flowchart TD
 | Operações desfeitas no estoque cuja conta tem encontro de contas ativo. Nada foi       |
 | estornado sozinho: confira o encontro e, se for o caso, peça a um dono para estornar.  |
 |                                                                                        |
-| 2 operações                                       (Q-20 b) Situação [ Para conferir v ]|
+| 2 operações                                       Situação [ Para conferir v ]         |
 | +------------------------------------------------------------------------------------+ |
 | | Operação              Conta                    Encontro                            | |
 | | Compra de 14/09/2026  Compra de milho · 1      25/09/2026 · R$ 49.185,00           | |
 | |                       a pagar de João Pereira  Motivo: Acordo de 25/09: milho…     | |
 | |   Operação desfeita no estoque com encontro de contas ativo: confira o encontro.   | |
-| |                                  [ Ver o encontro ]      [ Conferido ] (Q-20 b)    | |
+| |                                  [ Ver o encontro ]      [ Conferido ] (dono)      | |
 | +------------------------------------------------------------------------------------+ |
 +----------------------------------------------------------------------------------------+
 ```
 
 ## 2. Components
 
-`PageHeader`, `SectionNav`, `Table`, `Money`, `Badge`, `Alert`, `Button`, `Dialog` (Q-20 b), `Empty`, `Skeleton`, `ForbiddenState`. No filter bar in variant (a); one `Select` in variant (b). No pagination (the list is a small derived read; the API sends all items).
+`PageHeader`, `SectionNav`, `Table`, `Money`, `Badge`, `Alert`, `Button`, `ConfirmDialog`, `Select` (Situação), `Empty`, `Skeleton`, `ForbiddenState`. No filter bar. No pagination (the list is a small derived read; the API sends all items).
 
 ## 3. The table
 
@@ -62,25 +62,15 @@ Second row of each item (muted, full width): the text of the spec, **“Operaç�
 
 Order: the API's. The reason after a partner's data-deletion request reads “Removido a pedido do titular”, as stored.
 
-## 4. Open variant, Q-20 (encontro): a “Conferido” action
+## 4. “Conferido” (Q-20 (encontro), decided yes by the user, 2026-12-15)
 
-The derived list also shows cases that are not races (an operation already undone whose conta was settled and then received an encontro), and in variant (a) an item leaves **only** when its encontro is reversed. The user has not decided.
+The derived list also shows cases that are not races (an operation already undone whose conta was settled and then received an encontro). So an item leaves the list in two ways: when its encontro is reversed, or when an owner marks it “Conferido”. Each item has the button **“Conferido”**, and the page has the `Select` “Situação: Para conferir / Conferidos / Todos” (default “Para conferir”). A marked item moves to “Conferidos” with “Conferido por {nome} em {dd/MM/yyyy}”; the count of the tab counts only “Para conferir”.
 
-| | (a) as the ADR derives it (nothing new to store) | (b) “Conferido”, recommended |
-|---|---|---|
-| What the owner sees | the list above, with no action beyond “Ver o encontro”; an item that was checked and found right stays for good | the same, plus the button **“Conferido”** on each item, and the `Select` “Situação: Para conferir / Conferidos / Todos” (default “Para conferir”) |
-| The effect | none | the item moves to “Conferidos” with “Conferido por {nome} em {dd/MM/yyyy}”; the count of the tab counts only “Para conferir” |
-| Cost | a list that never empties stops being read | one more write and its audit; a small table the Architect designs |
-
-If (b) is decided:
-
-- **Who may mark:** proposed, owner or `settlement:create`; the Architect and the user confirm (the spec does not say). The button is not drawn for others.
+- **Who may mark (Q-23 (encontro), decided 2026-12-15):** only the owner. The button is not drawn for anyone else; they still read the list and “Conferidos”.
 - **The dialog** (`ConfirmDialog` `simple`, no field): title “Marcar como conferido?”, body “Fica registrado com o seu nome e a data. A operação sai desta lista. O encontro e as contas não mudam.” (proposed), buttons “Cancelar” and **“Marcar como conferido”** (`default`, pending “Marcando…”). Success toast “Operação marcada como conferida.” (proposed); focus goes to the next item's button, or to the heading when none remains.
 - **Conferidos**: the row keeps its text, loses the button, gains the badge “Conferido” (`outline`, `Check`) and the line “Conferido por {nome} em {data}.”; no undo in this slice.
 - **If the encontro is reversed later** the item leaves every view (the derived rule).
-- **API gap** (**Shared change 1**): the contract has no “checked” write or field; the Architect adds them (`checked_by`, `checked_at` on the item and a write such as `POST /offsets/encontro-reviews/{operation_id}/checked`) if (b) is chosen. Names are provisional.
-
-The page is designed so that variant (a) is the same screen without the button and the `Select`.
+- **API gap** (**Shared change 1**): the contract has no “checked” write or field; the Architect adds them (`checked_by`, `checked_at` on the item and an owner-only write such as `POST /offsets/encontro-reviews/{operation_id}/checked`). Names are provisional.
 
 ## 5. States
 
@@ -88,7 +78,7 @@ The page is designed so that variant (a) is the same screen without the button a
 |---|---|
 | Loading | header and tabs at once; 3 `Skeleton` rows; hidden text “Carregando…”; the tab's count absent |
 | Empty | `Empty` (`CircleCheck`): title “Nada para conferir”, text “Quando o estoque desfizer uma operação cuja conta tem encontro de contas ativo, ela aparece aqui.” (proposed); no button |
-| Empty, Q-20 (b), “Conferidos” | “Nenhuma operação conferida ainda.” (proposed) |
+| Empty, “Conferidos” | “Nenhuma operação conferida ainda.” (proposed) |
 | Error | `Alert` destructive with the API's message and “Tentar de novo” |
 | No permission | `ForbiddenState`; the tab and the entry are not drawn |
 | Partner purged | the reason reads “Removido a pedido do titular”; everything else as usual |
@@ -98,7 +88,7 @@ The page is designed so that variant (a) is the same screen without the button a
 
 ## 6. Responsive
 
-360 px: each item is a block: the operation (link, 44 px) and the badge, the conta (link), “{data} · {R$}” and the reason, the muted sentence, then “Ver o encontro” full width and “Conferido” full width under it, 44 px each. The tab names fit by shortening only the count: “Para conferir (2)”. The wide table is not used below 1024 px.
+360 px: each item is a block: the operation (link, 44 px) and the badge, the conta (link), “{data} · {R$}” and the reason, the muted sentence, then “Ver o encontro” full width and, for the owner, “Conferido” full width under it, 44 px each. The tab names fit by shortening only the count: “Para conferir (2)”. The wide table is not used below 1024 px.
 
 ## 7. Accessibility
 
@@ -109,14 +99,14 @@ The page is designed so that variant (a) is the same screen without the button a
 
 ## 8. Acceptance criteria covered
 
-AC-20c (the list and its sentence; where it lives), AC-20a and AC-20b are screens of `weighing` and `inventory` that show the API's “Estorne o encontro de contas primeiro.” (`encontro-title-marks.md` section 2.6). Q-16 (a) and Q-20 (encontro): both variants.
+AC-20c (the list and its sentence; where it lives), AC-20a and AC-20b are screens of `weighing` and `inventory` that show the API's “Estorne o encontro de contas antes.” (`encontro-title-marks.md` section 2.6). Q-16 (a), Q-20 and Q-23 (encontro).
 
 ## 9. Texts marked “proposed”
 
-The sentence of each item (the spec's) · the page description · the `Alert` about the count and its singular and plural · “Nada para conferir” and its text · “Ver o encontro” · variant (b): “Conferido”, “Marcar como conferido?”, its body, “Marcar como conferido”, “Marcando…”, “Operação marcada como conferida.”, “Conferido por {nome} em {data}.”, “Nenhuma operação conferida ainda.”.
+The sentence of each item (the spec's) · the page description · the `Alert` about the count and its singular and plural · “Nada para conferir” and its text · “Ver o encontro” · “Conferido”, “Marcar como conferido?”, its body, “Marcar como conferido”, “Marcando…”, “Operação marcada como conferida.”, “Conferido por {nome} em {data}.”, “Nenhuma operação conferida ainda.”.
 
 ## 10. Shared changes and gaps
 
-1. **Q-20 (b) only**: the API for “Conferido” (field and write), and who may do it.
+1. **“Conferido”**: the API for it (field and an owner-only write).
 2. **The item** has `operation.kind` among `purchase`, `sale`, `withdrawal`, `input_purchase`; the names and the links are those of `title.md`'s “Origem”.
 3. **Count**: the screen takes it from the length of `data` (the endpoint has no paging).

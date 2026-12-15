@@ -132,4 +132,4 @@ AC-17 (owner only: the button is not drawn, 403 text; the reason 10 to 200; both
 
 1. **`partner_purged`** (boolean) on the encontro of the title's settlement (`offset`), so the screen warns the owner that the typed reason will not be kept. Without it, no warning.
 2. **Month close screen**: the link “Reabrir mês” needs the route of `period-close`, not specified on this branch. Until then the Alert shows the sentence only, without the link.
-3. **Audit labels** for `change-records.md` (`audit/`): `finance.offset.create` “Encontro de contas”, `finance.offset.reverse` “Estorno de encontro de contas”; `finance.partner_purged` is a record without a reason text (counts only).
+3. **Audit labels** for `change-records.md` (`audit/`): `finance.offset.create` “Encontro de contas”, `finance.offset.reverse` “Estorno de encontro de contas”; the partner-purge action is `finance.partner_purged` (label “Dados de parceiro excluídos a pedido do titular”, proposed): a record of the company with counts only, no reason text, and no entry on the conta.

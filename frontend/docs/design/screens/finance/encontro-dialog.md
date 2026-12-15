@@ -39,14 +39,7 @@ The dialog has two steps (6.4): fill, then look. The agreement file is chosen in
 
 When `can_encontro` is false the item is **not drawn** and nothing is said (the clerk never asked for it; `permissions-errors.md` section 8). A sócio's conta is the only case where the reason matters to the person: it is explained in the dialog only when the API refuses on a stale screen (section 7).
 
-Open variant, **Q-19 (encontro)**: whether a manual conta in a payroll category may enter an encontro.
-
-| Variant | Screen effect |
-|---|---|
-| (a) refused (recommended) | `can_encontro` is false for such a conta and the candidates leave it out; the screen is the same as above. A stale screen gets the API's "Esta conta não pode entrar em um encontro de contas." in the Alert of section 7 |
-| (b) allowed | nothing changes on the screen; the item is drawn for those contas too |
-
-The screen follows `can_encontro` and the candidates and never decides this itself, so the answer changes no design.
+**Q-19 (encontro), decided (user, 2026-12-15):** a manual conta in a payroll category is refused. `can_encontro` is false for such a conta and the candidates leave it out; a stale screen gets the API's “Esta conta não pode entrar em um encontro de contas.” in the Alert of section 5. The screen never decides this itself: it follows `can_encontro` and the candidates.
 
 ## 2. Step 1: "Encontro de contas com {parceiro}"
 
@@ -132,9 +125,7 @@ Each candidate is a `RadioGroupItem` row, `min-h-14` (44 px target at least), wi
 |---|---|---|
 | The caller created the payable after the partner's debt | “Você criou esta conta a pagar depois da dívida do parceiro. Este encontro de contas precisa ser feito por um dono da empresa.” (proposed, AC-22a) | always |
 | Unknown author | “Não se sabe quem lançou esta conta a pagar (ela é anterior a este controle). Este encontro de contas precisa ser feito por um dono da empresa.” (proposed, AC-22a) | always |
-| Created by an integration | “Esta conta a pagar foi lançada por uma integração depois da dívida do parceiro. Este encontro de contas precisa ser feito por um dono da empresa.” (proposed, ADR 0048 D-A8) | only if **Q-21 (encontro)** is decided as (b); with (a) this case never appears, the candidate is selectable and nobody sees this text |
-
-Open variant, **Q-21 (encontro)**: a payable created by an integration key. The screen is identical in both variants; what changes is whether the API ever says `requires_owner` for that payable. Recommendation: (b).
+| Created by an integration | “Esta conta a pagar foi lançada por uma integração depois da dívida do parceiro. Este encontro de contas precisa ser feito por um dono da empresa.” (proposed, ADR 0048 D-A8) | always (**Q-21 (encontro), decided 2026-12-15**: a payable created by an integration needs the owner, like an unknown author) |
 
 Which of the three texts to show needs the API to say it. The candidate has only `requires_owner` (boolean). **Shared change 1** asks for `owner_reason` (`own`, `unknown`, `integration`, or null) on each candidate. Until it exists the row says the generic “Só um dono da empresa pode fazer este encontro de contas.” (proposed) and the exact text of the three comes from the 403 if the person gets there.
 
