@@ -736,3 +736,98 @@ async fn an_offset_of_another_purpose_decodes_without_contract_or_sale(pool: PgP
     assert_eq!(offsets[0].contract_id(), None);
     assert_eq!(offsets[0].sale_id(), None);
 }
+
+#[sqlx::test(migrations = false)]
+async fn nc_4_every_unicode_space_of_the_adr_class_is_trimmed_before_counting(pool: PgPool) {
+    migrate(&pool).await;
+    let collation: (String, String) = sqlx::query_as(
+        "SELECT datcollate, pg_encoding_to_char(encoding) FROM pg_database
+         WHERE datname = current_database()",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(collation.1, "UTF8");
+
+    let class = std::iter::once(0xa0)
+        .chain(0x2000..=0x200b)
+        .chain(std::iter::once(0x3000));
+    for code in class {
+        let pad = ch(code).to_string();
+        let padded = format!("{pad}{pad}{pad}Nove car.{pad}{pad}");
+        assert_eq!(
+            refused(&pool, "creditor_forgave", &padded, Some(&padded)).await,
+            "offsets_not_charged_reason_check",
+            "U+{code:04X}"
+        );
+        let enough = format!("{pad}Dez caract{pad}");
+        assert!(
+            accepted(&pool, "creditor_forgave", &enough, Some(&enough)).await,
+            "U+{code:04X}"
+        );
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_reason_rules_do_not_touch_barter_or_encontro(pool: PgPool) {
+    migrate(&pool).await;
+
+    assert!(accepted(&pool, "encontro", "curto", None).await);
+    assert!(accepted(&pool, "encontro", "curto", Some("x")).await);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_down_refuses_a_barter_that_carries_a_new_column_and_changes_nothing(pool: PgPool) {
+    migrate(&pool).await;
+    for column in ["reason", "created_by", "reversed_by", "reversal_reason"] {
+        let kit = Kit::new();
+        let contract_id = contract(&pool, &kit).await;
+        let sale_id = sale(&pool, &kit).await;
+        let id = barter(&pool, &kit, contract_id, sale_id, true).await;
+        let value = if column.ends_with("reason") {
+            "'x'"
+        } else {
+            "gen_random_uuid()"
+        };
+        let mut conn = pool.acquire().await.unwrap();
+        run(
+            &mut conn,
+            &format!("UPDATE finance.offsets SET {column} = {value} WHERE id = '{id}'"),
+        )
+        .await
+        .unwrap();
+        run(&mut conn, REASON_DOWN).await.unwrap();
+        run(&mut conn, VALIDATE_DOWN).await.unwrap();
+
+        let error = run(&mut conn, GENERALIZE_DOWN).await.unwrap_err();
+
+        assert!(error.contains("not plain barter"), "{column}: {error}");
+        assert!(
+            definition(&mut conn, "offsets_purpose_check")
+                .await
+                .is_some()
+        );
+        sqlx::query("DELETE FROM finance.offsets WHERE id = $1")
+            .bind(id)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        run(&mut conn, REASON_UP).await.unwrap();
+    }
+}
+
+#[test]
+fn every_offset_migration_calls_the_guard_before_and_after_its_change() {
+    let call = "SELECT finance.assert_offsets_checks_known();";
+    for (name, sql, calls) in [
+        ("generalize up", GENERALIZE_UP, 2),
+        ("generalize down", GENERALIZE_DOWN, 2),
+        ("validate up", VALIDATE_UP, 2),
+        ("validate down", VALIDATE_DOWN, 1),
+        ("reason up", REASON_UP, 2),
+        ("reason down", REASON_DOWN, 2),
+    ] {
+        assert_eq!(sql.matches(call).count(), calls, "{name}");
+        assert!(sql.find(call).unwrap() < sql.find("ALTER TABLE").unwrap_or(usize::MAX));
+    }
+}
