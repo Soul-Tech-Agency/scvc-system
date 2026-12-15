@@ -1102,3 +1102,7 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 ## 2026-12-15 (America/Sao_Paulo), server speed (A, B, C)
 
 - **User:** "faça o recomendado A B C". (A) every test Postgres runs on tmpfs with fsync off. (B) e2e per PR = desktop project + specs the PR adds/changes and specs of the routes it touches in all projects; the full matrix once on the exact main revision before each production deploy. (C) free disk: build folders of our merged worktrees deleted (307 G → 288 G used). Rejected: the full e2e matrix on every PR (~10 h per run on this SSD). Canonical: docs/ops/delivery-and-resources.md §6/§10, PR #15 (docs-only, waits for the user's merge).
+
+## 2026-12-15 (America/Sao_Paulo), "Na balança" filter placement
+
+- **User:** "faça o recomendado". The "Na balança" (`balanca_status`) filter on /balanca/tickets goes in "Mais filtros"; the bar keeps 3 main filters (Período, Situação, Sentido) on one line. Rejected: a 4th main filter (bar wraps to 88 px), or swapping out one of the three. Canonical: frontend/docs/design/screens/weighing/ticket-scale-status.md §6 (updated in the rel-scale PR).
