@@ -120,7 +120,12 @@ Texts users read are pt-BR; texts marked (proposed) wait for the user's or the d
   - it is never edited: `PATCH /settlements/{id}` answers 422 "Este Não cobrado não pode ser editado. Estorne-o e registre de novo." (approved 2026-12-15, NC-20);
   - "Estornar" asks a reason under AC-4's rule ("Escreva o motivo do estorno (pelo menos 10 caracteres).", proposed), reverses the whole waiver in one operation, and opens the amount again;
   - both the waiver and its reversal stay in the history, the reversal as a **second line** under the first (never joined with "—"): "Não cobrado: R$ {valor} · {motivo} · {quem}, {data}", then "Estornado por {quem} em {data}: {motivo do estorno}" (approved 2026-12-15, NC-16).
-- **AC-7** [ADR D2.7] Given a receivable with a live waiver, when someone cancels or reverts its origin through `finance`, then it is refused: "Estorne o Não cobrado antes." (approved 2026-12-15, NC-19).
+- **AC-7** [ADR 0042 D2.7, amendment A2.5 and A11.2] Given a receivable or payable with a live waiver, when someone cancels, reverts or removes its origin, or changes its amount, carrier or partner, then it is refused with "Estorne o Não cobrado antes." (approved 2026-12-15, NC-19) and nothing is written. The paths covered:
+  - its origin cancelled or reverted through `finance`;
+  - a freight updated (amount, carrier or partner) or removed;
+  - the brokerage paths that already refuse on settlements: a contract removed, a pending sale moved off a brokered contract, an allocation ended or changed, and the date of a Fixed commission changed.
+
+  When the title has both a money settlement and a live Não cobrado, NC-19 is the message shown.
 - **AC-8** [ADR D2.1] Given any waiver, then no account moves: there is no transaction, and the accounts' balances and statements and the receiving capacity's "Caixa" are unchanged. No receipt (comprovante) is asked for.
 - **AC-8a** [decided D-23] Given a member who may see the title, then they see the reason and the reversal reason on every screen where the waiver appears (AC-1). No extra permission is needed beyond seeing the title (D-23).
 - **AC-8b** [decided D-26 (Z-5)] Given a receivable whose operation carries a broker's commission (a sale, a fixation, or a sale allocation of #121), then the dialog also asks "Estornar a comissão também?", with "Não" preselected. The choice is made each time, and the preview (AC-5) shows it.
