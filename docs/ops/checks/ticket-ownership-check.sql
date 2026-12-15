@@ -20,8 +20,12 @@
 --   than letters, digits and . _ / -, or a valor_rs that is not an amount stops the script before
 --   anything is read.
 --
--- The output lists ids, names, amounts and descriptions: it is for the user's eyes only. Send it
--- in the conversation, never into the repository. Documents are compared, never shown.
+-- The output lists ids, names, amounts and descriptions: it is for the user's eyes only.
+-- Documents are compared, never shown.
+-- Run it on the user's own machine, never on the agent server, and write the output straight
+-- to a file with mode 0600 (umask 077; see README-2026-12-15.md). Never into the repository.
+-- Paste into the conversation only the sections and columns the README names for this check:
+-- ticket ids, scale codes and figures, never people's or companies' names.
 --
 -- Read-only: one BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY, closed by ROLLBACK.
 -- No CREATE, no temp table, no write. The script sets, for its transaction only,
@@ -30,9 +34,9 @@
 -- dates are their UTC date. Quantities in kg and sacas (60 kg); amounts in reais (centavos / 100).
 -- Every read is filtered by company_id, or by the companies linked to it in party.company_links
 -- (section 6 only, to find the same customer's receivables in the linked company). A linked
--- company is read only when both companies have a common active owner (the same user, role owner,
--- not removed, in party.members of both); a link without one is not read, and section 6 says so
--- ("companhia ligada sem dono em comum: não lida").
+-- company is read only when both companies have a common active owner (the same user, not removed,
+-- role owner, not removed, in party.members of both, the linked company not removed); a link
+-- without one is not read, and section 6 says so ("companhia ligada sem dono em comum: não lida").
 --
 -- Terms:
 --   linked company: a company on the other side of a party.company_links row with this company
@@ -318,12 +322,14 @@ FROM party.company_links l
 WHERE (l.grain_merchant_company_id = :'company_id'::uuid OR l.farm_company_id = :'company_id'::uuid)
   AND NOT EXISTS (SELECT 1
                   FROM party.members a
+                  JOIN party.users u ON u.id = a.user_id AND u.deleted_at IS NULL
                   JOIN party.members b
                     ON b.user_id = a.user_id
                    AND b.company_id = CASE WHEN l.farm_company_id = :'company_id'::uuid
                                            THEN l.grain_merchant_company_id ELSE l.farm_company_id END
                    AND b.role = 'owner'
                    AND b.deleted_at IS NULL
+                  JOIN party.companies o ON o.id = b.company_id AND o.deleted_at IS NULL
                   WHERE a.company_id = :'company_id'::uuid
                     AND a.role = 'owner'
                     AND a.deleted_at IS NULL) \gset
@@ -350,11 +356,13 @@ linked_companies AS (
            OR l.farm_company_id = :'company_id'::uuid) x
   WHERE EXISTS (SELECT 1
                 FROM party.members a
+                JOIN party.users u ON u.id = a.user_id AND u.deleted_at IS NULL
                 JOIN party.members b
                   ON b.user_id = a.user_id
                  AND b.company_id = x.id
                  AND b.role = 'owner'
                  AND b.deleted_at IS NULL
+                JOIN party.companies o ON o.id = x.id AND o.deleted_at IS NULL
                 WHERE a.company_id = :'company_id'::uuid
                   AND a.role = 'owner'
                   AND a.deleted_at IS NULL)

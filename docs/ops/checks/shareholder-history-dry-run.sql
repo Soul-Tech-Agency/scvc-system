@@ -6,7 +6,7 @@
 -- titles, settlements, transactions and marks; where a table of a later slice exists (ledger
 -- offsets, source keys, bill links, month closes, account closes), it is read too.
 --
--- How to run (psql 12 or later), as the read-only role scvc_dryrun (see README-2026-12-15.md,
+-- How to run (psql 12 or later), as the read-only role scvc_dryrun_s5 (see README-2026-12-15.md,
 -- section 5), on the primary, off-peak, never during a deploy or a migration. Keep the password off
 -- the command line (~/.pgpass mode 0600 or a service entry) and keep the ids and amounts in a
 -- private variables file (\set lines, mode 0600, in ~/private/dryruns/):
@@ -78,6 +78,7 @@
 --  11  Verificações: SH-0..SH-7 with pass, fail and decision counts.
 --  12  Itens para a sua decisão.
 
+\set ON_ERROR_STOP on
 \set QUIET on
 \pset footer off
 \pset pager off
@@ -86,12 +87,12 @@
 \if :{?company_id}
 \else
 \echo 'Informe -v company_id=<uuid da companhia>.'
-\quit
+DO $$ BEGIN RAISE EXCEPTION 'Teste interrompido: veja a mensagem acima.'; END $$;
 \endif
 \if :{?partner_id}
 \else
 \echo 'Informe -v partner_id=<uuid do sócio>.'
-\quit
+DO $$ BEGIN RAISE EXCEPTION 'Teste interrompido: veja a mensagem acima.'; END $$;
 \endif
 \if :{?purchase_date}
 \else
@@ -127,8 +128,7 @@ SELECT :'company_id' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
 \if :params_ok
 \else
 \echo 'company_id e partner_id precisam ser uuids; purchase_date e apply_on, aaaa-mm-dd; loan_value e aporte_value, só dígitos e vírgula (ex.: 1234,56). Nada foi lido.'
-ROLLBACK;
-\quit
+DO $$ BEGIN RAISE EXCEPTION 'Teste interrompido: veja a mensagem acima.'; END $$;
 \endif
 
 SELECT coalesce(nullif(:'apply_on', '')::date, (now() AT TIME ZONE 'America/Sao_Paulo')::date)::text AS apply_day,
@@ -143,14 +143,12 @@ SELECT EXISTS (SELECT 1 FROM party.companies c WHERE c.id = :'company_id'::uuid)
 \if :companhia_ok
 \else
 \echo 'Companhia não encontrada. Nada mais foi lido.'
-ROLLBACK;
-\quit
+DO $$ BEGIN RAISE EXCEPTION 'Teste interrompido: veja a mensagem acima.'; END $$;
 \endif
 \if :parceiro_ok
 \else
 \echo 'Parceiro não encontrado nesta companhia. Nada mais foi lido.'
-ROLLBACK;
-\quit
+DO $$ BEGIN RAISE EXCEPTION 'Teste interrompido: veja a mensagem acima.'; END $$;
 \endif
 
 SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a

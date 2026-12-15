@@ -37,6 +37,7 @@
 --   5  Parceiros por companhia: totals, active/removed, with and without document, CPF/CNPJ,
 --      NULL person_kind to be filled, 1-digit state registrations, non-digit documents.
 
+\set ON_ERROR_STOP on
 \set QUIET on
 \pset footer off
 \pset pager off

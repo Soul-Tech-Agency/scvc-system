@@ -20,7 +20,10 @@
 --   A value that is not a uuid stops the script before anything is read.
 --
 -- The output lists ids, names, scale codes, dates and quantities: it is for the user's eyes only.
--- Send it in the conversation, never into the repository.
+-- Run it on the user's own machine, never on the agent server, and write the output straight
+-- to a file with mode 0600 (umask 077; see README-2026-12-15.md). Never into the repository.
+-- Paste into the conversation only the sections and columns the README names for this check:
+-- ticket ids, scale codes and figures, never people's or companies' names.
 --
 -- Read-only: one BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY (every section reads
 -- the same snapshot), closed by ROLLBACK. No CREATE, no temp table, no write. The script sets, for
