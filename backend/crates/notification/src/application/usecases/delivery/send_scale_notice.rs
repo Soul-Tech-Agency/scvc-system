@@ -306,6 +306,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_daily_summary_goes_to_the_owners_when_the_responsible_cannot_get_it() {
+        let company_id = Uuid::now_v7();
+        let (mut ana, bruno, carla) = (ana(), bruno(), carla());
+        ana.phone_proven = false;
+        let setup = setup(
+            FakeRecipientDirectory::default()
+                .with_members(company_id, vec![owner(&bruno), owner(&carla), member(&ana)]),
+        );
+
+        setup
+            .usecase
+            .handle(&Actor::system(None, company_id), summarized(ana.user_id))
+            .await
+            .unwrap();
+
+        assert_eq!(destinations(&setup), ["+5514988888888", "+5514977777777"]);
+    }
+
+    #[tokio::test]
+    async fn the_daily_summary_goes_to_the_owners_when_the_responsible_left_the_company() {
+        let company_id = Uuid::now_v7();
+        let bruno = bruno();
+        let setup =
+            setup(FakeRecipientDirectory::default().with_members(company_id, vec![owner(&bruno)]));
+
+        setup
+            .usecase
+            .handle(&Actor::system(None, company_id), summarized(Uuid::now_v7()))
+            .await
+            .unwrap();
+
+        assert_eq!(destinations(&setup), ["+5514988888888"]);
+    }
+
+    #[tokio::test]
     async fn an_event_already_handled_sends_nothing() {
         let company_id = Uuid::now_v7();
         let ana = ana();

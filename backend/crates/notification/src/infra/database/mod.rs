@@ -1,5 +1,8 @@
 pub mod delivery_repository;
 
+#[cfg(test)]
+mod scale_templates_migration_tests;
+
 use shared_kernel::{DomainError, RepositoryError};
 
 const INBOX: &str = "notification.inbox";
