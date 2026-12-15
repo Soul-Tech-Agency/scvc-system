@@ -30,7 +30,7 @@ A participant as registered in one scale's software, identified by that scale's 
 | normalized_name | `String` | used only for searching (see Linking) |
 | partner_id | `Option<Uuid>` | the `party` partner this alias is linked to; `None` while unlinked |
 | own_stock | `bool` | only for a `Producer` alias: linked to the company itself, for tickets of the company's own grain (e.g., its sales); never together with `partner_id` |
-| not_depositor | `bool` | **decided 2026-12-14, not built (#127 Q-2 (a); the name is the Architect's):** "Não é depositante": a carrier's or buyer's code that must never be the owner of an outbound load; `false` when it arrives; marked by a member with `participant_alias:update`. Effect in Stock in `docs/stock.md` |
+| not_depositor | `bool` | **decided 2026-12-14, not built (#127 Q-2 (a); the name is the Architect's):** "Não é depositante": a carrier's or buyer's code that must never be the owner of an outbound load; `false` when it arrives; marked by a member with `participant_alias:update`. Unmarking an alias with tickets waiting "Dono a confirmar" (R2-Q3, 2026-12-15): the screen warns how many, and the API unmarks only with an explicit confirmation (refused without it); the assistant never unmarks it. Effect in Stock in `docs/stock.md` |
 | created_at | `DateTime<Utc>` | set in `new` |
 
 ### ProductAlias
