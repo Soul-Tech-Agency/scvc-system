@@ -741,3 +741,50 @@ async fn the_down_refuses_a_merged_partner(pool: PgPool) {
 
     assert!(refused_down(&pool).await.contains("beyond the fill"));
 }
+
+#[sqlx::test(migrations = false)]
+async fn refuses_a_document_that_is_neither_a_cpf_nor_a_cnpj_and_changes_nothing(pool: PgPool) {
+    migrate_to(&pool, VERSION - 1).await;
+    let farm = company(&pool, "11444777000161").await;
+    let good = partner(&pool, farm, Seed::of("52998224725")).await;
+    partner(&pool, farm, Seed::of("123456789012").removed()).await;
+
+    let refused = migrate_all(&pool).await.unwrap_err().to_string();
+
+    assert!(refused.contains("neither a CPF nor a CNPJ"), "{refused}");
+    assert!(!exists(&pool, "party.partner_documents").await);
+    assert_eq!(identity_before_fill(&pool, good).await, None);
+}
+
+#[sqlx::test(migrations = false)]
+async fn fills_a_production_like_mix_and_keeps_partners_and_addresses_byte_identical(pool: PgPool) {
+    migrate_to(&pool, VERSION - 1).await;
+    let farm = company(&pool, "11444777000161").await;
+    let other = company(&pool, "11222333000181").await;
+    let cpf = partner(&pool, farm, Seed::of("52998224725").ie("123")).await;
+    let removed_cpf = partner(&pool, farm, Seed::of("52998224725").ie("123").removed()).await;
+    let cnpj = partner(&pool, farm, Seed::of("11222333000181").ie("ISENTO")).await;
+    let removed_cnpj = partner(&pool, farm, Seed::of("11222333000181").removed()).await;
+    let no_address = partner(&pool, farm, Seed::of("11144477735")).await;
+    let no_document = partner(&pool, farm, Seed::without_document("company")).await;
+    let foreign = partner(&pool, other, Seed::of("52998224725").ie("123")).await;
+    for id in [cpf, cnpj, removed_cpf, foreign] {
+        address(&pool, id, Some("Sala 2")).await;
+    }
+    address(&pool, no_document, None).await;
+    let partners_before = partners_snapshot(&pool).await;
+    let addresses_before = addresses_snapshot(&pool).await;
+
+    migrate_all(&pool).await.unwrap();
+
+    assert_eq!(partners_snapshot(&pool).await, partners_before);
+    assert_eq!(addresses_snapshot(&pool).await, addresses_before);
+    assert_eq!(count(&pool, "party.partner_documents").await, 6);
+    assert_eq!(count(&pool, "party.partner_document_addresses").await, 4);
+    assert!(documents_of(&pool, no_document).await.is_empty());
+    assert!(documents_of(&pool, no_address).await.len() == 1);
+    assert!(document_address_of(&pool, no_address).await.is_empty());
+    assert!(documents_of(&pool, removed_cnpj).await[0].5.is_some());
+    assert!(documents_of(&pool, removed_cpf).await[0].5.is_some());
+    assert!(documents_of(&pool, foreign).await[0].5.is_none());
+}
