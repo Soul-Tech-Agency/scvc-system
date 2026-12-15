@@ -112,3 +112,20 @@ Os textos marcados "proposto" nas telas de: fechamento de mês (`frontend/docs/d
 | Q-28 (sócio) | Conta de S1 paga num mês já fechado quando a mudança rodar: (a) entra na conta dele com a data do dia e o mês fechado não muda; (b) fica fora | rodar antes de fechar os meses; se algum já estiver fechado, (a) |
 | D-A4 | A conta do sócio trava por mês (como tudo que não é conta bancária): reabrir um mês reabre a conta naquele mês, mesmo com um mês posterior fechado | manter (decisão do Maestro, você pode trocar) |
 | D-A16 | Na mudança do histórico, o que S1 já pagou por conta bancária aparece como dois lançamentos de histórico (crédito e débito), sem movimento no banco | manter (decisão do Maestro, você pode trocar) |
+
+## 11. Conta de sócio — telas (agent/ux-socio)
+
+Textos e escolhas de tela; responda "aceito" ou mude só os que quiser.
+
+| # | Pergunta | Recomendado |
+|---|---|---|
+| Q-UX-1 | Nomes do sentido do "Acerto em dinheiro" | "Recebido do sócio" / "Pago ao sócio" |
+| Q-UX-2 | Pode escolher a data do estorno? | sim, padrão hoje, nunca no futuro |
+| Q-UX-3 | Uma conta cobrada do sócio e ainda não paga pode voltar a ser despesa da empresa? | não; exclua a conta e lance de novo |
+| Q-UX-4 | Nome do bloco na conta | "Cobrar do sócio" ("Por conta de sócio" fica como nome da categoria) |
+| Q-UX-5 | Onde vai a descrição da baixa contra a conta | só no lançamento do sócio; a baixa mostra "Baixa contra a conta corrente" |
+| Q-UX-6 | Nome das pendências fora do saldo | "A lançar" |
+| Q-UX-7 | O "Não cobrar" da dívida inteira de um sócio fica na tela de dívidas de grão (#127) | sim |
+| Q-UX-8 | Nome do botão | "Cobrar em R$" (e não "Converter em R$") |
+| Q-UX-9 | Se faltar milho no estoque próprio, o "Confirmar" fica desligado com aviso (sem jeitinho) | sim |
+| Q-UX-10 | "A favor da empresa" ou "A favor da companhia" no saldo | "A favor da empresa" (como nos critérios) |
