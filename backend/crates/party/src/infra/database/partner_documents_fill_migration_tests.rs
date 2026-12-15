@@ -434,10 +434,21 @@ async fn the_counts_match_per_company(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn refuses_a_state_registration_the_new_check_would_refuse_and_changes_nothing(pool: PgPool) {
+async fn copies_a_one_digit_state_registration(pool: PgPool) {
     migrate_to(&pool, VERSION - 1).await;
     let farm = company(&pool, "11444777000161").await;
     let joao = partner(&pool, farm, Seed::of("52998224725").ie("7")).await;
+
+    migrate_all(&pool).await.unwrap();
+
+    assert_eq!(documents_of(&pool, joao).await[0].3.as_deref(), Some("7"));
+}
+
+#[sqlx::test(migrations = false)]
+async fn refuses_a_state_registration_the_new_check_would_refuse_and_changes_nothing(pool: PgPool) {
+    migrate_to(&pool, VERSION - 1).await;
+    let farm = company(&pool, "11444777000161").await;
+    let joao = partner(&pool, farm, Seed::of("52998224725").ie("12A")).await;
 
     let refused = migrate_all(&pool).await.unwrap_err().to_string();
 

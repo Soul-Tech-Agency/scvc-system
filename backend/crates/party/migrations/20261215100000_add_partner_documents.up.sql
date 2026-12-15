@@ -29,7 +29,7 @@ CREATE TABLE party.partner_documents (
   CONSTRAINT partner_documents_document_check CHECK (document <> ''),
   CONSTRAINT partner_documents_unit_name_check CHECK (unit_name IS NULL OR length(unit_name) BETWEEN 1 AND 200),
   CONSTRAINT partner_documents_ie_check
-    CHECK (state_registration IS NULL OR state_registration = 'ISENTO' OR state_registration ~ '^[0-9]{2,14}$')
+    CHECK (state_registration IS NULL OR state_registration = 'ISENTO' OR state_registration ~ '^[0-9]{1,14}$')
 );
 
 CREATE UNIQUE INDEX partner_documents_cnpj_key ON party.partner_documents (company_id, document)
@@ -85,9 +85,9 @@ BEGIN
   WHERE document IS NOT NULL
     AND state_registration IS NOT NULL
     AND state_registration <> 'ISENTO'
-    AND state_registration !~ '^[0-9]{2,14}$';
+    AND state_registration !~ '^[0-9]{1,14}$';
   IF bad_registrations > 0 THEN
-    RAISE EXCEPTION 'party.partners has % state registrations that are not 2 to 14 digits or ISENTO', bad_registrations;
+    RAISE EXCEPTION 'party.partners has % state registrations that are not 1 to 14 digits or ISENTO', bad_registrations;
   END IF;
 
   UPDATE party.partners
