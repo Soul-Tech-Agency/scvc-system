@@ -19,6 +19,8 @@ mod presence_tests;
 pub mod product_alias_repository;
 pub mod queries;
 #[cfg(test)]
+mod scale_change_notified_migration_tests;
+#[cfg(test)]
 mod scale_change_tests;
 pub mod scale_repository;
 pub mod ticket_alerts;
