@@ -1,7 +1,7 @@
 # OpenAPI 3.1 fragment for ADR 0047 (#128 S1 to S4: the sócio's current account), for the backend, MSW and the frontend.
 # shareholder_router routes are mounted by app behind the GrainMerchant gate (a farm gets 404). Money in cents, quantities in grams, dates ISO 8601 (Brasília).
 # Reads: owner or shareholder_account:read. Writes: see each operation. Both permissions are owner-granted, never on an integration key, never on a read assistant connection.
-# Synthetic ids and amounts. Texts marked "proposed" go to the PO and the designer. Error body: { error: { code, message, field?, ... } } as http.md.
+# Synthetic ids, names and amounts only (Revision 2, Security L-8): no production figure. Texts marked "proposed" go to the PO and the designer. Error body: { error: { code, message, field?, ... } } as http.md.
 openapi: 3.1.0
 info: { title: ADR 0047 shareholder current account (fragment), version: 0.1.0 }
 tags:
@@ -25,8 +25,8 @@ paths:
                   data: { type: array, items: { $ref: '#/components/schemas/ShareholderAccountSummary' } }
               example:
                 data:
-                  - { partner_id: "0c000000-0000-4000-8000-000000000001", partner_name: "Sócio S1", is_current: true, balance: -5055905, last_entry_on: "2026-12-16" }
-                  - { partner_id: "0c000000-0000-4000-8000-000000000002", partner_name: "Sócio S2", is_current: true, balance: 5000000, last_entry_on: "2026-12-16" }
+                  - { partner_id: "0c000000-0000-4000-8000-000000000001", partner_name: "Sócio S1", is_current: true, balance: -1000000, last_entry_on: "2026-01-20" }
+                  - { partner_id: "0c000000-0000-4000-8000-000000000002", partner_name: "Sócio S2", is_current: true, balance: 300000, last_entry_on: "2026-01-15" }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
   /shareholder-accounts/{partner_id}/statement:
@@ -60,37 +60,37 @@ paths:
                   partner_id: "0c000000-0000-4000-8000-000000000002"
                   partner_name: "Sócio S2"
                   is_current: true
-                  from: "2026-12-01"
-                  to: "2026-12-31"
+                  from: "2026-01-01"
+                  to: "2026-01-31"
                   opening_balance: 0
-                  closing_balance: 4000000
+                  closing_balance: 300000
                   entries:
                     - id: "0c000000-0000-4000-8000-000000000101"
                       kind: aporte
                       direction: credit
-                      amount: 5000000
-                      occurred_on: "2026-12-05"
+                      amount: 500000
+                      occurred_on: "2026-01-05"
                       description: null
-                      origin: { transaction_id: "0c000000-0000-4000-8000-000000000201", account_id: "0c000000-0000-4000-8000-000000000301", account_name: "Sicredi", settlement_id: null, offset_id: null, title_id: null, history_source: null }
+                      origin: { transaction_id: "0c000000-0000-4000-8000-000000000201", account_id: "0c000000-0000-4000-8000-000000000301", account_name: "Banco A", settlement_id: null, offset_id: null, title_id: null, history_source: null }
                       reversal_of: null
                       reversed: null
                       reason: null
-                      created_by_name: "Luan"
-                      created_at: "2026-12-05T13:00:00Z"
-                      running_balance: 5000000
+                      created_by_name: "Membro A"
+                      created_at: "2026-01-05T13:00:00Z"
+                      running_balance: 500000
                     - id: "0c000000-0000-4000-8000-000000000102"
                       kind: shareholder_draw
                       direction: debit
-                      amount: 1000000
-                      occurred_on: "2026-12-10"
-                      description: "Retirada combinada"
-                      origin: { transaction_id: "0c000000-0000-4000-8000-000000000202", account_id: "0c000000-0000-4000-8000-000000000302", account_name: "Caixa", settlement_id: null, offset_id: null, title_id: null, history_source: null }
+                      amount: 200000
+                      occurred_on: "2026-01-15"
+                      description: "Exemplo"
+                      origin: { transaction_id: "0c000000-0000-4000-8000-000000000202", account_id: "0c000000-0000-4000-8000-000000000302", account_name: "Caixa A", settlement_id: null, offset_id: null, title_id: null, history_source: null }
                       reversal_of: null
                       reversed: null
                       reason: null
-                      created_by_name: "Luan"
-                      created_at: "2026-12-10T13:00:00Z"
-                      running_balance: 4000000
+                      created_by_name: "Membro A"
+                      created_at: "2026-01-15T13:00:00Z"
+                      running_balance: 300000
                 meta: { page: 1, per_page: 50, total: 2 }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
@@ -103,7 +103,8 @@ paths:
       description: >-
         Posts a cash entry: aporte (credit, In), shareholder_draw ("Retirada de sócio", debit, Out) or cash_settlement
         ("Acerto em dinheiro", credit In or debit Out), with its transaction (origin shareholder_ledger) in one commit.
-        Owner, or shareholder_account:read + shareholder_account:post. A former sócio takes only cash_settlement.
+        Owner, or shareholder_account:read + shareholder_account:post + transaction:create. A former sócio takes only cash_settlement.
+        version (required) is the number of entries of this sócio the client read, compared under the per-sócio lock (409 conflict).
         Errors: 403; 404 account; 422 not_a_shareholder, invalid (amount, occurred_on, description, direction), period_closed
         (scope shareholder_ledger or the account's horizon); 409 conflict on a lock timeout.
       parameters:
@@ -113,7 +114,7 @@ paths:
         content:
           application/json:
             schema: { $ref: '#/components/schemas/ShareholderCashEntryRequest' }
-            example: { kind: aporte, account_id: "0c000000-0000-4000-8000-000000000301", amount: 5000000, occurred_on: "2026-12-05", description: null }
+            example: { kind: aporte, account_id: "0c000000-0000-4000-8000-000000000301", amount: 500000, occurred_on: "2026-01-05", description: null, version: 0 }
       responses:
         '201':
           description: The entry, with the balance after.
@@ -192,6 +193,7 @@ paths:
         Existing route. Delta only: optional `shareholder` on a manual payable (ADR 0047 D3.1). Needs shareholder_account:post
         on top of title:create; charge false is owner only (403 and no title otherwise). With charge true the category is the
         system "Por conta de sócio" (category_id absent or that one) and planting_id is refused. Refused for assistant callers.
+        An employee payee, a payroll category or a payroll title → 422 shareholder_bill_payroll.
       requestBody:
         content:
           application/json:
@@ -272,7 +274,7 @@ paths:
                 occurred_on: { type: string, format: date }
                 description: { type: [string, 'null'], maxLength: 200 }
                 version: { type: integer }
-            example: { installment_number: 1, amount: 12001140, occurred_on: "2026-12-16", description: "Compra de 23/09/2026", version: 3 }
+            example: { installment_number: 1, amount: 400000, occurred_on: "2026-01-20", description: "Compra de exemplo", version: 3 }
       responses:
         '201':
           description: The entry (with offset_id) and the title after.
@@ -307,7 +309,7 @@ paths:
         content:
           application/json:
             schema: { $ref: '#/components/schemas/ShareholderChargeRequest' }
-            example: { owner_id: "0c000000-0000-4000-8000-000000000001", product_id: "0c000000-0000-4000-8000-000000000401", harvest_id: "0c000000-0000-4000-8000-000000000501", price_per_sack: 6000, occurred_on: "2026-12-16", expected_open_quantity: 180379800 }
+            example: { owner_id: "0c000000-0000-4000-8000-000000000001", product_id: "0c000000-0000-4000-8000-000000000401", harvest_id: "0c000000-0000-4000-8000-000000000501", price_per_sack: 10000, occurred_on: "2026-01-20", expected_open_quantity: 6000000 }
       responses:
         '200':
           description: The preview.
@@ -315,7 +317,7 @@ paths:
             application/json:
               schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/ShareholderChargePreview' } } }
               example:
-                data: { owner_name: "Sócio S1", product_name: "Milho", harvest_name: "2025/2026", open_quantity: 180379800, price_per_sack: 6000, value: 18037980, own_balance_before: 79740000, own_balance_after: -100639800, own_stock_sufficient: false, ledger_balance_before: -5055905, ledger_balance_after: -23093885, preview_token: "…", expires_at: "2026-12-16T13:15:00Z" }
+                data: { owner_name: "Sócio S1", product_name: "Grão A", harvest_name: "Safra A", open_quantity: 6000000, price_per_sack: 10000, value: 1000000, own_balance_before: 12000000, own_balance_after: 6000000, own_stock_sufficient: true, ledger_balance_before: -1000000, ledger_balance_after: -2000000, preview_token: "…", expires_at: "2026-01-20T13:15:00Z" }
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
@@ -325,7 +327,8 @@ paths:
       operationId: inventory_grain_debt_shareholder_charge
       tags: [inventory]
       description: >-
-        Owner only. 422 shareholder_conversion_unavailable while the app setting SHAREHOLDER_CONVERSION_ENABLED is off (P-1).
+        Owner only; an assistant connection gets 403 before the body is read. The preview_token is verified after the locks (actor and channel
+        taken from the Actor only): any difference → 409 preview_stale, nothing written. 422 shareholder_conversion_unavailable while the app setting SHAREHOLDER_CONVERSION_ENABLED is off (P-1).
         Otherwise the ShareholderDebtCharge transfer; finance posts the Sale, its receivable settled by a ledger offset and the
         grain_debt_charge debit from the event. Errors: 403; 404; 409 grain_debt_changed, preview_stale; 422 not_a_shareholder,
         residue_debt_grain_only, grain_debt_charge_not_grain, insufficient_stock, period_closed, shareholder_conversion_unavailable.
@@ -454,9 +457,10 @@ components:
     ShareholderCashEntryRequest:
       type: object
       additionalProperties: false
-      required: [kind, account_id, amount, occurred_on]
+      required: [kind, account_id, amount, occurred_on, version]
       properties:
         kind: { type: string, enum: [aporte, shareholder_draw, cash_settlement] }
+        version: { type: integer, minimum: 0, description: "Entries of this sócio the client read; mismatch → 409 conflict." }
         direction: { type: string, enum: [credit, debit], description: "Required for cash_settlement only (credit = received from the sócio, In; debit = paid to him, Out); refused for the other kinds." }
         account_id: { type: string, format: uuid }
         amount: { type: integer, minimum: 1, maximum: 10000000000000 }
