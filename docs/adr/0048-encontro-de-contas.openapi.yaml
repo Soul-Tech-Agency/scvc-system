@@ -162,7 +162,9 @@ paths:
       tags: [finance]
       description: >-
         Member source for the list's two pickers (D4.3), for callers without member:read. Owner or (settlement:read and title:read).
-        Only the members who recorded an encontro or created a payable of an encontro in the active company; id and name only.
+        Built on finance_offset_list's query (company scoping, title-readability exclusion): only the members who recorded an
+        encontro or created a payable of an encontro in the active company; ids the directory no longer resolves are left out;
+        id and name only.
       responses:
         '200':
           description: The authors, ordered by name.
@@ -188,7 +190,9 @@ paths:
       tags: [finance]
       description: >-
         Only if Q-20 (encontro) is answered (b) (slice E3d; not built otherwise). Marks one review item "Conferido".
-        Owner or settlement:create, a person only. Insert-only; a second check of the same item 409; an item no longer pending 422
+        A person only; who is pending Q-23 (encontro): (a) owner or (settlement:create and title:read), the encontro's non-owner
+        author refused 403, or (b) owner only. No version: the unique index serializes, a second check 409. The triple must match
+        one item of the active company's list: unknown or another company's id 404; an item no longer pending 422
         encontro_review_not_pending. Assistant class: closed.
       requestBody:
         required: true
@@ -323,7 +327,7 @@ components:
         reason: { type: [string, 'null'] }
         counterpart: { oneOf: [ { $ref: '#/components/schemas/EncontroSide' }, { type: 'null' } ] }
         reversed: { $ref: '#/components/schemas/Reversed' }
-        partner_purged: { type: boolean, description: "encontro only: the title's partner is purged; a reversal stores 'Removido a pedido do titular' instead of the typed reason. False for other purposes." }
+        partner_purged: { type: boolean, description: "encontro only, on the single-title read (GET /titles/{id}); the title's partner is purged; a reversal stores 'Removido a pedido do titular' instead of the typed reason. False for other purposes." }
     TitleEncontroFields:
       description: >-
         Added to the title read (D10.2). settlements[] also lists offset settlements that were reversed (deleted_at set, offset.reversed
