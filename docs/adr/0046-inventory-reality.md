@@ -1,6 +1,6 @@
 # ADR 0046: Inventory matches reality (#127, slices S1 to S5)
 
-**Status:** proposed (2026-12-14 night, America/Sao_Paulo), Software Architect. **Revision 7** (2026-12-15 night: R4-Q1 decided, production residue facts; section R7 wins over every earlier section). **Revision 6** (2026-12-15: the user's answers in `decisions.md` "2026-12-15", folded by the PO in `agent/po-inventory` @ `791fdcb8`; section R6 wins over every earlier section). **Revision 5** (2026-12-15, R4 review fixes, section R5 wins over R4 where they differ). **Revision 4** (2026-12-15, the user's EST-03: a reversed charge's receivable is never removed; section R4 wins over every earlier section). **Revision 3** (2026-12-15, round 2 text fixes on `f0f17b78`, section R3, edits in place). **Revision 2** (2026-12-15, review round 1 on `f04f0ca1`): section R2 at the end wins over every earlier section where they differ; Q_res, Q_s1, Q_other are production figures kept in the user's conversation, never here (I-1). Track **Full** (stock ledger, money, owner-only writes, events between three modules, migrations). Reviews needed: Database Architect (D2, D5, D7, D9), Code Reviewer, QA [Security] (D3.4 owner gate, D3.6 preview token, D8 company isolation and assistant).
+**Status:** proposed (2026-12-14 night, America/Sao_Paulo), Software Architect. **Revision 8** (2026-12-15 night, 3: R7-Q1 decided (a), R7-Q2 moved to the backlog; section R8). **Revision 7** (2026-12-15 night: R4-Q1 decided, production residue facts; section R7 wins over every earlier section). **Revision 6** (2026-12-15: the user's answers in `decisions.md` "2026-12-15", folded by the PO in `agent/po-inventory` @ `791fdcb8`; section R6 wins over every earlier section). **Revision 5** (2026-12-15, R4 review fixes, section R5 wins over R4 where they differ). **Revision 4** (2026-12-15, the user's EST-03: a reversed charge's receivable is never removed; section R4 wins over every earlier section). **Revision 3** (2026-12-15, round 2 text fixes on `f0f17b78`, section R3, edits in place). **Revision 2** (2026-12-15, review round 1 on `f04f0ca1`): section R2 at the end wins over every earlier section where they differ; Q_res, Q_s1, Q_other are production figures kept in the user's conversation, never here (I-1). Track **Full** (stock ledger, money, owner-only writes, events between three modules, migrations). Reviews needed: Database Architect (D2, D5, D7, D9), Code Reviewer, QA [Security] (D3.4 owner gate, D3.6 preview token, D8 company isolation and assistant).
 **Spec:** `docs/product/features/inventory-reality.md` rev 3 (`agent/po-inventory` @ `48711267`): AC-1 to AC-23a, decisions Q-1 to Q-27, the night decisions (quirera in grain, S1's opening quantity, sócio fees always), open Q-30. **Not here:** S6/S7 (blocked by Q-18), the data fixes DF-1..DF-8 (operational runs, AC-32..AC-35; D10 only states what they need from this design).
 **Screens:** `frontend/docs/design/screens/inventory/grain-debts.md`, `grain-debt-actions.md`, `cleaning-residue.md`, `screens/weighing/owner-vs-destination.md` (`agent/ux-inventory` @ `8b922c39`); their questions are answered in D11.
 **Aligned with:** ADR 0042 amendment #140 "Não cobrar" (`agent/arch-alloc` @ `11f0925d`: reason 10–200, owner only, preview with an HMAC token, reversal with a reason, `find_negative_partner_balances` of A5, slice I-K8 on `agent/ik8`); #128 sócio current account (`agent/po-socio` @ `ccbdfac6`: D-7, AC-15..AC-19, AC-30, AC-33, G-2, G-3); ADR 0013 and ADR 0031 (negative balances), ADR 0032 (manual reversals), ADR 0034 (W1 shortfall), ADR 0008 (ticket redo). The #129 period close (ADR 0045, written in parallel) decides how a closed month blocks stock movements; every write here is a stock movement and follows it with no special case.
@@ -724,7 +724,7 @@ All R2.15 recommendations were accepted in the same entry, except P-1, and the P
 
 Not decisions, still to do: R2-Q6 is a read-only production check (the residue product's category) before S5 is used; Q-30 stays with the PO (the recommended (a) needs nothing new here).
 
-The PO folds R2-Q1 into the spec (AC-8/AC-9: below the lousa or without one, owner only) and the module docs (`stock-balances.md`, Grain debts). R2.14 and R2.15 read with these two removed. **R4-Q1 was decided later (R7.1).** Open with the user after R7: R7-Q1 and R7-Q2, plus P-1's conditional return after the simulation.
+The PO folds R2-Q1 into the spec (AC-8/AC-9: below the lousa or without one, owner only) and the module docs (`stock-balances.md`, Grain debts). R2.14 and R2.15 read with these two removed. **R4-Q1 was decided later (R7.1); R7-Q1 and R7-Q2 too (R8).** Open with the user: only P-1's conditional return after the simulation.
 
 ## R7. Revision 7: R4-Q1 decided and the residue products as they are in production (user, 2026-12-15 night, 2)
 
@@ -754,7 +754,7 @@ The company's two residue products **exist** and are **not grain**: the corn res
 | Residue settings (D7.1) | the crop check applies only to a `Grain` residue product | not applicable |
 | `finance` | step 1 ignores every movement whose category is not `grain` (on `main`) | see R7.5 |
 
-### R7.4 Proposal: "Não cobrar" and "Abater" on residue balances without harvest (request 2; not built until the user answers R7-Q1)
+### R7.4 "Não cobrar" and "Abater" on residue balances without harvest (request 2; **decided R7-Q1 (a), user 2026-12-15 night, 3**, R8)
 
 - **"Não cobrar" a quirera debt:** the owner waives one partner's residue balance, per balance, with a reason (D3.4 unchanged). The "same product and harvest" own-stock rule reads, for a product without harvests, **the company's own balance of that residue product, sem safra** (the only balance it has). It is refused while that balance is short (`insufficient_stock`, Q-6 (a)): #140 W-4 (a). The company's own residue enters by S5 (each new ticket's impurity) and by DF-7's adjustment (own = physical count + the partners' negative residue, R2-Q7), so after DF-7 the waivers of the other partners pass; the system total stays equal to the warehouse before and after a waiver (GD-12).
 - **"Abater com o saldo":** not offered for residue (no harvests to move between; a partner cannot hold a positive and a negative balance of the same residue at once). The row's `actions.offset` is `false`.
@@ -788,3 +788,14 @@ Rule (D7.1, R1): the residue settings **select existing products of the active c
 | (2) waive/abater on residue without harvest | R7.4 proposal; R7-Q1 |
 | finance consequence | R7.5; R7-Q2 |
 | (3) existing products only | R7.6 rule and test |
+
+## R8. Revision 8: R7-Q1 decided, R7-Q2 moved to the backlog (user, 2026-12-15 night, 3)
+
+Source: `docs/delivery/decisions.md`, entry "2026-12-15 (night, 3)".
+
+| Question | Decision | Effect |
+|---|---|---|
+| R7-Q1 | **(a)** as R7.4 proposes: a quirera "Não cobrar" takes from the company's own residue balance (sem safra) and is refused until S5 posts residue and DF-7 is done; "Abater" is not offered for residue; a delivery of quirera nets the debt. Option (b) (zero a partner's quirera without own stock, as a recorded loss) only on the user's explicit request, case by case; #140 W-4 stands | R7.4 is the decided rule and is built with G4a/G4b (no extra code: D3.4's checks already give it); order R1 → S5 (R2, R3) → DF-7 → residue waivers. No route or flag for (b) is built: a case-by-case (b) is an operational run under AC-32 with the user's "pode aplicar" |
+| R7-Q2 | a **separate backlog item**: residue sales generate the buyer's receivable in `finance`, priority right after #127's residue part | **not in ADR 0046.** R7.5's consequence stays true until that item is built; that item gets its own spec and design |
+
+Open with the user for #127 S1–S5: only P-1's conditional return (after the S1 conversion simulation).
