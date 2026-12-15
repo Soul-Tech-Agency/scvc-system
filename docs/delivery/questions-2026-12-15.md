@@ -101,3 +101,14 @@ A planilha "Controle de Estoque / Contratos / Fixações" e as cargas de cada pa
 ## 9. Textos de tela para aprovar
 
 Os textos marcados "proposto" nas telas de: fechamento de mês (`frontend/docs/design/screens/finance/period-close-*.md`, `reconciliation.md` em agent/ux-close), estoque (`screens/inventory/grain-debt*.md`, `cleaning-residue.md`, `screens/weighing/owner-vs-destination.md` em agent/ux-inventory) e "Não cobrar" (`screens/finance/not-charged-*.md` em agent/ux-waive). O Maestro monta uma página para revisão quando você pedir.
+
+## 10. Conta de sócio — desenho técnico (ADR 0047)
+
+| # | Pergunta | Recomendado |
+|---|---|---|
+| Q-25 (sócio) | Aporte de R$ 50.000,00 do Carlos: qual lançamento de hoje é ele? O relatório de teste mostra o lançamento encontrado e a conta dele fica ligada a ele, sem lançar o dinheiro de novo | você confirma no relatório |
+| Q-26 (sócio) | Se faltar milho no estoque próprio da Cerealista para cobrar em R$ a dívida de S1: (a) registrar antes as entradas que faltam; (b) deixar o estoque negativo só neste caso, com motivo; (c) adiar a cobrança | (a), e (c) enquanto (a) não termina |
+| Q-27 (sócio) | Parte do empréstimo de R$ 170.570,45 lançada na Fazenda: (a) entra só o que está na Cerealista e a parte da Fazenda fica numa lista para você; (b) entra o valor inteiro como lançamento do histórico | (a) |
+| Q-28 (sócio) | Conta de S1 paga num mês já fechado quando a mudança rodar: (a) entra na conta dele com a data do dia e o mês fechado não muda; (b) fica fora | rodar antes de fechar os meses; se algum já estiver fechado, (a) |
+| D-A4 | A conta do sócio trava por mês (como tudo que não é conta bancária): reabrir um mês reabre a conta naquele mês, mesmo com um mês posterior fechado | manter (decisão do Maestro, você pode trocar) |
+| D-A16 | Na mudança do histórico, o que S1 já pagou por conta bancária aparece como dois lançamentos de histórico (crédito e débito), sem movimento no banco | manter (decisão do Maestro, você pode trocar) |
