@@ -143,7 +143,7 @@ paths:
             removed, reversed, payroll, or a legacy title of an active part);
             `invalid` on allocations[i].money.uses[j].transaction_id (not a live manual `in` lançamento of the company, or of a payroll category);
             then `title_overlinked` (details.free_amount) and `transaction_overused` (details.unallocated_amount; "Este lançamento tem só R$ {valor} não alocado.");
-            `period_closed` (the lançamento's month is closed; U-1);
+            `transaction_account_closed` ("Este lançamento está numa conta fechada nesse mês. Para usá-lo, o dono precisa reabrir a conta."; the lançamento's account is closed for its date, ADR 0045's horizon; also when ending a use; ADR 0043 §15);
             `title_has_settlements` ("Esta venda já tem recebimento. Estorne as baixas para mudar a divisão.").
           content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
   /sales/{id}/allocation-suggestion:
