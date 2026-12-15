@@ -144,8 +144,13 @@ impl PartnerDocumentRepository for FakePartnerDocumentRepository {
 
     async fn write(&self, write: DocumentsWrite<'_>) -> Result<(), RepositoryError> {
         let partner = write.partner;
-        let active = self.of(partner.company_id(), partner.id(), false).len();
-        if active != write.active_before {
+        let mut seen: Vec<(Uuid, i64)> = self
+            .of(partner.company_id(), partner.id(), false)
+            .iter()
+            .map(|document| (document.id(), document.version()))
+            .collect();
+        seen.sort();
+        if seen != write.seen {
             return Err(RepositoryError::Conflict(
                 "party.partner_documents".to_string(),
             ));

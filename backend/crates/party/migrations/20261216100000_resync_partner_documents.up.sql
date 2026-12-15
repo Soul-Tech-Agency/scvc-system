@@ -38,13 +38,25 @@ BEGIN
   WHERE d.id = m.id AND p.company_id = m.company_id AND p.id = m.partner_id
     AND (p.document IS NULL OR p.deleted_at IS NOT NULL);
 
-  UPDATE party.partner_documents d
-  SET document = p.document, state_registration = p.state_registration, version = d.version + 1
-  FROM mirrored m, party.partners p
-  WHERE d.id = m.id AND p.company_id = m.company_id AND p.id = m.partner_id
-    AND d.removed_at IS NULL
+  CREATE TEMPORARY TABLE changing ON COMMIT DROP AS
+  SELECT d.id, p.document, p.state_registration
+  FROM party.partner_documents d
+  JOIN mirrored m ON m.id = d.id
+  JOIN party.partners p ON p.company_id = m.company_id AND p.id = m.partner_id
+  WHERE d.removed_at IS NULL
     AND p.document IS NOT NULL AND p.deleted_at IS NULL
     AND (d.document <> p.document OR d.state_registration IS DISTINCT FROM p.state_registration);
+
+  UPDATE party.partner_documents d
+  SET removed_at = now()
+  FROM changing c
+  WHERE d.id = c.id;
+
+  UPDATE party.partner_documents d
+  SET document = c.document, state_registration = c.state_registration, removed_at = NULL,
+      version = d.version + 1
+  FROM changing c
+  WHERE d.id = c.id;
 
   INSERT INTO party.partner_documents
     (id, company_id, partner_id, unit_name, document, state_registration, created_at, removed_at, version)

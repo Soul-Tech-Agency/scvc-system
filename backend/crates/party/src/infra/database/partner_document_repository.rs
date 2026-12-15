@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use shared_kernel::value_objects::{Address, Document};
+use shared_kernel::value_objects::{Address, Document, DocumentKind};
 use shared_kernel::{RepositoryError, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
@@ -14,6 +14,8 @@ use crate::application::repositories::traits::partner_document_repository::{
 };
 use crate::enterprise::entities::partner::Partner;
 use crate::enterprise::entities::partner_document::{PartnerDocument, PartnerDocumentRecord};
+use crate::enterprise::entities::partner_documents::{DocumentMirror, MirrorAddress};
+use crate::enterprise::value_objects::partner::person_kind::PersonKind;
 use crate::enterprise::value_objects::partner::state_registration::StateRegistration;
 
 macro_rules! select_documents {
@@ -31,6 +33,29 @@ macro_rules! display_order {
     () => {
         " ORDER BY d.unit_name COLLATE \"C\" ASC NULLS LAST, d.document COLLATE \"C\", d.id"
     };
+}
+
+macro_rules! holder_of {
+    ($length:literal) => {
+        concat!(
+            "SELECT partner_id FROM party.partner_documents
+             WHERE company_id = $1 AND document = $2 AND removed_at IS NULL
+               AND length(document) = ",
+            $length,
+            " AND partner_id <> $3
+             UNION ALL
+             SELECT id FROM party.partners
+             WHERE company_id = $1 AND document = $2 AND deleted_at IS NULL AND id <> $3
+             LIMIT 1"
+        )
+    };
+}
+
+pub(super) fn holder_sql(document: &Document) -> &'static str {
+    match document.kind() {
+        DocumentKind::Cnpj => holder_of!(14),
+        DocumentKind::Cpf => holder_of!(11),
+    }
 }
 
 const ROOT_OF_PARTNER: &str = "UPDATE party.partners p
@@ -113,20 +138,13 @@ async fn claim(
         ))
         .execute(&mut *conn)
         .await?;
-    let taken: bool = sqlx::query_scalar(
-        "SELECT EXISTS (
-           SELECT 1 FROM party.partner_documents
-           WHERE company_id = $1 AND document = $2 AND removed_at IS NULL AND partner_id <> $3)
-         OR EXISTS (
-           SELECT 1 FROM party.partners
-           WHERE company_id = $1 AND document = $2 AND deleted_at IS NULL AND id <> $3)",
-    )
-    .bind(company_id)
-    .bind(document.as_str())
-    .bind(partner_id)
-    .fetch_one(&mut *conn)
-    .await?;
-    if taken {
+    let holder: Option<Uuid> = sqlx::query_scalar(holder_sql(document))
+        .bind(company_id)
+        .bind(document.as_str())
+        .bind(partner_id)
+        .fetch_optional(&mut *conn)
+        .await?;
+    if holder.is_some() {
         return Err(RepositoryError::Conflict(
             "party.partner_documents.document".to_string(),
         ));
@@ -299,22 +317,68 @@ pub(super) async fn sync_documents(
     update_root(conn, partner).await
 }
 
-async fn write_mirror(conn: &mut PgConnection, partner: &Partner) -> Result<(), RepositoryError> {
+async fn write_mirror(
+    conn: &mut PgConnection,
+    partner: &Partner,
+    mirror: &DocumentMirror,
+) -> Result<(), RepositoryError> {
     let updated = sqlx::query(
-        "UPDATE party.partners SET document = $3, state_registration = $4, person_kind = $5
+        "UPDATE party.partners SET document = $3, state_registration = $4,
+           person_kind = COALESCE($5, person_kind)
          WHERE company_id = $1 AND id = $2 AND deleted_at IS NULL",
     )
     .bind(partner.company_id())
     .bind(partner.id())
-    .bind(partner.document().map(Document::as_str))
-    .bind(partner.state_registration().map(StateRegistration::as_str))
-    .bind(partner.person_kind().as_str())
+    .bind(mirror.document.as_ref().map(Document::as_str))
+    .bind(
+        mirror
+            .state_registration
+            .as_ref()
+            .map(StateRegistration::as_str),
+    )
+    .bind(
+        mirror
+            .document
+            .as_ref()
+            .map(|document| PersonKind::of(document).as_str()),
+    )
     .execute(&mut *conn)
     .await?;
     if updated.rows_affected() != 1 {
         return Err(RepositoryError::Conflict("party.partners".to_string()));
     }
-    super::partner_repository::write_address(conn, partner).await?;
+    match &mirror.address {
+        MirrorAddress::Keep => {}
+        MirrorAddress::Set(None) => {
+            sqlx::query("DELETE FROM party.partner_addresses WHERE partner_id = $1")
+                .bind(partner.id())
+                .execute(&mut *conn)
+                .await?;
+        }
+        MirrorAddress::Set(Some(address)) => {
+            sqlx::query(
+                "INSERT INTO party.partner_addresses
+                   (partner_id, street, number, complement, district, city, city_code, state, zip)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                 ON CONFLICT (partner_id) DO UPDATE SET
+                   street = EXCLUDED.street, number = EXCLUDED.number,
+                   complement = EXCLUDED.complement, district = EXCLUDED.district,
+                   city = EXCLUDED.city, city_code = EXCLUDED.city_code,
+                   state = EXCLUDED.state, zip = EXCLUDED.zip",
+            )
+            .bind(partner.id())
+            .bind(address.street())
+            .bind(address.number())
+            .bind(address.complement())
+            .bind(address.district())
+            .bind(address.city())
+            .bind(address.city_code())
+            .bind(address.state())
+            .bind(address.zip())
+            .execute(&mut *conn)
+            .await?;
+        }
+    }
     update_root(conn, partner).await
 }
 
@@ -422,19 +486,12 @@ impl PartnerDocumentRepository for PgPartnerDocumentRepository {
         document: &Document,
         except_partner: Uuid,
     ) -> Result<Option<Uuid>, RepositoryError> {
-        Ok(sqlx::query_scalar(
-            "SELECT partner_id FROM party.partner_documents
-             WHERE company_id = $1 AND document = $2 AND removed_at IS NULL AND partner_id <> $3
-             UNION ALL
-             SELECT id FROM party.partners
-             WHERE company_id = $1 AND document = $2 AND deleted_at IS NULL AND id <> $3
-             LIMIT 1",
-        )
-        .bind(company_id)
-        .bind(document.as_str())
-        .bind(except_partner)
-        .fetch_optional(&self.pool)
-        .await?)
+        Ok(sqlx::query_scalar(holder_sql(document))
+            .bind(company_id)
+            .bind(document.as_str())
+            .bind(except_partner)
+            .fetch_optional(&self.pool)
+            .await?)
     }
 
     async fn write(&self, write: DocumentsWrite<'_>) -> Result<(), RepositoryError> {
@@ -451,8 +508,14 @@ impl PartnerDocumentRepository for PgPartnerDocumentRepository {
         if locked.is_none() {
             return Err(RepositoryError::Conflict("party.partners".to_string()));
         }
-        let active = active_documents(&mut tx, partner.company_id(), partner.id()).await?;
-        if active.len() != write.active_before {
+        let mut seen: Vec<(Uuid, i64)> =
+            active_documents(&mut tx, partner.company_id(), partner.id())
+                .await?
+                .iter()
+                .map(|document| (document.id(), document.version()))
+                .collect();
+        seen.sort();
+        if seen != write.seen {
             return Err(RepositoryError::Conflict(
                 "party.partner_documents".to_string(),
             ));
@@ -470,7 +533,7 @@ impl PartnerDocumentRepository for PgPartnerDocumentRepository {
             DocumentWriteKind::Insert => insert_document(&mut tx, write.document).await?,
             DocumentWriteKind::Update => update_document(&mut tx, write.document).await?,
         }
-        write_mirror(&mut tx, partner).await?;
+        write_mirror(&mut tx, partner, write.mirror).await?;
         outbox::enqueue(&mut tx, write.action, &[]).await?;
         tx.commit().await?;
         Ok(())
@@ -700,6 +763,23 @@ mod tests {
             )
         }
 
+        fn mirror_of(
+            partner: &crate::enterprise::entities::partner::Partner,
+        ) -> crate::enterprise::entities::partner_documents::DocumentMirror {
+            crate::enterprise::entities::partner_documents::DocumentMirror {
+                document: partner.document().cloned(),
+                state_registration: partner.state_registration().cloned(),
+                address: partner.address().map_or(
+                    crate::enterprise::entities::partner_documents::MirrorAddress::Keep,
+                    |address| {
+                        crate::enterprise::entities::partner_documents::MirrorAddress::Set(Some(
+                            address.clone(),
+                        ))
+                    },
+                ),
+            }
+        }
+
         async fn company(pool: &PgPool, document: &str) -> Uuid {
             let id = Uuid::now_v7();
             sqlx::query(
@@ -865,6 +945,7 @@ mod tests {
                     .await
                     .unwrap(),
             );
+            let first_seen = set.seen();
             let second = set
                 .register(
                     DocumentFields {
@@ -881,7 +962,8 @@ mod tests {
             documents
                 .write(DocumentsWrite {
                     partner: &frangos,
-                    active_before: 1,
+                    seen: first_seen.clone(),
+                    mirror: &mirror_of(&frangos),
                     document: &second,
                     kind: DocumentWriteKind::Insert,
                     action: &action(second.id()),
@@ -939,7 +1021,8 @@ mod tests {
             let result = documents
                 .write(DocumentsWrite {
                     partner: &frangos,
-                    active_before: 0,
+                    seen: Vec::new(),
+                    mirror: &mirror_of(&frangos),
                     document: &late,
                     kind: DocumentWriteKind::Insert,
                     action: &action(late.id()),
@@ -984,7 +1067,8 @@ mod tests {
             let result = documents
                 .write(DocumentsWrite {
                     partner: &other,
-                    active_before: 0,
+                    seen: Vec::new(),
+                    mirror: &mirror_of(&other),
                     document: &taken,
                     kind: DocumentWriteKind::Insert,
                     action: &action(taken.id()),
@@ -1113,17 +1197,21 @@ mod tests {
 
             let (first_action, second_action) =
                 (action(first_document.id()), action(second_document.id()));
+            let (first_mirror, second_mirror) =
+                (mirror_of(&first_mirrored), mirror_of(&second_mirrored));
             let (one, two) = tokio::join!(
                 documents.write(DocumentsWrite {
                     partner: &first_mirrored,
-                    active_before: 0,
+                    seen: Vec::new(),
+                    mirror: &first_mirror,
                     document: &first_document,
                     kind: DocumentWriteKind::Insert,
                     action: &first_action,
                 }),
                 documents.write(DocumentsWrite {
                     partner: &second_mirrored,
-                    active_before: 0,
+                    seen: Vec::new(),
+                    mirror: &second_mirror,
                     document: &second_document,
                     kind: DocumentWriteKind::Insert,
                     action: &second_action,
@@ -1168,10 +1256,12 @@ mod tests {
             let rival = partner(company_id, "Rival", "11444777000161");
 
             let (document_action, rival_action) = (action(created.id()), action(rival.id()));
+            let written_mirror = mirror_of(&mirrored);
             let (written, registered) = tokio::join!(
                 documents.write(DocumentsWrite {
                     partner: &mirrored,
-                    active_before: 0,
+                    seen: Vec::new(),
+                    mirror: &written_mirror,
                     document: &created,
                     kind: DocumentWriteKind::Insert,
                     action: &document_action,
@@ -1216,7 +1306,8 @@ mod tests {
             let result = documents
                 .write(DocumentsWrite {
                     partner: &mirrored,
-                    active_before: 0,
+                    seen: Vec::new(),
+                    mirror: &mirror_of(&mirrored),
                     document: &created,
                     kind: DocumentWriteKind::Insert,
                     action: &action(created.id()),
@@ -1268,7 +1359,8 @@ mod tests {
             let result = documents
                 .write(DocumentsWrite {
                     partner: &mirrored,
-                    active_before: 1,
+                    seen: vec![(loaded.id(), loaded.version())],
+                    mirror: &mirror_of(&mirrored),
                     document: &stale,
                     kind: DocumentWriteKind::Update,
                     action: &action(stale.id()),
@@ -1303,6 +1395,10 @@ mod tests {
             let mut edited = stored.clone();
             edited.change_address(Some(address("Marília")));
             partners.save(&edited, &action(edited.id())).await.unwrap();
+            let read_seen: Vec<(Uuid, i64)> = loaded
+                .iter()
+                .map(|document| (document.id(), document.version()))
+                .collect();
             let mut set = PartnerDocuments::new(company_id, stored.id(), loaded);
             let removed = set.remove(set.active()[0].id()).unwrap();
             let mut mirrored = read.clone();
@@ -1311,7 +1407,8 @@ mod tests {
             let result = documents
                 .write(DocumentsWrite {
                     partner: &mirrored,
-                    active_before: 1,
+                    seen: read_seen.clone(),
+                    mirror: &mirror_of(&mirrored),
                     document: &removed,
                     kind: DocumentWriteKind::Update,
                     action: &action(removed.id()),

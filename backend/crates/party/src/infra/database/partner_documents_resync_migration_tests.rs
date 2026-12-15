@@ -390,7 +390,6 @@ async fn a_document_cleared_by_one_partner_and_taken_by_another_moves_without_co
 }
 
 #[sqlx::test(migrations = false)]
-#[ignore = "defect: the single UPDATE of changed documents violates partner_documents_cnpj_key when a partner takes the CNPJ another one just left"]
 async fn documents_passed_along_a_chain_of_partners_are_copied_without_conflict(pool: PgPool) {
     migrate_to(&pool, FILL_VERSION - 1).await;
     let company_id = company(&pool).await;
@@ -466,4 +465,78 @@ async fn drifted_rows(pool: &PgPool) -> i64 {
     .fetch_one(pool)
     .await
     .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_partners_that_swapped_documents_keep_their_rows_without_conflict(pool: PgPool) {
+    migrate_to(&pool, FILL_VERSION - 1).await;
+    let company_id = company(&pool).await;
+    let first = partner(&pool, company_id, Some("11444777000161"), None, false).await;
+    let second = partner(&pool, company_id, Some("11444777000242"), None, false).await;
+    migrate_to(&pool, VALIDATE_VERSION).await;
+    let first_id = documents_of(&pool, first).await[0].0;
+    let second_id = documents_of(&pool, second).await[0].0;
+    execute(
+        &pool,
+        "UPDATE party.partners SET document = NULL, person_kind = 'company' WHERE id = $1",
+        first,
+    )
+    .await;
+    execute(
+        &pool,
+        "UPDATE party.partners SET document = '11444777000161' WHERE id = $1",
+        second,
+    )
+    .await;
+    execute(
+        &pool,
+        "UPDATE party.partners SET document = '11444777000242' WHERE id = $1",
+        first,
+    )
+    .await;
+
+    sqlx::migrate!().run(&pool).await.unwrap();
+
+    assert_eq!(
+        documents_of(&pool, first).await,
+        [(first_id, "11444777000242".to_string(), None, None, 1)]
+    );
+    assert_eq!(
+        documents_of(&pool, second).await,
+        [(second_id, "11444777000161".to_string(), None, None, 1)]
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_proof_raises_and_changes_nothing_when_a_row_it_cannot_repair_disagrees(pool: PgPool) {
+    migrate_to(&pool, FILL_VERSION - 1).await;
+    let company_id = company(&pool).await;
+    let named = partner(&pool, company_id, Some("11444777000161"), None, false).await;
+    migrate_to(&pool, VALIDATE_VERSION).await;
+    execute(
+        &pool,
+        "UPDATE party.partner_documents SET unit_name = 'Matriz' WHERE partner_id = $1",
+        named,
+    )
+    .await;
+    execute(
+        &pool,
+        "UPDATE party.partners SET state_registration = '123' WHERE id = $1",
+        named,
+    )
+    .await;
+    let before = documents_of(&pool, named).await;
+
+    let refused = sqlx::migrate!().run(&pool).await.unwrap_err().to_string();
+
+    assert!(refused.contains("re-sync check failed"), "{refused}");
+    assert_eq!(documents_of(&pool, named).await, before);
+    let applied: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM party._sqlx_migrations
+                        WHERE version = 20261216100000 AND success)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(!applied);
 }

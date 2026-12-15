@@ -39,7 +39,7 @@ impl RemovePartnerDocumentUseCase {
         actor.require("partner:update")?;
 
         let mut loaded = self.documents.load(actor, request.partner_id).await?;
-        let active_before = loaded.set.active().len();
+        let seen = loaded.set.seen();
         let stored = loaded
             .set
             .find(request.id)
@@ -56,7 +56,7 @@ impl RemovePartnerDocumentUseCase {
                 loaded,
                 Change {
                     action_name: "party.partner_document.remove",
-                    active_before,
+                    seen,
                     before: Some(&stored),
                     document: &removed,
                     kind: DocumentWriteKind::Update,

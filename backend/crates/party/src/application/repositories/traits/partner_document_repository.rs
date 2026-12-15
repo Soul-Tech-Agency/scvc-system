@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use crate::enterprise::entities::partner::Partner;
 use crate::enterprise::entities::partner_document::PartnerDocument;
+use crate::enterprise::entities::partner_documents::DocumentMirror;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DocumentSummary {
@@ -23,7 +24,8 @@ pub enum DocumentWriteKind {
 
 pub struct DocumentsWrite<'a> {
     pub partner: &'a Partner,
-    pub active_before: usize,
+    pub seen: Vec<(Uuid, i64)>,
+    pub mirror: &'a DocumentMirror,
     pub document: &'a PartnerDocument,
     pub kind: DocumentWriteKind,
     pub action: &'a ActionPerformed,

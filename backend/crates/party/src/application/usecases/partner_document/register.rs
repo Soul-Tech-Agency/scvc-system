@@ -48,7 +48,7 @@ impl RegisterPartnerDocumentUseCase {
 
         let mut loaded = self.documents.load(actor, request.partner_id).await?;
         let fields = request.input.fields()?;
-        let active_before = loaded.set.active().len();
+        let seen = loaded.set.seen();
         let document = loaded.set.register(fields, self.several_open)?;
         self.documents
             .check_holder(actor, &loaded.partner, document.document())
@@ -60,7 +60,7 @@ impl RegisterPartnerDocumentUseCase {
                 loaded,
                 Change {
                     action_name: "party.partner_document.register",
-                    active_before,
+                    seen,
                     before: None,
                     document: &document,
                     kind: DocumentWriteKind::Insert,
@@ -175,6 +175,58 @@ mod tests {
                 "{field}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn records_the_partner_before_and_after_the_mirror() {
+        let setup = setup(|_| Vec::new());
+
+        usecase(&setup, false)
+            .handle(
+                &clerk(&setup.company, &["partner:update"]),
+                request(&setup, input("11444777000161", Some("123"))),
+            )
+            .await
+            .unwrap();
+
+        let action = &setup.documents.actions()[0];
+        let before = action.before.as_ref().unwrap();
+        let after = action.after.as_ref().unwrap();
+        assert_eq!(before["document"], serde_json::Value::Null);
+        assert_eq!(before["partner"]["name"], "Frangos Ltda");
+        assert_eq!(before["partner"]["document"], "11444777000161");
+        assert_eq!(
+            before["partner"]["state_registration"],
+            serde_json::Value::Null
+        );
+        assert_eq!(after["partner"]["state_registration"], "123");
+    }
+
+    #[tokio::test]
+    async fn a_document_without_address_keeps_the_partner_address() {
+        let setup = setup(|_| Vec::new());
+        let mut joao = setup.joao.clone();
+        joao.change_address(Some(
+            shared_kernel::value_objects::Address::new(address_fields("Bauru")).unwrap(),
+        ));
+        let partners = Arc::new(
+            crate::application::repositories::fakes::partner_repository::FakePartnerRepository::with(
+                vec![joao],
+            ),
+        );
+
+        RegisterPartnerDocumentUseCase::new(partners, setup.documents.clone(), false)
+            .handle(
+                &clerk(&setup.company, &["partner:update"]),
+                request(&setup, input("11444777000161", None)),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            setup.documents.mirrored()[0].address().unwrap().city(),
+            "Bauru"
+        );
     }
 
     #[tokio::test]
@@ -294,7 +346,7 @@ mod tests {
                 assert_eq!(code, "document_taken");
                 assert_eq!(
                     message,
-                    "Este CPF ou CNPJ já está cadastrado nesta companhia."
+                    "Já existe um parceiro com este CPF ou CNPJ nesta companhia."
                 );
             }
             other => panic!("expected document_taken, got {:?}", other.err()),

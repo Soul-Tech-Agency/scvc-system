@@ -93,16 +93,18 @@ fn address_json(address: Option<&Address>) -> serde_json::Value {
     })
 }
 
-fn document_json(document: &PartnerDocument, partner: &Partner) -> serde_json::Value {
+fn document_json(document: Option<&PartnerDocument>, partner: &Partner) -> serde_json::Value {
     json!({
-        "id": document.id(),
-        "company_id": document.company_id(),
-        "partner_id": document.partner_id(),
-        "unit_name": document.unit_name(),
-        "document": document.document().as_str(),
-        "state_registration": document.state_registration().map(StateRegistration::as_str),
-        "address": address_json(document.address()),
-        "removed_at": document.removed_at(),
+        "id": document.map(PartnerDocument::id),
+        "company_id": partner.company_id(),
+        "partner_id": partner.id(),
+        "unit_name": document.and_then(PartnerDocument::unit_name),
+        "document": document.map(|document| document.document().as_str()),
+        "state_registration": document
+            .and_then(PartnerDocument::state_registration)
+            .map(StateRegistration::as_str),
+        "address": address_json(document.and_then(PartnerDocument::address)),
+        "removed_at": document.and_then(PartnerDocument::removed_at),
         "partner": {
             "name": partner.name(),
             "document": partner.document().map(Document::as_str),
@@ -115,7 +117,7 @@ fn document_json(document: &PartnerDocument, partner: &Partner) -> serde_json::V
 fn document_taken() -> UseCaseError {
     DomainError::Rule {
         code: "document_taken",
-        message: "Este CPF ou CNPJ já está cadastrado nesta companhia.".to_string(),
+        message: "Já existe um parceiro com este CPF ou CNPJ nesta companhia.".to_string(),
     }
     .into()
 }
@@ -127,7 +129,7 @@ struct Documents {
 
 struct Change<'a> {
     action_name: &'a str,
-    active_before: usize,
+    seen: Vec<(Uuid, i64)>,
     before: Option<&'a PartnerDocument>,
     document: &'a PartnerDocument,
     kind: DocumentWriteKind,
@@ -163,11 +165,7 @@ impl Documents {
             .document_repository
             .holder(actor.company_id(), document, partner.id())
             .await?
-            .is_some()
-            || self
-                .partner_repository
-                .document_taken(actor.company_id(), document, Some(partner.id()))
-                .await?;
+            .is_some();
         if taken {
             return Err(document_taken());
         }
@@ -182,26 +180,26 @@ impl Documents {
     ) -> Result<(), UseCaseError> {
         let Change {
             action_name,
-            active_before,
+            seen,
             before,
             document,
             kind,
         } = change;
         let Loaded { mut partner, set } = loaded;
-        let before_json = before.map(|before| document_json(before, &partner));
-        partner.apply_mirror(&set.mirror());
-        let mut action = ActionPerformed::new(actor, action_name, ENTITY, document.id())
-            .after(document_json(document, &partner))
+        let before_json = document_json(before, &partner);
+        let mirror = set.mirror();
+        partner.apply_mirror(&mirror);
+        let action = ActionPerformed::new(actor, action_name, ENTITY, document.id())
+            .before(before_json)
+            .after(document_json(Some(document), &partner))
             .personal_fields(PERSONAL_FIELDS)
             .subject_ids([partner.id()])
             .read_permission(READ_PERMISSION);
-        if let Some(before_json) = before_json {
-            action = action.before(before_json);
-        }
         self.document_repository
             .write(DocumentsWrite {
                 partner: &partner,
-                active_before,
+                seen,
+                mirror: &mirror,
                 document,
                 kind,
                 action: &action,

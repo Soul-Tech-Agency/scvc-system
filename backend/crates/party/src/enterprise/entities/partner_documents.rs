@@ -59,8 +59,19 @@ impl PartnerDocuments {
         }
     }
 
+    #[cfg(test)]
     pub fn active(&self) -> &[PartnerDocument] {
         &self.active
+    }
+
+    pub fn seen(&self) -> Vec<(Uuid, i64)> {
+        let mut seen: Vec<(Uuid, i64)> = self
+            .active
+            .iter()
+            .map(|document| (document.id(), document.version()))
+            .collect();
+        seen.sort();
+        seen
     }
 
     pub fn find(&self, id: Uuid) -> Option<&PartnerDocument> {
@@ -118,7 +129,9 @@ impl PartnerDocuments {
             [only] => DocumentMirror {
                 document: Some(only.document().clone()),
                 state_registration: only.state_registration().cloned(),
-                address: MirrorAddress::Set(only.address().cloned()),
+                address: only.address().map_or(MirrorAddress::Keep, |address| {
+                    MirrorAddress::Set(Some(address.clone()))
+                }),
             },
             [first, ..] if first.kind() == DocumentKind::Cpf => DocumentMirror {
                 document: Some(first.document().clone()),
@@ -160,7 +173,7 @@ impl PartnerDocuments {
                 DocumentKind::Cnpj if other.document() == &fields.document => {
                     return Err(rule(
                         "document_taken",
-                        "Este CPF ou CNPJ já está cadastrado nesta companhia.",
+                        "Já existe um parceiro com este CPF ou CNPJ nesta companhia.",
                     ));
                 }
                 DocumentKind::Cpf if registration_key(other.state_registration()) == key => {
@@ -402,6 +415,30 @@ mod tests {
                 address: MirrorAddress::Set(Some(address("Bauru"))),
             }
         );
+    }
+
+    #[test]
+    fn the_mirror_of_one_document_without_address_keeps_the_partner_address() {
+        let set = with(&[("11444777000161", Some("123"))]);
+
+        assert_eq!(set.mirror().address, MirrorAddress::Keep);
+        assert_eq!(
+            set.mirror().state_registration,
+            Some(StateRegistration::new("123").unwrap())
+        );
+    }
+
+    #[test]
+    fn the_seen_versions_are_the_active_documents_sorted() {
+        let set = with(&[("52998224725", Some("123")), ("52998224725", Some("456"))]);
+        let mut expected: Vec<(Uuid, i64)> = set
+            .active()
+            .iter()
+            .map(|document| (document.id(), document.version()))
+            .collect();
+        expected.sort();
+
+        assert_eq!(set.seen(), expected);
     }
 
     #[test]

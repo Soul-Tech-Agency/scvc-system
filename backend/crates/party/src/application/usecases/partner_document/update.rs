@@ -53,7 +53,7 @@ impl UpdatePartnerDocumentUseCase {
             .ok_or(UseCaseError::NotFound("partner_document"))?;
         check_version(&stored, request.version)?;
         let fields = request.input.fields()?;
-        let active_before = loaded.set.active().len();
+        let seen = loaded.set.seen();
         if !loaded.set.update(stored.id(), fields)? {
             return Ok(UpdatePartnerDocumentResponse { data: stored });
         }
@@ -74,7 +74,7 @@ impl UpdatePartnerDocumentUseCase {
                 loaded,
                 Change {
                     action_name: "party.partner_document.update",
-                    active_before,
+                    seen,
                     before: Some(&stored),
                     document: &updated,
                     kind: DocumentWriteKind::Update,

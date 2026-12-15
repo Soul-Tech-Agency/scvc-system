@@ -543,12 +543,17 @@ async fn an_update_to_a_document_another_partner_holds_changes_nothing() {
 async fn a_cnpj_held_only_by_the_single_document_of_another_partner_is_taken() {
     let setup = setup(|_| Vec::new());
     let holder = partner(setup.company.id(), "Outro", "11222333000181");
+    let documents = Arc::new(FakePartnerDocumentRepository::with(vec![stored(
+        &holder,
+        "11222333000181",
+        None,
+    )]));
     let partners = Arc::new(FakePartnerRepository::with(vec![
         setup.joao.clone(),
         holder,
     ]));
 
-    let result = RegisterPartnerDocumentUseCase::new(partners, setup.documents.clone(), false)
+    let result = RegisterPartnerDocumentUseCase::new(partners, documents, false)
         .handle(
             &writer(&setup),
             RegisterPartnerDocumentRequest {

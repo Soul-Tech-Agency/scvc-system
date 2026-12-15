@@ -3,7 +3,9 @@ use std::collections::HashMap;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, EventEnvelope};
-use shared_kernel::value_objects::{Address, AddressFields, Document, PartnerType, Phone};
+use shared_kernel::value_objects::{
+    Address, AddressFields, Document, DocumentKind, PartnerType, Phone,
+};
 use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
@@ -24,6 +26,24 @@ macro_rules! select_partners {
                 a.street, a.number, a.complement, a.district, a.city, a.city_code, a.state, a.zip
          FROM party.partners p
          LEFT JOIN party.partner_addresses a ON a.partner_id = p.id"
+    };
+}
+
+macro_rules! document_taken_sql {
+    ($length:literal) => {
+        concat!(
+            "SELECT EXISTS (
+               SELECT 1 FROM party.partners
+               WHERE company_id = $1 AND document = $2 AND deleted_at IS NULL
+                 AND ($3::uuid IS NULL OR id <> $3))
+             OR EXISTS (
+               SELECT 1 FROM party.partner_documents
+               WHERE company_id = $1 AND document = $2 AND removed_at IS NULL
+                 AND length(document) = ",
+            $length,
+            "
+                 AND ($3::uuid IS NULL OR partner_id <> $3))"
+        )
     };
 }
 
@@ -434,21 +454,16 @@ impl PartnerRepository for PgPartnerRepository {
         document: &Document,
         except: Option<Uuid>,
     ) -> Result<bool, RepositoryError> {
-        Ok(sqlx::query_scalar(
-            "SELECT EXISTS (
-               SELECT 1 FROM party.partners
-               WHERE company_id = $1 AND document = $2 AND deleted_at IS NULL
-                 AND ($3::uuid IS NULL OR id <> $3))
-             OR EXISTS (
-               SELECT 1 FROM party.partner_documents
-               WHERE company_id = $1 AND document = $2 AND removed_at IS NULL
-                 AND ($3::uuid IS NULL OR partner_id <> $3))",
-        )
-        .bind(company_id)
-        .bind(document.as_str())
-        .bind(except)
-        .fetch_one(&self.pool)
-        .await?)
+        let sql = match document.kind() {
+            DocumentKind::Cnpj => document_taken_sql!(14),
+            DocumentKind::Cpf => document_taken_sql!(11),
+        };
+        Ok(sqlx::query_scalar(sql)
+            .bind(company_id)
+            .bind(document.as_str())
+            .bind(except)
+            .fetch_one(&self.pool)
+            .await?)
     }
 
     async fn register(
