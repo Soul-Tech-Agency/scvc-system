@@ -1060,3 +1060,12 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 - **New request: "Ticket manual"** (a ticket created without the scale, same structure as a scale ticket, same stock check, corrections, reversals and closed-month locks). Name differs from "pesagem avulsa". PO drafting the spec and questions (agent/po-manual-ticket).
 - **Ticket 1096, new fact (from the handoff):** on 11/12 a purchase of inputs of 180 kg Semente de Soja (R$ 2.212,20, supplier "Marco", payable open, due 30/04/2027) was posted in the Cerealista, adding +180 kg to its own stock; P3's receivable (due 30/04/2027) is to be deducted in purchase contract 009/2026. The handoff says the user still chooses between keeping the sale in the Cerealista (path 1) and moving it to the Fazenda (path 2), while the user's answer of 2026-12-15 night said the Fazenda. Asked the user to confirm before anything is applied; the fix-1096 plan does not yet handle the 11/12 purchase.
 - **Ticket 1096 (later the same night): the user said to ignore it.** Nothing is applied; the plan stays on agent/fix-1096 (54c0ce19) as an unused record. Rejected for now: both path 1 (keep the sale in the Cerealista) and path 2 (move it to the Fazenda).
+
+## 2026-12-15 (night, 6) — answers to the open list (user)
+
+- **Q-33 (estoque) = (a):** every client billed per ticket is charged at the grain's entry, unless the contract says otherwise (explicit per-contract exception). Rejected: a free per-contract choice with no default.
+- **Q-32 (estoque) = (a):** the corrected Porto exits (buyers' codes → owner Porto) are relaunched in Soja verão 2025/26. Rejected: keeping each exit in its current harvest.
+- **Q-4 (não cobrar) = yes:** on a partner's data-deletion request, Não cobrado reasons also become "Removido a pedido do titular" (same mechanism as ADR 0048 D9.1).
+- **Q-19..Q-24 (encontro): all recommendations accepted.** Q-19 refuse payroll-category titles; Q-20 "Conferido" built (E3d); Q-21 integration payables count as unknown author (supersedes 2026-12-11); Q-22 "Estorne o encontro de contas antes."; Q-23 only the owner marks "Conferido"; Q-24 UNIQUE (id, company_id) on finance.offsets approved (no data change; production-data.md approval).
+- **Redeploy of 2026-12-14 (3c31c945): in production** (user confirmed).
+- **Manual ticket (#132):** queued; spec drafted with Q-1..Q-13 (manual) for the user (agent/po-manual-ticket 9ba69990).
