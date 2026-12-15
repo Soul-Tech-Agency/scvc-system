@@ -69,8 +69,17 @@ impl CancelSaleUseCase {
         );
         if stored.is_priced_by_fixations() {
             let titles = fixation_titles(&self.repositories, actor.company_id(), &stored).await?;
+            let released =
+                release_fixation_items(&stored, &titles).ok_or_else(title_has_settlements);
+            let ids: Vec<Uuid> = titles.values().map(|title| title.id()).collect();
             changes.titles.extend(
-                release_fixation_items(&stored, &titles).ok_or_else(title_has_settlements)?,
+                crate::application::usecases::not_charged::origin_guard::checked(
+                    &self.repositories,
+                    actor.company_id(),
+                    &ids,
+                    released,
+                )
+                .await?,
             );
         }
         if let Some(contract_id) = stored.contract_id() {

@@ -62,8 +62,16 @@ impl RemoveFixationUseCase {
             TitleOrigin::Fixation(fixation.id()),
         )
         .await?;
-        if title.as_ref().is_some_and(|title| title.has_settlements()) {
-            return Err(title_has_settlements().into());
+        if let Some(settled) = title.as_ref().filter(|title| title.has_settlements()) {
+            return Err(
+                crate::application::usecases::not_charged::origin_guard::settled_refusal(
+                    &self.repositories,
+                    actor.company_id(),
+                    &[settled.id()],
+                    title_has_settlements(),
+                )
+                .await,
+            );
         }
         if let Some(title) = &title
             && self

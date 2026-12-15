@@ -1,6 +1,9 @@
 //! "Não cobrar" on one title of one company (#140 N1, ADR 0042 amendment A2, A11, A12): the
 //! owner's choice, item by item, with a reason, closing a receivable (`not_charged`) or a payable
 //! (`creditor_forgave`) with no account and no transaction; undone by a reversal with a reason.
+pub mod origin_guard;
+#[cfg(test)]
+mod origin_guard_tests;
 pub mod preview;
 pub mod register;
 pub mod reverse;

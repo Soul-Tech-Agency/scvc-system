@@ -604,3 +604,119 @@ async fn a_title_whose_only_offset_history_is_a_reversed_barter_can_still_be_pur
         .unwrap();
     assert_eq!(left, 0);
 }
+
+async fn export_file(pool: &PgPool, kit: &Kit, path: &str) -> String {
+    let entries = crate::infra::database::export::export_company(pool, kit.company_id)
+        .await
+        .unwrap();
+    let entry = entries.iter().find(|entry| entry.path() == path).unwrap();
+    String::from_utf8(entry.bytes().to_vec()).unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_export_types_a_not_charged_and_lists_its_reason_author_and_reversal(pool: PgPool) {
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let (repositories, title) = seeded(&pool, &kit, &[9_000]).await;
+    let preview_token = token(&repositories, &kit, &owner, input(&title, 3_000, REASON)).await;
+    let saved = register(
+        &repositories,
+        &kit,
+        &owner,
+        input(&title, 3_000, REASON),
+        preview_token,
+    )
+    .await
+    .unwrap();
+    let reversed_id: Uuid = sqlx::query_scalar("SELECT id FROM finance.offsets")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let reopened = reverse(&repositories, &kit, &owner, reversed_id, saved.version())
+        .await
+        .unwrap();
+    let preview_token = token(&repositories, &kit, &owner, input(&reopened, 2_000, REASON)).await;
+    register(
+        &repositories,
+        &kit,
+        &owner,
+        input(&reopened, 2_000, REASON),
+        preview_token,
+    )
+    .await
+    .unwrap();
+    let (live_id, author): (Uuid, Uuid) =
+        sqlx::query_as("SELECT id, created_by FROM finance.offsets WHERE deleted_at IS NULL")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+    let settlements = export_file(&pool, &kit, "financeiro/baixas.csv").await;
+    for offset_id in [reversed_id, live_id] {
+        assert_eq!(
+            settlements
+                .lines()
+                .filter(|line| line.ends_with(&format!(";Não cobrado;{offset_id}")))
+                .count(),
+            1,
+            "{settlements}"
+        );
+    }
+    assert!(!settlements.contains("Compensação na troca"));
+
+    let offsets = export_file(&pool, &kit, "financeiro/compensacoes.csv").await;
+    let row = |id: Uuid| {
+        offsets
+            .lines()
+            .find(|line| line.starts_with(&id.to_string()))
+            .unwrap()
+            .to_string()
+    };
+    assert!(
+        row(live_id).ends_with(&format!(";;Não cobrado;{REASON};{author};;")),
+        "{offsets}"
+    );
+    assert!(
+        row(reversed_id).ends_with(&format!(
+            ";Não cobrado;{REASON};{author};{author};Lançado na conta errada."
+        )),
+        "{offsets}"
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_export_types_a_creditor_forgiveness_as_perdoado_pelo_credor(pool: PgPool) {
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let (repositories, title) = seeded_kind(&pool, &kit, TitleKind::Payable, &[4_000]).await;
+    let preview_token = token(&repositories, &kit, &owner, input(&title, 4_000, REASON)).await;
+    register(
+        &repositories,
+        &kit,
+        &owner,
+        input(&title, 4_000, REASON),
+        preview_token,
+    )
+    .await
+    .unwrap();
+    let offset_id: Uuid = sqlx::query_scalar("SELECT id FROM finance.offsets")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+    let settlements = export_file(&pool, &kit, "financeiro/baixas.csv").await;
+    assert!(
+        settlements
+            .lines()
+            .any(|line| line.ends_with(&format!(";Perdoado pelo credor;{offset_id}"))),
+        "{settlements}"
+    );
+    let offsets = export_file(&pool, &kit, "financeiro/compensacoes.csv").await;
+    assert!(
+        offsets
+            .lines()
+            .any(|line| line.starts_with(&offset_id.to_string())
+                && line.contains(&format!(";Perdoado pelo credor;{REASON};"))),
+        "{offsets}"
+    );
+}

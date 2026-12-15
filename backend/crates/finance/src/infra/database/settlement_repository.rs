@@ -227,6 +227,25 @@ impl SettlementRepository for PgSettlementRepository {
         has_offset_history(&mut conn, company_id, title_id).await
     }
 
+    async fn has_live_not_charged(
+        &self,
+        company_id: Uuid,
+        title_ids: &[Uuid],
+    ) -> Result<bool, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (
+               SELECT 1 FROM finance.settlements s
+               JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
+               WHERE s.company_id = $1 AND s.title_id = ANY($2)
+                 AND s.deleted_at IS NULL AND o.deleted_at IS NULL
+                 AND o.purpose IN ('not_charged', 'creditor_forgave'))",
+        )
+        .bind(company_id)
+        .bind(title_ids)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
     async fn offset(&self, company_id: Uuid, id: Uuid) -> Result<Option<Offset>, RepositoryError> {
         sqlx::query_as::<_, OffsetRow>(concat!(
             select_offsets!(),

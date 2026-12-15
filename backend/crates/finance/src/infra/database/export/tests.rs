@@ -1838,7 +1838,8 @@ const HARVEST_CLOSING_OWNERS_HEADER: &str =
 const HARVEST_CLOSING_TICKETS_HEADER: &str = "Id do fechamento;Id do ticket;Id do produto;\
                                               Quantidade (kg);Data da 2ª pesagem;Id do comprador";
 const BARTER_PURCHASES_HEADER: &str = "Id do contrato;Id da compra de insumos;Criada em";
-const OFFSETS_HEADER: &str = "Id;Id do contrato;Id da venda;Valor;Data;Criada em;Estornada em";
+const OFFSETS_HEADER: &str = "Id;Id do contrato;Id da venda;Valor;Data;Criada em;Estornada em;\
+                              Finalidade;Motivo;Criada por;Estornada por;Motivo do estorno";
 const CONTRACT_BUYERS_HEADER: &str = "Id do contrato;Id do comprador;Adicionado em";
 const PARTNER_CONTRACTS_HEADER: &str = "Id;Número;Id do vendedor;Id do comprador;Id do produto;Id da safra;Quantidade (kg);Preço por saca;Entrega de;Entrega até;Observações;Encerrado em;Encerrado por;Removido em;Removido por;Criado em;Criado por";
 const PARTNER_ATTACHMENTS_HEADER: &str = "Id;Id do contrato;Tipo do contrato;Número do contrato;Id da carga;Caminho no arquivo;Tipo;Formato;Tamanho em bytes;SHA-256;Enviado por;Enviado em;Removido por;Removido em";
@@ -2748,3 +2749,31 @@ async fn reads_every_file_from_one_snapshot_even_while_the_finance_changes(pool:
 
 mod paging;
 mod values;
+
+#[test]
+fn a_settlement_is_typed_by_its_offset_purpose() {
+    use super::settlement_type;
+
+    assert_eq!(settlement_type("payment", None), "Pagamento");
+    assert_eq!(settlement_type("intercompany", None), "Pagamento");
+    assert_eq!(
+        settlement_type("offset", Some("barter")),
+        "Compensação na troca"
+    );
+    assert_eq!(
+        settlement_type("offset", Some("encontro")),
+        "Encontro de contas"
+    );
+    assert_eq!(
+        settlement_type("offset", Some("not_charged")),
+        "Não cobrado"
+    );
+    assert_eq!(
+        settlement_type("offset", Some("creditor_forgave")),
+        "Perdoado pelo credor"
+    );
+    assert_eq!(
+        settlement_type("offset", Some("intercompany_not_charged")),
+        "Não cobrado entre companhias"
+    );
+}

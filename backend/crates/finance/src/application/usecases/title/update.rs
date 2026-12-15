@@ -110,7 +110,14 @@ impl UpdateTitleUseCase {
                     "A data desta conta vem do contrato. Mude a data de pagamento do corretor no contrato.",
                 ));
             }
-            title.replace_installments(drafts)?;
+            let replaced = title.replace_installments(drafts);
+            crate::application::usecases::not_charged::origin_guard::checked(
+                &self.repositories,
+                actor.company_id(),
+                &[title.id()],
+                replaced,
+            )
+            .await?;
         }
 
         if title != stored {

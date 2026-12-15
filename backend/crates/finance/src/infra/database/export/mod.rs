@@ -580,11 +580,29 @@ async fn installments(
     csv.finish(INSTALLMENTS).map_err(corrupt)
 }
 
+fn settlement_type(kind: &str, purpose: Option<&str>) -> &'static str {
+    if kind != "offset" {
+        return "Pagamento";
+    }
+    purpose.map_or("Compensação na troca", offset_purpose_label)
+}
+
+fn offset_purpose_label(purpose: &str) -> &'static str {
+    match purpose {
+        "encontro" => "Encontro de contas",
+        "not_charged" => "Não cobrado",
+        "creditor_forgave" => "Perdoado pelo credor",
+        "intercompany_not_charged" => "Não cobrado entre companhias",
+        _ => "Compensação na troca",
+    }
+}
+
 #[derive(FromRow)]
 struct SettlementRow {
     id: Uuid,
     kind: String,
     offset_id: Option<Uuid>,
+    purpose: Option<String>,
     title_id: Uuid,
     installment_number: i16,
     account_id: Option<Uuid>,
@@ -616,11 +634,13 @@ async fn settlements(
     ]);
     each_row(
         conn,
-        "SELECT id, title_id, installment_number, account_id, amount, interest, discount,
-                settled_on, created_at, deleted_at, kind, offset_id
-         FROM finance.settlements
-         WHERE company_id = $1 AND id > $2
-         ORDER BY id
+        "SELECT s.id, s.title_id, s.installment_number, s.account_id, s.amount, s.interest,
+                s.discount, s.settled_on, s.created_at, s.deleted_at, s.kind, s.offset_id,
+                o.purpose
+         FROM finance.settlements s
+         LEFT JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
+         WHERE s.company_id = $1 AND s.id > $2
+         ORDER BY s.id
          LIMIT $3",
         company_id,
         Uuid::nil(),
@@ -637,11 +657,7 @@ async fn settlements(
                 CsvField::date(row.settled_on),
                 CsvField::date_time(row.created_at),
                 removal(row.deleted_at),
-                CsvField::text(if row.kind == "offset" {
-                    "Compensação na troca"
-                } else {
-                    "Pagamento"
-                }),
+                CsvField::text(settlement_type(&row.kind, row.purpose.as_deref())),
                 row.offset_id.map(CsvField::uuid).unwrap_or_default(),
             ]);
             Ok(())
@@ -2431,6 +2447,11 @@ struct OffsetRow {
     settled_on: NaiveDate,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    purpose: String,
+    reason: Option<String>,
+    created_by: Option<Uuid>,
+    reversed_by: Option<Uuid>,
+    reversal_reason: Option<String>,
 }
 
 async fn offsets(
@@ -2445,10 +2466,16 @@ async fn offsets(
         "Data",
         "Criada em",
         "Estornada em",
+        "Finalidade",
+        "Motivo",
+        "Criada por",
+        "Estornada por",
+        "Motivo do estorno",
     ]);
     each_row(
         conn,
-        "SELECT id, contract_id, sale_id, amount, settled_on, created_at, deleted_at
+        "SELECT id, contract_id, sale_id, amount, settled_on, created_at, deleted_at, purpose,
+                reason, created_by, reversed_by, reversal_reason
          FROM finance.offsets
          WHERE company_id = $1 AND id > $2
          ORDER BY id
@@ -2465,6 +2492,11 @@ async fn offsets(
                 CsvField::date(row.settled_on),
                 CsvField::date_time(row.created_at),
                 removal(row.deleted_at),
+                CsvField::text(offset_purpose_label(&row.purpose)),
+                row.reason.map(CsvField::text).unwrap_or_default(),
+                row.created_by.map(CsvField::uuid).unwrap_or_default(),
+                row.reversed_by.map(CsvField::uuid).unwrap_or_default(),
+                row.reversal_reason.map(CsvField::text).unwrap_or_default(),
             ]);
             Ok(())
         },

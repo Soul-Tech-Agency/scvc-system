@@ -82,7 +82,13 @@ impl PurgeTitleUseCase {
             .find_any(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("title"))?;
-        title.check_removable()?;
+        crate::application::usecases::not_charged::origin_guard::checked(
+            &self.repositories,
+            actor.company_id(),
+            &[title.id()],
+            title.check_removable(),
+        )
+        .await?;
         if self
             .repositories
             .settlements

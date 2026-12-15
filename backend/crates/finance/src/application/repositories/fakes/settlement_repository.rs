@@ -111,6 +111,27 @@ impl SettlementRepository for FakeFinance {
         Ok(has_offset_history(&self.state(), company_id, title_id))
     }
 
+    async fn has_live_not_charged(
+        &self,
+        company_id: Uuid,
+        title_ids: &[Uuid],
+    ) -> Result<bool, RepositoryError> {
+        let state = self.state();
+        Ok(state.settlements.iter().any(|settlement| {
+            settlement.company_id() == company_id
+                && title_ids.contains(&settlement.title_id())
+                && !settlement.is_removed()
+                && settlement.offset_id().is_some_and(|offset_id| {
+                    state.offsets.iter().any(|offset| {
+                        offset.id() == offset_id
+                            && offset.company_id() == company_id
+                            && !offset.is_removed()
+                            && offset.is_not_charged()
+                    })
+                })
+        }))
+    }
+
     async fn offset(&self, company_id: Uuid, id: Uuid) -> Result<Option<Offset>, RepositoryError> {
         Ok(self
             .state()
