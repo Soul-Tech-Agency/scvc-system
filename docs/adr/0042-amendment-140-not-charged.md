@@ -1,6 +1,6 @@
 # ADR 0042 amendment: "Não cobrar" (#140), slices N1 (one company, item by item) and N2 (#78 inter-company titles, both companies at once)
 
-**Status:** **proposed (2026-12-14 night, America/Sao_Paulo)**, Software Architect. **Revision 4 (2026-12-15 night):** the user's answer to Q-4 (não cobrar) and the text NC-19, section A13, which wins over every earlier section. **Revision 3:** the user's answers of 2026-12-14 (night, 4) to Z-1..Z-5 are folded in section A12, which wins over every earlier section. **Revision 2** (same night, review round 1 on `74130b9e`): section A11 wins over every earlier section where they differ. Track **Full** (money, two companies at once, owner-only writes, migrations). Reviews needed: Database Architect (A3, A6), Code Reviewer, QA [Security] (A4, A5: owner gates and the reopening of #78 AC-33 by the pair).
+**Status:** **proposed (2026-12-14 night, America/Sao_Paulo)**, Software Architect. **Revision 4 (2026-12-15 night):** the user's answer to Q-4 (não cobrar) and the text NC-19, section A13, which wins over every earlier section. Round 4 (DBA and QA [Security] approved `fe9c3776`): notes folded as text in A13.4. **Revision 3:** the user's answers of 2026-12-14 (night, 4) to Z-1..Z-5 are folded in section A12, which wins over every earlier section. **Revision 2** (same night, review round 1 on `74130b9e`): section A11 wins over every earlier section where they differ. Track **Full** (money, two companies at once, owner-only writes, migrations). Reviews needed: Database Architect (A3, A6), Code Reviewer, QA [Security] (A4, A5: owner gates and the reopening of #78 AC-33 by the pair).
 **Amends:** ADR 0042 (`docs/adr/0042-shared-no-bank-settlement-and-waiver.md`; text as revised on `agent/adr0042r`, revision R): D1 (purpose names), D2 (rules), D3 (reports), D4.1, D4.4 (single-company "Não cobrar"), D5 (the pair, waiver kind only), D8.6 (the negative-balance read), D9 (which M1 migrations N1 builds). Where this amendment and ADR 0042 differ, **this amendment wins**. Reconciled with [ADR 0043](0043-part-money-sources-and-assistant-split.md) (section A8) and ADR 0037's R2 amendment (`agent/adr0037r2`).
 **Spec:** `docs/product/features/waive-charges.md` on `agent/po-waive` @ `6c87ad50` (rev 3: D-1..D-21, AC-1..AC-37, slices N0..N7, conflicts K-1..K-10, open W-2..W-10). **User decisions:** `docs/delivery/decisions.md` on `agent/delivery-1210`, "2026-12-14 (night)" and "(night, 2)".
 **Route contracts:** [0042-amendment-140-not-charged.openapi.yaml](0042-amendment-140-not-charged.openapi.yaml).
@@ -412,7 +412,7 @@ Source: the user's answer through the Maestro, 2026-12-15 night ("aceito as reco
   - an `UPDATE` either sets `deleted_at`, `reversed_by`, `reversal_reason` together once from NULL (exactly what A2.4's reverse writes), or is the anonymization (only `reason`/`reversal_reason`, only to the fixed text, only with the bypass value matching `OLD.company_id` and a partner one of the row's titles carries, looked up ignoring `deleted_at`);
   - `DELETE` only under `purge_authorized`;
   - on settlements of these offsets, only `deleted_at` NULL → set.
-- **Slice: N1e** (finance lane, `Owns: finance`, ½ day, top tier), the #140 lane's own slice, **run right after ADR 0048 E8** (it needs E8's authorization function and subscriber; E8 touches only `encontro` rows). Reviews: Database Architect and QA [Security] (bypass, guard), Code Reviewer, backend-qa.
+- **Slice: N1e** (finance lane, `Owns: finance`, ½ day, top tier), the #140 lane's own slice, **run after ADR 0048 E8 and E3b** (it needs E8's authorization function and subscriber, and E3b's origin and purge paths; E8 touches only `encontro` rows; A13.4 SEC-I1). Reviews: Database Architect and QA [Security] (bypass, guard), Code Reviewer, backend-qa.
 - **Tests (NC-20):**
   - both purposes replaced, reversed rows and removed titles included, NULL `reversal_reason` kept;
   - another partner, another company and `intercompany_not_charged` untouched;
@@ -430,3 +430,27 @@ The refusal when an origin operation is undone under a live "Não cobrar" (A2.5 
 ### A13.3 Shared key
 
 `offsets_id_company_key` (`UNIQUE (id, company_id)` on `finance.offsets`), which N1d's `commission_reversals` composite FK (A12.7, DBA H3) needs, was approved by the user as Q-24 (encontro) (2026-12-15 night). One owner across ADR 0047's ledger FK, ADR 0048 E3d and N1d: whichever slice lands first adds it, guarded by content; the others check it and add nothing.
+
+### A13.4 Round 4 notes (DBA and QA [Security] APPROVED on `fe9c3776`; text only, wins over A13.1–A13.3)
+
+- **SEC-L1, N1e changes N1b1's use cases.**
+  - The register (`POST /titles/{id}/not-charged` and its preview) refuses a title whose partner is purged, with the same check as ADR 0048 D2.2 step 7a (`PartnerDirectory::exists(company_id, partner_id)` false): 422 `not_charged_partner_purged`, "Os dados deste parceiro foram excluídos a pedido do titular; não é possível deixar de cobrar esta conta." (proposed).
+  - The reverse (`POST /offsets/{id}/reverse`) of a "Não cobrar" whose partner is purged validates the typed reason, then stores **"Removido a pedido do titular"** in `reversal_reason` and in the audit record's `after`, never the typed text.
+  - Both are NC-20 tests.
+- **SEC-L2 and DBA-L3, the settlements-side guard.**
+  - N1e does **not** add a second settlements trigger. It extends ADR 0048 E2a's single settlements guard function to the two purposes: one offset lookup, one place.
+  - It compares by value, `to_jsonb(NEW) - 'deleted_at' = to_jsonb(OLD) - 'deleted_at'`, never with `UPDATE OF` columns, because N1b1's unit of work rewrites unchanged columns (`unit_of_work.rs:638`).
+  - On `DELETE` it checks `purge_authorized(OLD.company_id)` first, and it returns at once when the offset row is gone (purge order).
+- **SEC-L3 / K-13, the audit copy.**
+  - The reasons stay in `personal_fields` (`/reason`, `/reversal_reason`) with `read_permission = title:read` (A12.3 unchanged).
+  - The audit copy is anonymized on `PartnerPurged` by the `audit` module (already built for N1b1's records, whose `subject_ids` carry the partner).
+  - N1e's row replacement and the audit anonymization are two independent effects of the same event.
+  - NC-20 adds a test: after `PartnerPurged`, the `finance.title.not_charged` and `_reverse` records of that partner show no typed reason.
+- **SEC-I1, ordering.** N1e runs **after ADR 0048 E3b**, not just after E8 (A13.1 changed in place). That way no path reaches the new guard before E3b's origin and purge refusals exist, and the 500 the guard would raise in between is never possible.
+- **DBA-L1:** N1d's down leaves `offsets_id_company_key` in place (other foreign keys use it).
+- **DBA-L2, N1d's storage.**
+  - Index `commission_reversals (offset_id, company_id) WHERE offset_id IS NOT NULL`.
+  - `PURGE_ORDER` deletes `commission_reversals` before `offsets` (test).
+  - N1d's `CHECK ((reason_code = 'not_charged') = (offset_id IS NOT NULL))` is added `NOT VALID`, then a `DO` proof, then `VALIDATE` in its own migration.
+- **DBA-L4:** when N1e is built, the developer greps every `UPDATE` on `finance.offsets` and `finance.settlements` once more, and lists each one with the guard branch that allows it (PR body).
+- **Single-title purge gap (DBA).** `title_has_offset_history` (ADR 0048 D3.4: a title with any non-barter offset settlement, live or reversed, can't be purged alone) is being fixed in **N1b1** now. ADR 0048 E3b **reuses** it, only adding the encontro's text and tests; it does not build it again.
