@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -21,6 +21,24 @@ pub struct TicketStockPosted {
     pub negative_balance: Option<TicketNegativeBalance>,
     #[serde(default)]
     pub harvest_id: Option<Uuid>,
+    #[serde(default)]
+    pub residue: Option<TicketStockResidue>,
+    #[serde(default)]
+    pub residue_skipped: Option<ResidueSkipped>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TicketStockResidue {
+    pub movement_id: Uuid,
+    pub product_id: Uuid,
+    pub quantity_grams: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResidueSkipped {
+    NoResidueProduct,
+    ResidueProductUnavailable,
 }
 
 /// The balance an outbound ticket left below zero: the harvest it landed on
@@ -43,6 +61,8 @@ pub struct TicketStockReversed {
     pub ticket_id: Uuid,
     pub company_id: Uuid,
     pub movement_id: Uuid,
+    #[serde(default)]
+    pub residue_reversal_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -76,6 +96,20 @@ pub struct MovementRegistered {
     pub reverses_id: Option<Uuid>,
     pub occurred_at: DateTime<Utc>,
     pub changes: Vec<BalanceChange>,
+    #[serde(default)]
+    pub origin: Option<String>,
+    #[serde(default)]
+    pub grain_debt_action_id: Option<Uuid>,
+    #[serde(default)]
+    pub price_per_sack: Option<i64>,
+    #[serde(default)]
+    pub due_on: Option<NaiveDate>,
+    #[serde(default)]
+    pub residue_of_ticket_id: Option<Uuid>,
+    #[serde(default)]
+    pub reverses_transfer_purpose: Option<TransferPurpose>,
+    #[serde(default)]
+    pub actor_user_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -163,6 +197,112 @@ mod tests {
     use super::*;
     use crate::events::assert_round_trip;
 
+    fn movement_registered() -> MovementRegistered {
+        MovementRegistered {
+            movement_id: Uuid::now_v7(),
+            company_id: Uuid::now_v7(),
+            product_id: Uuid::now_v7(),
+            category: "grain".to_string(),
+            kind: MovementKind::Transfer,
+            transfer_purpose: Some(TransferPurpose::DebtWaived),
+            counterparty_id: None,
+            source_ticket_id: None,
+            input_purchase_id: None,
+            purchase_id: None,
+            reverses_id: None,
+            occurred_at: Utc::now(),
+            changes: Vec::new(),
+            origin: Some("grain_debt".to_string()),
+            grain_debt_action_id: Some(Uuid::now_v7()),
+            price_per_sack: Some(12_500),
+            due_on: NaiveDate::from_ymd_opt(2027, 1, 15),
+            residue_of_ticket_id: Some(Uuid::now_v7()),
+            reverses_transfer_purpose: Some(TransferPurpose::DebtWaived),
+            actor_user_id: Some(Uuid::now_v7()),
+        }
+    }
+
+    #[test]
+    fn a_movement_registered_round_trips_with_the_grain_debt_fields() {
+        assert_round_trip(movement_registered());
+    }
+
+    #[test]
+    fn a_movement_registered_written_before_the_grain_debt_fields_has_none_of_them() {
+        let mut payload = serde_json::to_value(movement_registered()).unwrap();
+        let object = payload.as_object_mut().unwrap();
+        for field in [
+            "origin",
+            "grain_debt_action_id",
+            "price_per_sack",
+            "due_on",
+            "residue_of_ticket_id",
+            "reverses_transfer_purpose",
+            "actor_user_id",
+        ] {
+            object.remove(field);
+        }
+
+        let event: MovementRegistered = serde_json::from_value(payload).unwrap();
+
+        assert_eq!(event.origin, None);
+        assert_eq!(event.grain_debt_action_id, None);
+        assert_eq!(event.price_per_sack, None);
+        assert_eq!(event.due_on, None);
+        assert_eq!(event.residue_of_ticket_id, None);
+        assert_eq!(event.reverses_transfer_purpose, None);
+        assert_eq!(event.actor_user_id, None);
+    }
+
+    #[test]
+    fn a_ticket_stock_posted_round_trips_with_its_residue() {
+        assert_round_trip(TicketStockPosted {
+            ticket_id: Uuid::now_v7(),
+            company_id: Uuid::now_v7(),
+            movement_id: Uuid::now_v7(),
+            negative_balance: None,
+            harvest_id: None,
+            residue: Some(TicketStockResidue {
+                movement_id: Uuid::now_v7(),
+                product_id: Uuid::now_v7(),
+                quantity_grams: 420_000,
+            }),
+            residue_skipped: None,
+        });
+    }
+
+    #[test]
+    fn ticket_stock_events_written_before_the_residue_have_none() {
+        let posted: TicketStockPosted = serde_json::from_value(serde_json::json!({
+            "ticket_id": Uuid::now_v7(),
+            "company_id": Uuid::now_v7(),
+            "movement_id": Uuid::now_v7(),
+        }))
+        .unwrap();
+        let reversed: TicketStockReversed = serde_json::from_value(serde_json::json!({
+            "ticket_id": Uuid::now_v7(),
+            "company_id": Uuid::now_v7(),
+            "movement_id": Uuid::now_v7(),
+        }))
+        .unwrap();
+
+        assert_eq!(posted.residue, None);
+        assert_eq!(posted.residue_skipped, None);
+        assert_eq!(reversed.residue_reversal_id, None);
+    }
+
+    #[test]
+    fn residue_skipped_reasons_serialize_in_snake_case() {
+        assert_eq!(
+            serde_json::to_value([
+                ResidueSkipped::NoResidueProduct,
+                ResidueSkipped::ResidueProductUnavailable,
+            ])
+            .unwrap(),
+            serde_json::json!(["no_residue_product", "residue_product_unavailable"])
+        );
+    }
+
     #[test]
     fn a_ticket_stock_posted_written_before_the_negative_balance_still_parses() {
         let ticket_id = Uuid::now_v7();
@@ -202,6 +342,8 @@ mod tests {
             company_id,
         });
         assert_round_trip(TicketStockPosted {
+            residue: None,
+            residue_skipped: None,
             ticket_id: id(),
             company_id,
             movement_id: id(),
@@ -209,6 +351,8 @@ mod tests {
             harvest_id: None,
         });
         assert_round_trip(TicketStockPosted {
+            residue: None,
+            residue_skipped: None,
             ticket_id: id(),
             company_id,
             movement_id: id(),
@@ -224,6 +368,7 @@ mod tests {
             code: "insufficient_stock".to_string(),
         });
         assert_round_trip(TicketStockReversed {
+            residue_reversal_id: None,
             ticket_id: id(),
             company_id,
             movement_id: id(),
@@ -234,6 +379,13 @@ mod tests {
             code: "insufficient_stock".to_string(),
         });
         assert_round_trip(MovementRegistered {
+            origin: None,
+            grain_debt_action_id: None,
+            price_per_sack: None,
+            due_on: None,
+            residue_of_ticket_id: None,
+            reverses_transfer_purpose: None,
+            actor_user_id: None,
             movement_id: id(),
             company_id,
             product_id: id(),

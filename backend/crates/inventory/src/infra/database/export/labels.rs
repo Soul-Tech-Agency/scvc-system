@@ -85,6 +85,7 @@ pub fn purpose(purpose: TransferPurpose) -> &'static str {
         TransferPurpose::Purchase => "Compra",
         TransferPurpose::Sale => "Venda",
         TransferPurpose::Correction => "Correção",
+        TransferPurpose::DebtWaived => "Dívida de grão não cobrada",
     }
 }
 

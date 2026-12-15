@@ -139,6 +139,7 @@ impl ReverseTicketStockUseCase {
         EventEnvelope::new(
             actor,
             &TicketStockReversed {
+                residue_reversal_id: None,
                 ticket_id: request.ticket_id,
                 company_id: actor.company_id(),
                 movement_id: reversal_id,

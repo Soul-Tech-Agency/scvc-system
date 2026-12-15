@@ -45,8 +45,8 @@ pub use inventory::{
     BalanceChange, FieldApplicationItemCost, FieldApplicationReversalRejected,
     FieldApplicationStockPosted, FieldApplicationStockRejected, FieldApplicationStockReversed,
     HarvestSurplusMovement, HarvestSurplusRecorded, HarvestSurplusRejected, MovementRegistered,
-    ProductPurged, PurchaseRejected, TicketNegativeBalance, TicketStockPosted, TicketStockRejected,
-    TicketStockReversalRejected, TicketStockReversed,
+    ProductPurged, PurchaseRejected, ResidueSkipped, TicketNegativeBalance, TicketStockPosted,
+    TicketStockRejected, TicketStockResidue, TicketStockReversalRejected, TicketStockReversed,
 };
 pub use party::{
     CompanyAssistantDisabled, CompanyExportRequested, CompanyPurgeCanceled, CompanyPurgeRequested,
@@ -535,6 +535,7 @@ mod tests {
         );
         assert_event(
             &TicketStockRequested {
+                impurity_grams: None,
                 ticket_id: id(),
                 company_id: id(),
                 kind: TicketStockKind::Entry,
@@ -561,6 +562,8 @@ mod tests {
         );
         assert_event(
             &TicketStockPosted {
+                residue: None,
+                residue_skipped: None,
                 ticket_id: id(),
                 company_id: id(),
                 movement_id: id(),
@@ -589,6 +592,7 @@ mod tests {
         );
         assert_event(
             &TicketStockReversalRequested {
+                residue_movement_id: None,
                 ticket_id: id(),
                 company_id: id(),
                 movement_id: id(),
@@ -599,6 +603,7 @@ mod tests {
         );
         assert_event(
             &TicketStockReversed {
+                residue_reversal_id: None,
                 ticket_id: id(),
                 company_id: id(),
                 movement_id: id(),
@@ -637,6 +642,7 @@ mod tests {
         );
         assert_event(
             &TicketAwaitingLinkDetected {
+                owner_to_confirm: false,
                 company_id: id(),
                 scale_id: id(),
                 scale_name: text(),
@@ -705,6 +711,13 @@ mod tests {
         );
         assert_event(
             &MovementRegistered {
+                origin: None,
+                grain_debt_action_id: None,
+                price_per_sack: None,
+                due_on: None,
+                residue_of_ticket_id: None,
+                reverses_transfer_purpose: None,
+                actor_user_id: None,
                 movement_id: id(),
                 company_id: id(),
                 product_id: id(),
@@ -959,6 +972,13 @@ mod tests {
         let movement = EventEnvelope::new(
             &Caller::system(None),
             &MovementRegistered {
+                origin: None,
+                grain_debt_action_id: None,
+                price_per_sack: None,
+                due_on: None,
+                residue_of_ticket_id: None,
+                reverses_transfer_purpose: None,
+                actor_user_id: None,
                 movement_id: Uuid::now_v7(),
                 company_id,
                 product_id: Uuid::now_v7(),

@@ -1257,6 +1257,13 @@ async fn a_service_contract_waiver_and_a_funrural_competence_move_do_not_interfe
     assert_eq!(case.amount("2026-09-01").await, FUNRURAL);
 
     let exit = shared_kernel::events::MovementRegistered {
+        origin: None,
+        grain_debt_action_id: None,
+        price_per_sack: None,
+        due_on: None,
+        residue_of_ticket_id: None,
+        reverses_transfer_purpose: None,
+        actor_user_id: None,
         movement_id: Uuid::now_v7(),
         company_id: case.docs.company_id(),
         product_id: kit.soybean.id,

@@ -801,6 +801,13 @@ mod tests {
         changes: Vec<BalanceChange>,
     ) -> MovementRegistered {
         MovementRegistered {
+            origin: None,
+            grain_debt_action_id: None,
+            price_per_sack: None,
+            due_on: None,
+            residue_of_ticket_id: None,
+            reverses_transfer_purpose: None,
+            actor_user_id: None,
             movement_id: Uuid::now_v7(),
             company_id: kit.company_id,
             product_id: kit.soybean.id,
@@ -2442,6 +2449,24 @@ mod tests {
         assert!(matches!(first, MovementOutcome::SaleRegistered(_)));
         assert_eq!(second, MovementOutcome::Duplicate);
         assert_eq!(kit.store.state().sales.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_debt_waived_transfer_writes_nothing() {
+        let kit = Kit::new();
+        let waiver = movement(
+            &kit,
+            MovementKind::Transfer,
+            Some(TransferPurpose::DebtWaived),
+            vec![
+                change(&kit, None, -sacks(1)),
+                change(&kit, Some(kit.producer), sacks(1)),
+            ],
+        );
+
+        assert_eq!(apply(&kit, waiver).await.unwrap(), MovementOutcome::Ignored);
+        assert!(kit.store.state().sales.is_empty());
+        assert!(kit.store.actions().is_empty());
     }
 
     fn exit_from_company(kit: &Kit, count: i64) -> MovementRegistered {

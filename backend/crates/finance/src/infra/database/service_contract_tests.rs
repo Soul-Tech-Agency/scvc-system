@@ -382,6 +382,13 @@ async fn a_waived_withdrawal_is_stored_exported_and_purged_with_the_service_tabl
     let linked = ticket(&pg.kit);
     pg.link(&contract, vec![linked.id]).await;
     let exit = shared_kernel::events::MovementRegistered {
+        origin: None,
+        grain_debt_action_id: None,
+        price_per_sack: None,
+        due_on: None,
+        residue_of_ticket_id: None,
+        reverses_transfer_purpose: None,
+        actor_user_id: None,
         movement_id: Uuid::now_v7(),
         company_id: pg.kit.company_id,
         product_id: pg.kit.soybean.id,
