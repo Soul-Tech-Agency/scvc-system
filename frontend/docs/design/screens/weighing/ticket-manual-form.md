@@ -4,7 +4,7 @@
 
 Rules: `backend/crates/weighing/docs/tickets.md` (Manual ticket, Ticket), `backend/crates/weighing/docs/stock.md` (Stock), `docs/product/features/manual-ticket.md` (#132, slice S1: AC-1 to AC-11, AC-26). Patterns: `design-system.md` 6.3, 6.4, 6.5, 6.8, 6.12, 6.13, 6.20 (step form: this form is one), 7.2, 7.4, 7.5, 8, 9, 10, 11. Sibling screens: `tickets.md` (the entry button and the "Manual" mark), `ticket.md` (where the person lands), `ticket-correction.md` (changing it later), `ticket-manual.md` (what a manual ticket changes in those three).
 
-Names of API fields and of the route's call below are **proposed**: the data model is the Software Architect's (`agent/arch-manual`). The frontend reads the generated `schema.ts`, and the table of fields is corrected to it when the contract exists.
+Names of API fields and calls follow ADR 0049 (`docs/adr/0049-manual-tickets-storage-model.md`, proposed): `POST /manual-tickets`, `POST /manual-tickets/duplicate-check`, `partners`, `own_stock`, `source_document`, `reason` / `reason_text`, `weight_confirmed`. The frontend reads the generated `schema.ts`, and this file is corrected to it when the contract is built.
 
 ## Purpose
 
@@ -160,8 +160,8 @@ Step 5, `Conferir`, with a possible duplicate (the review of 6.20 plus the two s
 |   Placa do cavalo  ABC1D23      Placas da carreta  DEF2G34                       |
 |   Transportadora   —   Motorista —   Cerealista —                                |
 |                                                                                  |
-| (i) Ao registrar, o estoque lança a entrada de 18.000 kg de Soja para João da    |
-|     Silva. O ticket recebe o número M-{n} na hora.                               |
+| (i) Ao registrar, o estoque lança a entrada de 18.000 kg de Soja. O ticket       |
+|     recebe o número M-{n} na hora.                                               |
 |                                                                                  |
 |        [ Voltar ]  [ Registrar e adicionar outro ]  [ Registrar ticket ]         |
 ```
@@ -196,14 +196,14 @@ On `Conferir` on a phone the groups stack, the duplicate `Alert` is the first th
 
 ## Fields
 
-"Required" is the default; optional fields end the label with " (opcional)" (6.3). The date and time of a weighing are in Brasília time and sent in ISO 8601 with offset. Names of API fields are proposed (see the top).
+"Required" is the default; optional fields end the label with " (opcional)" (6.3). The date and time of a weighing are in Brasília time and sent in ISO 8601 with offset. Names of API fields are those of ADR 0049 (see the top).
 
 | Step | Field | Type and mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|---|
 | 1 | Sentido | `RadioGroup`: Entrada, Saída | yes | none (a person chooses; "adicionar outro" keeps it) | "Escolha o sentido." | `direction` (`inbound`, `outbound`) |
 | 1 | Produto | `ProductCombobox`, placeholder "Escolha o produto". Lists only products measured in kilograms: the picker asks for 100 and drops the others on the screen, as `excludeCategories` does (6.12), and says under it "Só aparecem produtos medidos em quilos." | yes | none | "Escolha o produto." · the API's `product_not_in_kilograms`: "O ticket só aceita produto medido em quilos." under the field | `product_id` |
-| 1 | Produtor | `PartnerCombobox`, placeholder "Escolha o produtor", `typeFirst="producer"` (lists the producers, and "Digite para buscar em todos os parceiros."), with the special first option "Estoque da companhia" (no partner; the spec writes "Estoque próprio", Q-M3). A partner that is only a broker, employee, or supplier is refused by the API (Q-M4) | yes | none | "Escolha o produtor ou o estoque da companhia." | `participants.producer` (a partner id) or `own_stock: true` |
-| 1 | Cliente (opcional) | `PartnerCombobox`, `typeFirst="customer"`, clearable | no | none | none | `participants.customer` |
+| 1 | Produtor | `PartnerCombobox`, placeholder "Escolha o produtor", `typeFirst="producer"` (lists the producers, and "Digite para buscar em todos os parceiros."), with the special first option "Estoque da companhia" (no partner; the spec writes "Estoque próprio", Q-M3). The roles `broker`, `employee`, and `supplier` do not exist in this API (Q-M4) | yes | none | "Escolha o produtor ou o estoque da companhia." (the API says "…o estoque próprio.", under the field the screen's own text wins) | `partners.producer` (a partner id) or `own_stock: true`, never both |
+| 1 | Cliente (opcional) | `PartnerCombobox`, `typeFirst="customer"`, clearable | no | none | none | `partners.customer` |
 | 1 | Safra (opcional) | `HarvestSelect` (6.12) over the crop of the product (`GET /harvests?crop=`), first option "Deixar o estoque escolher" (sends `harvest_id: null`), then the harvests newest first, the first marked "Mais recente"; the safra's type on the second line; the help text of the overlap (Q139) when more than one safra of the crop contains the date. **Only for Entrada, a grain product, and `harvest:read`**; otherwise the field is absent. For **Saída**, a line of plain text takes its place: "Na saída, o estoque escolhe a safra." (AC-9). The field appears and goes away with the polite status of 6.3 ("Campos da safra mostrados" / "Campos da safra ocultos"); a product change clears a harvest of another crop | no | "Deixar o estoque escolher" | none; the API's 404 "Safra não encontrada." under the field | `harvest_id` |
 | 2 | Peso bruto | `QuantityInput` `base="kg"`, whole kilos, `inputMode="numeric"`, thousands point as typed, suffix "kg" | yes | none | "Informe o peso bruto." · "Use um número inteiro de quilos." · "O peso bruto não pode ser menor que a tara." · "O peso bruto não pode passar de 100.000 kg." | `gross_weight_kg` |
 | 2 | Tara | same | yes | none | "Informe a tara." · "A tara deve ser maior que zero." | `tare_weight_kg` |
@@ -211,12 +211,12 @@ On `Conferir` on a phone the groups stack, the duplicate `Alert` is the first th
 | 2 | 1ª pesagem (opcional) | the same pair. Helper: "Se ficar vazia, vale a hora da 2ª pesagem." | no | empty | "Informe a data e a hora juntas." (one of the two filled) · "Data inválida. Use dd/mm/aaaa." · "Hora inválida. Use hh:mm." · "A data da pesagem não pode ser depois de agora." | `first_weighing_at` (absent when empty: the API uses the 2ª) |
 | 3 | Motivo do ticket manual | `RadioGroup` of four: "Balança fora do ar", "Pesado em outra balança", "Ticket antigo em papel", "Outro" (a `fieldset` with this legend) | yes | none, never defaulted (AC-7); "adicionar outro" keeps it | "Escolha o motivo." | `reason` (a code of the list; names by the Architect) |
 | 3 | Explique o motivo | `Textarea`, 3 rows, counter "0/500"; **shown only with "Outro"** and announced as 6.3 says ("Campo do motivo mostrado"); the helper "Escreva pelo menos {n} caracteres." takes `n` from **one constant** (`MANUAL_REASON_OTHER_MIN`, Q-14 (manual) is open; the recommendation is 10); the length counts without the spaces at the ends; the text is a personal field (it never goes in a toast or a live message) | yes, with "Outro" | empty | "Explique o motivo." · "Use pelo menos {n} caracteres." · "Use no máximo 500 caracteres." | `reason_text` |
-| 3 | Nº do documento de origem (opcional) | `Input`, `autocomplete="off"`, trimmed; helper "O número do ticket de papel ou da outra balança." Its maximum length is the API's (Q-M5): the screen shows the API's message under the field | no | empty | none | `source_document_number` |
+| 3 | Nº do documento de origem (opcional) | `Input`, `autocomplete="off"`, trimmed; helper "O número do ticket de papel ou da outra balança." At most 200 characters (the counter shows "0/200" from 160), no line breaks | no | empty | "Use no máximo 200 caracteres." | `source_document` |
 | 4 | Placa do cavalo (opcional) | as in `ticket-correction.md`: uppercase, every character that is not a letter or a digit dropped as typed or pasted, `autocapitalize="characters"`, `autocomplete="off"`; helper "Letras e números, sem espaço ou hífen. Exemplo: ABC1D23." | no | empty | none | `tractor_plate` |
-| 4 | Placas da carreta (opcional) | the list of the same input, one per plate, each with "Remover a placa {n} da carreta", and the `link` button "Adicionar placa da carreta"; a blank slot is dropped on saving | no | none | none | `trailer_plates` |
-| 4 | Transportadora (opcional) | `PartnerCombobox`, `typeFirst="carrier"`, clearable | no | none | none | `participants.carrier` |
-| 4 | Motorista (opcional) | `PartnerCombobox`, `typeFirst="driver"`, clearable | no | none | none | `participants.driver` |
-| 4 | Cerealista (opcional) | `PartnerCombobox`, `typeFirst="grain_merchant"`, clearable | no | none | none | `participants.grain_merchant` |
+| 4 | Placas da carreta (opcional) | the list of the same input, one per plate, each with "Remover a placa {n} da carreta", and the `link` button "Adicionar placa da carreta"; **at most 5 plates**: at 5 the button is disabled and the line "No máximo 5 placas da carreta." shows beside it; a blank slot is dropped on saving | no | none | none | `trailer_plates` |
+| 4 | Transportadora (opcional) | `PartnerCombobox`, `typeFirst="carrier"`, clearable | no | none | none | `partners.carrier` |
+| 4 | Motorista (opcional) | `PartnerCombobox`, `typeFirst="driver"`, clearable | no | none | none | `partners.driver` |
+| 4 | Cerealista (opcional) | `PartnerCombobox`, `typeFirst="grain_merchant"`, clearable | no | none | none | `partners.grain_merchant` |
 
 **Live line (step 2).** "Peso líquido {x} kg" under the tara, worked out from the two fields (display only), with the sacas in parentheses when the chosen product is grain ("18.000 kg (300 sc)": category from the picked product's own data, no second read). With a net weight of 0 (gross equal to tara) an `Alert` `info` (`role="status"`) says "O peso líquido fica em 0 kg: o ticket não vai para o estoque." (the ticket is registered "Fora do estoque", AC-1). There is no discount line: in S2 the line grows to "Peso líquido … · Descontos … · Peso final …" for an inbound ticket, and step 2 gets a block "Descontos" under the times; S1 reserves nothing visible.
 
@@ -232,11 +232,11 @@ Built as 6.20 says: the `h2` "Conferir", the line "Confira os dados. Ainda não 
 
 | Block | When | Text | Details |
 |---|---|---|---|
-| Possible duplicate | a ticket not removed, scale or manual, has the same tractor plate, the same direction, and the second weighing on the same day (Brasília) | Title "Atenção: pode ser o mesmo caminhão". One match: "Já existe o ticket {código} com a placa {placa} neste dia. Confira se não é o mesmo caminhão. Você ainda pode registrar." Two or more: "Já existem {n} tickets com a placa {placa} neste dia: {código}, {código}. Confira se não é o mesmo caminhão. Você ainda pode registrar." | `Alert` `warning` with `TriangleAlert`, **without `role="status"`**: the sentence holds the plate and a plate is never in a live message. A hidden polite status says only "Atenção: pode ser um ticket repetido." Each code is a link that opens the ticket in a new tab ("Ver o ticket 48213", `target="_blank"`, with the hidden text "abre em outra aba") so the typed data is never lost. Never when there is no tractor plate. It does not block anything and asks nothing: the saving button stays the one confirmation (6.20) |
-| Consequence | always | By the case: "Ao registrar, o estoque lança a entrada de 18.000 kg de Soja para João da Silva. O ticket recebe o número M-{n} na hora." · exit: "…a saída de 18.000 kg de Soja de João da Silva…" · own stock: "…de Soja no estoque da companhia…" · net weight 0: "O peso líquido é 0 kg: o ticket é registrado, mas não vai para o estoque." The weight is the net weight now (S2 turns it into the final weight) | `Alert` `info`, `role="status"` as 6.20 (no plate or personal text in it) |
+| Possible duplicate | a ticket not removed, scale or manual, has the same tractor plate, the same direction, and the second weighing on the same day (Brasília) | Title "Atenção: pode ser o mesmo caminhão". **With the codes** (the member has `ticket:read`): one match "Já existe o ticket {código} com a placa {placa} neste dia. Confira se não é o mesmo caminhão. Você ainda pode registrar."; two or more "Já existem {n} tickets com a placa {placa} neste dia: {código}, {código}. Confira se não é o mesmo caminhão. Você ainda pode registrar." **Without the codes** (no `ticket:read`: the API answers only the count): "Já existe um ticket com a placa {placa} neste dia. Confira se não é o mesmo caminhão. Você ainda pode registrar." / "Já existem {n} tickets com a placa {placa} neste dia. …", and no links | `Alert` `warning` with `TriangleAlert`, **without `role="status"`**: the sentence holds the plate and a plate is never in a live message. A hidden polite status says only "Atenção: pode ser um ticket repetido." With the codes, each is a link that opens the ticket in a new tab ("Ver o ticket 48213", `target="_blank"`, with the hidden text "abre em outra aba") so the typed data is never lost; without them there is no link. Never when there is no tractor plate. It does not block anything and asks nothing: the saving button stays the one confirmation (6.20) |
+| Consequence | always | By the case: "Ao registrar, o estoque lança a entrada de 18.000 kg de Soja. O ticket recebe o número M-{n} na hora." · exit: "…a saída de 18.000 kg de Soja…" · **the sentence never names the producer or any partner** (it is a live region; the name is in the "O ticket" group of the same review, which is not live) · net weight 0: "O peso líquido é 0 kg: o ticket é registrado, mas não vai para o estoque." The weight is the net weight now (S2 turns it into the final weight) | `Alert` `info`, `role="status"` as 6.20 (no plate or personal text in it) |
 | Closed safra | the API refused with the closed-harvest answer (below) | "A safra {safra} está fechada. Reabra a safra para lançar um ticket nela." | `Alert` `destructive` above the groups, `role="alert"`, with the button "Mudar a data" (opens step 2 at the 2ª pesagem) |
 
-**How the duplicate is found.** When the person enters `Conferir` with a tractor plate, the page reads the list for the day of the 2ª pesagem: `GET /tickets?direction=&from=&to=&search={placa}&per_page=20` (`weighing_ticket_list`, the day from 00:00:00 to 23:59:59 Brasília, as 6.2 builds a period), and keeps the items whose `tractor_plate` equals the plate exactly (the search is partial). The list does not return removed tickets. The same read runs again if the person goes back and comes to `Conferir` with another plate, direction, or day. **While it runs** the review is already usable and the `Alert` appears when the answer comes (the page does not wait for it, and the button is not held); **if it fails** nothing is shown and nothing is lost: the warning is a help, not a rule. A person without `ticket:read` simply gets no warning (the clerk who creates normally has it). Whether the API should do this check itself is Q-M2.
+**How the duplicate is found.** When the person enters `Conferir` with a tractor plate, the page calls `POST /manual-tickets/duplicate-check` with `{ tractor_plate, direction, second_weighing_at }` (a POST, so the plate never travels in a URL; ADR 0049 D11). The API matches tickets not removed, scale or manual, with the same direction, the same plate, and the 2ª pesagem on the same day (Brasília). It answers the matches (`id`, `code`, `origin`, time; at most 5) to a caller with `ticket:read`, and only `{ count }` to one without it; the screen builds the text above from whichever it gets. With no tractor plate the call is not made. The same call runs again if the person goes back and comes to `Conferir` with another plate, direction, or day. **While it runs** the review is already usable and the `Alert` appears when the answer comes (the page does not wait for it, and the button is not held); **if it fails** nothing is shown and nothing is lost: the warning is a help, not a rule. A correction never warns.
 
 ## Register and add another
 
@@ -260,7 +260,7 @@ When the gross weight is 60.000 kg or more, pressing "Registrar ticket" (or "Reg
 +--------------------------------------------------------------+
 ```
 
-"Voltar" closes the dialog and leaves the person on `Conferir`; "Confirmar e registrar" is `default`, shows `Spinner` and "Registrando…", and sends the request with the confirmation of the API (field name by the Architect, proposed `weight_confirmed: true`). The dialog never opens when the weight is below 60.000 kg, and **the request without the confirmation is never sent for a weight from 60.000 kg**: if the API still answers that the confirmation is missing (a limit moved after the page loaded), the dialog opens again.
+"Voltar" closes the dialog and leaves the person on `Conferir`; "Confirmar e registrar" is `default`, shows `Spinner` and "Registrando…", and sends the request with `weight_confirmed: true`. The dialog never opens when the weight is below 60.000 kg, and **the request without the confirmation is never sent for a weight from 60.000 kg**: if the API still answers 422 `weight_confirmation_required` (a limit moved after the page loaded), the dialog opens again.
 
 ## Actions
 
@@ -270,7 +270,8 @@ When the gross weight is 60.000 kg or more, pressing "Registrar ticket" (or "Reg
 | Voltar | previous step, never checks, never asks | none |
 | Editar (in `Conferir`) | opens that step; its only button is "Voltar à conferência" (6.20) | none |
 | Cancelar | dirty: "Descartar as alterações?" ("O que você digitou será perdido.", "Descartar" / "Continuar editando", 6.3); clean: leaves; goes back to `/balanca/tickets` | none |
-| Registrar ticket | validates, confirms the weight when needed, registers; on 201 shows the toast "Ticket manual M-{n} registrado." and goes to `/balanca/tickets/{id}` | proposed `POST /tickets/manual` → 201 with the ticket, in `requested` or `skipped` (final weight 0). Body: `direction`, `product_id`, `participants`, `harvest_id`, `gross_weight_kg`, `tare_weight_kg`, `first_weighing_at?`, `second_weighing_at`, `tractor_plate?`, `trailer_plates?`, `reason`, `reason_text?`, `source_document_number?`, the weight confirmation |
+| Registrar ticket | validates, confirms the weight when needed, registers; on 201 shows the toast "Ticket manual M-{n} registrado." and goes to `/balanca/tickets/{id}` | `POST /manual-tickets` → 201 with the ticket, in `requested` or `skipped` (final weight 0). Body: `direction`, `product_id`, `partners` (`producer`, `customer`, `carrier`, `driver`, `grain_merchant`), `own_stock`, `harvest_id`, `gross_weight_kg`, `tare_weight_kg`, `first_weighing_at?`, `second_weighing_at`, `tractor_plate?`, `trailer_plates?` (at most 5), `reason` (`scale_down`, `other_scale`, `paper_ticket`, `other`), `reason_text?`, `source_document?`, `weight_confirmed` |
+| (on entering `Conferir`) | the duplicate check above | `POST /manual-tickets/duplicate-check` |
 | Registrar e adicionar outro | the same call, then the clearing above | the same |
 | Ver o ticket {código} (duplicate warning) | opens the other ticket in a new tab | none |
 | Começar de novo (restored draft) | the confirmation of 6.20 | none |
@@ -279,7 +280,7 @@ Where the person lands: the new ticket's page, because that is where the stock a
 
 ## The draft
 
-A step form keeps a draft in `sessionStorage` (6.20): the values, the step, with the 8-hour expiry. Proposal for `security-qa`: the **plates** (tractor and trailer) are marked `sensitive` and stay out of the draft; the notice of a restored draft then says "Por segurança, não guardamos: placas. Preencha de novo." The reason's text of "Outro" is kept (a typed reason is the person's own words, as the draft rule says) unless `security-qa` says otherwise. The form's `form_id` is `ticket-manual`.
+A step form keeps a draft in `sessionStorage` (6.20): the values, the step, with the 8-hour expiry. The fields **`tractor_plate` and `trailer_plates` are marked `sensitive`** (decided after the security review; "placas de veículo" joins the list of 6.20) and never reach `sessionStorage`; the notice of a restored draft then says "Por segurança, não guardamos: placas. Preencha de novo." when a plate had a value. The reason's text of "Outro" is kept (a typed reason is the person's own words, as the draft rule says) unless `security-qa` says otherwise. The form's `form_id` is `ticket-manual`.
 
 ## States and texts
 
@@ -290,10 +291,11 @@ A step form keeps a draft in `sessionStorage` (6.20): the values, the step, with
 | Restored draft | the notice of 6.20 above the step header |
 | Searching for a duplicate | nothing visible; the `Alert` appears when the answer arrives |
 | Submitting | all controls `disabled`; the saving button shows `Spinner` and "Registrando…" (the second button "Registrando…" too) |
-| 422 `invalid` with `field` | back to the step of the field (`direction`, `product_id`, `participants.*`, `harvest_id` to 1; `gross_weight_kg`, `tare_weight_kg`, `first_weighing_at`, `second_weighing_at` to 2; `reason`, `reason_text`, `source_document_number` to 3; `tractor_plate`, `trailer_plates` to 4), the API's message under the field, focus on it, and the polite status of 6.20 "Voltamos para a etapa {n}, {nome}: corrija o campo marcado." |
+| 422 `invalid` with `field` | back to the step of the field (`direction`, `product_id`, `partners.*`, `own_stock`, `harvest_id` to 1; `gross_weight_kg`, `tare_weight_kg`, `first_weighing_at`, `second_weighing_at` to 2; `reason`, `reason_text`, `source_document` to 3; `tractor_plate`, `trailer_plates` to 4), the API's message under the field, focus on it, and the polite status of 6.20 "Voltamos para a etapa {n}, {nome}: corrija o campo marcado." |
 | 422 `product_not_in_kilograms` | step 1, under Produto: "O ticket só aceita produto medido em quilos." |
 | 422, a weight above 100.000 kg | step 2, under Peso bruto: "O peso bruto não pode passar de 100.000 kg." (the screen already refuses it; this is the API's answer if it still comes) |
-| 422, closed safra | the `Alert` destructive of `Conferir` with the text of the spec and "Mudar a data" |
+| 422 `weight_confirmation_required` (field `gross_weight_kg`) | the confirmation dialog opens again (see "The confirmation of the weight"); nothing was written |
+| 422 `manual_ticket_harvest_closed` | the `Alert` destructive of `Conferir` with the text of the spec and "Mudar a data" |
 | 404 `not_found` (a product, partner, or safra not in the company) | step 1, `Alert` destructive: "Algum cadastro deixou de existir: o produto, um parceiro ou a safra. Escolha de novo." and the pickers are fetched again; what was typed stays |
 | 403 `forbidden` | toast with the API's message; the member's permissions are refreshed (8); if the permission is gone the page becomes the no-permission state |
 | Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; the person stays on `Conferir` with everything typed |
@@ -339,4 +341,5 @@ Not designed here (later slices): AC-12 discounts (S2), AC-25 attachment (S3), A
 ## Open points
 
 - Q-14 (manual): the minimum of the "Outro" text (the screen reads one constant; 10 is the recommendation).
-- The questions Q-M1 to Q-M5 in the report of this design: the confirmation field of the API, the duplicate check (screen or API), "Estoque da companhia" or "Estoque próprio", who may be a partner of each role, and the maximum length of the document number.
+- Settled by ADR 0049: the confirmation field (`weight_confirmed`), who finds the duplicate (the API), the roles of partners, and the length of the document (200).
+- Still open: "Estoque da companhia" (used here) or "Estoque próprio" (the spec's word), Q-M3; the ADR's own Q-A1 (does the closed-safra refusal also apply when correcting or reposting).
