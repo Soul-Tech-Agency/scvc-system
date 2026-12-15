@@ -145,7 +145,7 @@ def bounded_number(text):
         number = Decimal(text)
     except InvalidOperation:
         return None
-    if not number.is_finite() or abs(number.adjusted()) > MAX_NUMBER_DIGITS:
+    if not number.is_finite() or number.adjusted() > MAX_NUMBER_DIGITS:
         return None
     return number
 
