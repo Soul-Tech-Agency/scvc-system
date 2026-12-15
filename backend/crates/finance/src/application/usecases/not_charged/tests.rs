@@ -1033,3 +1033,233 @@ async fn the_reverse_of_an_intercompany_not_charged_points_to_the_pair_route() {
     );
     assert_eq!(kit.store.commits(), 0);
 }
+
+fn open_by_installment(title: &Title) -> Vec<i64> {
+    title.installments().iter().map(|i| i.open()).collect()
+}
+
+fn live_settlements(kit: &Kit) -> Vec<(i16, i64)> {
+    kit.store
+        .state()
+        .settlements
+        .iter()
+        .filter(|settlement| settlement.deleted_at().is_none())
+        .map(|settlement| (settlement.installment_number(), settlement.amount()))
+        .collect()
+}
+
+#[tokio::test]
+async fn closes_installments_oldest_due_first_after_a_partial_payment() {
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let mut title = title_with(
+        &kit,
+        TitleKind::Receivable,
+        TitleOrigin::Manual,
+        &[10_000, 20_000, 30_000],
+    );
+    title.settle(1, 4_000).unwrap();
+    kit.store_title(&title);
+    let title = kit
+        .repositories
+        .titles
+        .find(kit.company_id, title.id())
+        .await
+        .unwrap()
+        .unwrap();
+
+    let preview = preview(&kit, &owner, input(&title, 30_000)).await.unwrap();
+    let saved = preview_and_register(&kit, &owner, &title, 30_000).await;
+
+    assert_eq!(
+        preview
+            .installments
+            .iter()
+            .map(|closed| (closed.number, closed.closes))
+            .collect::<Vec<_>>(),
+        [(1, 6_000), (2, 20_000), (3, 4_000)]
+    );
+    assert_eq!(
+        live_settlements(&kit),
+        [(1, 6_000), (2, 20_000), (3, 4_000)]
+    );
+    assert_eq!(open_by_installment(&saved), [0, 0, 26_000]);
+}
+
+#[tokio::test]
+async fn a_second_not_charged_continues_and_the_reverse_reopens_only_its_own_amount() {
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let title = title_with(
+        &kit,
+        TitleKind::Receivable,
+        TitleOrigin::Manual,
+        &[10_000, 20_000],
+    );
+    let first = preview_and_register(&kit, &owner, &title, 15_000).await;
+    let second = preview_and_register(&kit, &owner, &first, 10_000).await;
+    assert_eq!(open_by_installment(&second), [0, 5_000]);
+    let first_offset = offsets(&kit)[0].id();
+
+    let reopened = reverse(
+        &kit,
+        &owner,
+        first_offset,
+        "Lançado por engano.",
+        second.version(),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(open_by_installment(&reopened), [10_000, 10_000]);
+    assert_eq!(live_settlements(&kit), [(2, 10_000)]);
+}
+
+#[tokio::test]
+async fn the_forgiveness_of_a_payable_is_reversed_like_any_not_charged() {
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let title = title_with(&kit, TitleKind::Payable, TitleOrigin::Manual, &[5_000]);
+    let saved = preview_and_register(&kit, &owner, &title, 5_000).await;
+
+    let reopened = reverse(
+        &kit,
+        &owner,
+        offsets(&kit)[0].id(),
+        "Lançado por engano.",
+        saved.version(),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(reopened.open_amount(), 5_000);
+    assert_eq!(offsets(&kit)[0].purpose(), OffsetPurpose::CreditorForgave);
+    assert!(offsets(&kit)[0].deleted_at().is_some());
+}
+
+#[tokio::test]
+async fn the_reverse_route_does_not_reverse_a_barter_offset() {
+    let kit = Kit::new();
+    let offset = crate::enterprise::entities::offset::Offset::restore(
+        crate::enterprise::entities::offset::OffsetRecord {
+            id: Uuid::now_v7(),
+            company_id: kit.company_id,
+            purpose: OffsetPurpose::Barter,
+            contract_id: Some(Uuid::now_v7()),
+            sale_id: Some(Uuid::now_v7()),
+            amount: 9_000,
+            settled_on: today(),
+            created_at: Utc::now(),
+            deleted_at: None,
+            reason: None,
+            created_by: None,
+            reversed_by: None,
+            reversal_reason: None,
+        },
+    )
+    .unwrap();
+    kit.store.seed(|state| state.offsets.push(offset.clone()));
+
+    assert!(matches!(
+        reverse(&kit, &kit.owner(), offset.id(), "Lançado por engano.", 1).await,
+        Err(UseCaseError::NotFound("offset"))
+    ));
+    assert_eq!(kit.store.commits(), 0);
+}
+
+#[tokio::test]
+async fn a_non_owner_gets_403_before_the_body_is_read() {
+    let kit = Kit::new();
+    let member = kit.member(&["title:read", "title:update", "settlement:create"]);
+    let title = receivable(&kit, 9_000);
+    let mut bad = input(&title, -1);
+    bad.reason = "curto".to_string();
+    bad.settled_on = today() + Duration::days(3);
+
+    assert_forbidden(preview(&kit, &member, bad).await);
+    assert_forbidden(reverse(&kit, &member, Uuid::now_v7(), "curto", 1).await);
+    assert_eq!(kit.store.commits(), 0);
+}
+
+#[tokio::test]
+async fn the_assistant_cannot_register_or_reverse() {
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let title = receivable(&kit, 9_000);
+    let token = preview(&kit, &owner, input(&title, 9_000))
+        .await
+        .unwrap()
+        .preview_token
+        .unwrap();
+    let saved = preview_and_register(&kit, &owner, &title, 9_000).await;
+    let commits = kit.store.commits();
+
+    assert_forbidden(register(&kit, &assistant(&owner), input(&title, 9_000), token).await);
+    assert_forbidden(
+        reverse(
+            &kit,
+            &assistant(&owner),
+            offsets(&kit)[0].id(),
+            "Lançado por engano.",
+            saved.version(),
+        )
+        .await,
+    );
+    assert_eq!(kit.store.commits(), commits);
+    assert!(offsets(&kit)[0].deleted_at().is_none());
+}
+
+#[tokio::test]
+async fn accepts_today_and_the_day_the_title_was_issued() {
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let title = receivable(&kit, 9_000);
+    let mut on_issue = input(&title, 4_000);
+    on_issue.settled_on = super::issued_on(&title);
+
+    assert!(preview(&kit, &owner, on_issue).await.is_ok());
+    assert!(preview(&kit, &owner, input(&title, 4_000)).await.is_ok());
+}
+
+#[tokio::test]
+async fn rejects_an_amount_on_a_title_with_nothing_open() {
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let title = receivable(&kit, 9_000);
+    let closed = preview_and_register(&kit, &owner, &title, 9_000).await;
+
+    assert_code(
+        preview(&kit, &owner, input(&closed, 1)).await,
+        "settlement_exceeds_installment",
+    );
+}
+
+#[tokio::test]
+async fn the_audit_records_carry_the_open_amounts_before_and_after() {
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let title = receivable(&kit, 9_000);
+    let saved = preview_and_register(&kit, &owner, &title, 6_000).await;
+    reverse(
+        &kit,
+        &owner,
+        offsets(&kit)[0].id(),
+        "Lançado por engano.",
+        saved.version(),
+    )
+    .await
+    .unwrap();
+
+    let actions = kit.store.actions();
+    let registered = actions[0].after.as_ref().unwrap();
+    assert_eq!(registered["open_before"], 9_000);
+    assert_eq!(registered["open_after"], 3_000);
+    assert_eq!(registered["offset"]["purpose"], "not_charged");
+    assert_eq!(registered["offset"]["settled_on"], today().to_string());
+    assert_eq!(actions[0].subject_ids, vec![kit.buyer]);
+    let reversed = actions[1].after.as_ref().unwrap();
+    assert_eq!(reversed["open_before"], 3_000);
+    assert_eq!(reversed["open_after"], 9_000);
+    assert_eq!(reversed["reversal_reason"], "Lançado por engano.");
+    assert_eq!(actions[1].subject_ids, vec![kit.buyer]);
+}

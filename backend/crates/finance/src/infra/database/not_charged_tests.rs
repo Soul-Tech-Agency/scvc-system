@@ -39,14 +39,27 @@ fn key() -> PreviewKey {
 }
 
 async fn seeded(pool: &PgPool, kit: &Kit, amounts: &[i64]) -> (Repositories, Title) {
+    seeded_kind(pool, kit, TitleKind::Receivable, amounts).await
+}
+
+async fn seeded_kind(
+    pool: &PgPool,
+    kit: &Kit,
+    kind: TitleKind,
+    amounts: &[i64],
+) -> (Repositories, Title) {
     migrate(pool).await;
     let repositories = pg_repositories(pool);
+    let (partner_id, category) = match kind {
+        TitleKind::Receivable => (kit.buyer, kit.income()),
+        TitleKind::Payable => (kit.supplier, kit.expense()),
+    };
     let title = Title::new(TitleDraft {
         company_id: kit.company_id,
-        kind: TitleKind::Receivable,
-        partner_id: Some(kit.buyer),
+        kind,
+        partner_id: Some(partner_id),
         description: "Manutenção L200",
-        category_id: kit.income().id(),
+        category_id: category.id(),
         origin: TitleOrigin::Manual,
         installments: amounts
             .iter()
@@ -266,4 +279,185 @@ async fn two_registers_of_the_last_open_amount_at_once_write_one(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!((offsets, settled), (1, 9_000));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_payable_forgiveness_round_trips_with_its_purpose(pool: PgPool) {
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let (repositories, title) = seeded_kind(&pool, &kit, TitleKind::Payable, &[7_000, 3_000]).await;
+    let preview_token = token(&repositories, &kit, &owner, input(&title, 8_000, REASON)).await;
+
+    let saved = register(
+        &repositories,
+        &kit,
+        &owner,
+        input(&title, 8_000, REASON),
+        preview_token,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(saved.open_amount(), 2_000);
+    let purpose: String = sqlx::query_scalar("SELECT purpose FROM finance.offsets")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(purpose, "creditor_forgave");
+    let offset_id: Uuid = sqlx::query_scalar("SELECT id FROM finance.offsets")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let reopened = reverse(&repositories, &kit, &owner, offset_id, saved.version())
+        .await
+        .unwrap();
+    assert_eq!(reopened.open_amount(), 10_000);
+}
+
+async fn reverse(
+    repositories: &Repositories,
+    kit: &Kit,
+    actor: &shared_kernel::Actor,
+    offset_id: Uuid,
+    version: i64,
+) -> Result<Title, UseCaseError> {
+    ReverseOffsetUseCase::new(repositories.clone(), kit.ports.clone())
+        .handle(
+            actor,
+            ReverseOffsetRequest {
+                id: offset_id,
+                reason: "Lançado na conta errada.".to_string(),
+                version,
+            },
+        )
+        .await
+        .map(|response| response.data.title)
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_second_reverse_after_the_first_is_not_found(pool: PgPool) {
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let (repositories, title) = seeded(&pool, &kit, &[9_000]).await;
+    let preview_token = token(&repositories, &kit, &owner, input(&title, 9_000, REASON)).await;
+    let saved = register(
+        &repositories,
+        &kit,
+        &owner,
+        input(&title, 9_000, REASON),
+        preview_token,
+    )
+    .await
+    .unwrap();
+    let offset_id: Uuid = sqlx::query_scalar("SELECT id FROM finance.offsets")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let reopened = reverse(&repositories, &kit, &owner, offset_id, saved.version())
+        .await
+        .unwrap();
+
+    let again = reverse(&repositories, &kit, &owner, offset_id, reopened.version()).await;
+
+    assert!(matches!(again, Err(UseCaseError::NotFound("offset"))));
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_reverses_at_once_reopen_the_amount_once(pool: PgPool) {
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let (repositories, title) = seeded(&pool, &kit, &[9_000]).await;
+    let preview_token = token(&repositories, &kit, &owner, input(&title, 9_000, REASON)).await;
+    let saved = register(
+        &repositories,
+        &kit,
+        &owner,
+        input(&title, 9_000, REASON),
+        preview_token,
+    )
+    .await
+    .unwrap();
+    let offset_id: Uuid = sqlx::query_scalar("SELECT id FROM finance.offsets")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+    let (first, second) = tokio::join!(
+        reverse(&repositories, &kit, &owner, offset_id, saved.version()),
+        reverse(&repositories, &kit, &owner, offset_id, saved.version()),
+    );
+
+    assert_eq!(
+        [first.is_ok(), second.is_ok()]
+            .iter()
+            .filter(|ok| **ok)
+            .count(),
+        1
+    );
+    let (settled, live, reversed): (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT settled FROM finance.installments WHERE title_id = $1),
+                (SELECT count(*) FROM finance.settlements WHERE deleted_at IS NULL),
+                (SELECT count(*) FROM finance.offsets WHERE deleted_at IS NOT NULL)",
+    )
+    .bind(title.id())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((settled, live, reversed), (0, 0, 1));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_payment_and_a_not_charged_of_the_same_amount_at_once_close_it_once(pool: PgPool) {
+    use crate::application::usecases::settlement::register::{
+        RegisterSettlementRequest, RegisterSettlementUseCase,
+    };
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let account = kit.account("Caixa", 0);
+    let (repositories, title) = seeded(&pool, &kit, &[9_000]).await;
+    let mut accounts = audited();
+    accounts.accounts.push(Stored::New(account.clone()));
+    assert!(repositories.unit_of_work.commit(accounts).await.unwrap());
+    let preview_token = token(&repositories, &kit, &owner, input(&title, 9_000, REASON)).await;
+
+    let settle = RegisterSettlementUseCase::new(repositories.clone(), kit.ports.clone());
+    let (not_charged, payment) = tokio::join!(
+        register(
+            &repositories,
+            &kit,
+            &owner,
+            input(&title, 9_000, REASON),
+            preview_token
+        ),
+        settle.handle(
+            &owner,
+            RegisterSettlementRequest {
+                title_id: title.id(),
+                version: Some(title.version()),
+                installment_number: 1,
+                account_id: account.id(),
+                amount: 9_000,
+                interest: 0,
+                discount: 0,
+                settled_on: today(),
+            },
+        ),
+    );
+
+    assert_eq!(
+        [not_charged.is_ok(), payment.is_ok()]
+            .iter()
+            .filter(|ok| **ok)
+            .count(),
+        1
+    );
+    let (settled, live): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT settled FROM finance.installments WHERE title_id = $1),
+                (SELECT count(*) FROM finance.settlements WHERE deleted_at IS NULL)",
+    )
+    .bind(title.id())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((settled, live), (9_000, 1));
 }
