@@ -2,7 +2,7 @@
 
 import { Lock, X } from "lucide-react";
 import { useId, type ReactNode } from "react";
-import { Controller, useFormState, type Control } from "react-hook-form";
+import { Controller, useFormContext, useFormState, type Control } from "react-hook-form";
 
 import { FieldErrorMessage } from "@/components/shared/form-field";
 import { FieldLegend, FieldSet } from "@/components/ui/field";
@@ -94,23 +94,35 @@ export function DirectionField({ control }: { control: FormControl }) {
   );
 }
 
+export const MAX_PLATES_TEXT = "No máximo 5 placas da carreta.";
+
+type PlatesForm = { trailer_plates: { value: string }[] };
+
 export function TrailerPlates({
-  control,
   fields,
   onAdd,
   onRemove,
+  max,
+  optional = false,
 }: {
-  control: FormControl;
   fields: readonly { id: string }[];
   onAdd: () => void;
   onRemove: (index: number) => void;
+  max?: number;
+  optional?: boolean;
 }) {
+  const { control } = useFormContext<PlatesForm>();
   const { errors } = useFormState({ control, name: "trailer_plates" });
   const message = errors.trailer_plates?.message ?? errors.trailer_plates?.root?.message;
   const errorId = useId();
+  const limitId = useId();
+  const full = max !== undefined && fields.length >= max;
   return (
     <FieldSet data-invalid={message ? true : undefined} className="min-w-0 gap-2">
-      <FieldLegend variant="label">Placas da carreta</FieldLegend>
+      <FieldLegend variant="label">
+        Placas da carreta
+        {optional ? <span className="font-normal text-muted-foreground"> (opcional)</span> : null}
+      </FieldLegend>
       <ul className="flex flex-col gap-2 md:flex-row md:flex-wrap">
         {fields.map((item, index) => (
           <li key={item.id} className="flex min-w-0 items-center gap-1">
@@ -125,7 +137,7 @@ export function TrailerPlates({
                   autoComplete="off"
                   autoCapitalize="characters"
                   spellCheck={false}
-                  className="tabular-nums uppercase max-md:h-11 md:w-36"
+                  className="tabular-nums uppercase max-md:h-11 max-md:text-base md:w-36"
                   onChange={(event) => field.onChange(normalizePlate(event.target.value))}
                 />
               )}
@@ -143,9 +155,23 @@ export function TrailerPlates({
           </li>
         ))}
       </ul>
-      <Button type="button" variant="link" className="self-start px-0 max-md:h-11" onClick={onAdd}>
-        Adicionar placa da carreta
-      </Button>
+      <div className="flex flex-wrap items-center gap-x-3">
+        <Button
+          type="button"
+          variant="link"
+          className="self-start px-0 max-md:h-11"
+          disabled={full}
+          aria-describedby={full ? limitId : undefined}
+          onClick={onAdd}
+        >
+          Adicionar placa da carreta
+        </Button>
+        {full ? (
+          <span id={limitId} className="text-sm text-muted-foreground">
+            {MAX_PLATES_TEXT}
+          </span>
+        ) : null}
+      </div>
       {message ? <FieldErrorMessage id={errorId} message={message} /> : null}
     </FieldSet>
   );

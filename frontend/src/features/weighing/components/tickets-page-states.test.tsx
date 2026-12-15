@@ -452,7 +452,7 @@ describe("TicketsPage states", () => {
       serveTickets(() => [posted]);
       renderPage(<TicketsPage />);
 
-      expect(await screen.findByPlaceholderText("Buscar por código, placa ou nome")).toBeInTheDocument();
+      expect(await screen.findByPlaceholderText("Buscar por código, placa, nome ou documento")).toBeInTheDocument();
     });
 
     it("announces the number of tickets found after a filter changes", async () => {

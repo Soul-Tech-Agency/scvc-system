@@ -28,7 +28,16 @@ export const CORRECTION_MESSAGES = {
   percentage: "Use um percentual de 0 a 100.",
   decimals: "Use até 3 casas decimais.",
   discountWeight: "Informe o peso descontado.",
+  manualProduct: "Escolha o produto.",
+  manualProducer: "Escolha o produtor ou o estoque da companhia.",
+  grossAboveMax: "O peso bruto não pode passar de 100.000 kg.",
+  trailerPlatesMax: "Informe no máximo 5 placas da carreta.",
+  sourceDocumentLong: "Use no máximo 200 caracteres.",
 };
+
+export const CORRECTION_GROSS_MAX_KG = 100_000;
+export const CORRECTION_MAX_TRAILER_PLATES = 5;
+export const CORRECTION_SOURCE_DOCUMENT_MAX = 200;
 
 export function discountsAboveNet(totalGrams: number, netGrams: number): string {
   return `Os descontos somam ${formatQuantity(totalGrams, "kg")} e passam do peso líquido (${formatQuantity(netGrams, "kg")}). Confira os pesos.`;
@@ -103,6 +112,8 @@ export type CorrectionInput = {
   discounts: DiscountRowInput[];
   third_party: boolean;
   reason: string;
+  manual: boolean;
+  source_document: string;
 };
 
 function wholeNumber(value: NumberFieldValue): number | null {
@@ -135,9 +146,27 @@ function decimalIssue(value: DecimalFieldValue, required: string): string | null
   return isInvalidNumber(value) ? value.invalid : null;
 }
 
-export function correctionIssues(values: CorrectionInput): Issue[] {
+function manualIssues(values: CorrectionInput): Issue[] {
   const issues: Issue[] = [];
-  if (values.scale_code.trim() === "") issues.push({ path: ["scale_code"], message: CORRECTION_MESSAGES.scaleCode });
+  if (!values.product) issues.push({ path: ["product"], message: CORRECTION_MESSAGES.manualProduct });
+  if (!values.producer) issues.push({ path: ["producer"], message: CORRECTION_MESSAGES.manualProducer });
+  const gross = wholeNumber(values.gross_weight_kg);
+  if (gross !== null && gross > CORRECTION_GROSS_MAX_KG) {
+    issues.push({ path: ["gross_weight_kg"], message: CORRECTION_MESSAGES.grossAboveMax });
+  }
+  const plates = values.trailer_plates.filter((each) => normalizePlate(each.value) !== "").length;
+  if (plates > CORRECTION_MAX_TRAILER_PLATES) {
+    issues.push({ path: ["trailer_plates"], message: CORRECTION_MESSAGES.trailerPlatesMax });
+  }
+  if ([...values.source_document.trim()].length > CORRECTION_SOURCE_DOCUMENT_MAX) {
+    issues.push({ path: ["source_document"], message: CORRECTION_MESSAGES.sourceDocumentLong });
+  }
+  return issues;
+}
+
+export function correctionIssues(values: CorrectionInput): Issue[] {
+  const issues: Issue[] = values.manual ? manualIssues(values) : [];
+  if (!values.manual && values.scale_code.trim() === "") issues.push({ path: ["scale_code"], message: CORRECTION_MESSAGES.scaleCode });
   if (values.direction !== "inbound" && values.direction !== "outbound") {
     issues.push({ path: ["direction"], message: CORRECTION_MESSAGES.direction });
   }
@@ -212,6 +241,8 @@ export const correctionSchema = z
     ),
     third_party: z.boolean(),
     reason: z.string(),
+    manual: z.boolean(),
+    source_document: z.string(),
   })
   .superRefine((values, context) => {
     const issues = correctionIssues(values);
