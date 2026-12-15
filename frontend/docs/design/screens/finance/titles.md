@@ -107,6 +107,10 @@ A change in any filter goes back to page 1. "Limpar filtros" puts the situation 
 
 A conta whose operation was undone but whose baixa kept it (`origin_status` is `reverted`) carries the badge **Desfeita** (`secondary`, `Undo2`) beside the situation, so the list says why it is still there.
 
+## Não cobrado (#140)
+
+The Situação column gains the status "Não cobrado" or the selo "Não cobrado: {R$}"; a control "Não cobrado: Todas / Só com Não cobrado" (`nao-cobrado=sim`, API `not_charged=true`, which also sets "Situação: Todas") with its chip; a column "Não cobrado" while that filter is on; and the row item "Não cobrar" for the owner. Details: `not-charged-dialog.md` section 4.
+
 ## Row actions
 
 Each item shows only when the member may do it and the conta allows it. The menu button is named "Ações da conta {descrição}".
