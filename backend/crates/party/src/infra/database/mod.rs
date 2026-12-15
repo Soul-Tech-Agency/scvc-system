@@ -3,6 +3,8 @@ pub mod company_repository;
 pub mod contact_change_repository;
 pub mod export;
 pub mod member_repository;
+#[cfg_attr(not(test), expect(dead_code))]
+pub mod partner_document_repository;
 pub mod partner_repository;
 pub mod payment_account_repository;
 pub mod queries;
@@ -12,6 +14,8 @@ pub mod user_repository;
 mod migration_tests;
 #[cfg(test)]
 mod partner_document_migration_tests;
+#[cfg(test)]
+mod partner_documents_fill_migration_tests;
 #[cfg(test)]
 mod partner_phone_migration_tests;
 #[cfg(test)]

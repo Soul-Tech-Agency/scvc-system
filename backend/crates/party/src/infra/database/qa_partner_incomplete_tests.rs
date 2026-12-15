@@ -36,18 +36,25 @@ fn party_with(mut migrations: Vec<Migration>) -> Migrator {
     }
 }
 
+fn up_to_b1() -> Vec<Migration> {
+    sqlx::migrate!()
+        .migrations
+        .iter()
+        .filter(|migration| migration.version <= B1)
+        .cloned()
+        .collect()
+}
+
 /// What this branch ships (base + B1).
 fn b1_binary() -> Migrator {
-    sqlx::migrate!()
+    party_with(up_to_b1())
 }
 
 /// What the S5 branch ships (base + S5, no B1).
 fn s5_binary() -> Migrator {
-    let mut migrations: Vec<Migration> = sqlx::migrate!()
-        .migrations
-        .iter()
+    let mut migrations: Vec<Migration> = up_to_b1()
+        .into_iter()
         .filter(|migration| migration.version != B1)
-        .cloned()
         .collect();
     migrations.extend(s5_migrations());
     party_with(migrations)
@@ -55,7 +62,7 @@ fn s5_binary() -> Migrator {
 
 /// The merged release (base + S5 + B1).
 fn merged_binary() -> Migrator {
-    let mut migrations: Vec<Migration> = sqlx::migrate!().migrations.into_owned();
+    let mut migrations = up_to_b1();
     migrations.extend(s5_migrations());
     party_with(migrations)
 }

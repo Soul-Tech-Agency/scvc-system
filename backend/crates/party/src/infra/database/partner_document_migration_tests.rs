@@ -168,7 +168,7 @@ async fn up_validates_over_legacy_rows_active_and_removed(pool: PgPool) {
     legacy(&pool, farm, "11222333000181", false).await;
     legacy(&pool, other, "52998224725", false).await;
 
-    sqlx::migrate!().run(&pool).await.unwrap();
+    sqlx::migrate!().run_to(VERSION, &pool).await.unwrap();
 
     assert!(constraints(&pool).await.iter().all(|(_, valid)| *valid));
     let kinds: Vec<Option<String>> = sqlx::query_scalar("SELECT person_kind FROM party.partners")
