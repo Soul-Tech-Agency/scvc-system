@@ -166,9 +166,9 @@ An action is `<module>.<entity>.<usecase>`. Its label is "{noun of the usecase} 
 | `weighing.ticket.request_stock` | Envio de ticket ao estoque |
 | `weighing.ticket.apply_stock_result` | Resposta do estoque sobre o ticket |
 | `finance.title.not_charged` | Não cobrado em conta |
-| `finance.title.not_charged_reverse` | Estorno de não cobrado |
+| `finance.title.not_charged_reverse` | Estorno de Não cobrado |
 | `finance.intercompany_settlement.create` | Não cobrado entre companhias |
-| `finance.intercompany_settlement.reverse` | Estorno de não cobrado entre companhias |
+| `finance.intercompany_settlement.reverse` | Estorno de Não cobrado entre companhias |
 | `weighing.participant_alias.update` | Vínculo de código de participante |
 | `weighing.product_alias.update` | Vínculo de código de produto |
 | `finance.settlement.register` | Baixa de conta |

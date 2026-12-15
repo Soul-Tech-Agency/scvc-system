@@ -32,7 +32,14 @@ flowchart TD
 | Lists (`titles.md`), row menu "Ações da conta {descrição}" | the same item, same rules. It opens the same dialog on the row's conta; it reads `GET /titles/{id}` first when the row has no `version` | same |
 | Launching a manual receivable (N4, `title-form.md`) | not in this spec; the tick "Não cobrar" at launch is N4 | N4 |
 
-Item in the menu: name "Não cobrar a conta {descrição}" (the list's menu) / "Não cobrar" (the page's, the page is the context). Icon `CircleSlash`.
+Item in the menu (visible text and accessible name; proposed, 2026-12-15):
+
+| Where | Receivable | Payable |
+|---|---|---|
+| Conta's page (the page is the context) | "Não cobrar" | "Dívida perdoada pelo credor" |
+| List row menu | "Não cobrar a conta {descrição}" | "Dívida perdoada pelo credor na conta {descrição}" |
+
+Icon `CircleSlash`, `aria-hidden`.
 
 ## 2. The dialog (steps 1 and 2)
 
@@ -126,7 +133,7 @@ A payable (decided): title "Dívida perdoada pelo credor", the amount label "Val
 | Label | Content | API field |
 |---|---|---|
 | Total | as today | `amount` |
-| Pago (receivable: Recebido) | `Money`: **without** the Não cobrado: `settled_amount − not_charged_amount` | `settled_amount`, `not_charged_amount` |
+| Pago (receivable: Recebido) | `Money`, as the API sends it. **Not reduced** by the Não cobrado: `settled_amount` is money only (ADR 0042 amendment); no subtraction on the screen | `settled_amount` |
 | Não cobrado (a payable: Perdoado pelo credor) | `Money`; the row exists only when `not_charged_amount` is above 0; the value is a link to `#nao-cobrado` | `not_charged_amount` |
 | Em aberto | as today | `open_amount` |
 
@@ -134,7 +141,7 @@ The header badges follow `patterns-not-charged.md` section 5 (status, then the s
 
 ### Parcelas
 
-The "Pago" column keeps `settled`. Until the API gives the Não cobrado per parcela (Shared change 2), a line under the table says, only when `not_charged_amount` is above 0: "Pago e Recebido incluem R$ {x} não cobrados. Veja a seção Não cobrado." (approved as **TEMPORARY**: remove the notice when the API separates the Não cobrado from paid/received per parcela, Shared change 2). With the field, the column splits as "Recebido" and a new "Não cobrado".
+"Pago" and "Recebido" do not include the Não cobrado (`settled_amount` is money only). The footnote under the table and the split of the column into "Recebido" and "Não cobrado" per parcela come with N1c; until then this screen adds nothing to the parcelas table.
 
 ### Baixas
 
@@ -158,7 +165,7 @@ Ver o histórico desta conta
 ```
 
 - One `NotChargedLine` per entry of `not_charged[]` (`patterns-not-charged.md` section 4), newest first. Fields: `amount`, `reason`, `created_by_name`, `settled_on` (the date shown is the typed date; `created_at` is the audit's), `reversed.by_name`, `reversed.at`, `reversed.reason`.
-- "Estornar" (`outline`, `sm`; owner only; live lines only) opens the estorno dialog (`patterns-not-charged.md` section 6, `POST /offsets/{offset_id}/reverse`).
+- "Estornar" (`outline`, `sm`; owner only; live lines only) opens the estorno dialog (`patterns-not-charged.md` section 6, which holds its title, description, field, button and toast, receivable and payable; `POST /offsets/{offset_id}/reverse`). A payable's button reads "Estornar a dívida perdoada de {data}, {R$}" as its accessible name.
 - A line whose `purpose` is `intercompany_not_charged` goes to the pair estorno (`not-charged-pair.md`).
 - Phone: blocks as in section 4 of the pattern.
 
@@ -168,7 +175,7 @@ Ver o histórico desta conta
 
 ### History
 
-"Ver o histórico desta conta" shows two new actions (labels added to `audit/change-records.md`): `finance.title.not_charged` "Não cobrado", `finance.title.not_charged_reverse` "Estorno de não cobrado". Each entry has the amount, the typed date, the reason (shown to everyone who can see the title, no restricted variant) and, for the estorno, the estorno's reason (`patterns-history.md` 6.27).
+"Ver o histórico desta conta" shows two new actions (labels added to `audit/change-records.md`): `finance.title.not_charged` "Não cobrado", `finance.title.not_charged_reverse` "Estorno de Não cobrado". Each entry has the amount, the typed date, the reason (shown to everyone who can see the title, no restricted variant) and, for the estorno, the estorno's reason (`patterns-history.md` 6.27).
 
 ## 4. The list (`titles.md`) changes
 
@@ -192,8 +199,8 @@ States of the filter: empty with the filter on (and no search by others): `Empty
 | Page loading | as `title.md`; the "Não cobrado" section waits for the conta |
 | Conta without any Não cobrado | no section, no row in "A conta", no selo |
 | No permission (not the owner) | the menu item, the section's "Estornar" and the filter's helper are not drawn; the section and the selo are still read by everyone who can open the conta |
-| Success of the registration | toast "Não cobrado registrado."; the status or selo appears; focus on the section heading |
-| Success of the estorno | toast "Não cobrado estornado. A conta voltou a ficar em aberto."; the line gains "Estornado" and the open amount grows |
+| Success of the registration | toast "Não cobrado registrado." (a payable: "Dívida perdoada pelo credor registrada."); the status or selo appears; focus on the section heading |
+| Success of the estorno | toast "Não cobrado estornado. A conta voltou a ficar em aberto." (a payable: "Dívida perdoada estornada. A conta voltou a ficar em aberto."); the line gains "Estornado" and the open amount grows |
 | Origin not offered | the item is absent; no explanation (the owner never asked for it) |
 
 ## 6. Responsive
@@ -218,7 +225,7 @@ AC-1 (the line: conta page, history), AC-2 (owner only: not drawn; 403 text), AC
 
 1. **Settlements of a Não cobrado.** `GET /titles/{id}` `settlements[]` must say which rows are a Não cobrado (the offset's `purpose`), or leave them out, so the Baixas table never shows them or labels them "Compensado na troca".
 2. **Per parcela.** `installments[]` needs `not_charged` (live sum per parcela) so "Pago" and "Recebido" are true; otherwise the footnote of section 3 is the fallback.
-3. **`settled_amount`.** Confirm it includes the Não cobrado (the screen subtracts `not_charged_amount`); if the API already excludes it, the subtraction is removed.
+3. **`settled_amount`.** Resolved (ADR 0042 amendment): it is money only and excludes the Não cobrado; the screen does not subtract.
 4. **List item** needs `version` and `not_charged_amount` (to open the dialog from a row without another read, and for the filter's column).
 5. **`status` filter.** Which `status` value a conta of status `not_charged` falls under (`settled`?). The design does not depend on it: the filter "Só com Não cobrado" plus "Situação: Todas" always finds it.
 6. **`not_charged[]`** must carry the pair's id and the purpose `intercompany_not_charged` (see `not-charged-pair.md`).
