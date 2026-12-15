@@ -53,7 +53,15 @@ A prévia (`docs/ops/checks/owner-vs-destination-preview.sql`) só lê. Ela rece
 - **Seção 9:** a conferência depois de aplicar (ver passo 6).
 - **Seção 10:** saídas que continuam no saldo do parceiro logístico, mas cujo código de produtor não está mais vinculado a ele. Serve para achar os tickets que sobraram depois que um código for desvinculado (seção 7 deste plano), quando a seção 4 já não os acha pelo código.
 
-O resultado da prévia traz nomes, quantidades e valores: é só para você. Ele vai na conversa, nunca no repositório.
+O resultado da prévia traz nomes, quantidades e valores: é só para você. Rode a prévia no **seu próprio computador** (nunca no servidor dos agentes, onde qualquer sessão de agente lê os arquivos) e grave o resultado direto num arquivo com permissão 600 nessa máquina (comando no fim, em Técnico); nunca no repositório. Na conversa, cole **só**:
+
+- **Seção 4:** por ticket, `ticket_id`, `ticket` (o código), `data_brasilia`, `peso_sc`, `situacao`, `safra_lancada`, `safra_proposta`, a ação, os bloqueios e os avisos; sem `dono_hoje`, `dono_proposto` nem outro nome;
+- **Seções 5 e 6:** inteiras (contagens, safras e números; nenhum nome);
+- **Seção 7:** só os totais;
+- **Seção 8:** só os códigos e as contagens, sem nomes;
+- **Seções 9 e 10 (depois de aplicar):** `ticket_id`, código, safras e a observação, sem nomes.
+
+Troque qualquer nome que precise citar por "depositante", "parceiro logístico" ou o código da balança.
 
 ### Bloqueios: o ticket fica de fora até você decidir
 
@@ -89,7 +97,7 @@ A prévia olha **todas** as retiradas que o ticket já teve, não só a do lanç
 
 ## 5. Ordem dos passos
 
-1. **Prévia.** Rodar a prévia com os ids e os códigos (e com a safra escolhida). Mandar o resultado na conversa.
+1. **Prévia.** Rodar a prévia no seu computador com os ids e os códigos (e com a safra escolhida), gravando o resultado num arquivo 600. Colar na conversa só as seções e colunas da seção 4 deste plano.
 2. **Suas respostas** às decisões acima, e a confirmação dos números com a planilha (AC-32, AC-34).
 3. **"pode aplicar"** para esta correção.
 4. **Aplicar**, ticket por ticket, na ordem de data (a mais antiga primeiro; a isenção do contrato de serviço do depositante é consumida na ordem em que os relançamentos acontecem). **Cada ticket de uma vez só, do começo ao fim**: desfazer, corrigir e relançar o mesmo ticket na mesma sessão, antes de passar ao próximo, para nenhum ticket ficar desfeito e esquecido:
@@ -99,7 +107,7 @@ A prévia olha **todas** as retiradas que o ticket já teve, não só a do lanç
    - "Relançar no estoque" → a safra decidida.
    - Os tickets do grupo "fora do estoque hoje" só precisam de "Corrigir ticket" (e "Relançar no estoque" se estiverem "Estornado" ou "Recusado"). Os bloqueados não são tocados.
 5. **Conferir** (passo 6).
-6. **Só depois de conferido**, evitar que se repita (seção 7 deste plano). Não antes: a prévia acha os tickets pelos códigos vinculados ao parceiro logístico; se o vínculo mudar antes, a seção 4 não acha mais nada. Antes de mudar qualquer vínculo, **guarde a saída da seção 4 (com os `ticket_id` dos bloqueados) na conversa**, fora do repositório; depois, a seção 10 acha os que ficaram no saldo do parceiro logístico.
+6. **Só depois de conferido**, evitar que se repita (seção 7 deste plano). Não antes: a prévia acha os tickets pelos códigos vinculados ao parceiro logístico; se o vínculo mudar antes, a seção 4 não acha mais nada. Antes de mudar qualquer vínculo, **guarde o arquivo do resultado (com a seção 4 e os `ticket_id` dos bloqueados) no seu computador, com permissão 600**, e cole na conversa só os `ticket_id` e os códigos dos bloqueados, fora do repositório; depois, a seção 10 acha os que ficaram no saldo do parceiro logístico.
 
 ## 6. Conferir
 
@@ -159,19 +167,51 @@ Não é necessária para este caso: a prévia deve listar algumas dezenas de car
 
 ### Prévia
 
+No computador do usuário (nunca no servidor dos agentes), com o usuário `scvc_dryrun_owner` (abaixo):
+
 ```
-psql -X -v ON_ERROR_STOP=1 \
-  -v company_id=<uuid da companhia> \
-  -v depositor_id=<uuid do depositante> \
-  -v logistics_id=<uuid do parceiro logístico> \
-  -v product_id=<uuid da soja> \
-  -v codes=<código1>,<código2>,... \
-  [-v target_harvest_id=<uuid da safra do relançamento>] \
-  -f docs/ops/checks/owner-vs-destination-preview.sql "service=<nome>"
+install -d -m 700 ~/private/checks
+(
+  umask 077
+  psql -X -v ON_ERROR_STOP=1 \
+    -v company_id=<uuid da companhia> \
+    -v depositor_id=<uuid do depositante> \
+    -v logistics_id=<uuid do parceiro logístico> \
+    -v product_id=<uuid da soja> \
+    -v codes=<código1>,<código2>,... \
+    [-v target_harvest_id=<uuid da safra do relançamento>] \
+    -f docs/ops/checks/owner-vs-destination-preview.sql "service=<nome>" \
+    > ~/private/checks/dono-destino-$(date +%Y%m%d-%H%M).txt 2>&1
+)
 ```
 
-- Role somente leitura com `SELECT` em `party`, `inventory`, `weighing` e `finance`; senha fora da linha de comando (`~/.pgpass` ou entrada de serviço). Não rodar durante deploy ou migração.
-- `BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY` … `ROLLBACK`; `statement_timeout` 120 s, `lock_timeout` 2 s; tudo filtrado por `company_id`; ids validados como uuid, partes e produto conferidos na companhia antes de ler; `codes` entra só como literal (`:'codes'`), de 1 a 200 códigos de até 200 caracteres, sem caracteres de controle; documentos (CPF/CNPJ) e chaves de nota nunca impressos. O resultado é só para o usuário: nunca no repositório.
+- Senha fora da linha de comando (`~/.pgpass` 600 ou entrada de serviço). Não rodar durante deploy ou migração. Apagar os arquivos de resultado depois da conferência (seção 6 deste plano).
+- O usuário `scvc_dryrun_owner` é criado uma vez por quem administra o banco (um superusuário), **com a autorização do usuário**, e removido depois da conferência:
+
+```sql
+CREATE ROLE scvc_dryrun_owner LOGIN CONNECTION LIMIT 1 VALID UNTIL '<data, ex. 2027-01-31>';
+\password scvc_dryrun_owner
+ALTER ROLE scvc_dryrun_owner SET default_transaction_read_only = on;
+ALTER ROLE scvc_dryrun_owner SET log_min_error_statement = panic;
+ALTER ROLE scvc_dryrun_owner SET log_min_duration_statement = -1;
+ALTER ROLE scvc_dryrun_owner SET log_statement = 'none';
+ALTER ROLE scvc_dryrun_owner SET log_min_duration_sample = -1;
+ALTER ROLE scvc_dryrun_owner SET log_transaction_sample_rate = 0;
+GRANT CONNECT ON DATABASE <banco> TO scvc_dryrun_owner;
+GRANT USAGE ON SCHEMA party, inventory, weighing, finance TO scvc_dryrun_owner;
+GRANT SELECT (id, name) ON party.companies TO scvc_dryrun_owner;
+GRANT SELECT (id, company_id, name, deleted_at) ON party.partners TO scvc_dryrun_owner;
+GRANT SELECT ON inventory.products, inventory.harvests, inventory.movements, inventory.movement_lines,
+  inventory.stock_balances TO scvc_dryrun_owner;
+GRANT SELECT ON weighing.scales, weighing.tickets, weighing.ticket_stock, weighing.ticket_products,
+  weighing.ticket_participants, weighing.participant_aliases, weighing.product_aliases TO scvc_dryrun_owner;
+GRANT SELECT ON finance.withdrawals, finance.withdrawal_charges, finance.titles, finance.installments,
+  finance.settlements, finance.fiscal_notes, finance.document_links, finance.sales, finance.freights,
+  finance.harvest_closings TO scvc_dryrun_owner;
+```
+
+  Os `ALTER ROLE` valem só para este usuário: a sessão dele é sempre somente leitura, e os valores que a prévia passa de uma consulta para a outra nunca vão para o log do servidor (`log_min_duration_sample` e `log_transaction_sample_rate` existem a partir do Postgres 13). Nenhum acesso a `party.users`, e de `party.partners` só id, companhia, nome e remoção (nunca documento nem telefone). Depois da conferência: `REVOKE ALL ON ALL TABLES IN SCHEMA party, inventory, weighing, finance FROM scvc_dryrun_owner; REVOKE ALL ON SCHEMA party, inventory, weighing, finance FROM scvc_dryrun_owner; REVOKE ALL ON DATABASE <banco> FROM scvc_dryrun_owner; DROP ROLE scvc_dryrun_owner;`
+- `BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY` … `ROLLBACK`; `statement_timeout` 120 s, `lock_timeout` 2 s; tudo filtrado por `company_id`; ids validados como uuid, partes e produto conferidos na companhia antes de ler; `codes` entra só como literal (`:'codes'`), de 1 a 200 códigos de até 200 caracteres, sem caracteres de controle; documentos (CPF/CNPJ) e chaves de nota nunca impressos (e o usuário da prévia nem os lê). O resultado é só para o usuário: num arquivo 600 no computador dele, nunca no repositório nem no servidor dos agentes.
 - Uma variável faltando ou inválida para o script com a mensagem e código de saída 3 (`RAISE` sob `ON_ERROR_STOP`, que o script liga sozinho). `codes` é separado por vírgula e cada código é aparado: um código de balança que contenha vírgula não pode ser informado (aparece como "não encontrado"). As seções 4, 9 e 10 mostram até 1000 linhas (a seção 4 avisa quando corta; os totais das seções 5 e 6 contam todas), a 7 até 200 e a 8 até 100.
 - "Códigos errados" = `weighing.participant_aliases` com `external_id` na lista, `partner_type = 'producer'`, `own_stock = false`, `partner_id = logistics_id`. "Tickets" = saídas cujo participante `Producer` é um desses códigos e cujo produto é o informado.
 - Bloqueios financeiros olham **todas** as `finance.withdrawals` do ticket (`company_id`, `ticket_id`), qualquer que seja o movimento: qualquer uma `reverted`, ou com cobrança viva (`titles` de origem `withdrawal`, `deleted_at IS NULL`) com baixa (`settlements` não removida ou `installments.settled > 0`), nota fiscal ativa (`fiscal_notes.title_id`) ou qualquer documento vinculado (`document_links` ativo, boleto inclusive). Também: venda do ticket não cancelada ou com nota ativa; depositante removido; sem código do depositante na balança; fechamento de safra em vigor na safra da linha ou na de destino; linha lançada em outro produto; dono da linha diferente do parceiro logístico; ticket removido ainda lançado.

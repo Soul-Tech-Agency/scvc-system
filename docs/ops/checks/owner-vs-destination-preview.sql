@@ -7,10 +7,11 @@
 -- UPDATE is ever derived from this output; the fix runs only through the application's use cases
 -- (revert, correct the Producer, repost), after the user's "pode aplicar".
 --
--- How to run (psql 12 or later), with a read-only role that can read the party, inventory, weighing
--- and finance schemas. Do not run it during a deploy or a migration. Keep the password off the
--- command line: use ~/.pgpass (mode 0600), PGPASSWORD set in the environment, or a service entry
--- (service=<name> in ~/.pg_service.conf).
+-- How to run (psql 12 or later), on the user's own machine (never on the agent server), as the
+-- dedicated read-only role scvc_dryrun_owner, whose CREATE ROLE, column-level grants, log settings
+-- and drop step are in docs/ops/fixes/owner-vs-destination-2026-12.md (Técnico, Prévia). Do not run
+-- it during a deploy or a migration. Keep the password off the command line: ~/.pgpass (mode 0600)
+-- or a service entry (service=<name> in ~/.pg_service.conf).
 --   psql -X -v ON_ERROR_STOP=1 \
 --     -v company_id=<uuid of the company in party.companies> \
 --     -v depositor_id=<uuid of the depositor, the grain's owner, in party.partners> \
@@ -26,8 +27,10 @@
 --   show as "não encontrado" in section 2).
 --
 -- The output lists ids, names, scale codes, dates, quantities and amounts: it is for the user's eyes
--- only. Send it in the conversation, never into the repository. Partner documents (CPF/CNPJ) and
--- invoice keys are never printed.
+-- only. Write it straight to a file with mode 0600 on the user's machine (umask 077), never into the
+-- repository. Paste into the conversation only the sections and columns the plan names (section 4:
+-- ticket ids and scale codes, never names). Partner documents (CPF/CNPJ) and invoice keys are never
+-- printed.
 --
 -- Read-only: one BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY (every section reads
 -- the same snapshot), closed by ROLLBACK. No CREATE, no temp table, no write. The script sets, for
