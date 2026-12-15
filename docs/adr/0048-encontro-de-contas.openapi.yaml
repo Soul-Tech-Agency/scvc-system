@@ -1,0 +1,279 @@
+# OpenAPI 3.1 fragment for ADR 0048 (#126 encontro de contas), for the backend, MSW and the frontend.
+# finance routes, mounted as the module's other routes (farm and grain merchant). Money in cents, dates ISO 8601 (Brasília).
+# Synthetic ids, names and amounts only. Texts marked "proposed" go to the PO and the designer.
+# Error body: { error: { code, message, field?, detail? } } as http.md. The route POST /offsets/{id}/reverse is N1b1's; this fragment adds title_id.
+openapi: 3.1.0
+info: { title: ADR 0048 encontro de contas (fragment), version: 0.1.0 }
+tags:
+  - { name: finance, description: Encontro de contas }
+paths:
+  /offsets:
+    post:
+      operationId: finance_offset_register
+      tags: [finance]
+      description: >-
+        Records an encontro de contas (ADR 0048 D2). Owner or settlement:create; a person only (integration key 403).
+        Non-owner refused 403 encontro_requires_owner when the payable is the caller's own or of unknown author and was
+        created at or after the receivable (D4.2). Assistant class: closed until E7, then write_s.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EncontroCreate' }
+            example:
+              purpose: encontro
+              payable: { title_id: "0e000000-0000-4000-8000-000000000001", installment_number: 1, version: 3 }
+              receivable: { title_id: "0e000000-0000-4000-8000-000000000002", installment_number: 1, version: 5 }
+              amount: 4918500
+              settled_on: "2026-09-25"
+              reason: "Acordo de 25/09: milho de 23/09 abatido do adiantamento"
+      responses:
+        '201':
+          description: The encontro.
+          content:
+            application/json:
+              schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/Encontro' } } }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+    get:
+      operationId: finance_offset_list
+      tags: [finance]
+      description: Encontros of the company (D4.3), owner or settlement:read; titles the caller can't read are left out. Paginated as http.md.
+      parameters:
+        - { name: purpose, in: query, required: true, schema: { type: string, enum: [encontro] } }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+        - { name: partner_id, in: query, schema: { type: string, format: uuid } }
+        - { name: created_by, in: query, schema: { type: string, format: uuid } }
+        - { name: payable_created_by, in: query, schema: { type: string, format: uuid } }
+        - { name: payable_author, in: query, schema: { type: string, enum: [same, different, unknown, system, integration] } }
+        - { name: status, in: query, schema: { type: string, enum: [live, reversed, all], default: all } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+      responses:
+        '200':
+          description: The list.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/EncontroListItem' } }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
+        '403': { $ref: '#/components/responses/Error' }
+  /offsets/export.csv:
+    get:
+      operationId: finance_offset_list_export
+      tags: [finance]
+      description: The same parameters (no paging) and columns as finance_offset_list, as the module's CSV (;, UTF-8 BOM).
+      responses:
+        '200': { description: CSV, content: { text/csv: { schema: { type: string } } } }
+        '403': { $ref: '#/components/responses/Error' }
+  /offsets/{id}/reverse:
+    post:
+      operationId: finance_offset_reverse
+      tags: [finance]
+      description: >-
+        N1b1's route. For purpose encontro (ADR 0048 D3): owner or settlement:delete, a person only; reason required (1..200);
+        title_id required (one of the two titles) and version is that title's. Reverses both settlements and the row in one commit,
+        marks only, nothing deleted. Refused with period_closed when the encontro's month is closed.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason, version]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 200 }
+                title_id: { type: string, format: uuid, description: Required for encontro. }
+                version: { type: integer }
+            example: { reason: "Lançado com o valor errado", title_id: "0e000000-0000-4000-8000-000000000001", version: 4 }
+      responses:
+        '200':
+          description: The reversed encontro.
+          content:
+            application/json:
+              schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/Encontro' } } }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /offsets/encontro-reviews:
+    get:
+      operationId: finance_offset_encontro_review_list
+      tags: [finance]
+      description: >-
+        Derived (D6.4): operations Reverted by the stock whose title still has a live encontro. Owner or settlement:read.
+        Text per item "Operação desfeita no estoque com encontro de contas ativo: confira o encontro." (proposed).
+      responses:
+        '200':
+          description: The items.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [operation, title, encontro]
+                      properties:
+                        operation:
+                          type: object
+                          properties:
+                            kind: { type: string, enum: [purchase, sale, withdrawal, input_purchase] }
+                            id: { type: string, format: uuid }
+                            date: { type: string, format: date }
+                        title: { $ref: '#/components/schemas/EncontroSide' }
+                        encontro:
+                          type: object
+                          properties:
+                            id: { type: string, format: uuid }
+                            settled_on: { type: string, format: date }
+                            amount: { type: integer }
+                            reason: { type: string }
+        '403': { $ref: '#/components/responses/Error' }
+  /titles/{id}/encontro-candidates:
+    get:
+      operationId: finance_offset_encontro_candidates
+      tags: [finance]
+      description: >-
+        The partner's open installments of the other kind that may enter an encontro with this title (D10.1).
+        Owner or (settlement:create and title:read). requires_owner is computed for the caller (D4.2).
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The candidates.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [title_id, kind, description, origin, installment_number, due_on, open_amount, version, requires_owner]
+                      properties:
+                        title_id: { type: string, format: uuid }
+                        kind: { type: string, enum: [payable, receivable] }
+                        description: { type: string }
+                        origin: { type: string }
+                        installment_number: { type: integer }
+                        due_on: { type: string, format: date }
+                        open_amount: { type: integer }
+                        version: { type: integer }
+                        requires_owner: { type: boolean }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+components:
+  schemas:
+    EncontroCreate:
+      type: object
+      additionalProperties: false
+      required: [purpose, payable, receivable, amount, settled_on, reason]
+      properties:
+        purpose: { type: string, enum: [encontro] }
+        payable: { $ref: '#/components/schemas/EncontroSideRef' }
+        receivable: { $ref: '#/components/schemas/EncontroSideRef' }
+        amount: { type: integer, minimum: 1 }
+        settled_on: { type: string, format: date }
+        reason: { type: string, minLength: 1, maxLength: 200 }
+    EncontroSideRef:
+      type: object
+      additionalProperties: false
+      required: [title_id, installment_number, version]
+      properties:
+        title_id: { type: string, format: uuid }
+        installment_number: { type: integer, minimum: 1 }
+        version: { type: integer }
+    EncontroSide:
+      type: object
+      required: [title_id, kind, description, installment_number]
+      properties:
+        title_id: { type: string, format: uuid }
+        kind: { type: string, enum: [payable, receivable] }
+        description: { type: string }
+        installment_number: { type: integer }
+        settlement_id: { type: string, format: uuid }
+    Reversed:
+      type: [object, 'null']
+      properties:
+        by_name: { type: string }
+        at: { type: string, format: date-time }
+        reason: { type: string }
+    Encontro:
+      type: object
+      required: [id, purpose, amount, settled_on, reason, payable, receivable, created_by_name, created_at, reversed]
+      properties:
+        id: { type: string, format: uuid }
+        purpose: { type: string, enum: [encontro] }
+        amount: { type: integer }
+        settled_on: { type: string, format: date }
+        reason: { type: string }
+        partner_id: { type: string, format: uuid }
+        partner_name: { type: string }
+        payable: { $ref: '#/components/schemas/EncontroSide' }
+        receivable: { $ref: '#/components/schemas/EncontroSide' }
+        created_by_name: { type: string }
+        created_at: { type: string, format: date-time }
+        reversed: { $ref: '#/components/schemas/Reversed' }
+    EncontroListItem:
+      allOf:
+        - { $ref: '#/components/schemas/Encontro' }
+        - type: object
+          required: [payable_created_by_kind, payable_created_by_name, payable_created_at]
+          properties:
+            payable_created_by_kind: { type: [string, 'null'], enum: [user, system, integration, null], description: null = Autor desconhecido }
+            payable_created_by_name: { type: [string, 'null'] }
+            payable_created_at: { type: string, format: date-time }
+    SettlementOffset:
+      description: Added to each settlement of the title and settlement answers (D10.2); null for a payment.
+      type: [object, 'null']
+      properties:
+        id: { type: string, format: uuid }
+        purpose: { type: string, enum: [barter, encontro, not_charged, creditor_forgave] }
+        contract_id: { type: [string, 'null'], format: uuid }
+        sale_id: { type: [string, 'null'], format: uuid }
+        reason: { type: [string, 'null'] }
+        counterpart: { oneOf: [ { $ref: '#/components/schemas/EncontroSide' }, { type: 'null' } ] }
+        reversed: { $ref: '#/components/schemas/Reversed' }
+    PageMeta:
+      type: object
+      properties:
+        page: { type: integer }
+        per_page: { type: integer }
+        total: { type: integer }
+  responses:
+    Error:
+      description: >-
+        Error. Codes: forbidden, encontro_requires_owner (403, detail.cause own_payable|unknown_author), not_found, conflict,
+        invalid, encontro_title_kinds, encontro_title_excluded, offset_title_intercompany, encontro_partner_mismatch,
+        encontro_shareholder, settlement_exceeds_installment (field names the side), period_closed, offset_reason_required,
+        settlement_is_offset, offset_is_shareholder_ledger, offset_is_intercompany, reversal_is_final.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                required: [code, message]
+                properties:
+                  code: { type: string }
+                  message: { type: string }
+                  field: { type: string }
+                  detail: { type: object }
+          example: { error: { code: encontro_shareholder, message: "Encontro de contas de sócio é feito na conta corrente do sócio." } }
