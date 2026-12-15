@@ -1,6 +1,6 @@
 # ADR 0043: The money of a contract part (existing receivables and lançamentos, linked, never altered), the assistant's split, and the integration order of #121
 
-**Status:** **proposed (2026-12-14, America/Sao_Paulo)**, Software Architect. Track **Full** (money, titles, settlements, migrations). Reviews needed: Database Architect (D4, D5, D7, section 8), Code Reviewer, QA [Security] (D8 assistant writes, D4.4 guards, section 7). Nothing runs in production before the user's "pode aplicar" on a named dry run (section 8).
+**Status:** **proposed (2026-12-14, America/Sao_Paulo)**, Software Architect. **User answers (2026-12-15):** U-1 to U-13 of section 13 accepted as recommended, **except U-6**, accepted only on a condition (the guide must be a derived value, not a stored entry changed in place); the facts and the options are in section 14, and slice 1-G2 waits for the user's choice there (U-6b). Track **Full** (money, titles, settlements, migrations). Reviews needed: Database Architect (D4, D5, D7, section 8), Code Reviewer, QA [Security] (D8 assistant writes, D4.4 guards, section 7). Nothing runs in production before the user's "pode aplicar" on a named dry run (section 8).
 - **Revision 2 (2026-12-14, review round 1 on `7afbfca7`: Database Architect F1–F20, QA [Security] M-1–M-7, L-1–L-8):** section 12 folds every finding and **wins over every earlier section where they differ**; the most visible changes are also made in place (D4.1, D4.2, D4.4, D8, sections 7 and 8).
 **Companion:** [ADR 0044](0044-partner-fiscal-documents.md) (Part 3, partner documents with no default; revises ADR 0040). Route contracts: [0043-part-money-sources-and-assistant-split.openapi.yaml](0043-part-money-sources-and-assistant-split.openapi.yaml).
 **Spec:** `docs/product/features/contract-reconciliation.md` on `agent/po-alloc` @ `0005628b` (Part 1 AC-1..AC-19, Part 2 AC-20..AC-33, AC-48; Decisions D-1..D-19, G-14; OQ-1). Module rules written by the PO: finance `purchases-sales-withdrawals.md` "The money of a part (#137)", `withholdings.md`, `contracts.md`.
@@ -345,7 +345,7 @@ All writes go through the generic `preview_write` → `apply_confirmed` (ADR 000
 | 1-E | screens: "Origem do dinheiro", pickers, differences; then fe-split's sale editor | ux-ui-designer, then frontend-dev (finance) | 1 d design + 2 × 1 d | 1-A, 1-B (contract from the fragment, MSW earlier) | frontend-qa |
 | 1-F | MCP: money in the preview, the new reads, difference write (`write_s`) | backend-dev Integration (mcp) | 1 d | 1-B2, 2-B | mcp tests |
 | 1-G1 | purchase money source + the expense report's rule (CR F-4) | finance lane | 1 d | 1-B2, 2-E; #106 (Q-5) | INV-1..12 purchase side |
-| 1-G2 | D7.4 purchase contract change | finance lane | 1 d | 1-G1; the user's answer on the Funrural month payable (section 13, U-6) | INV-1 |
+| 1-G2 | D7.4 purchase contract change (with section 14's option) | finance lane | 1 d (+½ d with 14 (b); after a new slice with 14 (c)) | 1-G1; the user's answer U-6b (section 14) on the Funrural month payable (section 13, U-6) | INV-1 |
 | 1-H0 | the one-off use case and ops command for the 658 duplicate (F13) | finance lane | ½ d | 1-0d2 (RC-8 reads the (S) links) | its own tests |
 | 1-H | apply: the 658 duplicate, then the corn contracts | Maestro + DevOps (ops command); the member on the screen | ½ d | "pode aplicar" on a named 1-D run | INV-14 (rehearsed on a restored backup only) |
 | 2-E | ADR 0041 purchase split backend + `finance_purchase_split` | finance lane + mcp | per ADR 0041 | ADR 0041 slices | ADR 0041 |
@@ -533,3 +533,41 @@ Cada uma com a recomendação. Nenhuma bloqueia a primeira entrega (assistente +
 - **U-13. Unificação "definitiva".** Para poder excluir (LGPD) um parceiro que foi unificado, a unificação precisa antes ser marcada como definitiva (não pode mais ser desfeita). **Recomendo** esse botão, só para o dono.
 
 Para o PO (não para o usuário): CR F-19 (a lista de origens de conta a receber que podem ser vinculadas é mais estreita que o AC-2: manual, importada e a antiga da própria venda), CR F-24 (o seletor de lançamentos não filtra por comprador), Q-6 (AC-30 × G-14, resolvido por `warning: no_next_contract`).
+
+## 14. U-6 revisited: the monthly Funrural guide is a stored title changed in place (2026-12-15)
+
+**The user's condition:** U-6 (D7.4 adjusts the monthly Funrural guide in place) is accepted **only if the guide is a derived value, not a stored ledger entry** (the append-only rule of 2026-12-12).
+
+### 14.1 The facts on `main`
+
+- **The withheld amounts are per purchase:** `finance.purchase_withholdings` (one row per purchase and tax: `amount`, `status` `Withheld`/`Canceled`/`Reverted`).
+- **The guide is a stored title.** Each `finance.monthly_withholdings` row (company, tax, month, payee, due date) has **one payable in `finance.titles`** (origin `monthly_withholding`, category "Impostos retidos", described "Funrural retido em mm/aaaa") with stored installments. Its total is *defined* as the sum of the month's `Withheld` and `Reverted` amounts (`withholdings.md`, The payable to the government), but it is **not computed at read**: it is kept in the installments' `amount` column.
+- **That stored amount is already updated in place, today, on every path:** `Title::grow` / `shrink` / `adjust` (`enterprise/entities/title.rs`) change the **last installment's `amount`** when a purchase is priced (`commercial.rs`), when a purchase's taxes change, when a purchase is canceled, and when ADR 0028's competence moves and recompute move a purchase between months (the forced recompute shrinks the open parts of several installments, last to first). The brokerage payable works the same way (`brokerage.rs` `payable.adjust`); for that one the user approved in-place changes, audited, on 2026-12-13 (R2 §13.1 option 1).
+- **So the answer to the user's condition is no:** the guide is a stored title whose amount changes in place. It is *consistent* with a derived value (the stored total always equals Σ withholdings, and every change is audited before/after), but it is not derived. D7.4 as written would be one more path of the same kind.
+
+### 14.2 Append-only options for D7.4
+
+| | (a) Keep D7.4 as written | (b) Append-only for D7.4 only | (c) Append-only for every change of the guide |
+|---|---|---|---|
+| Growth (the new contract withholds more) | last installment grows in place | **a new installment** is inserted on the guide (amount = the difference, due on the month's `due_on`); no existing row changes | same as (b), and also for pricing, tax changes and competence moves into the month |
+| Shrink (it withholds less) | last installment shrinks in place | a **partial `reversal`** (ADR 0042 D2.R) on the guide's open installments, last first, `reason_code` **`withholding_left_month`** ("Retenção saiu do mês: compra trocada de contrato"), system-written, never sets the retire pointer; the guide keeps its amount and shows "Estorno parcial" | same as (b), and also for cancels, tax changes and competence moves out of the month (the recompute's multi-installment shrink becomes partial reversals) |
+| What the guide shows | one amount | amount = Σ installments; **to pay** = amount − settled (the reversal counts as settled, shown apart, never as paid) | same as (b), on every guide |
+| Guards | as today (`purchase_contract_locked` when the guide has a settlement) | same; a shrink never reverses below what is settled (impossible here: D7.4 already requires the guide to have no settlement) | same, plus today's "never below what was paid" rules of ADR 0028, now as reversal amounts |
+| Exceptions needed | none beyond the user's acceptance | ADR 0042 **D2.8** excludes `MonthlyWithholding` titles from no-bank settlements (meant for "Não cobrar" and encontro: nobody waives a tax). (b) adds one narrow exception: the system's partial `reversal` with `withholding_left_month`, never a member's action; `offsets_reason_code_check` widened by content | the same exception, used by every path |
+| Reports | unchanged | category report: the `reversal` is not "pago"; the month's tax due = amount − reversed | same |
+| Mixed history on one guide | — | a guide may hold both in-place changes (pricing, cancels, recompute) and appended rows (D7.4) | one mechanism on every guide |
+| Cost | 0 | about ½ day more in 1-G2 | a new `finance` slice (≈ 1½–2 days: pricing, cancel, tax change, moves, recompute and its dry run) before 1-G2, plus tests of ADR 0028's guards rewritten as reversal amounts |
+| Existing data | none | none | none (rules change forward; existing guides keep their history) |
+
+- **Rejected: a truly derived guide** (the amount computed at read from `purchase_withholdings`, with no stored installment amount). A settlement needs a stored `amount` to check `settled ≤ amount`, the guide is split into installments by the user, and every title reader (lists, aging, export, reports) reads stored installments. It would be a special kind of title across the whole module.
+- **How the existing recompute fits the user's rule:** it doesn't, strictly. ADR 0028's pricing, cancel and recompute paths change the stored guide in place (built, in production since before the 2026-12-12 rule), with a full audit and with the guide's total always equal to Σ withholdings. Under (a) and (b) they stay as they are. Only (c) brings them under the rule.
+- **Recommendation: (b) now**, so D7.4 (the only new path) follows the rule; **(c)** as a separate item only if the user wants the rule applied to the guide everywhere. For the user, (b) and (c) look the same on screen ("Estorno parcial" lines on the guide instead of a smaller amount).
+- Slice 1-G2 waits for the answer. With (b), 1-G2 adds the D2.8 exception, the reason code widening and the tests; with (c), a new slice "guide append-only" comes first.
+
+### 14.3 Question for the user (pt-BR)
+
+- **U-6b. A guia mensal do Funrural hoje é um registro gravado, não um valor calculado.** Quando uma compra entra ou sai do mês, o sistema já aumenta ou diminui o valor da guia no próprio registro, com histórico de antes e depois (é assim desde a guia mensal; a conta do corretor funciona igual, como você aprovou em 13/12). Para a troca de contrato de uma compra já com preço:
+  - (a) fazer igual ao que já existe: ajustar o valor da guia no registro, com histórico;
+  - (b) não alterar o registro: se a retenção aumenta, entra uma parcela nova na guia; se diminui, entra um "estorno parcial" com o motivo; só para a troca de contrato;
+  - (c) como (b), mas para tudo que mexe na guia (compra com preço, cancelamento, mudança de mês), deixando todas as guias só com inclusões.
+  - **Recomendação: (b)** agora; (c) se você quiser a regra "só inclusão" também nas guias, como um item próprio (mais ou menos dois dias de trabalho).
