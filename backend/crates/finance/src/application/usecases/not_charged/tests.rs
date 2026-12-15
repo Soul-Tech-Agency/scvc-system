@@ -1749,3 +1749,63 @@ async fn removing_a_fixation_whose_receivable_not_charged_was_reversed_is_refuse
     );
     assert_eq!(kit.store.state().settlements.len(), 1);
 }
+
+#[tokio::test]
+async fn a_title_whose_only_offset_history_is_a_reversed_barter_can_still_be_purged() {
+    use crate::application::usecases::title::purge::{PurgeTitleRequest, PurgeTitleUseCase};
+    use crate::enterprise::entities::offset::{Offset, OffsetRecord};
+    use crate::enterprise::entities::settlement::{Settlement, SettlementRecord};
+
+    let kit = Kit::new();
+    let title = title_with(&kit, TitleKind::Payable, TitleOrigin::Manual, &[4_000]);
+    let removed_at = Some(Utc::now());
+    let barter = Offset::restore(OffsetRecord {
+        id: Uuid::now_v7(),
+        company_id: kit.company_id,
+        purpose: OffsetPurpose::Barter,
+        contract_id: Some(Uuid::now_v7()),
+        sale_id: Some(Uuid::now_v7()),
+        amount: 1_000,
+        settled_on: today(),
+        created_at: Utc::now(),
+        deleted_at: removed_at,
+        reason: None,
+        created_by: None,
+        reversed_by: None,
+        reversal_reason: None,
+    })
+    .unwrap();
+    let settlement = Settlement::restore(SettlementRecord {
+        id: Uuid::now_v7(),
+        company_id: kit.company_id,
+        title_id: title.id(),
+        installment_number: 1,
+        account_id: None,
+        offset_id: Some(barter.id()),
+        intercompany_payment_id: None,
+        amount: 1_000,
+        interest: 0,
+        discount: 0,
+        settled_on: today(),
+        created_at: Utc::now(),
+        deleted_at: removed_at,
+    })
+    .unwrap();
+    kit.store.seed(|state| {
+        state.offsets.push(barter.clone());
+        state.settlements.push(settlement.clone());
+    });
+
+    PurgeTitleUseCase::new(kit.repositories.clone())
+        .handle(&kit.owner(), PurgeTitleRequest { id: title.id() })
+        .await
+        .unwrap();
+
+    assert!(
+        kit.store
+            .state()
+            .titles
+            .iter()
+            .all(|stored| stored.id() != title.id())
+    );
+}

@@ -199,7 +199,7 @@ async fn n1a_up(conn: &mut PgConnection) -> Result<(), String> {
     run(conn, REASON_UP).await
 }
 
-async fn contract(pool: &PgPool, kit: &Kit) -> Uuid {
+pub(super) async fn contract(pool: &PgPool, kit: &Kit) -> Uuid {
     let contract = Contract::new(
         kit.company_id,
         ContractTerms {
@@ -236,7 +236,7 @@ async fn contract(pool: &PgPool, kit: &Kit) -> Uuid {
     contract.id()
 }
 
-async fn sale(pool: &PgPool, kit: &Kit) -> Uuid {
+pub(super) async fn sale(pool: &PgPool, kit: &Kit) -> Uuid {
     let id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO finance.sales
@@ -257,7 +257,13 @@ async fn sale(pool: &PgPool, kit: &Kit) -> Uuid {
     id
 }
 
-async fn barter(pool: &PgPool, kit: &Kit, contract_id: Uuid, sale_id: Uuid, removed: bool) -> Uuid {
+pub(super) async fn barter(
+    pool: &PgPool,
+    kit: &Kit,
+    contract_id: Uuid,
+    sale_id: Uuid,
+    removed: bool,
+) -> Uuid {
     let id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO finance.offsets

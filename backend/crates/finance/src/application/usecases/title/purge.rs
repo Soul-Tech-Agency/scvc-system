@@ -45,11 +45,11 @@ pub async fn audit_purged_links(
     Ok(())
 }
 
-pub const TITLE_HAS_OFFSET_HISTORY: &str =
+pub const OFFSET_HISTORY_MESSAGE: &str =
     "Esta conta tem compensações no histórico e não pode ser excluída definitivamente.";
 
 pub fn title_has_offset_history() -> UseCaseError {
-    rule("title_has_offset_history", TITLE_HAS_OFFSET_HISTORY)
+    rule("title_has_offset_history", OFFSET_HISTORY_MESSAGE)
 }
 
 pub struct PurgeTitleRequest {

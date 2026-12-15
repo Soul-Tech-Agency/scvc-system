@@ -469,11 +469,6 @@ fn check_service(state: &State, changes: &Changes) -> Result<(), RepositoryError
 
 fn check_purged_marks(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
     for title in &changes.purged_titles {
-        if super::settlement_repository::has_offset_history(state, title.company_id(), title.id()) {
-            return Err(RepositoryError::Conflict(
-                TITLE_HAS_OFFSET_HISTORY.to_string(),
-            ));
-        }
         let marks: Vec<_> = state
             .shareholder_marks
             .iter()
@@ -490,6 +485,11 @@ fn check_purged_marks(state: &State, changes: &Changes) -> Result<(), Repository
         {
             return Err(RepositoryError::Conflict(
                 "finance.shareholder_bill_marks".to_string(),
+            ));
+        }
+        if super::settlement_repository::has_offset_history(state, title.company_id(), title.id()) {
+            return Err(RepositoryError::Conflict(
+                TITLE_HAS_OFFSET_HISTORY.to_string(),
             ));
         }
     }

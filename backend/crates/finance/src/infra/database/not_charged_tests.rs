@@ -567,3 +567,40 @@ async fn the_commit_refuses_purging_a_title_with_offset_history_under_its_lock(p
     .unwrap();
     assert_eq!(kept, (1, 1, 1));
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_title_whose_only_offset_history_is_a_reversed_barter_can_still_be_purged(pool: PgPool) {
+    use super::offset_purpose_migration_tests::{barter, contract, sale};
+    use crate::application::usecases::title::purge::{PurgeTitleRequest, PurgeTitleUseCase};
+
+    let kit = Kit::new();
+    let (repositories, title) = seeded_kind(&pool, &kit, TitleKind::Payable, &[9_000]).await;
+    let contract_id = contract(&pool, &kit).await;
+    let sale_id = sale(&pool, &kit).await;
+    let offset_id = barter(&pool, &kit, contract_id, sale_id, true).await;
+    sqlx::query(
+        "INSERT INTO finance.settlements
+           (id, company_id, title_id, installment_number, amount, interest, discount,
+            settled_on, created_at, deleted_at, kind, offset_id)
+         VALUES ($1, $2, $3, 1, 9000, 0, 0, '2026-03-20', now(), now(), 'offset', $4)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(kit.company_id)
+    .bind(title.id())
+    .bind(offset_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    PurgeTitleUseCase::new(repositories)
+        .handle(&kit.owner(), PurgeTitleRequest { id: title.id() })
+        .await
+        .unwrap();
+
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM finance.titles WHERE id = $1")
+        .bind(title.id())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}

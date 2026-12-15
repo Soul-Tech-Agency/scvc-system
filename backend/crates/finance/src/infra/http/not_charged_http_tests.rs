@@ -82,7 +82,18 @@ impl Http {
             kit.ports.plantings.clone(),
             kit.storage.clone(),
             NotChargedPreviewKey::new(&[3u8; 32]).unwrap(),
-        );
+        )
+        .merge(super::router(
+            pool.clone(),
+            kit.ports.partners.clone(),
+            kit.ports.products.clone(),
+            kit.ports.harvests.clone(),
+            kit.ports.tickets.clone(),
+            kit.ports.stock.clone(),
+            kit.ports.members.clone(),
+            kit.ports.plantings.clone(),
+            kit.storage.clone(),
+        ));
         Self {
             pool: pool.clone(),
             kit,
@@ -290,4 +301,45 @@ async fn a_changed_amount_after_the_preview_is_409_preview_stale(pool: PgPool) {
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(body["error"]["code"], "preview_stale");
     assert_eq!(http.rows().await, (0, 0, 0));
+}
+
+#[sqlx::test(migrations = false)]
+async fn purging_a_title_with_a_reversed_not_charged_is_422_title_has_offset_history(pool: PgPool) {
+    let http = Http::new(&pool, &[9_000]).await;
+    let owner = http.kit.owner();
+    let (_, preview) = http
+        .call(
+            owner.clone(),
+            &http.preview_uri(),
+            http.body(9_000).to_string(),
+        )
+        .await;
+    let mut register = http.body(9_000);
+    register["preview_token"] = preview["data"]["preview_token"].clone();
+    let (status, _) = http
+        .call(owner.clone(), &http.register_uri(), register.to_string())
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let offset_id: Uuid = sqlx::query_scalar("SELECT id FROM finance.offsets")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let reverse =
+        json!({"reason": "Lançado na conta errada.", "version": http.title.version() + 1});
+    let (status, _) = http
+        .call(
+            owner.clone(),
+            &format!("/offsets/{offset_id}/reverse"),
+            reverse.to_string(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, body) = http
+        .call(owner, &format!("/titles/{}/purge", http.title.id()), "")
+        .await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["code"], "title_has_offset_history");
+    assert_eq!(http.rows().await, (1, 1, 0));
 }

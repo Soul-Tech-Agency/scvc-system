@@ -65,6 +65,15 @@ impl RemoveFixationUseCase {
         if title.as_ref().is_some_and(|title| title.has_settlements()) {
             return Err(title_has_settlements().into());
         }
+        if let Some(title) = &title
+            && self
+                .repositories
+                .settlements
+                .has_offset_history(actor.company_id(), title.id())
+                .await?
+        {
+            return Err(crate::application::usecases::title::purge::title_has_offset_history());
+        }
         let contract = self
             .repositories
             .contracts
