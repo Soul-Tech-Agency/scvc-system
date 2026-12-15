@@ -118,7 +118,7 @@ paths:
       description: >-
         Derived (D6.4): operations Reverted by the stock whose title still has a live encontro. Owner or (settlement:read and title:read).
         Text per item "Operação desfeita no estoque com encontro de contas ativo: confira o encontro." (proposed).
-        The status filter and checked exist only with Q-20 (encontro) (b) (E3d); before that every item answers checked null.
+        The status filter and checked come with slice E3d (Q-20 (encontro) = yes).
       parameters:
         - { name: status, in: query, schema: { type: string, enum: [pending, checked, all], default: pending } }
       responses:
@@ -189,9 +189,8 @@ paths:
       operationId: finance_offset_encontro_review_check
       tags: [finance]
       description: >-
-        Only if Q-20 (encontro) is answered (b) (slice E3d; not built otherwise). Marks one review item "Conferido".
-        A person only; who is pending Q-23 (encontro): (a) owner or (settlement:create and title:read), the encontro's non-owner
-        author refused 403, or (b) owner only. No version: the unique index serializes, a second check 409. The triple must match
+        Slice E3d (Q-20 (encontro) = yes). Marks one review item "Conferido".
+        A person and an owner only (Q-23 (encontro)), checked before the body is read; any non-owner 403. No version: the unique index serializes, a second check 409. The triple must match
         one item of the active company's list: unknown or another company's id 404; an item no longer pending 422
         encontro_review_not_pending. Assistant class: closed.
       requestBody:
@@ -249,7 +248,7 @@ paths:
                         owner_reason:
                           type: [string, 'null']
                           enum: [own, unknown, integration, null]
-                          description: Which D4.2 text applies; null exactly when requires_owner is false. 'integration' only if Q-21 (encontro) keeps D-A8.
+                          description: Which D4.2 text applies; null exactly when requires_owner is false. 'integration' for a payable created through an integration key (Q-21 (encontro), D-A8).
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
@@ -351,7 +350,7 @@ components:
         invalid, encontro_title_kinds, encontro_title_excluded, offset_title_intercompany, encontro_partner_mismatch,
         encontro_shareholder, encontro_partner_purged, settlement_exceeds_installment (field names the side), period_closed, offset_reason_required,
         settlement_is_offset, offset_is_shareholder_ledger, offset_is_intercompany, reversal_is_final, title_has_offset_history,
-        encontro_review_not_pending (E3d only).
+        encontro_review_not_pending (E3d).
       content:
         application/json:
           schema:
