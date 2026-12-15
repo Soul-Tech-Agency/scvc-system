@@ -1414,3 +1414,186 @@ async fn the_use_cases_never_write_the_reason_to_logs_or_traces() {
     assert!(!logged.contains(REASON));
     assert!(!logged.contains("Motivo secreto"));
 }
+
+#[tokio::test]
+async fn a_removed_title_is_not_found() {
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let title = receivable(&kit, 9_000);
+    let token = preview(&kit, &owner, input(&title, 9_000))
+        .await
+        .unwrap()
+        .preview_token
+        .unwrap();
+    kit.store.seed(|state| {
+        for stored in &mut state.titles {
+            if stored.id() == title.id() {
+                stored.remove();
+            }
+        }
+    });
+
+    assert!(matches!(
+        preview(&kit, &owner, input(&title, 9_000)).await,
+        Err(UseCaseError::NotFound("title"))
+    ));
+    assert!(matches!(
+        register(&kit, &owner, input(&title, 9_000), token).await,
+        Err(UseCaseError::NotFound("title"))
+    ));
+    assert!(offsets(&kit).is_empty());
+}
+
+#[tokio::test]
+async fn every_other_origin_may_be_not_charged_with_the_purpose_of_its_kind() {
+    let kit = Kit::new();
+    let owner = kit.owner();
+    for (kind, origin) in [
+        (
+            TitleKind::Receivable,
+            TitleOrigin::Withdrawal(Uuid::now_v7()),
+        ),
+        (
+            TitleKind::Receivable,
+            TitleOrigin::ServiceStatement(Uuid::now_v7()),
+        ),
+        (
+            TitleKind::Receivable,
+            TitleOrigin::WaiverShortfallCharge(Uuid::now_v7()),
+        ),
+        (TitleKind::Receivable, TitleOrigin::Sale(Uuid::now_v7())),
+        (TitleKind::Receivable, TitleOrigin::Fixation(Uuid::now_v7())),
+        (TitleKind::Payable, TitleOrigin::Purchase(Uuid::now_v7())),
+        (TitleKind::Payable, TitleOrigin::Freight(Uuid::now_v7())),
+        (
+            TitleKind::Payable,
+            TitleOrigin::InputPurchase(Uuid::now_v7()),
+        ),
+        (TitleKind::Payable, TitleOrigin::Brokerage(Uuid::now_v7())),
+    ] {
+        let title = title_with(&kit, kind, origin, &[9_000]);
+
+        let previewed = preview(&kit, &owner, input(&title, 9_000)).await.unwrap();
+
+        let expected = match kind {
+            TitleKind::Receivable => OffsetPurpose::NotCharged,
+            TitleKind::Payable => OffsetPurpose::CreditorForgave,
+        };
+        assert_eq!(previewed.purpose, expected, "{origin:?}");
+        assert_eq!(previewed.open_after, 0, "{origin:?}");
+    }
+    assert_eq!(kit.store.commits(), 0);
+}
+
+#[tokio::test]
+async fn a_member_with_every_finance_permission_still_gets_403() {
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let member = kit.member(crate::PERMISSIONS);
+    let title = receivable(&kit, 9_000);
+    let token = preview(&kit, &owner, input(&title, 9_000))
+        .await
+        .unwrap()
+        .preview_token
+        .unwrap();
+
+    assert_forbidden(preview(&kit, &member, input(&title, 9_000)).await);
+    assert_forbidden(register(&kit, &member, input(&title, 9_000), token).await);
+    let saved = preview_and_register(&kit, &owner, &title, 9_000).await;
+    let commits = kit.store.commits();
+    assert_forbidden(
+        reverse(
+            &kit,
+            &member,
+            offsets(&kit)[0].id(),
+            "Lançado por engano.",
+            saved.version(),
+        )
+        .await,
+    );
+    assert_eq!(kit.store.commits(), commits);
+}
+
+#[tokio::test]
+async fn rejects_an_amount_above_the_money_cap() {
+    let kit = Kit::new();
+    let title = receivable(&kit, 9_000);
+
+    assert_invalid(
+        preview(
+            &kit,
+            &kit.owner(),
+            input(&title, shared_kernel::value_objects::MONEY_CAP_CENTS + 1),
+        )
+        .await,
+        "amount",
+    );
+}
+
+#[tokio::test]
+async fn the_reverse_audit_marks_both_reasons_personal_and_readable_with_title_read() {
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let title = receivable(&kit, 9_000);
+    let saved = preview_and_register(&kit, &owner, &title, 9_000).await;
+    let offset_id = offsets(&kit)[0].id();
+
+    reverse(
+        &kit,
+        &owner,
+        offset_id,
+        "Estorno combinado com o cliente.",
+        saved.version(),
+    )
+    .await
+    .unwrap();
+
+    let actions = kit.store.actions();
+    let action = &actions[1];
+    assert_eq!(action.action, "finance.title.not_charged_reverse");
+    assert_eq!(action.read_permission.as_deref(), Some(READ_PERMISSION));
+    let after = action.after.as_ref().unwrap();
+    assert_eq!(after["offset"]["id"], offset_id.to_string());
+    assert_eq!(after["reason"], REASON);
+    assert_eq!(after["reversed_by"], owner.user_id().unwrap().to_string());
+    assert_typed_text_sits_on_personal_paths(
+        action,
+        &[
+            REASON,
+            "Estorno combinado com o cliente.",
+            "Manutenção L200",
+        ],
+    );
+}
+
+#[tokio::test]
+async fn the_store_refuses_to_reverse_an_offset_already_reversed() {
+    use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+    use shared_kernel::events::ActionPerformed;
+
+    let audited = || {
+        Changes::audited(ActionPerformed::new(
+            &shared_kernel::Caller::system(None),
+            "finance.test",
+            "test",
+            Uuid::now_v7(),
+        ))
+    };
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let title = receivable(&kit, 9_000);
+    preview_and_register(&kit, &owner, &title, 9_000).await;
+    let mut offset = offsets(&kit)[0].clone();
+    offset.remove();
+    let mut first = audited();
+    first.offsets.push(Stored::Changed(offset.clone()));
+    kit.repositories.unit_of_work.commit(first).await.unwrap();
+
+    let mut second = audited();
+    second.offsets.push(Stored::Changed(offset));
+
+    assert!(matches!(
+        kit.repositories.unit_of_work.commit(second).await,
+        Err(RepositoryError::Conflict(_))
+    ));
+}

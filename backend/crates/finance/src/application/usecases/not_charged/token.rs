@@ -289,7 +289,7 @@ mod tests {
         let now = Utc::now();
         let claims = claims();
         let token = key().sign_now(&claims, now);
-        let changes: [fn(&mut PreviewClaims); 9] = [
+        let changes: [fn(&mut PreviewClaims); 11] = [
             |c| c.amount -= 1,
             |c| c.actor_id = Uuid::now_v7(),
             |c| c.company_id = Uuid::now_v7(),
@@ -299,6 +299,8 @@ mod tests {
             |c| c.settled_on = "2026-12-13".parse().unwrap(),
             |c| c.reason.push('!'),
             |c| c.reverse_commission = true,
+            |c| c.commission_present = true,
+            |c| c.titles[0].id = Uuid::now_v7(),
         ];
 
         for change in changes {

@@ -461,3 +461,58 @@ async fn a_payment_and_a_not_charged_of_the_same_amount_at_once_close_it_once(po
     .unwrap();
     assert_eq!((settled, live), (9_000, 1));
 }
+
+#[sqlx::test(migrations = false)]
+#[ignore = "defect H1 (backend-qa, N1b1): the purge of a title whose Não cobrado was reversed is not refused"]
+async fn purging_a_title_whose_not_charged_was_reversed_is_refused_and_keeps_the_history(
+    pool: PgPool,
+) {
+    use crate::application::usecases::title::purge::{PurgeTitleRequest, PurgeTitleUseCase};
+
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let (repositories, title) = seeded(&pool, &kit, &[9_000]).await;
+    let preview_token = token(&repositories, &kit, &owner, input(&title, 9_000, REASON)).await;
+    let saved = register(
+        &repositories,
+        &kit,
+        &owner,
+        input(&title, 9_000, REASON),
+        preview_token,
+    )
+    .await
+    .unwrap();
+    let offset_id: Uuid = sqlx::query_scalar("SELECT id FROM finance.offsets")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    reverse(&repositories, &kit, &owner, offset_id, saved.version())
+        .await
+        .unwrap();
+
+    let purged = PurgeTitleUseCase::new(repositories.clone())
+        .handle(&owner, PurgeTitleRequest { id: title.id() })
+        .await;
+
+    let kept: (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM finance.titles WHERE id = $1),
+                (SELECT count(*) FROM finance.settlements WHERE title_id = $1),
+                (SELECT count(*) FROM finance.offsets WHERE id = $2)",
+    )
+    .bind(title.id())
+    .bind(offset_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(
+        matches!(
+            purged,
+            Err(UseCaseError::Domain(
+                shared_kernel::DomainError::Rule { .. }
+            ))
+        ),
+        "purge answered {:?}; title, settlements, offset now {kept:?}",
+        purged.map(|_| ())
+    );
+    assert_eq!(kept, (1, 1, 1));
+}

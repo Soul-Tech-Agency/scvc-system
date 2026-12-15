@@ -652,6 +652,17 @@ fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
             return Err(conflict("transactions"));
         }
     }
+    for change in &changes.offsets {
+        if let Stored::Changed(offset) = change
+            && !state.offsets.iter().any(|stored| {
+                stored.id() == offset.id()
+                    && stored.company_id() == offset.company_id()
+                    && stored.deleted_at().is_none()
+            })
+        {
+            return Err(conflict("offsets"));
+        }
+    }
     check_versions!(state.contracts, &changes.contracts, "contracts");
     check_versions!(
         state.partner_contracts,
