@@ -1110,3 +1110,10 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 ## 2026-12-15 (America/Sao_Paulo), concurrency
 
 - **User:** use the server's CPU and RAM to the maximum, keep every agent busy, replace idle ones at once. Then "A": raise the cap of concurrent code-writing agents for scvc-system from 4 to 6. The 2-slot build queue stays. Rejected: keeping 4.
+
+## 2026-12-15 (America/Sao_Paulo), #140 texts and release risk
+
+- **User:** "faça o recomendado".
+  - The Não cobrar / dívida perdoada texts in agent/ux-waive 678a7b37 (patterns-not-charged.md "Texts of the estorno", not-charged-dialog.md §1) are approved as proposed.
+  - Release (b): #140 N1 may go to production after N1c, before N1e. The user accepts the risk that a purged partner's Não cobrado reasons appear in clear in compensacoes.csv until N1e. Condition: if a partner data-deletion request arrives before N1e, the Maestro tells the user and that company's export waits. Rejected: (a), holding #140 until N1e (after ADR 0048 E3b).
+  - Security L-1 is recorded as an accepted risk, accepted by the user.
