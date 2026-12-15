@@ -1,6 +1,7 @@
 # OpenAPI 3.1 fragment for ADR 0046 (#127 S1 to S5): grain debts, owner vs destination, cleaning residue.
 # Quantities in grams, money in cents, dates ISO 8601. Synthetic ids, names and figures only. Texts marked "proposed" go to the PO/designer.
 # Every route works in the active company only; an id of another company answers 404. Integration keys get 403 on every grain-debt write.
+# Revision 6 (2026-12-15): release_waiting_tickets accepted; POST /movements use_grain_debt_route built (R2-Q4 decided).
 # Revision 4 (2026-12-15, EST-03): charge reversal never removes the receivable; new 422s on /movements/{id}/reverse.
 # Revision 3 (2026-12-15): /movements refusals, origin/purpose values, assistant 403 on reverse, release_waiting_tickets not accepted yet, charge owner rule named (waits for R2-Q1).
 # Revision 2 (2026-12-15, review round 1): ADR section R2 wins; changed in place: charge body and owner rule below the lousa, unmark 409, history sources and title:read nulls, residue settings compare-and-set.
@@ -315,7 +316,7 @@ paths:
                 partner_id: { type: [string, 'null'], format: uuid }
                 own_stock: { type: boolean }
                 not_depositor: { type: boolean }
-                release_waiting_tickets: { type: boolean, description: "NOT ACCEPTED YET (400 unknown field) until the user's R2-Q3 (a) (ADR R3.3). Then: required to unmark when outbound tickets wait for owner_to_confirm. not_depositor false is refused from an assistant connection." }
+                release_waiting_tickets: { type: boolean, description: "Accepted (R2-Q3 (a) decided 2026-12-15, ADR R6): required to unmark when outbound tickets wait for owner_to_confirm. not_depositor false is refused from an assistant connection." }
       responses:
         '200': { description: The alias, with not_depositor. }
         '409': { description: "`not_depositor_has_waiting_tickets` with error.waiting_count", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
@@ -370,10 +371,11 @@ paths:
       description: >-
         Existing route (and /movements/batch). Rev 2/3 refusals: transfer_purpose debt_waived or shareholder_debt_charge → 422 invalid on transfer_purpose
         ("Use a tela Dívidas de grão para esta operação."); a Sale transfer to a sócio → 422 shareholder_debt_in_account; a Sale transfer of an
-        is_residue product → 422 residue_debt_grain_only; price_per_sack (or any unknown field) → 400. Pending R2-Q4 (not built): use_grain_debt_route.
+        is_residue product → 422 residue_debt_grain_only; price_per_sack (or any unknown field) → 400. Rev 6 (R2-Q4 decided): a Correction from the company's own stock,
+        a manual Entry or an increase Adjustment into a negative partner balance by anyone but the owner → 422 use_grain_debt_route.
       responses:
         '400': { $ref: '#/components/responses/Error' }
-        '422': { description: "`invalid` (transfer_purpose), `shareholder_debt_in_account`, `residue_debt_grain_only`, existing codes", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: "`invalid` (transfer_purpose), `shareholder_debt_in_account`, `residue_debt_grain_only`, `use_grain_debt_route`, existing codes", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /movements/{id}/reverse:
     post:
       operationId: inventory_movement_reverse
