@@ -1,6 +1,7 @@
 # OpenAPI 3.1 fragment for ADR 0046 (#127 S1 to S5): grain debts, owner vs destination, cleaning residue.
 # Quantities in grams, money in cents, dates ISO 8601. Synthetic ids, names and figures only. Texts marked "proposed" go to the PO/designer.
 # Every route works in the active company only; an id of another company answers 404. Integration keys get 403 on every grain-debt write.
+# Revision 4 (2026-12-15, EST-03): charge reversal never removes the receivable; new 422s on /movements/{id}/reverse.
 # Revision 3 (2026-12-15): /movements refusals, origin/purpose values, assistant 403 on reverse, release_waiting_tickets not accepted yet, charge owner rule named (waits for R2-Q1).
 # Revision 2 (2026-12-15, review round 1): ADR section R2 wins; changed in place: charge body and owner rule below the lousa, unmark 409, history sources and title:read nulls, residue settings compare-and-set.
 openapi: 3.1.0
@@ -381,10 +382,12 @@ paths:
         Existing route (assistant class write, unchanged). Reverses a grain-debt charge (Sale) or offset (Correction), owner or movement:create.
         From an assistant connection on any movement with origin grain_debt → 403. On a debt_waived movement → 422 movement_not_reversible, reason use_grain_debt_route.
         On a ticket_residue movement → 422 movement_not_reversible (not_reversible).
+        Rev 4 (EST-03): on a grain-debt charge whose receivable has any live settlement except reversal → 422 grain_debt_charge_has_settlements (error.title_id);
+        under release option (B) until R2 → 422 grain_debt_charge_reversal_unavailable. The receivable is never removed: finance retires it as "Estornado".
       parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
       responses:
         '403': { description: "`forbidden`: an assistant connection on a grain_debt movement", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
-        '422': { description: "`movement_not_reversible` (`use_grain_debt_route`, `not_reversible`, `already_reversed`)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: "`movement_not_reversible` (`use_grain_debt_route`, `not_reversible`, `already_reversed`), `grain_debt_charge_has_settlements`, `grain_debt_charge_reversal_unavailable` (Rev 4)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 components:
   parameters:
     Page: { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }

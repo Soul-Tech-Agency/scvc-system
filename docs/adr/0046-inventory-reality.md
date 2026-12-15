@@ -1,6 +1,6 @@
 # ADR 0046: Inventory matches reality (#127, slices S1 to S5)
 
-**Status:** proposed (2026-12-14 night, America/Sao_Paulo), Software Architect. **Revision 3** (2026-12-15, round 2 text fixes on `f0f17b78`, section R3, edits in place). **Revision 2** (2026-12-15, review round 1 on `f04f0ca1`): section R2 at the end wins over every earlier section where they differ; Q_res, Q_s1, Q_other are production figures kept in the user's conversation, never here (I-1). Track **Full** (stock ledger, money, owner-only writes, events between three modules, migrations). Reviews needed: Database Architect (D2, D5, D7, D9), Code Reviewer, QA [Security] (D3.4 owner gate, D3.6 preview token, D8 company isolation and assistant).
+**Status:** proposed (2026-12-14 night, America/Sao_Paulo), Software Architect. **Revision 4** (2026-12-15, the user's EST-03: a reversed charge's receivable is never removed; section R4 wins over every earlier section). **Revision 3** (2026-12-15, round 2 text fixes on `f0f17b78`, section R3, edits in place). **Revision 2** (2026-12-15, review round 1 on `f04f0ca1`): section R2 at the end wins over every earlier section where they differ; Q_res, Q_s1, Q_other are production figures kept in the user's conversation, never here (I-1). Track **Full** (stock ledger, money, owner-only writes, events between three modules, migrations). Reviews needed: Database Architect (D2, D5, D7, D9), Code Reviewer, QA [Security] (D3.4 owner gate, D3.6 preview token, D8 company isolation and assistant).
 **Spec:** `docs/product/features/inventory-reality.md` rev 3 (`agent/po-inventory` @ `48711267`): AC-1 to AC-23a, decisions Q-1 to Q-27, the night decisions (quirera in grain, S1's opening quantity, sócio fees always), open Q-30. **Not here:** S6/S7 (blocked by Q-18), the data fixes DF-1..DF-8 (operational runs, AC-32..AC-35; D10 only states what they need from this design).
 **Screens:** `frontend/docs/design/screens/inventory/grain-debts.md`, `grain-debt-actions.md`, `cleaning-residue.md`, `screens/weighing/owner-vs-destination.md` (`agent/ux-inventory` @ `8b922c39`); their questions are answered in D11.
 **Aligned with:** ADR 0042 amendment #140 "Não cobrar" (`agent/arch-alloc` @ `11f0925d`: reason 10–200, owner only, preview with an HMAC token, reversal with a reason, `find_negative_partner_balances` of A5, slice I-K8 on `agent/ik8`); #128 sócio current account (`agent/po-socio` @ `ccbdfac6`: D-7, AC-15..AC-19, AC-30, AC-33, G-2, G-3); ADR 0013 and ADR 0031 (negative balances), ADR 0032 (manual reversals), ADR 0034 (W1 shortfall), ADR 0008 (ticket redo). The #129 period close (ADR 0045, written in parallel) decides how a closed month blocks stock movements; every write here is a stock movement and follows it with no special case.
@@ -580,3 +580,56 @@ The question and the future refusal `use_grain_debt_route` cover a `Correction` 
 | DBA B, C, 9 | R3.4 |
 | DBA 8 | R3.5 |
 | R2-Q8 | unchanged: M-I0 still waits for the user's OK before G1's migration ships |
+
+## R4. Revision 4: a reversed charge's receivable becomes "Estornado", never removed (user, 2026-12-15, EST-03)
+
+Source: `docs/delivery/decisions.md`, "screen texts approved", EST-03. Reviews: Database Architect and Code Reviewer on this section only (no new route; one CHECK widening; one port method).
+
+### R4.1 What the design did until now
+
+A charge is undone by reversing its transfer (`POST /movements/{id}/reverse`, D3.8). `finance` handles that `MovementRegistered` (`Reversal`) with step 5 of Applying a movement, as built: the sale becomes `Canceled` and **its unsettled receivable is removed** (soft delete, `deleted_at`); a receivable with settlements is kept and the sale is marked `Reverted`. The screen spec (`grain-debts.md`, Estorno) repeated it. EST-03 changes both halves.
+
+### R4.2 The rule now
+
+1. **The receivable is never removed.** In the transaction that applies the reversal event, `finance` cancels the charge's sale and retires its receivable with a **full `reversal`** (ADR 0042 D2.R, through `Title::reverse`): one `finance.offsets` row `purpose = 'reversal'`, its settlements over every open installment, the title's `reversed_by_offset_id` set; the title stays, shown **"Estornado"**, and can never reopen (D2.R 4). No account, no transaction, no cash.
+   - `reason_code` **`grain_debt_charge_reversed`**, `reason` "Cobrança da dívida de grão estornada" (proposed); a widening **by content** of `offsets_reason_code_check` (R2's D9.R), through the shared guard function (#140 A11.1). `created_by` = the member who reversed (carried as the reversal's actor in the event; `NULL` if absent).
+   - `settled_on` = the business date of the reversal movement's `occurred_at` (D2.R 2, event rule), moved to the first open month when #129 has closed that month (D2.R 2).
+   - The audit of the `finance` side carries the offset, the title, `reason_code` and `settled_on` (D2.R 6); the export lists it as "Estorno" (D2.R 7).
+2. **With a settlement, the charge cannot be reversed.** "Settlement" = any live settlement except `reversal`: a payment, a "Não cobrar" (#140 `not_charged`), an encontro, a barter (#140 A11.2's predicate `has_live_settlement_except_reversal`). The user reverses them first (estorno da baixa; "Estornar o Não cobrar"). So `inventory` checks **before** writing the reversal:
+   - new `SaleDirectory` method `charge_title_state(company_id, movement_id) -> Option<{ title_id, has_live_settlement }>` over a new `finance::find_charge_title_state` (reads the sale by `sales.movement_id` and its title);
+   - `has_live_settlement` → 422 `grain_debt_charge_has_settlements` ("A conta a receber desta cobrança tem baixas. Estorne as baixas (e o «Não cobrar», se houver) antes de estornar a cobrança.", proposed), `error.title_id`; nothing written;
+   - no title yet (the charge's event not applied) → the reversal proceeds; `finance` applies the charge first (outbox order is not guaranteed: step 5's existing "the sale doesn't exist yet → error, retried" covers it).
+3. **The race.** A settlement committed in `finance` between that check and the event's application cannot be refused (an event is never refused, D2.R 2; the stock already moved). Then the title stays as it is, the sale is `Reverted`, and it appears on R2's worklist (ADR 0043 slice W) for the user, exactly as a ticket reversal over a settled title does. No title is ever deleted on this path either. Test: the concurrent case ends either refused (422) or `Reverted` with the title intact, never deleted.
+4. **Unchanged:** a waiver (`DebtWaived`) has no title; an offset (`Correction`) has none; the sócio conversion (#128 S3) reverses a ledger entry, not a title. A manual `Sale` transfer from `POST /movements` (lousa plus markup) keeps step 5 as R2 defines it for `sale_canceled` (outside #127).
+
+### R4.3 Technical reason to remove the receivable?
+
+**None.** The retired title is the R2 mechanism every sale-side undo is moving to; the reports already treat `reversal` (never cash, never `done`, a deduction in the month of `settled_on`; ADR 0042 D3) and the readers filter retired titles (R2 1-0b2). The only constraint is **availability**: the `reversal` purpose, `reason_code`, the titles pointer and its triggers and the readers' filters are R2 slices 1-0a, 1-0b1, 1-0b2, which per ADR 0043 §9.1/§9.2 ship only in the R2 release (with B3, after the user's "pode aplicar" on the R2 dry run). #140 N1a (`generalize_offsets`), already built, is a prerequisite of 1-0a and is not enough on its own.
+
+### R4.4 Slice order
+
+| Slice | Change |
+|---|---|
+| G3 | adds the `finance` branch of step 5 for a charge (`grain_debt_action_id` + origin `grain_debt` on the `Reversal` event → full `reversal` with `grain_debt_charge_reversed`), the reason-code widening, and `find_charge_title_state`; **depends on R2 1-0a, 1-0b1, 1-0b2 on `main`** |
+| G2 | the charge reversal path in `inventory` (the pre-check, the 422) and the port method with its fake |
+| Release | one of two, the Maestro asks the user (R4.5): **(A)** G2 + G3 ship after the R2 release (the charge waits for R2); **(B)** the charge ships before R2 with its **reversal refused** until R2 is on `main`: `POST /movements/{id}/reverse` on a charge answers 422 `grain_debt_charge_reversal_unavailable` ("O estorno de cobrança fica disponível com o estorno de contas («Estornado»). Até lá, confira o preço e a quantidade antes de cobrar.", proposed); G3's step-5 branch and the widening land with R2, which lifts the 422. Never: a removal in the meantime |
+
+Either way G2 still waits for R2-Q1 (R3.1). Invariants: GD-9 now reads "a charge's reversal cancels the sale and retires its receivable as `reversal` (`grain_debt_charge_reversed`), never deleted; refused with any live settlement except `reversal`"; new GD-14: no path of #127 sets `deleted_at` on a title (enumeration test over the `finance` writers reached from a grain-debt movement).
+
+### R4.5 Pergunta para o usuário (pt-BR)
+
+**R4-Q1. A cobrança de dívida de grão sai antes ou depois do "Estornado" das contas?** O "Estornado" (a conta fica no histórico, nunca é apagada) faz parte da entrega das partes de venda (R2), que só vai para produção junto com a versão anterior (B3) e depois do seu "pode aplicar". (A) a cobrança de dívida de grão espera essa entrega; (B) a cobrança sai antes, mas **sem estorno** até o "Estornado" chegar: quem cobrar errado não consegue desfazer nesse período (pode usar "Não cobrar" na conta a receber, com motivo, mas o grão continua vendido). **Recomendação: (A)** se a entrega do R2 estiver próxima; (B) só se a cobrança for urgente. Nada é apagado em nenhum dos dois.
+
+### R4.6 Screen delta
+
+| Screen spec (`grain-debts.md`, Estorno, Cobrada) | Contract |
+|---|---|
+| "A conta a receber sem baixa é removida. Se ela já tem baixa, é mantida e fica como «Desfeita»: estorne antes as baixas." | "A conta a receber fica como «Estornado» e continua no histórico." With a settlement: the API refuses (`grain_debt_charge_has_settlements`, `error.title_id`); the dialog shows the message and "Ver a conta a receber". Under (B), until R2: `grain_debt_charge_reversal_unavailable` |
+
+### R4.7 Decision → change
+
+| Item | Change |
+|---|---|
+| EST-03 "never removed" | R4.2.1 full `reversal`, new `reason_code`; GD-9, GD-14 |
+| EST-03 "settlements first" | R4.2.2 pre-check, 422; R4.2.3 race → `Reverted` + worklist |
+| Order | R4.4; R4-Q1 |
