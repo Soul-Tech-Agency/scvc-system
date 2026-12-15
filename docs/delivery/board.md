@@ -132,3 +132,28 @@ Single list (user directive R-2). Directive compliance: [directive-tracker.md](d
 - Scale-app facts from the scale computer: the user collects them.
 - Screen texts (#80, #81, #87): review page https://claude.ai/artifact/JUL3xTKVT8F32g67xp2jZT
 - GitHub: branch protection is unavailable on the plan (HTTP 403).
+
+## Wave 2026-12-14/15 (current state; supersedes the rows above where they overlap)
+
+Production: build/first-round = main 3c31c945 (PR #14 merged 2026-12-14: scale B1, #111 LGPD, #128 S0, e2e fixes); redeploy by the user to be confirmed. Scale app 0.1.1 is the official signed GitHub release (run 48776882136); manual install on the scale PC to be confirmed. Questions: [questions-2026-12-15.md](questions-2026-12-15.md) (answered 2026-12-15 except U-6b, Q-31 (estoque), Soja 2026/27 start date, G-18 hold).
+
+| Slice | Status | Branch @ revision | Gates | Next step |
+|---|---|---|---|---|
+| Scale B2/B3 backend integration | reviewed | agent/int-scale 8e716302 (+ QA tests pending) | Security GO; CR+DBA APPROVED WITH CHANGES (AC-67 "alterado" WhatsApp missing; 07:00 summary lost on restart); backend-qa running | fixes by integration dev after backend-qa; then PR with full verification |
+| Scale screens frontend integration (+ fe-lists e2e tolerance) | in progress | agent/int-scale-fe | — | full verification with the backend batch |
+| #84 S1-C receiving capacity | QA verified, reviewed | agent/s1c 0d04243c | backend-qa, CR, Security APPROVED | next integration batch (openapi regen) |
+| I-K8 negative partner balances (any category) | QA verified, reviewed | agent/ik8 df3774f1 | backend-qa, CR APPROVED | next integration batch (StockDirectory port + app adapter) |
+| e2e 44 px tolerance + runbook | reviewed | agent/fe-lists 8574afa6 | frontend-qa APPROVED | merged into int-scale-fe |
+| Contract reconciliation spec (#137–#139) | specified | agent/po-alloc dc8ca074 | — | U-6b (user) |
+| ADR 0043 (part money sources, assistant split) + ADR 0044 (partner documents) | approved | agent/arch-alloc 828c298e | DBA, CR, Security APPROVED (2 rounds) | slices per §9 after B2 on main; 1-G2 waits U-6b |
+| #140 Não cobrar spec / ADR 0042 amendment | approved | agent/po-waive d15ca492; agent/arch-alloc (amendment A1–A12) | DBA, CR, Security APPROVED | build N1a→N1b1→N1b2→N1c; N1d after R2 1-0c1 |
+| #140 N1a (offset migrations, guard, purpose) | reviewed, fixes pending | agent/n1a e738aece (on B2 + main) | Security APPROVED (L-1); CR+DBA APPROVED WITH CHANGES (collation-independent CHECK, guard completeness); backend-qa running | fixes after backend-qa |
+| #140 N1b1 (preview/register/reverse, HMAC token) | in progress | agent/n1b1 | — | backend-qa, CR, Security |
+| #140 screens | designed | agent/ux-waive c509c496 | — | texts to approve |
+| #129 period close: spec / ADR 0045 / screens | approved | agent/po-close 8eb0eb1b; agent/arch-close 380a015f; agent/ux-close 6d2f4fe0 | DBA, CR, Security APPROVED (2 rounds) | S1-A1 (OFX parser) after N1b1 frees finance; fuller OFX + CSV from the user |
+| #127 inventory reality: spec / ADR 0046 / screens | approved | agent/po-inventory 74d26488; agent/arch-inventory c5808703; agent/ux-inventory 1dfcf9c9 | DBA, CR, Security APPROVED (2 rounds) | G1 first (M-I0 indexes approved 2026-12-15); G2 after R1 + residue config; S6/S7 hold (G-18) |
+| #128 sócio account | specified | agent/po-socio f7d0b18f | — | Architect ADR (S0–S4); conversion waits P-1 (sócio) accountant + simulation |
+| #126 encontro de contas | specified | agent/po-offset 4cf2ef5c | — | Architect ADR (with #128/#131) |
+| Read-only checks: S1 conversion, ticket 1096 owner, logistics partner soybean | written | agent/checks-1215 6f22066e | QA [Security] running | user runs them |
+| Allocation dry run from the user's sheet (deliverable 6) | in progress | agent/dryrun-alloc | — | QA [Security], then user runs |
+| Earlier read-only checks: waive-s0, title-partner, negative balances | approved | agent/waive-s0 5960161d, agent/ik8 | QA [Security] APPROVED | user ran equivalents through the assistant (2026-12-15) |
