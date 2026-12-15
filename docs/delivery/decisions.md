@@ -1089,3 +1089,8 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
   - **Q-9 changed:** 100 t gross cap; confirmation from 60 t (inclusive), as P-085 of 2026-12-14; rejected: 80 t.
   - **Q-7 changed:** the warning of (a) (same tractor plate, direction and day) ships in slice 1; the "Possível duplicado" mark of (b) in the next slice; (c) not now.
   - **Q-11 changed:** the assistant creates a manual ticket (preview, confirmation token, "via assistente") only when the member has the "Criar ticket manual" permission of Q-3.
+
+## 2026-12-15 (America/Sao_Paulo), manual ticket #132, Q-14 (manual)
+
+- **User:** "Q-14: 10 caracteres no mínimo, 200 no máximo, igual ao 'Não cobrar'." The "Outro" reason text is 10 to 200 characters (supersedes the 500 maximum proposed in ADR 0049 and the spec). Canonical: docs/product/features/manual-ticket.md, weighing docs/tickets.md, ADR 0049 D7.1/D13.
+- **User asked to confirm S1 includes:** Q-9 (60 t confirmation, 100 t cap) yes; Q-7 the simple duplicate warning yes (AC-26); Q-11: in S1 the assistant cannot create manual tickets at all (operation `closed`); when the assistant's tool ships, only with "Criar ticket manual" (AC-23).
