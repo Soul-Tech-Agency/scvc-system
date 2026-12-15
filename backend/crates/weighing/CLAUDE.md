@@ -63,6 +63,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Safra do ticket | `harvest_id` (an `inventory` harvest) |
 | Pesagem avulsa (de terceiros) | `third_party` |
 | Corrigir o ticket | `update` a `Ticket` (see `docs/corrections.md`) |
+| Ticket manual; Nº do documento de origem; Possível duplicado (#132, not built) | for the Architect (`docs/tickets.md`, Manual ticket) |
 
 ## This module's permissions
 
@@ -76,7 +77,7 @@ product_alias:read  product_alias:update
 discount_alias:read  discount_alias:update
 ```
 
-`ticket:update` covers `update` (correcting a ticket), `repost`, `revert`, and the decisions on a ticket deleted or changed at the scale (reason, "Estornar", "Manter no sistema", "Aplicar alteração", "Manter versão do sistema", undoing a redo pair; users only). The presence report uses `ticket:create`, like the import.
+`ticket:update` covers `update` (correcting a ticket), `repost`, `revert`, and the decisions on a ticket deleted or changed at the scale (reason, "Estornar", "Manter no sistema", "Aplicar alteração", "Manter versão do sistema", undoing a redo pair; users only). The presence report uses `ticket:create`, like the import. Decided 2026-12-15, not built (#132): a new permission "Criar ticket manual" (code name for the Architect), for people only, creates a manual ticket; `ticket:create` never does.
 
 ## Routes
 
@@ -107,4 +108,4 @@ A ticket's `register` record has no subjects when its participants are linked to
 
 ## Pending (do not implement until defined)
 
-None.
+- Manual ticket (#132), Q-16 (manual): who registers the discount kinds of manual tickets (blocks S2).
