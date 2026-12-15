@@ -1597,3 +1597,92 @@ async fn the_store_refuses_to_reverse_an_offset_already_reversed() {
         Err(RepositoryError::Conflict(_))
     ));
 }
+
+#[tokio::test]
+async fn purging_a_title_whose_not_charged_was_reversed_is_refused_and_nothing_is_written() {
+    use crate::application::usecases::title::purge::{PurgeTitleRequest, PurgeTitleUseCase};
+
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let title = receivable(&kit, 9_000);
+    let saved = preview_and_register(&kit, &owner, &title, 9_000).await;
+    reverse(
+        &kit,
+        &owner,
+        offsets(&kit)[0].id(),
+        "Lançado por engano.",
+        saved.version(),
+    )
+    .await
+    .unwrap();
+    let snapshot = |kit: &Kit| {
+        let actions = kit.store.actions().len();
+        let state = kit.store.state();
+        (
+            state.titles.len(),
+            state.settlements.len(),
+            state.offsets.len(),
+            actions,
+        )
+    };
+    let before = snapshot(&kit);
+
+    let result = PurgeTitleUseCase::new(kit.repositories.clone())
+        .handle(&owner, PurgeTitleRequest { id: title.id() })
+        .await;
+
+    assert_code(result.map(|_| ()), "title_has_offset_history");
+    assert_eq!(snapshot(&kit), before);
+}
+
+#[tokio::test]
+async fn purging_a_title_whose_creditor_forgiveness_was_reversed_is_refused() {
+    use crate::application::usecases::title::purge::{PurgeTitleRequest, PurgeTitleUseCase};
+
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let title = title_with(&kit, TitleKind::Payable, TitleOrigin::Manual, &[4_000]);
+    let saved = preview_and_register(&kit, &owner, &title, 1_000).await;
+    reverse(
+        &kit,
+        &owner,
+        offsets(&kit)[0].id(),
+        "Lançado por engano.",
+        saved.version(),
+    )
+    .await
+    .unwrap();
+
+    let result = PurgeTitleUseCase::new(kit.repositories.clone())
+        .handle(&owner, PurgeTitleRequest { id: title.id() })
+        .await;
+
+    assert_code(result.map(|_| ()), "title_has_offset_history");
+    assert_eq!(kit.store.state().settlements.len(), 1);
+}
+
+#[tokio::test]
+async fn a_title_whose_not_charged_was_reversed_can_still_be_removed() {
+    use crate::application::usecases::title::remove::{RemoveTitleRequest, RemoveTitleUseCase};
+
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let title = receivable(&kit, 9_000);
+    let saved = preview_and_register(&kit, &owner, &title, 9_000).await;
+    reverse(
+        &kit,
+        &owner,
+        offsets(&kit)[0].id(),
+        "Lançado por engano.",
+        saved.version(),
+    )
+    .await
+    .unwrap();
+
+    RemoveTitleUseCase::new(kit.repositories.clone())
+        .handle(&owner, RemoveTitleRequest { id: title.id() })
+        .await
+        .unwrap();
+
+    assert!(kit.store.state().titles[0].is_removed());
+}

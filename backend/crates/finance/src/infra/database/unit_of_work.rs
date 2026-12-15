@@ -27,7 +27,7 @@ use super::withholding_tax_repository::lock_tax;
 use super::{INBOX, conflict, corrupt, write_error};
 use crate::application::repositories::traits::unit_of_work::{
     Changes, MonthlyWithholdingChange, RecalculatedTax, SALARY_MONTH_CHANGED, SalaryMonthGuard,
-    SettingsChange, Stored, UnitOfWork,
+    SettingsChange, Stored, TITLE_HAS_OFFSET_HISTORY, UnitOfWork,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
     settled_event, settled_payables,
@@ -581,6 +581,13 @@ async fn purge_title(
     )
     .await?;
     super::shareholder_repository::purge_title_marks(conn, title, audited_marks).await?;
+    if super::settlement_repository::has_offset_history(conn, title.company_id(), title.id())
+        .await?
+    {
+        return Err(RepositoryError::Conflict(
+            TITLE_HAS_OFFSET_HISTORY.to_string(),
+        ));
+    }
     // installments_title_company_fkey (composite, NO ACTION) can fire before the legacy CASCADE
     // trigger: delete the installments explicitly, never rely on the RI trigger order. A title
     // with a live settlement is refused below and the whole unit of work rolls back.

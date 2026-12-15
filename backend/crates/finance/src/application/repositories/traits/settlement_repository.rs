@@ -37,6 +37,14 @@ pub trait SettlementRepository: Send + Sync {
         offset_id: Uuid,
     ) -> Result<Vec<Settlement>, RepositoryError>;
 
+    /// ADR 0048 D3.4: whether any settlement of the title, live or reversed, belongs to an offset
+    /// of a purpose other than `barter`.
+    async fn has_offset_history(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+    ) -> Result<bool, RepositoryError>;
+
     async fn offset(&self, company_id: Uuid, id: Uuid) -> Result<Option<Offset>, RepositoryError>;
 
     async fn offsets(&self, company_id: Uuid, ids: &[Uuid])

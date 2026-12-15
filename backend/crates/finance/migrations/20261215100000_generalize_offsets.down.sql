@@ -18,7 +18,8 @@ BEGIN
   END IF;
   IF EXISTS (SELECT 1 FROM pg_constraint c
               WHERE c.conrelid = 'finance.offsets'::regclass
-                AND c.conname IN ('offsets_not_charged_reason_check', 'offsets_intercompany_shape')) THEN
+                AND c.conname IN ('offsets_not_charged_reason_check', 'offsets_intercompany_shape',
+                                  'offsets_encontro_reason_check')) THEN
     RAISE EXCEPTION 'finance.offsets: take back the later offset migrations first';
   END IF;
   SELECT count(*) INTO kept FROM finance.offsets

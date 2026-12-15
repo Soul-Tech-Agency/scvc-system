@@ -17,7 +17,7 @@ use crate::application::repositories::traits::shareholder_repository::{
 };
 use crate::application::repositories::traits::sharing_repository::OFFER_TARGET_GONE;
 use crate::application::repositories::traits::unit_of_work::{
-    Changes, SALARY_MONTH_CHANGED, SalaryMonthGuard, Stored, UnitOfWork,
+    Changes, SALARY_MONTH_CHANGED, SalaryMonthGuard, Stored, TITLE_HAS_OFFSET_HISTORY, UnitOfWork,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
     SettledPayable, settled_event, settled_payables,
@@ -469,6 +469,11 @@ fn check_service(state: &State, changes: &Changes) -> Result<(), RepositoryError
 
 fn check_purged_marks(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
     for title in &changes.purged_titles {
+        if super::settlement_repository::has_offset_history(state, title.company_id(), title.id()) {
+            return Err(RepositoryError::Conflict(
+                TITLE_HAS_OFFSET_HISTORY.to_string(),
+            ));
+        }
         let marks: Vec<_> = state
             .shareholder_marks
             .iter()

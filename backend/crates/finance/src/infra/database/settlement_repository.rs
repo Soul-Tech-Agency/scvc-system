@@ -218,6 +218,15 @@ impl SettlementRepository for PgSettlementRepository {
         .collect()
     }
 
+    async fn has_offset_history(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+    ) -> Result<bool, RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        has_offset_history(&mut conn, company_id, title_id).await
+    }
+
     async fn offset(&self, company_id: Uuid, id: Uuid) -> Result<Option<Offset>, RepositoryError> {
         sqlx::query_as::<_, OffsetRow>(concat!(
             select_offsets!(),
@@ -288,4 +297,21 @@ impl SettlementRepository for PgSettlementRepository {
         .map(OffsetRow::into_offset)
         .collect()
     }
+}
+
+pub(super) async fn has_offset_history(
+    conn: &mut sqlx::PgConnection,
+    company_id: Uuid,
+    title_id: Uuid,
+) -> Result<bool, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (
+           SELECT 1 FROM finance.settlements s
+           JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
+           WHERE s.company_id = $1 AND s.title_id = $2 AND o.purpose <> 'barter')",
+    )
+    .bind(company_id)
+    .bind(title_id)
+    .fetch_one(&mut *conn)
+    .await?)
 }

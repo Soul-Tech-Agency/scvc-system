@@ -910,6 +910,82 @@ async fn the_guard_refuses_a_check_with_an_unknown_name(pool: PgPool) {
     assert!(error.contains("offsets_purpose_check_old"), "{error}");
 }
 
+const ENCONTRO_REASON_CHECK: &str = r"CHECK (purpose <> 'encontro'
+  OR (reason !~ '[\x00-\x1f\x7f-\x9f\x034f\x061c\x115f\x1160\x180e\x200b-\x200f\x2028\x2029\x202a-\x202e\x2060-\x2064\x2066-\x2069\x3164\xfeff\xffa0]'
+      AND (reversal_reason IS NULL OR reversal_reason !~ '[\x00-\x1f\x7f-\x9f\x034f\x061c\x115f\x1160\x180e\x200b-\x200f\x2028\x2029\x202a-\x202e\x2060-\x2064\x2066-\x2069\x3164\xfeff\xffa0]')
+      AND length(regexp_replace(reason, '^[\t\n\v\f\r \x85\xa0\x1680\x2000-\x200a\x2028\x2029\x202f\x205f\x3000]+|[\t\n\v\f\r \x85\xa0\x1680\x2000-\x200a\x2028\x2029\x202f\x205f\x3000]+$', '', 'g')) >= 1
+      AND (reversal_reason IS NULL
+           OR length(regexp_replace(reversal_reason, '^[\t\n\v\f\r \x85\xa0\x1680\x2000-\x200a\x2028\x2029\x202f\x205f\x3000]+|[\t\n\v\f\r \x85\xa0\x1680\x2000-\x200a\x2028\x2029\x202f\x205f\x3000]+$', '', 'g')) >= 10)))";
+
+#[sqlx::test(migrations = false)]
+async fn the_guard_knows_the_encontro_reason_check_of_adr_0048(pool: PgPool) {
+    migrate(&pool).await;
+    let mut tx = pool.begin().await.unwrap();
+    run(
+        &mut tx,
+        &format!(
+            "ALTER TABLE finance.offsets ADD CONSTRAINT offsets_encontro_reason_check
+               {ENCONTRO_REASON_CHECK} NOT VALID"
+        ),
+    )
+    .await
+    .unwrap();
+
+    run(&mut tx, GUARD).await.unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_guard_refuses_another_text_under_the_encontro_reason_check_name(pool: PgPool) {
+    migrate(&pool).await;
+    let mut tx = pool.begin().await.unwrap();
+    run(
+        &mut tx,
+        "ALTER TABLE finance.offsets ADD CONSTRAINT offsets_encontro_reason_check
+           CHECK (purpose <> 'encontro' OR length(reason) >= 5) NOT VALID",
+    )
+    .await
+    .unwrap();
+
+    let error = run(&mut tx, GUARD).await.unwrap_err();
+
+    assert!(error.contains("offsets_encontro_reason_check"), "{error}");
+    assert!(error.contains("unknown text"), "{error}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_guard_knows_the_ledger_purpose_of_adr_0047(pool: PgPool) {
+    migrate(&pool).await;
+    let mut tx = pool.begin().await.unwrap();
+    run(&mut tx, &rebuild_purposes("'ledger'", ""))
+        .await
+        .unwrap();
+
+    run(&mut tx, GUARD).await.unwrap();
+
+    assert!(purposes(&mut tx).await.contains(&"ledger".to_string()));
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_generalize_down_refuses_while_the_encontro_reason_check_exists(pool: PgPool) {
+    migrate(&pool).await;
+    let mut tx = pool.begin().await.unwrap();
+    run(&mut tx, REASON_DOWN).await.unwrap();
+    run(&mut tx, VALIDATE_DOWN).await.unwrap();
+    run(
+        &mut tx,
+        &format!(
+            "ALTER TABLE finance.offsets ADD CONSTRAINT offsets_encontro_reason_check
+               {ENCONTRO_REASON_CHECK} NOT VALID"
+        ),
+    )
+    .await
+    .unwrap();
+
+    let error = run(&mut tx, GENERALIZE_DOWN).await.unwrap_err();
+
+    assert!(error.contains("later offset migrations"), "{error}");
+}
+
 #[sqlx::test(migrations = false)]
 async fn the_guard_runs_with_a_fixed_search_path_and_only_for_its_owner(pool: PgPool) {
     migrate(&pool).await;

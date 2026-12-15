@@ -2,12 +2,12 @@ use async_trait::async_trait;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
-use super::{FakeFinance, paginate};
+use super::{FakeFinance, State, paginate};
 use crate::application::repositories::traits::settlement_repository::{
     SettlementFilter, SettlementRepository,
 };
 use crate::enterprise::entities::offset::Offset;
-use crate::enterprise::entities::settlement::Settlement;
+use crate::enterprise::entities::settlement::{Settlement, SettlementKind};
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 
 #[async_trait]
@@ -103,6 +103,14 @@ impl SettlementRepository for FakeFinance {
             .collect())
     }
 
+    async fn has_offset_history(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+    ) -> Result<bool, RepositoryError> {
+        Ok(has_offset_history(&self.state(), company_id, title_id))
+    }
+
     async fn offset(&self, company_id: Uuid, id: Uuid) -> Result<Option<Offset>, RepositoryError> {
         Ok(self
             .state()
@@ -165,4 +173,19 @@ impl SettlementRepository for FakeFinance {
             .cloned()
             .collect())
     }
+}
+
+pub(super) fn has_offset_history(state: &State, company_id: Uuid, title_id: Uuid) -> bool {
+    state.settlements.iter().any(|settlement| {
+        settlement.company_id() == company_id
+            && settlement.title_id() == title_id
+            && match settlement.kind() {
+                SettlementKind::Offset { offset_id } => state.offsets.iter().any(|offset| {
+                    offset.id() == offset_id
+                        && offset.company_id() == company_id
+                        && offset.purpose() != OffsetPurpose::Barter
+                }),
+                _ => false,
+            }
+    })
 }
