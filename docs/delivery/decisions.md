@@ -1009,3 +1009,17 @@ Production checks the user ran through the assistant (not the .sql files):
 - **Accountant items:** the user takes them.
 - **Screen texts:** the user asked for the single review page.
 - **OFX:** the second file received is the same one-fee July sample, now with the real account number (kept in the gitignored inbox, never committed); the fuller month and the CSV are still awaited.
+
+## 2026-12-15 (night) — screen texts approved (user)
+
+The user answered the 108-text review (handoff Appendix A IDs; matched by quoted text). 91 approved as written; changes and decisions below. General rules for all texts, current and future (to be written into frontend/docs/design/system/voice-tone.md):
+1. "Não cobrado" is the record/status name; "Não cobrar" is the action (button, dialog, permission). Always capitalized.
+2. "antes", not "primeiro", when asking for a prior action ("Estorne … antes.").
+3. "mês", not "período", in every period-close text.
+4. UI quotes are curly “ ”, not « ».
+5. Every text with {n} has a singular form ("1 diferença", "1 ticket").
+
+Decisions on flagged items: NC-19 → "Estorne o Não cobrado antes."; NC-16 approved as a second line (not joined with "—"; PO spec to be updated); FECH-37 approved as a PRIMARY text (fix patterns-period-close.md 6.28); EST-07 → "Preço abaixo da lousa de hoje, ou sem lousa cadastrada: só o dono da companhia pode cobrar assim."; EST-08 approved (R2-Q1 = owner only).
+Changed: FECH-03 "O mês está fechado em uma das companhias."; FECH-09 adds singular "Ainda há 1 diferença."; EST-03 "As {x} sc voltam para o estoque da companhia e a dívida de {dono} volta a ficar em aberto por essa quantidade. A conta a receber fica como “Estornado”. Se ela tem baixa, estorne as baixas antes." — **business rule**: a charge's receivable is never removed, it becomes "Estornado" (append-only, as in the allocations); ADR 0046 and the spec/code to be aligned; if there is a technical reason to remove, ask the user first; EST-16 curly quotes; NC-20 "Este Não cobrado não pode ser editado. Estorne-o e registre de novo."; NC-21 "Nenhuma conta com Não cobrado" (filter "Só com Não cobrado"); NC-24 "A comissão estornada junto com o Não cobrado continua estornada."; RAT-01 "Este lançamento está numa conta fechada nesse mês. Para usá-lo, o dono precisa reabrir a conta." (a lançamento locks by account, not by month).
+Singular forms required: FECH-09, EST-17, EST-19.
+Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to separate Não cobrado from paid/received per installment, then remove the notice; NC-18 approved (the pattern NC-19 follows).
