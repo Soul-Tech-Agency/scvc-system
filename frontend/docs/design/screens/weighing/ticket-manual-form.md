@@ -107,7 +107,7 @@ Step 3:
 | ( ) Ticket antigo em papel                                                       |
 | ( ) Outro                                                                        |
 |     Explique o motivo   (só com «Outro»)                                         |
-|     [ ______________________________________________ ]   0/500                  |
+|     [ ______________________________________________ ]   0/200                  |
 |     Escreva pelo menos 10 caracteres.                                            |
 |                                                                                  |
 | Nº do documento de origem (opcional)                                             |
@@ -192,7 +192,7 @@ On `Conferir` on a phone the groups stack, the duplicate `Alert` is the first th
 
 ## Components
 
-`PageHeader` with `Breadcrumb`, `StepForm` (`mode="steps"`, 6.20) with its progress and review, `FieldGroup`, `Field`, `RadioGroup` (direction, reason), `ProductCombobox` (6.12; kilograms only, see the field), `PartnerCombobox` (6.12), `HarvestSelect` (6.12), `QuantityInput` (`base="kg"`, whole kilos), `DateInput` and a time `Input` (7.5), `Input` (plates, document), `Textarea` (the reason's text), `Button`, `Alert` (duplicate, errors, consequence), `ConfirmDialog` (the weight, below), `LabeledValue`, `Quantity`, `DateTime`, `Spinner`, `Skeleton`, `RequirePermission`, `ForbiddenState`, `NotAvailableState`. Nothing new is created.
+`PageHeader` with `Breadcrumb`, `StepForm` (`mode="steps"`, 6.20) with its progress and review, `FieldGroup`, `Field`, `RadioGroup` (direction, reason), `ProductCombobox` (6.12; kilograms only, see the field), `PartnerCombobox` (6.12), `HarvestSelect` (6.12), `QuantityInput` (`base="kg"`, whole kilos), `DateInput` and a time `Input` (7.5), `Input` (plates, document), `Input` (the reason's text, one line), `Button`, `Alert` (duplicate, errors, consequence), `ConfirmDialog` (the weight, below), `LabeledValue`, `Quantity`, `DateTime`, `Spinner`, `Skeleton`, `RequirePermission`, `ForbiddenState`, `NotAvailableState`. Nothing new is created.
 
 ## Fields
 
@@ -210,7 +210,7 @@ On `Conferir` on a phone the groups stack, the duplicate `Alert` is the first th
 | 2 | 2ª pesagem | `DateInput` (dd/mm/aaaa, 7.5) and a time `Input` (`hh:mm`, `inputMode="numeric"`), accessible name of the time "Hora da 2ª pesagem". Helper: "A data e a hora em que a balança fechou o ticket." | yes | the date is today (Brasília); the time is empty, so nobody saves a time they did not look at | "Informe a data e a hora da 2ª pesagem." · "Data inválida. Use dd/mm/aaaa." · "Hora inválida. Use hh:mm." · "A data da pesagem não pode ser depois de agora." · "A 2ª pesagem não pode ser antes da 1ª." | `second_weighing_at` |
 | 2 | 1ª pesagem (opcional) | the same pair. Helper: "Se ficar vazia, vale a hora da 2ª pesagem." | no | empty | "Informe a data e a hora juntas." (one of the two filled) · "Data inválida. Use dd/mm/aaaa." · "Hora inválida. Use hh:mm." · "A data da pesagem não pode ser depois de agora." | `first_weighing_at` (absent when empty: the API uses the 2ª) |
 | 3 | Motivo do ticket manual | `RadioGroup` of four: "Balança fora do ar", "Pesado em outra balança", "Ticket antigo em papel", "Outro" (a `fieldset` with this legend) | yes | none, never defaulted (AC-7); "adicionar outro" keeps it | "Escolha o motivo." | `reason` (a code of the list; names by the Architect) |
-| 3 | Explique o motivo | `Textarea`, 3 rows, counter "0/500"; **shown only with "Outro"** and announced as 6.3 says ("Campo do motivo mostrado"); the helper "Escreva pelo menos {n} caracteres." takes `n` from **one constant** (`MANUAL_REASON_OTHER_MIN`, Q-14 (manual) is open; the recommendation is 10); the length counts without the spaces at the ends; the text is a personal field (it never goes in a toast or a live message) | yes, with "Outro" | empty | "Explique o motivo." · "Use pelo menos {n} caracteres." · "Use no máximo 500 caracteres." | `reason_text` |
+| 3 | Explique o motivo | single-line `Input` (as "Não cobrar"; Enter moves on or submits like any `Input`, never inserts a line break), `maxLength` not set so the counter can show an excess, counter "0/200"; **shown only with "Outro"** and announced as 6.3 says ("Campo do motivo mostrado"); the helper "Escreva pelo menos 10 caracteres."; the limits are **two constants** (`MANUAL_REASON_OTHER_MIN` = 10, `MANUAL_REASON_OTHER_MAX` = 200, decided by the user, Q-14 (manual); the API's are the same); the text is trimmed and the length counts characters of the trimmed text; a pasted line break is turned into a space as typed, and a control character is refused with its message; the text is a personal field (it never goes in a toast or a live message) | yes, with "Outro" | empty | "Explique o motivo." · "Use pelo menos 10 caracteres." · "Use no máximo 200 caracteres." · "O motivo não pode ter quebra de linha nem caracteres de controle." | `reason_text` |
 | 3 | Nº do documento de origem (opcional) | `Input`, `autocomplete="off"`, trimmed; helper "O número do ticket de papel ou da outra balança." At most 200 characters (the counter shows "0/200" from 160), no line breaks | no | empty | "Use no máximo 200 caracteres." | `source_document` |
 | 4 | Placa do cavalo (opcional) | as in `ticket-correction.md`: uppercase, every character that is not a letter or a digit dropped as typed or pasted, `autocapitalize="characters"`, `autocomplete="off"`; helper "Letras e números, sem espaço ou hífen. Exemplo: ABC1D23." | no | empty | none | `tractor_plate` |
 | 4 | Placas da carreta (opcional) | the list of the same input, one per plate, each with "Remover a placa {n} da carreta", and the `link` button "Adicionar placa da carreta"; **at most 5 plates**: at 5 the button is disabled and the line "No máximo 5 placas da carreta." shows beside it; a blank slot is dropped on saving | no | none | none | `trailer_plates` |
@@ -329,7 +329,7 @@ From `docs/product/features/manual-ticket.md`:
 | AC-4 (no future date) | the message under both weighing fields |
 | AC-5 (number `M-{n}`; "Nº do documento de origem") | the consequence line says the number comes on registering; the toast; the field of step 3 |
 | AC-6 (permission) | the page's guard and the no-permission state; the entry button of the list is hidden without it |
-| AC-7 (reason) | the radios, "Outro" with the configurable minimum (Q-14 (manual)) |
+| AC-7 (reason) | the radios, "Outro" with a text of 10 to 200 characters (Q-14 (manual), decided) |
 | AC-8 (weight limits) | the refusal above 100.000 kg under the field; the heavy-weight line and the dialog from 60.000 kg inclusive |
 | AC-9 (harvest) | the Safra field for Entrada; the plain line for Saída |
 | AC-10 (closed harvest) | the `Alert` of `Conferir` with the spec's text |
@@ -340,6 +340,6 @@ Not designed here (later slices): AC-12 discounts (S2), AC-25 attachment (S3), A
 
 ## Open points
 
-- Q-14 (manual): the minimum of the "Outro" text (the screen reads one constant; 10 is the recommendation).
+- Q-14 (manual) is decided: the "Outro" text is 10 to 200 characters, one line, trimmed, as "Não cobrar".
 - Settled by ADR 0049: the confirmation field (`weight_confirmed`), who finds the duplicate (the API), the roles of partners, and the length of the document (200).
 - Still open: "Estoque da companhia" (used here) or "Estoque próprio" (the spec's word), Q-M3; the ADR's own Q-A1 (does the closed-safra refusal also apply when correcting or reposting).
