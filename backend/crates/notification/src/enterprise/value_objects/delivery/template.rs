@@ -17,6 +17,7 @@ pub enum Template {
     TicketAwaitingLink,
     TicketsAwaitingLinkSummary,
     TicketRemovedAtScale,
+    TicketChangedAtScale,
     ScaleAutoReversalCapReached,
     ScaleAutoReversalsSummary,
     CertificateExpiring,
@@ -39,6 +40,7 @@ impl Template {
         Template::TicketAwaitingLink,
         Template::TicketsAwaitingLinkSummary,
         Template::TicketRemovedAtScale,
+        Template::TicketChangedAtScale,
         Template::ScaleAutoReversalCapReached,
         Template::ScaleAutoReversalsSummary,
         Template::CertificateExpiring,
@@ -61,6 +63,7 @@ impl Template {
             Template::TicketAwaitingLink => "ticket_awaiting_link",
             Template::TicketsAwaitingLinkSummary => "tickets_awaiting_link_summary",
             Template::TicketRemovedAtScale => "ticket_removed_at_scale",
+            Template::TicketChangedAtScale => "ticket_changed_at_scale",
             Template::ScaleAutoReversalCapReached => "scale_auto_reversal_cap_reached",
             Template::ScaleAutoReversalsSummary => "scale_auto_reversals_summary",
             Template::CertificateExpiring => "certificate_expiring",
@@ -80,6 +83,7 @@ impl Template {
             | Template::TicketAwaitingLink
             | Template::TicketsAwaitingLinkSummary
             | Template::TicketRemovedAtScale
+            | Template::TicketChangedAtScale
             | Template::ScaleAutoReversalCapReached
             | Template::ScaleAutoReversalsSummary => WHATSAPP_ONLY,
             _ => EMAIL_AND_WHATSAPP,
@@ -131,6 +135,7 @@ mod tests {
                 "ticket_awaiting_link",
                 "tickets_awaiting_link_summary",
                 "ticket_removed_at_scale",
+                "ticket_changed_at_scale",
                 "scale_auto_reversal_cap_reached",
                 "scale_auto_reversals_summary",
                 "certificate_expiring",
@@ -173,6 +178,7 @@ mod tests {
             Template::TicketAwaitingLink,
             Template::TicketsAwaitingLinkSummary,
             Template::TicketRemovedAtScale,
+            Template::TicketChangedAtScale,
             Template::ScaleAutoReversalCapReached,
             Template::ScaleAutoReversalsSummary,
         ] {
@@ -190,6 +196,7 @@ mod tests {
                     | Template::TicketAwaitingLink
                     | Template::TicketsAwaitingLinkSummary
                     | Template::TicketRemovedAtScale
+                    | Template::TicketChangedAtScale
                     | Template::ScaleAutoReversalCapReached
                     | Template::ScaleAutoReversalsSummary
             )

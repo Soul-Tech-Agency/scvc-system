@@ -2,7 +2,9 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use serde_json::json;
-use shared_kernel::events::{ActionPerformed, EventEnvelope, TicketStockReversalRequested};
+use shared_kernel::events::{
+    ActionPerformed, EventEnvelope, ScaleReviewKind, TicketStockReversalRequested,
+};
 use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError};
 
 use super::{AliasReaders, TicketAliasMap, review_notice, scale_removal_action, stock_json};
@@ -254,7 +256,12 @@ impl ResolveScaleRemovalsUseCase {
         } = resolution;
         let mut events = Vec::new();
         if ticket.notify_scale_review(now) {
-            events.push(review_notice(actor, scale, &ticket));
+            events.push(review_notice(
+                actor,
+                scale,
+                &ticket,
+                ScaleReviewKind::Removal,
+            ));
         }
         if let Some(removal) = ticket.pending_scale_removal() {
             change.after = removal.clone();
@@ -528,6 +535,7 @@ mod tests {
                 responsible_user_id: bench.world.scale.responsible_user_id(),
                 ticket_id: ticket.id(),
                 scale_code: ticket.scale_code().to_string(),
+                kind: ScaleReviewKind::Removal,
             }]
         );
         assert_eq!(bench.actions(), ["weighing.ticket.scale_removal_to_review"]);

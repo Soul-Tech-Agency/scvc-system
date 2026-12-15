@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use chrono::NaiveDate;
-use shared_kernel::events::InboxEntry;
+use shared_kernel::events::{InboxEntry, ScaleReviewKind};
 use shared_kernel::value_objects::Channel;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
@@ -14,7 +14,8 @@ use crate::enterprise::entities::delivery::Delivery;
 use crate::enterprise::value_objects::delivery::content::Content;
 
 pub enum ScaleNotice {
-    RemovalToReview {
+    ToReview {
+        kind: ScaleReviewKind,
         scale_name: String,
         responsible_user_id: Uuid,
         scale_code: String,
@@ -79,15 +80,22 @@ impl SendScaleNoticeUseCase {
 
         let members = self.recipient_directory.members(actor.company_id()).await?;
         let (recipients, content): (Vec<&Recipient>, Content) = match request.notice {
-            ScaleNotice::RemovalToReview {
+            ScaleNotice::ToReview {
+                kind,
                 scale_name,
                 responsible_user_id,
                 scale_code,
             } => (
                 responsible_or_owners(&members, responsible_user_id),
-                Content::TicketRemovedAtScale {
-                    scale_name,
-                    scale_code,
+                match kind {
+                    ScaleReviewKind::Removal => Content::TicketRemovedAtScale {
+                        scale_name,
+                        scale_code,
+                    },
+                    ScaleReviewKind::Change => Content::TicketChangedAtScale {
+                        scale_name,
+                        scale_code,
+                    },
                 },
             ),
             ScaleNotice::AutoReversalCapReached {
@@ -171,7 +179,8 @@ mod tests {
 
     fn to_review(responsible_user_id: Uuid) -> SendScaleNoticeRequest {
         SendScaleNoticeRequest {
-            notice: ScaleNotice::RemovalToReview {
+            notice: ScaleNotice::ToReview {
+                kind: ScaleReviewKind::Removal,
                 scale_name: "Entrada".to_string(),
                 responsible_user_id,
                 scale_code: "1148".to_string(),
@@ -303,6 +312,41 @@ mod tests {
             sent[0].body,
             "Ontem, 13/12, 2 tickets da balança Entrada foram estornados automaticamente porque foram excluídos na balança: 1148, 1149. Veja em Tickets, no filtro «Excluídos na balança»."
         );
+    }
+
+    #[tokio::test]
+    async fn the_daily_summary_goes_to_the_owners_when_the_responsible_cannot_get_it() {
+        let company_id = Uuid::now_v7();
+        let (mut ana, bruno, carla) = (ana(), bruno(), carla());
+        ana.phone_proven = false;
+        let setup = setup(
+            FakeRecipientDirectory::default()
+                .with_members(company_id, vec![owner(&bruno), owner(&carla), member(&ana)]),
+        );
+
+        setup
+            .usecase
+            .handle(&Actor::system(None, company_id), summarized(ana.user_id))
+            .await
+            .unwrap();
+
+        assert_eq!(destinations(&setup), ["+5514988888888", "+5514977777777"]);
+    }
+
+    #[tokio::test]
+    async fn the_daily_summary_goes_to_the_owners_when_the_responsible_left_the_company() {
+        let company_id = Uuid::now_v7();
+        let bruno = bruno();
+        let setup =
+            setup(FakeRecipientDirectory::default().with_members(company_id, vec![owner(&bruno)]));
+
+        setup
+            .usecase
+            .handle(&Actor::system(None, company_id), summarized(Uuid::now_v7()))
+            .await
+            .unwrap();
+
+        assert_eq!(destinations(&setup), ["+5514988888888"]);
     }
 
     #[tokio::test]

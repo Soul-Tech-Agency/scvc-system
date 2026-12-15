@@ -533,6 +533,16 @@ mod tests {
     }
 
     #[test]
+    fn the_scale_auto_reversal_switch_stays_closed_to_the_assistant() {
+        let lines = lines();
+
+        assert_eq!(
+            lines["weighing_scale_auto_reversal_set"].class,
+            Class::Closed
+        );
+    }
+
+    #[test]
     fn a_class_fits_the_method_of_its_operation() {
         let lines = lines();
 

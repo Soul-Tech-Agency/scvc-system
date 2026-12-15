@@ -115,6 +115,14 @@ pub struct TicketsAwaitingLinkSummarized {
     pub ceiling_window_start: Option<DateTime<Utc>>,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScaleReviewKind {
+    #[default]
+    Removal,
+    Change,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TicketScaleRemovalToReview {
     pub company_id: Uuid,
@@ -123,6 +131,8 @@ pub struct TicketScaleRemovalToReview {
     pub responsible_user_id: Uuid,
     pub ticket_id: Uuid,
     pub scale_code: String,
+    #[serde(default)]
+    pub kind: ScaleReviewKind,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -182,6 +192,21 @@ mod tests {
     }
 
     #[test]
+    fn a_review_notice_without_a_kind_is_a_removal() {
+        let notice: TicketScaleRemovalToReview = serde_json::from_value(serde_json::json!({
+            "company_id": Uuid::now_v7(),
+            "scale_id": Uuid::now_v7(),
+            "scale_name": "Balança 1",
+            "responsible_user_id": Uuid::now_v7(),
+            "ticket_id": Uuid::now_v7(),
+            "scale_code": "1148",
+        }))
+        .unwrap();
+
+        assert_eq!(notice.kind, ScaleReviewKind::Removal);
+    }
+
+    #[test]
     fn every_weighing_event_round_trips_through_an_envelope() {
         let id = Uuid::now_v7;
 
@@ -216,6 +241,7 @@ mod tests {
             responsible_user_id: id(),
             ticket_id: id(),
             scale_code: "1148".to_string(),
+            kind: ScaleReviewKind::Change,
         });
         assert_round_trip(ScaleAutoReversalCapReached {
             company_id: id(),

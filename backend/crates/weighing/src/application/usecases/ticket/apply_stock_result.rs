@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use chrono::Utc;
-use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
+use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry, ScaleReviewKind};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -151,14 +151,28 @@ impl ApplyStockResultUseCase {
                 if change.status() == ScaleChangeStatus::Applied {
                     extra.push(apply_scale_change(actor, &mut ticket, &change, &aliases)?);
                 } else {
-                    extra.push(Recorded::action(scale_change_action(
+                    let mut recorded = Recorded::action(scale_change_action(
                         actor,
                         name,
                         &ticket,
                         before.as_ref(),
                         &change,
                         &aliases,
-                    )));
+                    ));
+                    if ticket.notify_scale_change_review(now)
+                        && let Some(scale) = self
+                            .scales
+                            .find_any(actor.company_id(), ticket.scale_id())
+                            .await?
+                    {
+                        recorded.events.push(review_notice(
+                            actor,
+                            &scale,
+                            &ticket,
+                            ScaleReviewKind::Change,
+                        ));
+                    }
+                    extra.push(recorded);
                 }
             }
         }
@@ -195,7 +209,12 @@ impl ApplyStockResultUseCase {
                 .find_any(actor.company_id(), ticket.scale_id())
                 .await?
             {
-                removal_events.push(review_notice(actor, &scale, &ticket));
+                removal_events.push(review_notice(
+                    actor,
+                    &scale,
+                    &ticket,
+                    ScaleReviewKind::Removal,
+                ));
             }
         }
         let removal_action = removal

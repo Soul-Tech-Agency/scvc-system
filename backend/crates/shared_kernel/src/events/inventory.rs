@@ -179,6 +179,20 @@ mod tests {
     }
 
     #[test]
+    fn a_ticket_stock_posted_written_before_the_harvest_pin_has_no_harvest() {
+        let payload = serde_json::json!({
+            "ticket_id": Uuid::now_v7(),
+            "company_id": Uuid::now_v7(),
+            "movement_id": Uuid::now_v7(),
+            "negative_balance": null,
+        });
+
+        let event: TicketStockPosted = serde_json::from_value(payload).unwrap();
+
+        assert_eq!(event.harvest_id, None);
+    }
+
+    #[test]
     fn every_inventory_event_round_trips_through_an_envelope() {
         let id = Uuid::now_v7;
         let company_id = id();

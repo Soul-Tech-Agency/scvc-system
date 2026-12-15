@@ -166,6 +166,7 @@ pub fn all(
         ticket_reposts::job(),
         scale_removals::job(),
         scale_auto_reversal_summaries::job(chrono::Utc::now()),
+        scale_auto_reversal_summaries::at_startup(),
         match awaiting_alert_mode {
             weighing::AwaitingAlertMode::Hourly => ticket_alerts::job(),
             weighing::AwaitingAlertMode::Immediate => awaiting_alerts::job(),
@@ -376,6 +377,7 @@ mod tests {
                 ("ticket_reposts", MINUTE),
                 ("scale_removals", MINUTE),
                 ("scale_auto_reversal_summaries", DAY),
+                ("scale_auto_reversal_summaries_startup", DAY),
                 ("ticket_alerts", HOUR),
                 ("certificate_expiry", DAY),
                 ("scheduled_company_purges", MINUTE),

@@ -598,3 +598,36 @@ async fn the_batched_open_pairs_leave_out_rejected_ones_and_other_companies(pool
     assert_eq!(all.len(), 1);
     assert_eq!(all[0].redo.status(), RedoStatus::Rejected);
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_change_sent_to_review_keeps_its_notice_time_so_the_next_one_stays_quiet(pool: PgPool) {
+    let bench = Bench::new(pool).await;
+    let ticket = bench.posted("9101").await;
+    let producer = |event_id: &str, plate: &str| {
+        let mut request = weight("9101", 33_000, event_id, &bench.pg);
+        request.participants[0].external_id = "16".to_string();
+        request.tractor_plate = Some(plate.to_string());
+        request
+    };
+
+    in_stock(bench.send(producer("e-2", "ABC1D23")).await);
+    let first: (Option<chrono::DateTime<Utc>>,) =
+        sqlx::query_as("SELECT notified_at FROM weighing.ticket_scale_changes")
+            .fetch_one(&bench.pg.pool)
+            .await
+            .unwrap();
+    in_stock(bench.send(producer("e-3", "XYZ9A88")).await);
+    let after: Vec<(Option<chrono::DateTime<Utc>>,)> =
+        sqlx::query_as("SELECT notified_at FROM weighing.ticket_scale_changes")
+            .fetch_all(&bench.pg.pool)
+            .await
+            .unwrap();
+
+    assert!(first.0.is_some());
+    assert_eq!(after, [first]);
+    let stored = bench.pg.stored(ticket.id()).await;
+    assert_eq!(
+        stored.pending_scale_change().unwrap().notified_at(),
+        after[0].0
+    );
+}

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use chrono::{Duration, Utc};
-use shared_kernel::events::TicketStockRequested;
+use shared_kernel::events::{ScaleReviewKind, TicketScaleRemovalToReview, TicketStockRequested};
 use shared_kernel::{DomainError, UseCaseError};
 use uuid::Uuid;
 
@@ -343,6 +343,76 @@ async fn a_producer_change_goes_to_review_at_once_whatever_the_switch() {
     assert_eq!(change.status(), ScaleChangeStatus::InReview);
     assert_eq!(change.reasons(), [ReviewReason::ProducerChange]);
     assert!(bench.resolve().await.is_empty());
+}
+
+fn change_notices(bench: &Bench, ticket: &Ticket) -> Vec<TicketScaleRemovalToReview> {
+    bench
+        .world
+        .store
+        .published::<TicketScaleRemovalToReview>()
+        .into_iter()
+        .filter(|notice| notice.ticket_id == ticket.id() && notice.kind == ScaleReviewKind::Change)
+        .collect()
+}
+
+#[tokio::test]
+async fn a_change_in_review_at_detection_tells_the_responsible_once_a_day() {
+    let bench = Bench::new();
+    let ticket = bench.posted().await;
+
+    bench
+        .send(bench.version("e-2", |request| {
+            request.participants[0].external_id = "16".to_string();
+        }))
+        .await
+        .ok();
+    bench
+        .send(bench.version("e-3", |request| {
+            request.participants[0].external_id = "17".to_string();
+        }))
+        .await
+        .ok();
+
+    let notices = change_notices(&bench, &ticket);
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].scale_code, ticket.scale_code());
+    let notified = bench
+        .stored(&ticket)
+        .scale_changes()
+        .iter()
+        .filter(|change| change.notified_at().is_some())
+        .count();
+    assert_eq!(notified, 1);
+}
+
+#[tokio::test]
+async fn a_change_the_resolver_sends_to_review_tells_the_responsible() {
+    let bench = Bench::switched_off();
+    let ticket = bench.weight_change_held().await;
+    assert!(change_notices(&bench, &ticket).is_empty());
+
+    bench.resolve().await;
+
+    assert_eq!(change_notices(&bench, &ticket).len(), 1);
+}
+
+#[tokio::test]
+async fn a_change_back_in_review_after_a_refused_reversal_tells_the_responsible() {
+    let bench = Bench::new();
+    let ticket = bench.weight_change_held().await;
+    bench.resolve().await;
+    assert!(change_notices(&bench, &ticket).is_empty());
+
+    bench
+        .answer(
+            &bench.stored(&ticket),
+            StockResult::ReversalRejected {
+                code: "insufficient_stock".to_string(),
+            },
+        )
+        .await;
+
+    assert_eq!(change_notices(&bench, &ticket).len(), 1);
 }
 
 #[tokio::test]

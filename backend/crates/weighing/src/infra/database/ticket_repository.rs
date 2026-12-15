@@ -190,6 +190,7 @@ struct ScaleChangeRow {
     applied_at: Option<DateTime<Utc>>,
     resolved_at: Option<DateTime<Utc>>,
     resolved_by_user_id: Option<Uuid>,
+    notified_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
 }
 
@@ -216,6 +217,7 @@ impl ScaleChangeRow {
             applied_at: self.applied_at,
             resolved_at: self.resolved_at,
             resolved_by_user_id: self.resolved_by_user_id,
+            notified_at: self.notified_at,
             created_at: self.created_at,
         })
     }
@@ -224,7 +226,7 @@ impl ScaleChangeRow {
 const SELECT_CHANGES: &str = "SELECT id, ticket_id, event_id, fingerprint, changes, detected_at,
         changed_at_scale_at, status, reasons, automatic, links, date_harvest_id,
         date_harvest_known, reversal_requested_at, reversed_at, applied_at, resolved_at,
-        resolved_by_user_id, created_at
+        resolved_by_user_id, notified_at, created_at
  FROM weighing.ticket_scale_changes WHERE ticket_id = ANY($1)
  ORDER BY ticket_id, detected_at, id";
 
@@ -289,6 +291,8 @@ async fn write_scale_changes(
         .iter()
         .map(|change| change.date_harvest().is_some())
         .collect();
+    let notified: Vec<Option<DateTime<Utc>>> =
+        changes.iter().map(ScaleChange::notified_at).collect();
     sqlx::query(
         "UPDATE weighing.ticket_scale_changes g
          SET status = c.status, reasons = ARRAY(SELECT jsonb_array_elements_text(c.reasons)),
@@ -297,15 +301,16 @@ async fn write_scale_changes(
              reversed_at = c.reversed_at, applied_at = c.applied_at,
              resolved_at = c.resolved_at, resolved_by_user_id = c.resolved_by_user_id,
              changes = c.changes, changed_at_scale_at = c.changed_at_scale_at,
-             date_harvest_id = c.date_harvest_id, date_harvest_known = c.date_harvest_known
+             date_harvest_id = c.date_harvest_id, date_harvest_known = c.date_harvest_known,
+             notified_at = c.notified_at
          FROM UNNEST($2::uuid[], $3::text[], $4::jsonb[], $5::text[], $6::text[], $7::bool[],
                      $8::jsonb[], $9::timestamptz[], $10::timestamptz[], $11::timestamptz[],
                      $12::timestamptz[], $13::uuid[], $14::jsonb[], $15::timestamptz[],
-                     $16::uuid[], $17::bool[])
+                     $16::uuid[], $17::bool[], $18::timestamptz[])
            AS c (id, status, reasons, fingerprint, event_id, automatic, links,
                  reversal_requested_at, reversed_at, applied_at, resolved_at,
                  resolved_by_user_id, changes, changed_at_scale_at, date_harvest_id,
-                 date_harvest_known)
+                 date_harvest_known, notified_at)
          WHERE g.id = c.id AND g.ticket_id = $1",
     )
     .bind(ticket.id())
@@ -325,6 +330,7 @@ async fn write_scale_changes(
     .bind(&changed_at)
     .bind(&date_harvests)
     .bind(&date_known)
+    .bind(&notified)
     .execute(&mut *conn)
     .await?;
     sqlx::query(
@@ -332,20 +338,21 @@ async fn write_scale_changes(
            (id, ticket_id, status, reasons, fingerprint, event_id, automatic, links,
             reversal_requested_at, reversed_at, applied_at, resolved_at, resolved_by_user_id,
             changes, detected_at, changed_at_scale_at, date_harvest_id, date_harvest_known,
-            created_at)
+            created_at, notified_at)
          SELECT c.id, $1, c.status, ARRAY(SELECT jsonb_array_elements_text(c.reasons)),
                 c.fingerprint, c.event_id, c.automatic, c.links, c.reversal_requested_at,
                 c.reversed_at, c.applied_at, c.resolved_at, c.resolved_by_user_id, c.changes,
                 c.detected_at, c.changed_at_scale_at, c.date_harvest_id, c.date_harvest_known,
-                c.created_at
+                c.created_at, c.notified_at
          FROM UNNEST($2::uuid[], $3::text[], $4::jsonb[], $5::text[], $6::text[], $7::bool[],
                      $8::jsonb[], $9::timestamptz[], $10::timestamptz[], $11::timestamptz[],
                      $12::timestamptz[], $13::uuid[], $14::jsonb[], $15::timestamptz[],
-                     $16::timestamptz[], $17::uuid[], $18::bool[], $19::timestamptz[])
+                     $16::timestamptz[], $17::uuid[], $18::bool[], $19::timestamptz[],
+                     $20::timestamptz[])
            AS c (id, status, reasons, fingerprint, event_id, automatic, links,
                  reversal_requested_at, reversed_at, applied_at, resolved_at,
                  resolved_by_user_id, changes, detected_at, changed_at_scale_at,
-                 date_harvest_id, date_harvest_known, created_at)
+                 date_harvest_id, date_harvest_known, created_at, notified_at)
          ON CONFLICT (id) DO NOTHING",
     )
     .bind(ticket.id())
@@ -377,6 +384,7 @@ async fn write_scale_changes(
             .map(ScaleChange::created_at)
             .collect::<Vec<_>>(),
     )
+    .bind(&notified)
     .execute(&mut *conn)
     .await?;
     Ok(())
