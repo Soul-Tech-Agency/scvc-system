@@ -111,19 +111,9 @@ Single list (user directive R-2). Directive compliance: [directive-tracker.md](d
 - L-1: the read-only query is on main (backend/crates/finance/docs/queries/l1-payable-vs-withheld.sql; reviewed by Code Reviewer and QA [Security] with whf1 24d994df). The user runs it on production before deploying the Funrural competence (now on main and build/first-round) and sends the report; writes nothing.
 - AC-20 before/after (the R$ 197,21 case under L-2): being produced, then shown to the user.
 
-**#89 (Phase 2, parked at agent/b89 a630b6c3)**
-- The two logged-in endpoints keep different answers for "contact mismatch / no code" and "wrong code (attempt counted)": this only concerns the caller's own pending code. Acceptable?
-- A possible account-existence leak may sit in party's contact-change request (the new contact's uniqueness check), outside #89. Add a Phase 2 item to analyse it?
+**November items (#89, #98 Q-F8/Q-F9/AC-5, P-106, P-085, P-016/P-023):** all answered 2026-12-03 and written into the docs (PO recheck 2026-12-15, agent/po-inventory 60d27524); #89 (b) is backlog #125. ADR 0008 lines 525/532 still call Q-F8/Q-F9 open (Architect to update).
 
-**PO follow-ups (agent/po-rules 63c10c2b, Phase 0 answers written into the module docs)**
-- #98 Q-F8: only one of moisture/impurity measured: (a) the whole receipt waits "sem taxa definida" (recommended) or (b) lock the measured scale only.
-- #98 Q-F9: a withdrawal consuming a receipt "sem taxa definida": (a) stays Pending until every consumed receipt has a rate (recommended) or (b) priced at once with 0 for that part.
-- #98 AC-5 warning text (veto?): "A safra {safra} está em andamento e não tem tabela de taxa. Os recebimentos ficam sem taxa definida até a tabela ser cadastrada."
-- P-106: only HEIC changes; the rest of the row (MB limits, AVIF/M4A refused, 61 MB tasks body) stands? (recommended: yes)
-- P-016 vs the 2026-10-28 full-access decision: employees' data and the time clock: never sent to the assistant (P-016, consent texts A and C) or sent under full access (decision 2026-10-28, consent text B)? Settle with the P-023 consent text.
-- P-023: the current LGPD consent texts (member read-only, member full access, owner enable dialog) are in the PO report; approve or change.
-- P-085: the farming doc already caps a load at 100 t; the 60 t confirmation is added below it. Keep the 100 t cap? Same limit for scale tickets?
-- NO rows #110, #112, #114, #117, #120 and #104: refusal texts and details settle in their specs (PO, later).
+**PO follow-ups**
 - Maestro: the finance service-contracts doc says "fora de 0% a 100%"; align it with "está fora de 0 a 100%". ADRs 0004, 0005, 0007 (revoked note), 0010, 0025, 0033, 0034, design screens and scale-app docs still carry provisional markers for rows now decided (Architect, designer).
 
 **Production and external**
@@ -160,9 +150,10 @@ Production: build/first-round = main 3c31c945 (PR #14 merged 2026-12-14: scale B
 | Ticket 1096 correction (Fazenda seed sale to P3: receivable to the Fazenda, stock out of the Fazenda's seed, P3 balance restored; reverse and repost) | in progress | agent/fix-1096 | — | backend-dev plan (query, preview, apply steps) → QA [Security] → user "pode aplicar" |
 | Scale B2/B3 + screens release PR | in progress (full local verification) | agent/rel-scale 9b5895dd | all module gates APPROVED | integration agent runs the full verification and opens the PR (no merge) |
 | #140 N1a + N1b1 backend QA (fresh run) | in progress | agent/qa-n1 (= n1b1 440b8c62) | CR, Security APPROVED | backend-qa verdict |
-| #127 G1 backend (incl. M-I0 indexes, R2-Q8) | in progress | agent/g1-inventory | — | backend-dev, then backend-qa + CR + DBA |
+| #127 M-I0 indexes (R2-Q8) | in progress | agent/g1-inventory | — | backend-dev, then backend-qa + DBA |
+| #127 G1 | blocked | — | — | needs agent/ik8 on main and ADR 0046 I-0 (shared_kernel: TransferPurpose::DebtWaived, event fields) as the next Integration task, after rel-scale |
 | Security round 2: checks-1215, fix-owner-dest, dryrun-alloc | in progress | — | — | QA [Security] verdicts |
 | #126 encontro de contas ADR (with #128/#131) | in progress | agent/arch-offset | — | Architect, then DBA + CR + Security |
-| November questions recheck (#98, P-106, P-085, P-016/P-023, #89) + Q-28 (estoque) rule + P3 seed | in progress | agent/po-inventory | — | PO brings back only the live questions |
+| #127 spec rev 5: Q-28 (estoque) rule, ticket 1096 facts, P3 seed (only item, confirmed) | written | agent/po-inventory 60d27524 | — | Q-32 (estoque) to the user |
 | Allocation dry run from the user's sheet (deliverable 6) | in progress | agent/dryrun-alloc | — | QA [Security], then user runs |
 | Earlier read-only checks: waive-s0, title-partner, negative balances | approved | agent/waive-s0 5960161d, agent/ik8 | QA [Security] APPROVED | user ran equivalents through the assistant (2026-12-15) |
