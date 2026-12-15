@@ -13,6 +13,8 @@ Referências: spec "Inventory matches reality" (`docs/product/features/inventory
 
 O dono do grão que saiu é o depositante. Os compradores são só o destino, e o parceiro logístico não é dono de nada nessas cargas.
 
+**Confirmado por você em 15/12/2026:** as saídas de soja com os códigos dos compradores são a soja do Porto (o depositante) entregue aos compradores dele. Elas saem do saldo do Porto, e o saldo negativo de soja do parceiro logístico volta para perto de zero.
+
 ## 2. O que a correção faz
 
 Para cada carga errada:
@@ -89,7 +91,7 @@ A prévia olha **todas** as retiradas que o ticket já teve, não só a do lanç
 
 ### Decisões que são suas (perguntas no fim)
 
-1. **Em que safra relançar.** Recomendação: **todas na Soja verão 2025/26**, a mesma safra que você decidiu para a soja recebida em novembro de 2026 (Q-24). Assim a correção de safra das entradas do depositante (DF-3) só precisa mover as entradas, e no fim tudo fica numa safra só. Enquanto o DF-3 não roda, o saldo do depositante na 2025/26 aparece negativo e o das outras safras positivo; o total dele já fica certo. A alternativa é relançar cada saída na mesma safra em que está hoje; aí a prévia mostra em que safras o depositante fica negativo. Rode a prévia das duas formas e escolha olhando a seção 6.
+1. **Em que safra relançar: decidido em 15/12/2026 (Q-32 (estoque) = (a)): todas na Soja verão 2025/26.** É a mesma safra que você decidiu para a soja recebida em novembro de 2026 (Q-24), então a correção de safra das entradas do depositante (DF-3) só precisa mover as entradas, e no fim tudo fica numa safra só. A prévia roda com `target_harvest_id` = o id da Soja verão 2025/26, e cada "Relançar no estoque" escolhe essa safra. Enquanto o DF-3 não roda, o saldo do depositante na 2025/26 aparece negativo e o das outras safras positivo; o total dele já fica certo. Rejeitada: relançar cada saída na mesma safra em que está hoje.
 2. **Cliente e transportadora no ticket.** A correção pode, no mesmo passo, pôr o comprador como **Cliente** (o destino, se ele tiver código de cliente naquela balança) e o parceiro logístico como **Transportadora**. Não muda saldo; só deixa o ticket e a retirada mostrando o destino certo. Recomendação: sim, quando o código existir na balança.
 3. **Os tickets bloqueados**, um por um (tabela acima).
 4. **As vendas de cobertura** da seção 7, se houver: o negativo que elas cobriram deixa de existir. Estornar a transferência pelo sistema cancela a venda e a cobrança (se não tiver pagamento), ou mantê-la.
@@ -154,7 +156,7 @@ Não é necessária para este caso: a prévia deve listar algumas dezenas de car
 
 ## 10. Perguntas para você
 
-1. Em que safra relançar as saídas: **Soja verão 2025/26** para todas (recomendado), ou a mesma safra de cada saída?
+1. ~~Em que safra relançar as saídas~~ respondida em 15/12/2026: **Soja verão 2025/26** para todas (Q-32 (estoque) = (a)); e as saídas são a soja do Porto entregue aos compradores dele.
 2. Na correção, pôr também o comprador como Cliente e o parceiro logístico como Transportadora, quando os códigos existirem na balança? (recomendado: sim)
 3. Os tickets bloqueados que a prévia listar: o que fazer com cada um (taxa paga, boleto ou nota fiscal, safra fechada, sem código do depositante na balança)?
 4. Se a seção 7 mostrar vendas de soja ao parceiro logístico para cobrir o negativo: estornar ou manter?
