@@ -1,6 +1,6 @@
 # ADR 0042 amendment: "Não cobrar" (#140), slices N1 (one company, item by item) and N2 (#78 inter-company titles, both companies at once)
 
-**Status:** **proposed (2026-12-14 night, America/Sao_Paulo)**, Software Architect. **Revision 3:** the user's answers of 2026-12-14 (night, 4) to Z-1..Z-5 are folded in section A12, which wins over every earlier section. **Revision 2** (same night, review round 1 on `74130b9e`): section A11 wins over every earlier section where they differ. Track **Full** (money, two companies at once, owner-only writes, migrations). Reviews needed: Database Architect (A3, A6), Code Reviewer, QA [Security] (A4, A5: owner gates and the reopening of #78 AC-33 by the pair).
+**Status:** **proposed (2026-12-14 night, America/Sao_Paulo)**, Software Architect. **Revision 4 (2026-12-15 night):** the user's answer to Q-4 (não cobrar) and the text NC-19, section A13, which wins over every earlier section. **Revision 3:** the user's answers of 2026-12-14 (night, 4) to Z-1..Z-5 are folded in section A12, which wins over every earlier section. **Revision 2** (same night, review round 1 on `74130b9e`): section A11 wins over every earlier section where they differ. Track **Full** (money, two companies at once, owner-only writes, migrations). Reviews needed: Database Architect (A3, A6), Code Reviewer, QA [Security] (A4, A5: owner gates and the reopening of #78 AC-33 by the pair).
 **Amends:** ADR 0042 (`docs/adr/0042-shared-no-bank-settlement-and-waiver.md`; text as revised on `agent/adr0042r`, revision R): D1 (purpose names), D2 (rules), D3 (reports), D4.1, D4.4 (single-company "Não cobrar"), D5 (the pair, waiver kind only), D8.6 (the negative-balance read), D9 (which M1 migrations N1 builds). Where this amendment and ADR 0042 differ, **this amendment wins**. Reconciled with [ADR 0043](0043-part-money-sources-and-assistant-split.md) (section A8) and ADR 0037's R2 amendment (`agent/adr0037r2`).
 **Spec:** `docs/product/features/waive-charges.md` on `agent/po-waive` @ `6c87ad50` (rev 3: D-1..D-21, AC-1..AC-37, slices N0..N7, conflicts K-1..K-10, open W-2..W-10). **User decisions:** `docs/delivery/decisions.md` on `agent/delivery-1210`, "2026-12-14 (night)" and "(night, 2)".
 **Route contracts:** [0042-amendment-140-not-charged.openapi.yaml](0042-amendment-140-not-charged.openapi.yaml).
@@ -63,7 +63,7 @@ Checks, in this order, every one before any write:
 
 ### A2.5 Guards on the origin and on other paths
 
-- **D2.7:** cancelling, reverting or removing through `finance` an operation whose title has a live `not_charged`/`creditor_forgave` answers 422 "Estorne o Não cobrar primeiro." (proposed). An undo that starts outside `finance` (a ticket reversal event) follows ADR 0042's #126 Q-16 fallback: the title and its offset stay, the operation is marked `Reverted`.
+- **D2.7:** cancelling, reverting or removing through `finance` an operation whose title has a live `not_charged`/`creditor_forgave` answers 422 "Estorne o Não cobrado antes." (NC-19, user 2026-12-15 night; A13). An undo that starts outside `finance` (a ticket reversal event) follows ADR 0042's #126 Q-16 fallback: the title and its offset stay, the operation is marked `Reverted`.
 - **ADR 0043 (A8):** a part's blocking check counts a live `not_charged` as a settlement (the change is refused until it is reversed); `received` never includes it.
 - **A reversed title** never gets one (R2 §14.1 triggers already keep it closed).
 
@@ -223,7 +223,7 @@ Every backend slice: `backend-qa` + Code Reviewer in parallel; QA [Security] on 
 
 ### A11.2 One predicate for "something is settled" and every origin path (DBA F3)
 
-`Title::has_live_settlement_except_reversal()` (one domain predicate; the SQL readers use the same filter `deleted_at IS NULL AND NOT (offset purpose = 'reversal')`) is what "refused while a Não cobrar is live" means: any live settlement of any kind or purpose except `reversal`. Every origin path below already refuses on `has_settlements()`; each gets the "Não cobrar" text when the blocking settlement is `not_charged`/`creditor_forgave` ("Estorne o Não cobrar primeiro.", proposed) and one NC-8 test:
+`Title::has_live_settlement_except_reversal()` (one domain predicate; the SQL readers use the same filter `deleted_at IS NULL AND NOT (offset purpose = 'reversal')`) is what "refused while a Não cobrar is live" means: any live settlement of any kind or purpose except `reversal`. Every origin path below already refuses on `has_settlements()`; each gets the "Não cobrar" text when the blocking settlement is `not_charged`/`creditor_forgave` ("Estorne o Não cobrado antes.", NC-19, user 2026-12-15 night; A13) and one NC-8 test:
 
 | Path | Refusal |
 |---|---|
@@ -398,3 +398,35 @@ N1a, N1b1, N1b2, N1c as A9/A11.8 (with `creditor_forgave`, status `not_charged`,
 - **No free text in the commission reversal (Security L-1).** `commission_reversals.reason` stores a **system text** ("Não cobrado na conta {número}", proposed); the user's free text lives only on the offset (`offsets.reason`), with A12.3's audience. Test: the commission reversal row and its audit carry no user text.
 - **Channel from the Actor only (Security L-2).** `channel` and `assistant_connection_id` are read only from the authenticated `Actor`, never from body, query or header; the bodies stay `deny_unknown_fields`. Test: a body or query with `channel` or `assistant_connection_id` → 400/422 `invalid`, and a forged header changes nothing.
 - **W-12 (pending the user):** reversing a "Não cobrar" never restores a reversed commission stays the recommendation (A12.2).
+
+## A13. Revision 4 (2026-12-15 night): Q-4 (não cobrar) and NC-19 (wins over every earlier section)
+
+Source: the user's answer through the Maestro, 2026-12-15 night ("aceito as recomendações", Luan), recorded with ADR 0048 Revision 6 (`docs/adr/0048-encontro-de-contas.md` on `agent/arch-offset`, D9.1 and D9.2).
+
+### A13.1 "Não cobrar" reasons on a partner's data-deletion request (Q-4 (não cobrar) = yes)
+
+- When `party` publishes `PartnerPurged` for a partner of company C, the `reason` and, when set, the `reversal_reason` of every `not_charged` and `creditor_forgave` offset of company C whose title carries that partner become the fixed text **"Removido a pedido do titular"** (28 characters: passes `offsets_not_charged_reason_check`'s minimum of 10 after trim and the 200 maximum). Amounts, dates, `created_by`, `reversed_by` and `deleted_at` are kept (legal retention). Reversed offsets and removed titles are included; a NULL `reversal_reason` stays NULL. `intercompany_not_charged` has no partner and is untouched. A reversal of a "Não cobrar" whose partner is purged stores the fixed text in `reversal_reason` and in the audit `after`, never the typed text (as ADR 0048 D3.1).
+- **Mechanism: ADR 0048 D9.1, reused, nothing parallel.** The transaction-local bypass `finance.anonymizing_partner = '<company_id>:<partner_id>:<txid>'`, set only by `finance.authorize_partner_anonymization(p_company_id uuid, p_partner_id uuid)` (built by ADR 0048 E8, `REVOKE EXECUTE FROM PUBLIC`); the same subscriber (its `UPDATE` widened to `purpose IN ('encontro','not_charged','creditor_forgave')`, the skip-done clause and the `FOR UPDATE` lock kept); the audit record `finance.partner_purged` (counts per purpose, no text); the grep tests.
+- **Guard.** The "Não cobrar" rows have no write-once guard today. N1e adds `finance.guard_not_charged_offset()` on `finance.offsets` `BEFORE UPDATE OR DELETE … WHEN (OLD.purpose IN ('not_charged','creditor_forgave') OR NEW.purpose IN ('not_charged','creditor_forgave'))`:
+  - no purpose change;
+  - an `UPDATE` either sets `deleted_at`, `reversed_by`, `reversal_reason` together once from NULL (exactly what A2.4's reverse writes), or is the anonymization (only `reason`/`reversal_reason`, only to the fixed text, only with the bypass value matching `OLD.company_id` and a partner one of the row's titles carries, looked up ignoring `deleted_at`);
+  - `DELETE` only under `purge_authorized`;
+  - on settlements of these offsets, only `deleted_at` NULL → set.
+- **Slice: N1e** (finance lane, `Owns: finance`, ½ day, top tier), the #140 lane's own slice, **run right after ADR 0048 E8** (it needs E8's authorization function and subscriber; E8 touches only `encontro` rows). Reviews: Database Architect and QA [Security] (bypass, guard), Code Reviewer, backend-qa.
+- **Tests (NC-20):**
+  - both purposes replaced, reversed rows and removed titles included, NULL `reversal_reason` kept;
+  - another partner, another company and `intercompany_not_charged` untouched;
+  - the guard refuses the `UPDATE` without the setting, with a session-level `SET` holding another txid, with another transaction's value, with another company's or partner's id, with any other text, or touching any other column;
+  - `DELETE` outside the company purge refused;
+  - A2.4's reverse works under the guard;
+  - a second run changes nothing;
+  - the audit record has counts and no text.
+- `crates/finance/docs/integration.md` ("Personal data on a partner's purge") gains the exception for the encontro and "Não cobrar" reasons (the PO's doc change, with ADR 0048 E8's).
+
+### A13.2 NC-19: the origin text
+
+The refusal when an origin operation is undone under a live "Não cobrar" (A2.5 D2.7, A11.2) is **"Estorne o Não cobrado antes."** (user, 2026-12-15 night, the voice rule "antes"), replacing the proposed "Estorne o Não cobrar primeiro."; changed in place in A2.5 and A11.2.
+
+### A13.3 Shared key
+
+`offsets_id_company_key` (`UNIQUE (id, company_id)` on `finance.offsets`), which N1d's `commission_reversals` composite FK (A12.7, DBA H3) needs, was approved by the user as Q-24 (encontro) (2026-12-15 night). One owner across ADR 0047's ledger FK, ADR 0048 E3d and N1d: whichever slice lands first adds it, guarded by content; the others check it and add nothing.
