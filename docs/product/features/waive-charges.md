@@ -1,6 +1,6 @@
 # "Não cobrar": waive any charge or debt (Cerealista ↔ Fazenda first)
 
-**Status:** specified, revision 5 (2026-12-15: the user's answers W-4, W-10, W-12, D-1, D-2 and the production check folded); no open question for the user; only the texts (W-13) wait for approval · **Backlog:** #140 (number after #139 proposed by `agent/po-alloc`; the Maestro confirms) · **Track:** Full (money, two companies at once, permissions, a migration) · **Modules:** `finance` (titles, settlements, the no-bank settlement, inter-company payments and titles, reports, export, audit), `inventory` (grain debts and quirera balances, through #127), `party`/`auth` (owners), `mcp`, frontend · **Company kinds:** both (`GrainMerchant` and `Farm`); the two-company case needs a common owner · **Design:** [ADR 0042](../../adr/0042-shared-no-bank-settlement-and-waiver.md) D1–D5 and its **amendment #140** (`agent/arch-alloc` a022c633; approved by the Database Architect, the Code Reviewer and QA [Security]) design "Não cobrar"; this spec is the product view of every entry point and of the order the user chose. **Names (amendment #140; they replace "waiver" everywhere):** the offset purposes are `not_charged` (a receivable not charged), `creditor_forgave` (a payable the creditor forgave) and `intercompany_not_charged` (between the companies); the route is `POST /titles/{id}/not-charged`, with the reversal `POST /offsets/{id}/reverse`. In this spec "waiver" is only the English word for the act; #84's "isenção" of the withdrawal fee keeps its own names.
+**Status:** specified, revision 5 (2026-12-15: the user's answers W-4, W-10, W-12, D-1, D-2 and the production check folded); no open question for the user; texts approved 2026-12-15 (night) · **Backlog:** #140 (number after #139 proposed by `agent/po-alloc`; the Maestro confirms) · **Track:** Full (money, two companies at once, permissions, a migration) · **Modules:** `finance` (titles, settlements, the no-bank settlement, inter-company payments and titles, reports, export, audit), `inventory` (grain debts and quirera balances, through #127), `party`/`auth` (owners), `mcp`, frontend · **Company kinds:** both (`GrainMerchant` and `Farm`); the two-company case needs a common owner · **Design:** [ADR 0042](../../adr/0042-shared-no-bank-settlement-and-waiver.md) D1–D5 and its **amendment #140** (`agent/arch-alloc` a022c633; approved by the Database Architect, the Code Reviewer and QA [Security]) design "Não cobrar"; this spec is the product view of every entry point and of the order the user chose. **Names (amendment #140; they replace "waiver" everywhere):** the offset purposes are `not_charged` (a receivable not charged), `creditor_forgave` (a payable the creditor forgave) and `intercompany_not_charged` (between the companies); the route is `POST /titles/{id}/not-charged`, with the reversal `POST /offsets/{id}/reverse`. In this spec "waiver" is only the English word for the act; #84's "isenção" of the withdrawal fee keeps its own names.
 
 **Rules linked, not copied:** [finance, Waiving a charge or debt](../../../backend/crates/finance/docs/titles-and-settlements.md#waiving-a-charge-or-debt-140) (the user's decisions, written in this change), [titles and settlements](../../../backend/crates/finance/docs/titles-and-settlements.md), [intercompany payments](../../../backend/crates/finance/docs/intercompany-payments.md), [sharing links](../../../backend/crates/finance/docs/sharing-links.md), [input purchases](../../../backend/crates/finance/docs/input-purchases.md), [categories and report](../../../backend/crates/finance/docs/categories-and-report.md), [expense report](../../../backend/crates/finance/docs/expense-report.md), [receiving capacity](../../../backend/crates/finance/docs/receiving-capacity.md), [sócio's position](../../../backend/crates/finance/docs/shareholder-position.md), [inventory, Stock and owners](../../../backend/crates/inventory/CLAUDE.md). **Related specs (other branches):** [inventory-reality](inventory-reality.md) #127 (`agent/po-inventory`: AC-6, AC-10, AC-12, AC-13, residue S5, Q-4 to Q-6), [partner-current-account](partner-current-account.md) #128 (`agent/po-socio`: E-12, C-11, AC-30, P-2), [intercompany-balances](intercompany-balances.md) #131 (`agent/po-socio`: AC-7 to AC-11, Q-1, Q-6, Q-7), [offset-settlement](offset-settlement.md) #126 (`agent/po-offset`: Q-17), [shared-company-accounts](shared-company-accounts.md) #78.
 
@@ -74,7 +74,7 @@ The four "pago pela Cerealista" bills of W-10 are **not** among them: they exist
 | D-26 | Z-5: when the title has a commission, the dialog asks "Estornar a comissão também?" each time, with "Não" preselected; with "Sim" and the commission already paid, the system proposes the broker debit, with a preview. | 2026-12-14 night, 4 |
 | D-27 | W-4 (a): quirera first enters the company's own stock (#127 S5), and only then can a partner's quirera be waived. Option (c), "zerar como perda", is used only on the user's explicit request (**confirmed** by the user, 2026-12-15). | 2026-12-15 (questions-2026-12-15 §3; reading confirmed the same day) |
 | D-28 | W-10: the four "pago pela Cerealista" bills are converted with the existing tools, item by item, guided by the Maestro; no new action is built. | 2026-12-15 |
-| D-29 | W-12: reversing a "Não cobrar" never restores a commission reversed with it. | 2026-12-15 |
+| D-29 | W-12: reversing a "Não cobrado" never restores a commission reversed with it. | 2026-12-15 |
 | D-30 | D-1: a preview the assistant prepared is redone when the owner opens the screen; only that fresh preview can be confirmed. D-2: the broker debit appears in the waiver's own preview, with no box to uncheck; confirming the "Não cobrar" preview is the user's confirmation of the debit (**confirmed** by the user, 2026-12-15). | 2026-12-15 |
 | D-31 | Residues (quirera) may or may not be charged, case by case: nothing charges them automatically. | 2026-12-15 |
 | D-21 | S1's current account also receives his grain debt (about 3.006 sc of corn at R$ 60,00/saca, less the opening quantity the user will give, #127 Q-23) and his 192 sc of corn residue (quirera). | 2026-12-14 night, 2 |
@@ -102,7 +102,7 @@ Texts users read are pt-BR; texts marked (proposed) wait for the user's or the d
 - **AC-2** [decided D-2] Given a member who is not an owner of the company, then the "Não cobrar" action and its reversal are hidden. Through the API they answer 403 `forbidden` and write nothing; an integration key gets 403 too. No permission grants them ([ADR D4.4](../../adr/0042-shared-no-bank-settlement-and-waiver.md)).
 - **AC-3** [decided D-10] Given any list of charges or debts, then "Não cobrar" acts on **one** item at a time. There is no batch, no "select all", no rule by kind, origin or amount, and no job or event that waives anything.
 - **AC-4** [decided D-11, D-22, D-25] Given the dialog, then:
-  - the reason is required, written by the user, 10 to 200 characters, with no control character: "Escreva o motivo para não cobrar (pelo menos 10 caracteres)." (proposed);
+  - the reason is required, written by the user, 10 to 200 characters, with no control character: "Escreva o motivo para Não cobrar (pelo menos 10 caracteres)." (approved 2026-12-15);
   - the amount (or quantity) comes **prefilled with what is open** in that item, with a "Tudo" button that puts it back; it may be lowered; it must be above 0 and at most what is open ("O valor passa do que está em aberto.");
   - the date starts **empty**, with a "Hoje" button; it is typed or set by the button, today or earlier ("A data não pode ser depois de hoje."), never prefilled from a due date.
 
@@ -115,17 +115,17 @@ Texts users read are pt-BR; texts marked (proposed) wait for the user's or the d
 
   Only "Confirmar" writes. No amount, however large, is refused or needs anything beyond this preview.
 - **AC-6** [decided D-5, D-12; ADR D2.5, D2.6] Given a waiver, then:
-  - it is never edited: `PATCH /settlements/{id}` answers 422 "Esta baixa é um Não cobrar e não pode ser editada. Estorne o Não cobrar para refazê-lo." (proposed);
+  - it is never edited: `PATCH /settlements/{id}` answers 422 "Este Não cobrado não pode ser editado. Estorne-o e registre de novo." (approved 2026-12-15, NC-20);
   - "Estornar" asks a reason under AC-4's rule ("Escreva o motivo do estorno (pelo menos 10 caracteres).", proposed), reverses the whole waiver in one operation, and opens the amount again;
-  - both the waiver and its reversal stay in the history: "Não cobrado: R$ {valor} · {motivo} · {quem}, {data} — Estornado por {quem} em {data}: {motivo}" (proposed).
-- **AC-7** [ADR D2.7] Given a receivable with a live waiver, when someone cancels or reverts its origin through `finance`, then it is refused: "Estorne o Não cobrar primeiro." (proposed).
+  - both the waiver and its reversal stay in the history, the reversal as a **second line** under the first (never joined with "—"): "Não cobrado: R$ {valor} · {motivo} · {quem}, {data}", then "Estornado por {quem} em {data}: {motivo do estorno}" (approved 2026-12-15, NC-16).
+- **AC-7** [ADR D2.7] Given a receivable with a live waiver, when someone cancels or reverts its origin through `finance`, then it is refused: "Estorne o Não cobrado antes." (approved 2026-12-15, NC-19).
 - **AC-8** [ADR D2.1] Given any waiver, then no account moves: there is no transaction, and the accounts' balances and statements and the receiving capacity's "Caixa" are unchanged. No receipt (comprovante) is asked for.
 - **AC-8a** [decided D-23] Given a member who may see the title, then they see the reason and the reversal reason on every screen where the waiver appears (AC-1). No extra permission is needed: the reason is not restricted as personal data.
 - **AC-8b** [decided D-26 (Z-5)] Given a receivable whose operation carries a broker's commission (a sale, a fixation, or a sale allocation of #121), then the dialog also asks "Estornar a comissão também?", with "Não" preselected. The choice is made each time, and the preview (AC-5) shows it.
   - **"Não":** the commission and the broker's payable are unchanged.
   - **"Sim", commission not yet paid:** the commission is reversed in the same operation, following the commission reversal rules (ADR 0037 R2 §13.1: the broker's payable shrinks in place, audited, never below its settled amount).
   - **"Sim", commission already paid (in whole or in part):** the waiver's preview also shows the broker debit for the paid part (broker, amount, the payment it offsets), with no box to uncheck (D-30). "Confirmar" records the waiver, the commission's reversal and the debit together; "Cancelar" writes nothing. Nothing is applied without that confirmation (user, 2026-12-12).
-  - **The waiver's reversal** (AC-6) reopens only the receivable. It never restores the commission or cancels the broker debit (D-29); the owner records them again if wanted. The reversal dialog says so: "O estorno não devolve a comissão estornada junto." (proposed).
+  - **The waiver's reversal** (AC-6) reopens only the receivable. It never restores the commission or cancels the broker debit (D-29); the owner records them again if wanted. The reversal dialog says so: "A comissão estornada junto com o Não cobrado continua estornada." (approved 2026-12-15, NC-24).
 
 ### 2. Between the companies, one item at a time (N1, N2: first priority, D-14)
 
@@ -202,7 +202,8 @@ For the four Fazenda payables described "pago pela Cerealista" (R$ 533,50, D-16)
   - the category report shows them apart as "Não cobrado", never inside "Recebido" or "Pago";
   - the expense report never counts a waiver;
   - inter-company titles stay out of both reports, as today (#78).
-- **AC-29** [decided D-22 (Z-3)] Given the titles list, then a status filter "Não cobrado" lists the titles with a live waiver, and the totals "Em aberto" and "Vencido" exclude waived amounts.
+- **AC-29** [decided D-22 (Z-3)] Given the titles list, then the status "Não cobrado" and the filter "Só com Não cobrado" list the titles with a live waiver; with none, the list says "Nenhuma conta com Não cobrado" (approved 2026-12-15, NC-21). The totals "Em aberto" and "Vencido" exclude waived amounts.
+- **AC-29a** [approved as temporary 2026-12-15, NC-17] Given a title or report figure "Pago" or "Recebido" that, until the follow-up below, still includes amounts not charged (an installment's settled amount counts its Não cobrado), then the screen shows the temporary notice NC-17 ("Pago e Recebido incluem R$ {x} não cobrados…", full text in the designer's spec). The notice is removed when the API answers Não cobrado apart from paid and received per installment (backlog follow-up of #140).
 - **AC-30** [#128 S0 `not_charged`] Given S1's position (sócio), then his waived receivables and quirera or grain balances appear under "Não cobrado", each with amount or quantity, reason, who and when, never in any sum.
 - **AC-31** [#131 AC-11] Given the position between the companies ("Acerto entre companhias", #131 S2), then its "Não cobrado" list shows each waiver, and the net excludes it.
 - **AC-32** [decided D-3] Given grain or quirera waivers in a period, then a report "Dívidas perdoadas" lists partner, product, harvest, quantity (kg and sc), the lousa of the day, the reference value, who and the reason, with totals per product.
@@ -215,7 +216,7 @@ For the four Fazenda payables described "pago pela Cerealista" (R$ 533,50, D-16)
   - it reads the "Não cobrado" data, the reason included, within its read permissions;
   - it may build the "Não cobrar" preview of one item (AC-5, AC-8b). When the owner opens the title's screen from it, the preview is **redone** from the current data (D-30), so an amount, an open balance or a commission that changed meanwhile shows as it is now; only that fresh preview can be confirmed;
   - it never applies or reverses a waiver, a conversion or a commission choice. `POST /titles/{id}/not-charged`, the reversal and the conversion are refused to the assistant, and a launch preview carrying a waiver is refused (ADR D4.2);
-  - its answer sends the owner to the title on screen to confirm: "Para não cobrar, confirme na tela da conta." (proposed).
+  - its answer sends the owner to the title on screen to confirm: "Para Não cobrar, confirme na tela da conta." (approved 2026-12-15).
 
 ### 8. Data in production
 
@@ -293,15 +294,19 @@ Answered 2026-12-15 (questions-2026-12-15 §3):
 - D-2: o débito do corretor só aparece na prévia, sem caixa para desmarcar;
 - resíduos cobrados ou não, caso a caso.
 
-1. **W-13 — Textos para aprovar:**
-   - "Escreva o motivo para não cobrar (pelo menos 10 caracteres).";
-   - o selo "Não cobrado: {valor} · {motivo} · {quem}, {data}";
+- W-13: textos aprovados em 2026-12-15 (noite), com as mudanças NC-16, NC-19, NC-20, NC-21 e NC-24 e as regras gerais: "Não cobrado" é o registro e o status, "Não cobrar" é a ação, sempre com maiúscula; "antes", não "primeiro"; aspas curvas “ ” na tela. Os textos canônicos estão nas specs do designer (`screens/finance/not-charged-*.md` em `agent/ux-waive`); os desta spec seguem os aprovados:
+   - "Escreva o motivo para Não cobrar (pelo menos 10 caracteres).";
+   - o selo "Não cobrado: {valor} · {motivo} · {quem}, {data}", com o estorno na linha de baixo: "Estornado por {quem} em {data}: {motivo do estorno}" (NC-16);
    - "Perdoado pelo credor: {valor} · {motivo} · {quem}, {data}";
    - "Estornar a comissão também?";
-   - "Para não cobrar, confirme na tela da conta." (resposta do assistente);
-   - "O estorno não devolve a comissão estornada junto." (diálogo de estorno).
+   - "Para Não cobrar, confirme na tela da conta." (resposta do assistente);
+   - "A comissão estornada junto com o Não cobrado continua estornada." (diálogo de estorno, NC-24);
+   - "Estorne o Não cobrado antes." (NC-19);
+   - "Este Não cobrado não pode ser editado. Estorne-o e registre de novo." (NC-20);
+   - filtro "Só com Não cobrado" e lista vazia "Nenhuma conta com Não cobrado" (NC-21);
+   - o aviso temporário NC-17 (AC-29a).
 
-   The screen texts are reviewed with the designer's specs (`screens/finance/not-charged-*.md` on `agent/ux-waive`), as questions-2026-12-15 says.
+No open question.
 
    **Recomendação:** aprovar.
 
