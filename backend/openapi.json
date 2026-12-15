@@ -68183,12 +68183,8 @@
           "after"
         ],
         "properties": {
-          "after": {
-            "type": "object"
-          },
-          "before": {
-            "type": "object"
-          },
+          "after": {},
+          "before": {},
           "field": {
             "type": "string",
             "example": "gross_weight_kg"

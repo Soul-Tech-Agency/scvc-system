@@ -8455,8 +8455,8 @@ export interface components {
             data: components["schemas"]["FieldData"];
         };
         FieldChangeData: {
-            after: Record<string, never>;
-            before: Record<string, never>;
+            after: unknown;
+            before: unknown;
             /** @example gross_weight_kg */
             field: string;
         };
