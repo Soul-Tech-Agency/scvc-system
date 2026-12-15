@@ -1406,7 +1406,7 @@ mod tests {
         .fetch_one(&pool)
         .await
         .unwrap();
-        assert_eq!(kept, 1);
+        assert_eq!(kept, 2);
     }
 
     #[sqlx::test(migrations = false)]

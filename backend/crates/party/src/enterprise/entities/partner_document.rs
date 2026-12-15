@@ -2,22 +2,32 @@ use std::cmp::Ordering;
 
 use chrono::{DateTime, Utc};
 use shared_kernel::DomainError;
-use shared_kernel::value_objects::{Address, Document};
+use shared_kernel::value_objects::{Address, Document, DocumentKind};
 use uuid::Uuid;
 
 use crate::enterprise::value_objects::partner::state_registration::StateRegistration;
+use crate::enterprise::value_objects::partner::unit_name::UnitName;
 
-const MAX_UNIT_NAME_LENGTH: usize = 200;
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocumentFields {
+    pub unit_name: Option<UnitName>,
+    pub document: Document,
+    pub state_registration: Option<StateRegistration>,
+    pub address: Option<Address>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FiscalMissingField {
+    Address,
+    StateRegistration,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PartnerDocument {
     id: Uuid,
     company_id: Uuid,
     partner_id: Uuid,
-    unit_name: Option<String>,
-    document: Document,
-    state_registration: Option<StateRegistration>,
-    address: Option<Address>,
+    fields: DocumentFields,
     created_at: DateTime<Utc>,
     removed_at: Option<DateTime<Utc>>,
     version: i64,
@@ -36,25 +46,41 @@ pub struct PartnerDocumentRecord {
     pub version: i64,
 }
 
+fn unit_name_out_of_bounds() -> DomainError {
+    DomainError::Invalid {
+        field: "unit_name",
+        message: "O nome da unidade deve ter entre 1 e 200 caracteres.".to_string(),
+    }
+}
+
 impl PartnerDocument {
-    pub fn restore(record: PartnerDocumentRecord) -> Result<Self, DomainError> {
-        if let Some(name) = &record.unit_name {
-            let length = name.chars().count();
-            if length == 0 || length > MAX_UNIT_NAME_LENGTH {
-                return Err(DomainError::Invalid {
-                    field: "unit_name",
-                    message: "O nome da unidade deve ter entre 1 e 200 caracteres.".to_string(),
-                });
-            }
+    pub fn new(company_id: Uuid, partner_id: Uuid, fields: DocumentFields) -> Self {
+        Self {
+            id: Uuid::now_v7(),
+            company_id,
+            partner_id,
+            fields,
+            created_at: shared_kernel::now(),
+            removed_at: None,
+            version: 0,
         }
+    }
+
+    pub fn restore(record: PartnerDocumentRecord) -> Result<Self, DomainError> {
+        let unit_name = match record.unit_name.as_deref() {
+            Some(stored) => Some(UnitName::new(stored)?.ok_or_else(unit_name_out_of_bounds)?),
+            None => None,
+        };
         Ok(Self {
             id: record.id,
             company_id: record.company_id,
             partner_id: record.partner_id,
-            unit_name: record.unit_name,
-            document: record.document,
-            state_registration: record.state_registration,
-            address: record.address,
+            fields: DocumentFields {
+                unit_name,
+                document: record.document,
+                state_registration: record.state_registration,
+                address: record.address,
+            },
             created_at: record.created_at,
             removed_at: record.removed_at,
             version: record.version,
@@ -73,24 +99,43 @@ impl PartnerDocument {
         self.partner_id
     }
 
+    pub fn fields(&self) -> &DocumentFields {
+        &self.fields
+    }
+
     pub fn unit_name(&self) -> Option<&str> {
-        self.unit_name.as_deref()
+        self.fields.unit_name.as_ref().map(UnitName::as_str)
     }
 
     pub fn document(&self) -> &Document {
-        &self.document
+        &self.fields.document
+    }
+
+    pub fn kind(&self) -> DocumentKind {
+        self.fields.document.kind()
     }
 
     pub fn root(&self) -> &str {
-        self.document.root()
+        self.fields.document.root()
     }
 
     pub fn state_registration(&self) -> Option<&StateRegistration> {
-        self.state_registration.as_ref()
+        self.fields.state_registration.as_ref()
     }
 
     pub fn address(&self) -> Option<&Address> {
-        self.address.as_ref()
+        self.fields.address.as_ref()
+    }
+
+    pub fn fiscal_missing_fields(&self) -> Vec<FiscalMissingField> {
+        let mut missing = Vec::new();
+        if self.fields.address.is_none() {
+            missing.push(FiscalMissingField::Address);
+        }
+        if self.fields.state_registration.is_none() {
+            missing.push(FiscalMissingField::StateRegistration);
+        }
+        missing
     }
 
     pub fn created_at(&self) -> DateTime<Utc> {
@@ -109,16 +154,46 @@ impl PartnerDocument {
         self.version
     }
 
+    pub fn masked(&self) -> String {
+        masked(self.fields.document.as_str())
+    }
+
+    pub(crate) fn change(&mut self, fields: DocumentFields) {
+        self.fields = fields;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_next_version(mut self) -> Self {
+        self.version += 1;
+        self
+    }
+
+    pub(crate) fn remove(&mut self) {
+        if self.removed_at.is_none() {
+            self.removed_at = Some(shared_kernel::now());
+        }
+    }
+
     pub fn display_order(&self, other: &Self) -> Ordering {
-        let by_unit = match (&self.unit_name, &other.unit_name) {
-            (Some(mine), Some(theirs)) => mine.cmp(theirs),
+        let by_unit = match (self.unit_name(), other.unit_name()) {
+            (Some(mine), Some(theirs)) => mine.as_bytes().cmp(theirs.as_bytes()),
             (Some(_), None) => Ordering::Less,
             (None, Some(_)) => Ordering::Greater,
             (None, None) => Ordering::Equal,
         };
         by_unit
-            .then_with(|| self.document.as_str().cmp(other.document.as_str()))
+            .then_with(|| self.document().as_str().cmp(other.document().as_str()))
             .then_with(|| self.id.cmp(&other.id))
+    }
+}
+
+pub fn masked(document: &str) -> String {
+    let characters: Vec<char> = document.chars().collect();
+    let part = |range: std::ops::Range<usize>| characters[range].iter().collect::<String>();
+    match characters.len() {
+        11 => format!("{}.***.***-{}", part(0..3), part(9..11)),
+        14 => format!("{}.{}.***/{}-**", part(0..2), part(2..5), part(8..12)),
+        _ => "***".to_string(),
     }
 }
 
@@ -230,5 +305,51 @@ mod tests {
                 "11444777000242"
             ]
         );
+    }
+
+    #[test]
+    fn orders_unit_names_by_their_bytes_as_postgres_collate_c() {
+        let mut documents = [
+            document("11444777000161", Some("fazenda")),
+            document("11444777000242", Some("Ário")),
+            document("11444777000323", Some("Zona")),
+        ];
+
+        documents.sort_by(PartnerDocument::display_order);
+
+        let order: Vec<&str> = documents.iter().filter_map(|d| d.unit_name()).collect();
+        assert_eq!(order, ["Zona", "fazenda", "Ário"]);
+    }
+
+    #[test]
+    fn misses_the_address_and_the_state_registration_when_absent() {
+        assert_eq!(
+            document("11444777000161", None).fiscal_missing_fields(),
+            [
+                FiscalMissingField::Address,
+                FiscalMissingField::StateRegistration
+            ]
+        );
+    }
+
+    #[test]
+    fn masks_a_cnpj_keeping_the_first_five_digits_and_the_branch() {
+        assert_eq!(masked("11222333000181"), "11.222.***/0001-**");
+    }
+
+    #[test]
+    fn masks_a_cpf_keeping_the_first_three_and_the_check_digits() {
+        assert_eq!(masked("52998224725"), "529.***.***-25");
+    }
+
+    #[test]
+    fn removing_twice_keeps_the_first_time() {
+        let mut stored = document("52998224725", None);
+        stored.remove();
+        let first = stored.removed_at();
+
+        stored.remove();
+
+        assert_eq!(stored.removed_at(), first);
     }
 }
