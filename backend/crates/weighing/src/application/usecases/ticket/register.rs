@@ -2,14 +2,14 @@ use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
-use shared_kernel::events::ActionPerformed;
+use shared_kernel::events::{ActionPerformed, ScaleReviewKind};
 use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::awaiting_alert::{Clock, alert_request, system_clock};
 use super::{
-    TicketAliasMap, TicketLabels, TicketSources, personal_fields, scale_change_json,
+    TicketAliasMap, TicketLabels, TicketSources, personal_fields, review_notice, scale_change_json,
     stock_requested, ticket_json,
 };
 use crate::application::repositories::traits::ticket_repository::{
@@ -132,6 +132,16 @@ fn hold_change(
     if !wrote {
         return Err(in_stock());
     }
+    let events = if next.notify_scale_change_review(setup.now) {
+        vec![review_notice(
+            actor,
+            setup.scale,
+            &next,
+            ScaleReviewKind::Change,
+        )]
+    } else {
+        Vec::new()
+    };
     let map = TicketAliasMap::from_aliases(aliases);
     let mut after = ticket_json(&next);
     after["scale_change"] = next
@@ -155,7 +165,7 @@ fn hold_change(
     Ok(Admission {
         ticket: next,
         action,
-        events: Vec::new(),
+        events,
         scale_event: None,
         alert: None,
     })
@@ -906,7 +916,7 @@ impl RegisterTicketUseCase {
 
 #[cfg(test)]
 mod tests {
-    use shared_kernel::events::TicketStockRequested;
+    use shared_kernel::events::{TicketScaleRemovalToReview, TicketStockRequested};
     use shared_kernel::value_objects::TicketStockKind;
 
     use super::*;
@@ -1479,7 +1489,10 @@ mod tests {
                 ["weighing.ticket.scale_change_detected"],
                 "{status:?}"
             );
-            assert!(world.store.events().is_empty(), "{status:?}");
+            let notices = world.store.published::<TicketScaleRemovalToReview>();
+            assert_eq!(notices.len(), 1, "{status:?}");
+            assert_eq!(notices[0].kind, ScaleReviewKind::Change, "{status:?}");
+            assert_eq!(world.store.events().len(), 1, "{status:?}");
         }
     }
 

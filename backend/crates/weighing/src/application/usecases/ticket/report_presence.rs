@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use shared_kernel::events::ActionPerformed;
+use shared_kernel::events::{ActionPerformed, ScaleReviewKind};
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
@@ -147,7 +147,12 @@ fn verdict(
     let action = match &step {
         PresenceStep::Opened { removal, .. } => {
             if removal.notified_at().is_some() {
-                events.push(review_notice(actor, scale, ticket));
+                events.push(review_notice(
+                    actor,
+                    scale,
+                    ticket,
+                    ScaleReviewKind::Removal,
+                ));
             }
             Some(
                 record("weighing.ticket.scale_removal_detected")
@@ -418,6 +423,7 @@ mod tests {
                 responsible_user_id: world.scale.responsible_user_id(),
                 ticket_id: id,
                 scale_code: ticket.scale_code().to_string(),
+                kind: ScaleReviewKind::Removal,
             }]
         );
         assert_eq!(world.store.events().len(), 1);

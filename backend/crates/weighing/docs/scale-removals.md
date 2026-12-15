@@ -2,7 +2,7 @@
 
 What is built (slices B1, B2 and B3 of ADR 0008 Delta 1 and Revisions 1 to 4, `docs/adr/0008-ticket-removed-at-scale.md` at the repository root). The decisions behind it are in `docs/scales-and-import.md`, Tickets deleted at the scale. Spec: `docs/product/features/scale-app.md`, AC-58 to AC-90, and `docs/product/features/ticket-correction.md`, AC-16 to AC-30.
 
-Not built yet: the external-ids route for the app's reconciliation (B4); a WhatsApp for a change sent to review; the retry of an old inbound ticket refused with `insufficient_stock` once its redo is posted (ADR 0008 §R4); the drying/cleaning fee links of #98. The automatic path (B2, B3) runs only on a scale whose owner turned it on (`auto_resolve_since`); every scale starts off, so every deletion and every change goes to review until then.
+Not built yet: the external-ids route for the app's reconciliation (B4); the retry of an old inbound ticket refused with `insufficient_stock` once its redo is posted (ADR 0008 §R4); the drying/cleaning fee links of #98. The automatic path (B2, B3) runs only on a scale whose owner turned it on (`auto_resolve_since`); every scale starts off, so every deletion and every change goes to review until then.
 
 ## The presence report
 
@@ -53,7 +53,7 @@ When `TicketStockReversed` arrives the episode is `excluded` (`reversed_by_syste
 **Daily cap** (R3, AC-77): `min(20, max(3, ceil(10 % × A)))`, `A` the scale's tickets (removed ones included) per day with tickets, by `second_weighing_at` in America/Sao_Paulo, over the 30 days before now; with no ticket, 3. The used count is the automatic reversals asked by `System` (`reversal_requested` events) for the scale's tickets in the last 24 hours; a ticket closed as `not_in_stock` or `already_reversed` never counts (user rule, 2026-12-13).
 
 **Messages** (R10 item 10, AC-67). The events are published through the outbox with the change:
-- `TicketScaleRemovalToReview` each time an episode goes to `in_review` (detection, resolver, refused reversal, link after the reversal), at most once per ticket in 24 hours (`notified_at` on the episode), for the scale's responsible;
+- `TicketScaleRemovalToReview` each time an episode goes to `in_review` (detection, resolver, refused reversal, link after the reversal), at most once per ticket in 24 hours (`notified_at` on the episode), for the scale's responsible; with `kind: change` when a change episode goes to `in_review` (at detection, by the resolver, or when the stock refuses its reversal), under the same limit, counted with the deletions (`weighing.ticket_scale_changes.notified_at`);
 - `ScaleAutoReversalCapReached` when an episode goes to review for the cap, at most once per scale in 24 hours (`weighing.scales.auto_cap_notified_at`, a conditional update in the same transaction), for the owners;
 - `ScaleAutoReversalsSummarized` by the daily summary (`summarize_scale_auto_reversals(pool, request_id)`, scheduled by `app` at 07:00 America/Sao_Paulo): per scale, the count and the codes of the tickets reversed automatically (`reversed_at`) the previous calendar day; none when the scale had none that day; once per scale and day (`weighing.scale_auto_reversal_summaries`), record `weighing.scale.auto_reversals_summarized` (ticket ids, no names).
 
@@ -80,7 +80,7 @@ At detection a change of the producer (`producer_change`), product (`product_cha
 
 **The resolver** (`ResolveScaleChangesUseCase`, `System`, run by the same every-minute job as the removals, `resolve_scale_removals`). For an `open` episode whose stock is not in flight: a ticket held by a deletion (`open`, `reverting`, `in_review`) waits, and one `excluded` supersedes the change; a deletion `kept` (or `returned`) no longer holds the ticket, so its change is resolved as any other; a ticket out of the stock waits for the scale's retry; a `posted` ticket goes to `in_review` with:
 1. `harvest_unknown`: the harvest of the posting is not recorded (`weighing.ticket_stock.posted_harvest_id`, from `TicketStockPosted.harvest_id` once `inventory` sends it, or the ticket's chosen harvest); or the new weighing date's harvest could not be told;
-2. `date_other_harvest`: the new date falls in another harvest (asked at detection through `HarvestCatalog::harvest_at`);
+2. `date_other_harvest`: the new date falls in another harvest (asked at detection through `HarvestCatalog::harvest_at`, which answers the harvest an entry of that date lands on; for an outgoing ticket, whose posting `inventory` picked by balance, a date whose harvest differs from the pinned one also goes to review: the conservative reading, Maestro 2026-12-15, reversible);
 3. `auto_off` (the switch off, or turned on after the change was detected) or `backlog` (the change happened at the scale, `changed_at_scale_at`, else the ticket's second weighing, before the switch was turned on);
 4. `linked` (the same blocking links as a deletion, kept on the episode);
 5. `daily_cap` (the cap is shared with the deletions: removals and changes count together; a change's automatic reversal refused by the stock no longer counts, and what a person does next is never automatic, while a deletion counts every reversal `System` asked, refused or not; the episode being saved never counts against itself, and the ticket row is always locked before the scale's row, as for the deletions);
@@ -153,7 +153,7 @@ A report for a ticket removed in the system answers 409 `ticket_conflict`, as th
 | `weighing.scales.auto_cap_notified_at` | when the owners were last told of the daily cap |
 | `weighing.scale_auto_reversal_summaries` | `(scale_id, day)` of each daily summary sent, `ON DELETE CASCADE` from the scale |
 
-| `weighing.ticket_scale_changes` | the change episodes: `status`, `fingerprint`, `event_id`, `changes` (JSONB, no participant name), `reasons[]`, `automatic`, `links`, `date_harvest_id`/`date_harvest_known`, the times, `resolved_by_user_id` (no FK); `ON DELETE CASCADE` from the ticket; partial unique `(ticket_id)` while `open`, `in_review` or `reverting` |
+| `weighing.ticket_scale_changes` | the change episodes: `status`, `fingerprint`, `event_id`, `changes` (JSONB, no participant name), `reasons[]`, `automatic`, `links`, `date_harvest_id`/`date_harvest_known`, the times, `notified_at` (the change's WhatsApp, nullable, added by its own migration), `resolved_by_user_id` (no FK); `ON DELETE CASCADE` from the ticket; partial unique `(ticket_id)` while `open`, `in_review` or `reverting` |
 | `weighing.ticket_scale_redos` | the pairs: `old_ticket_id`, `new_ticket_id` (FK `ON DELETE CASCADE`), `status`, `matched_on[]`, `suggested_at`, `resolved_at`, `resolved_by_user_id` (no FK); partial unique on each ticket while not `rejected` |
 | `weighing.ticket_stock.posted_harvest_id`, `posted_harvest_known` | the harvest the last posting landed on (`known` false: not reported) |
 | `weighing.ticket_corrections.source`, `changes` | the correction's origin and its fields before and after (`null` for rows written before B3) |

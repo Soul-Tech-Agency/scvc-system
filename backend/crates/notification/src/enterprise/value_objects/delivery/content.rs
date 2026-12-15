@@ -65,6 +65,10 @@ pub enum Content {
         scale_name: String,
         scale_code: String,
     },
+    TicketChangedAtScale {
+        scale_name: String,
+        scale_code: String,
+    },
     ScaleAutoReversalCapReached {
         scale_name: String,
         daily_cap: i64,
@@ -155,6 +159,7 @@ impl Content {
             Content::TicketAwaitingLink { .. } => Template::TicketAwaitingLink,
             Content::TicketsAwaitingLinkSummary { .. } => Template::TicketsAwaitingLinkSummary,
             Content::TicketRemovedAtScale { .. } => Template::TicketRemovedAtScale,
+            Content::TicketChangedAtScale { .. } => Template::TicketChangedAtScale,
             Content::ScaleAutoReversalCapReached { .. } => Template::ScaleAutoReversalCapReached,
             Content::ScaleAutoReversalsSummary { .. } => Template::ScaleAutoReversalsSummary,
             Content::CertificateExpiring { .. } => Template::CertificateExpiring,
@@ -291,6 +296,17 @@ impl Content {
                 _,
             ) => whatsapp(format!(
                 "O ticket {} da balança {} foi excluído na balança e precisa de revisão em Balança: para revisar.",
+                scale_text(scale_code),
+                scale_text(scale_name)
+            )),
+            (
+                Content::TicketChangedAtScale {
+                    scale_name,
+                    scale_code,
+                },
+                _,
+            ) => whatsapp(format!(
+                "O ticket {} da balança {} foi alterado na balança e precisa de revisão em Balança: para revisar.",
                 scale_text(scale_code),
                 scale_text(scale_name)
             )),
@@ -1098,6 +1114,19 @@ mod tests {
         assert_eq!(
             whatsapp_text(&content),
             "O ticket 1148 da balança Entrada foi excluído na balança e precisa de revisão em Balança: para revisar."
+        );
+    }
+
+    #[test]
+    fn a_ticket_changed_at_scale_asks_for_its_review() {
+        let content = Content::TicketChangedAtScale {
+            scale_name: "Entrada".to_string(),
+            scale_code: "1148".to_string(),
+        };
+
+        assert_eq!(
+            whatsapp_text(&content),
+            "O ticket 1148 da balança Entrada foi alterado na balança e precisa de revisão em Balança: para revisar."
         );
     }
 

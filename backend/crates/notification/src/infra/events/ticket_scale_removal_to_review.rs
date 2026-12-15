@@ -43,7 +43,8 @@ impl EventSubscriber for TicketScaleRemovalToReviewSubscriber {
             .handle(
                 &Actor::system(event.request_id, payload.company_id),
                 SendScaleNoticeRequest {
-                    notice: ScaleNotice::RemovalToReview {
+                    notice: ScaleNotice::ToReview {
+                        kind: payload.kind,
                         scale_name: payload.scale_name,
                         responsible_user_id: payload.responsible_user_id,
                         scale_code: payload.scale_code,
@@ -73,6 +74,8 @@ mod tests {
     use shared_kernel::Caller;
     use shared_kernel::value_objects::Channel;
     use uuid::Uuid;
+
+    use shared_kernel::events::ScaleReviewKind;
 
     use super::*;
     use crate::application::gateways::fakes::message_gateway::FakeMessageGateway;
@@ -104,6 +107,7 @@ mod tests {
                 responsible_user_id: ana.user_id,
                 ticket_id: Uuid::now_v7(),
                 scale_code: "1148".to_string(),
+                kind: ScaleReviewKind::Removal,
             },
         );
 
@@ -118,6 +122,42 @@ mod tests {
             event_id: event.id,
             subscriber: "notification.TicketScaleRemovalToReview",
         }));
+    }
+
+    #[tokio::test]
+    async fn a_change_sent_to_review_is_told_as_changed_at_the_scale() {
+        let company_id = Uuid::now_v7();
+        let ana = ana();
+        let gateway = Arc::new(FakeMessageGateway::default());
+        let subscriber = TicketScaleRemovalToReviewSubscriber::new(SendScaleNoticeUseCase::new(
+            Arc::new(FakeDeliveryRepository::default()),
+            Arc::new(
+                FakeRecipientDirectory::default().with_members(company_id, vec![member(&ana)]),
+            ),
+            gateway.clone(),
+            "Safra".to_string(),
+        ));
+        let event = EventEnvelope::new(
+            &Caller::system(None),
+            &TicketScaleRemovalToReview {
+                company_id,
+                scale_id: Uuid::now_v7(),
+                scale_name: "Entrada".to_string(),
+                responsible_user_id: ana.user_id,
+                ticket_id: Uuid::now_v7(),
+                scale_code: "1148".to_string(),
+                kind: ScaleReviewKind::Change,
+            },
+        );
+
+        subscriber.handle(&event).await.unwrap();
+
+        let sent = gateway.sent();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(
+            sent[0].body,
+            "O ticket 1148 da balança Entrada foi alterado na balança e precisa de revisão em Balança: para revisar."
+        );
     }
 
     #[tokio::test]
@@ -137,6 +177,7 @@ mod tests {
                 responsible_user_id: Uuid::now_v7(),
                 ticket_id: Uuid::now_v7(),
                 scale_code: "1148".to_string(),
+                kind: ScaleReviewKind::Removal,
             },
         );
         event.payload = serde_json::json!({ "unexpected": true });

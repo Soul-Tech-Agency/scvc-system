@@ -67,6 +67,7 @@ pub struct ScaleChange {
     applied_at: Option<DateTime<Utc>>,
     resolved_at: Option<DateTime<Utc>>,
     resolved_by_user_id: Option<Uuid>,
+    notified_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
 }
 
@@ -87,6 +88,7 @@ pub struct ScaleChangeRecord {
     pub applied_at: Option<DateTime<Utc>>,
     pub resolved_at: Option<DateTime<Utc>>,
     pub resolved_by_user_id: Option<Uuid>,
+    pub notified_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -124,6 +126,7 @@ impl ScaleChange {
             applied_at: None,
             resolved_at: None,
             resolved_by_user_id: None,
+            notified_at: None,
             created_at: at,
         }
     }
@@ -158,6 +161,7 @@ impl ScaleChange {
             applied_at: record.applied_at,
             resolved_at: record.resolved_at,
             resolved_by_user_id: record.resolved_by_user_id,
+            notified_at: record.notified_at,
             created_at: record.created_at,
         })
     }
@@ -224,6 +228,14 @@ impl ScaleChange {
 
     pub fn resolved_by_user_id(&self) -> Option<Uuid> {
         self.resolved_by_user_id
+    }
+
+    pub fn notified_at(&self) -> Option<DateTime<Utc>> {
+        self.notified_at
+    }
+
+    pub fn mark_notified(&mut self, at: DateTime<Utc>) {
+        self.notified_at = Some(moment(at));
     }
 
     pub fn created_at(&self) -> DateTime<Utc> {
@@ -644,6 +656,7 @@ mod tests {
             applied_at: None,
             resolved_at: resolved.then(Utc::now),
             resolved_by_user_id: None,
+            notified_at: None,
             created_at: Utc::now(),
         };
 

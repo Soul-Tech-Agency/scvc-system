@@ -2,10 +2,12 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use serde_json::json;
-use shared_kernel::events::{ActionPerformed, EventEnvelope, TicketStockReversalRequested};
+use shared_kernel::events::{
+    ActionPerformed, EventEnvelope, ScaleReviewKind, TicketStockReversalRequested,
+};
 use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError};
 
-use super::{AliasReaders, TicketAliasMap, scale_change_action, stock_json};
+use super::{AliasReaders, TicketAliasMap, review_notice, scale_change_action, stock_json};
 use crate::application::ports::ticket_link_directory::TicketLinkDirectory;
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
@@ -198,6 +200,7 @@ impl ResolveScaleChangesUseCase {
 
         let mut records = Vec::new();
         let mut cap_notice = None;
+        let mut review_noticed = false;
         let mut reversal_cap = None;
         let after = if !gates.is_empty() || !links.is_empty() || cap_reached {
             let reasons = if !gates.is_empty() {
@@ -210,6 +213,7 @@ impl ResolveScaleChangesUseCase {
             let Some(after) = ticket.send_scale_change_to_review(&reasons, links, now) else {
                 return Ok(None);
             };
+            review_noticed = ticket.notify_scale_change_review(now);
             if cap_reached && scale.cap_notice_due(now) {
                 cap_notice = Some(CapNotice {
                     scale_id: scale.id(),
@@ -255,6 +259,14 @@ impl ResolveScaleChangesUseCase {
             _ => "weighing.ticket.scale_change_to_review",
         };
         let mut events = Vec::new();
+        if review_noticed {
+            events.push(review_notice(
+                &actor,
+                &scale,
+                &ticket,
+                ScaleReviewKind::Change,
+            ));
+        }
         if cap_notice.is_some() {
             events.push(EventEnvelope::new(
                 &actor,

@@ -63,9 +63,9 @@ pub use staff::{
 };
 pub use weighing::{
     AwaitingSummaryReason, MissingProducer, MissingProduct, ScaleAutoReversalCapReached,
-    ScaleAutoReversalsSummarized, TicketAwaitingLinkDetected, TicketScaleRemovalToReview,
-    TicketStockRequested, TicketStockReversalRequested, TicketsAwaitingLinkSummarized,
-    TicketsAwaitingStockDetected,
+    ScaleAutoReversalsSummarized, ScaleReviewKind, TicketAwaitingLinkDetected,
+    TicketScaleRemovalToReview, TicketStockRequested, TicketStockReversalRequested,
+    TicketsAwaitingLinkSummarized, TicketsAwaitingStockDetected,
 };
 
 pub trait Event: Serialize + DeserializeOwned {

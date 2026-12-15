@@ -59,7 +59,7 @@ use crate::enterprise::entities::ticket_change::FieldValue;
 use crate::enterprise::value_objects::deletion_reason::DeletionReason;
 use crate::enterprise::value_objects::participant_link::ParticipantLink;
 use crate::enterprise::value_objects::plate::Plate;
-use shared_kernel::events::TicketScaleRemovalToReview;
+use shared_kernel::events::{ScaleReviewKind, TicketScaleRemovalToReview};
 
 #[derive(Clone)]
 pub struct AliasReaders {
@@ -579,7 +579,12 @@ fn change_alias_ids(ticket: &Ticket) -> Vec<&FieldValue> {
         .collect()
 }
 
-pub fn review_notice(actor: &Actor, scale: &Scale, ticket: &Ticket) -> EventEnvelope {
+pub fn review_notice(
+    actor: &Actor,
+    scale: &Scale,
+    ticket: &Ticket,
+    kind: ScaleReviewKind,
+) -> EventEnvelope {
     EventEnvelope::new(
         actor,
         &TicketScaleRemovalToReview {
@@ -589,6 +594,7 @@ pub fn review_notice(actor: &Actor, scale: &Scale, ticket: &Ticket) -> EventEnve
             responsible_user_id: scale.responsible_user_id(),
             ticket_id: ticket.id(),
             scale_code: ticket.scale_code().to_string(),
+            kind,
         },
     )
 }

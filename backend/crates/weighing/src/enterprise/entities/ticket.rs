@@ -1359,11 +1359,27 @@ impl Ticket {
     }
 
     pub fn review_notice_due(&self, now: DateTime<Utc>) -> bool {
-        !self.scale_removals.iter().any(|removal| {
-            removal
-                .notified_at()
-                .is_some_and(|at| at > now - NOTICE_WINDOW)
-        })
+        !self
+            .scale_removals
+            .iter()
+            .map(|removal| removal.notified_at())
+            .chain(self.scale_changes.iter().map(ScaleChange::notified_at))
+            .any(|notified| notified.is_some_and(|at| at > now - NOTICE_WINDOW))
+    }
+
+    pub fn notify_scale_change_review(&mut self, now: DateTime<Utc>) -> bool {
+        let due = self.review_notice_due(now);
+        match self
+            .scale_changes
+            .iter_mut()
+            .find(|change| !change.is_resolved())
+        {
+            Some(change) if due && change.status() == ScaleChangeStatus::InReview => {
+                change.mark_notified(now);
+                true
+            }
+            _ => false,
+        }
     }
 
     pub fn notify_scale_review(&mut self, now: DateTime<Utc>) -> bool {

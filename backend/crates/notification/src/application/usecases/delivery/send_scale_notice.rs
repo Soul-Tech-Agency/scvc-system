@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use chrono::NaiveDate;
-use shared_kernel::events::InboxEntry;
+use shared_kernel::events::{InboxEntry, ScaleReviewKind};
 use shared_kernel::value_objects::Channel;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
@@ -14,7 +14,8 @@ use crate::enterprise::entities::delivery::Delivery;
 use crate::enterprise::value_objects::delivery::content::Content;
 
 pub enum ScaleNotice {
-    RemovalToReview {
+    ToReview {
+        kind: ScaleReviewKind,
         scale_name: String,
         responsible_user_id: Uuid,
         scale_code: String,
@@ -79,15 +80,22 @@ impl SendScaleNoticeUseCase {
 
         let members = self.recipient_directory.members(actor.company_id()).await?;
         let (recipients, content): (Vec<&Recipient>, Content) = match request.notice {
-            ScaleNotice::RemovalToReview {
+            ScaleNotice::ToReview {
+                kind,
                 scale_name,
                 responsible_user_id,
                 scale_code,
             } => (
                 responsible_or_owners(&members, responsible_user_id),
-                Content::TicketRemovedAtScale {
-                    scale_name,
-                    scale_code,
+                match kind {
+                    ScaleReviewKind::Removal => Content::TicketRemovedAtScale {
+                        scale_name,
+                        scale_code,
+                    },
+                    ScaleReviewKind::Change => Content::TicketChangedAtScale {
+                        scale_name,
+                        scale_code,
+                    },
                 },
             ),
             ScaleNotice::AutoReversalCapReached {
@@ -171,7 +179,8 @@ mod tests {
 
     fn to_review(responsible_user_id: Uuid) -> SendScaleNoticeRequest {
         SendScaleNoticeRequest {
-            notice: ScaleNotice::RemovalToReview {
+            notice: ScaleNotice::ToReview {
+                kind: ScaleReviewKind::Removal,
                 scale_name: "Entrada".to_string(),
                 responsible_user_id,
                 scale_code: "1148".to_string(),
