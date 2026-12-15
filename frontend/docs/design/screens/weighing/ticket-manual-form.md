@@ -245,6 +245,20 @@ Built as 6.20 says: the `h2` "Conferir", the line "Confira os dados. Ainda não 
 - **"Registrar e adicionar outro"** (`secondary`, 6.20): registers, shows the toast "Ticket manual M-{n} registrado. Formulário limpo." with the action "Ver ticket", **keeps** Sentido, Produto, Motivo, and the day of the 2ª pesagem, **clears** the rest (the time, the weights, the participants, the safra, the plates, the document, the text of "Outro"), and opens on the first step with a required question empty (step 1, for the producer). The polite status is "Ticket manual M-{n} registrado. Formulário limpo. Etapa 1 de 5."
 - The harvest is cleared because the producer changes the picture; the kept product keeps its crop.
 
+## A clerk without `ticket:read`
+
+The permission to create (`manual_ticket:create`) does not include reading tickets (ADR 0049 D11), so a clerk may be able to type a ticket and not open any ticket page or the list. For that member the screen never leads to a page they cannot open:
+
+| Part | Without `ticket:read` |
+|---|---|
+| "Registrar ticket" | behaves as "Registrar e adicionar outro": it registers, stays on the form, and clears it as above (keeps Sentido, Produto, Motivo, the day). It is the only saving button: "Registrar e adicionar outro" is not drawn, because it would do the same |
+| Toast | "Ticket manual M-{n} registrado. Formulário limpo." with **no** "Ver ticket"; the number `M-{n}` in it is the clerk's proof of what was typed. The polite status is the same as the one above |
+| Cancelar | goes to `/` (the home, which sends the member to the first page they may open, `navigation.md`), not to `/balanca/tickets` |
+| Breadcrumb | the first item "Tickets" is plain text, not a link; below 640 px there is no breadcrumb (as 6.20) |
+| Duplicate warning | with the count only and no links (above) |
+| No-permission state | "Voltar para tickets" is shown only with `ticket:read`; otherwise the link is "Ir para o início" (to `/`) |
+| How they reach the form | the list's button "Novo ticket manual" is on a page they cannot open, so the sidebar needs its own entry under Balança, "Novo ticket manual" (icon `PenLine`, to `/balanca/tickets/novo`), shown with `manual_ticket:create` and hidden when the member also has `ticket:read` (the list's button is enough). It is a shared change to `navigation.md` and the shell registry, in the report |
+
 ## The confirmation of the weight
 
 When the gross weight is 60.000 kg or more, pressing "Registrar ticket" (or "Registrar e adicionar outro") opens a `ConfirmDialog` (`Dialog`-like, closes only by its buttons and Esc; the focus starts on "Voltar", 6.4):
@@ -270,14 +284,14 @@ When the gross weight is 60.000 kg or more, pressing "Registrar ticket" (or "Reg
 | Continuar | checks the step; moves on; on the last data step goes to `Conferir`, which checks every step | none |
 | Voltar | previous step, never checks, never asks | none |
 | Editar (in `Conferir`) | opens that step; its only button is "Voltar à conferência" (6.20) | none |
-| Cancelar | dirty: "Descartar as alterações?" ("O que você digitou será perdido.", "Descartar" / "Continuar editando", 6.3); clean: leaves; goes back to `/balanca/tickets` | none |
+| Cancelar | dirty: "Descartar as alterações?" ("O que você digitou será perdido.", "Descartar" / "Continuar editando", 6.3); clean: leaves; goes back to `/balanca/tickets` (to `/` without `ticket:read`) | none |
 | Registrar ticket | validates, confirms the weight when needed, registers; on 201 shows the toast "Ticket manual M-{n} registrado." and goes to `/balanca/tickets/{id}` | `POST /manual-tickets` → 201 with the ticket, in `requested` or `skipped` (final weight 0). Body: `direction`, `product_id`, `partners` (`producer`, `customer`, `carrier`, `driver`, `grain_merchant`), `own_stock`, `harvest_id`, `gross_weight_kg`, `tare_weight_kg`, `first_weighing_at?`, `second_weighing_at`, `tractor_plate?`, `trailer_plates?` (at most 5), `reason` (`scale_down`, `other_scale`, `paper_ticket`, `other`), `reason_text?`, `source_document?`, `weight_confirmed` |
 | (on entering `Conferir`) | the duplicate check above | `POST /manual-tickets/duplicate-check` |
 | Registrar e adicionar outro | the same call, then the clearing above | the same |
 | Ver o ticket {código} (duplicate warning) | opens the other ticket in a new tab | none |
 | Começar de novo (restored draft) | the confirmation of 6.20 | none |
 
-Where the person lands: the new ticket's page, because that is where the stock answers (6.13) and where "Corrigir" is. The list opens on "Últimos 7 dias" and a retroactive ticket (the 2ª pesagem months ago) would not be in it; the page is the one place that always shows the ticket that was just typed.
+Where the person lands (with `ticket:read`; without it see "A clerk without `ticket:read`"): the new ticket's page, because that is where the stock answers (6.13) and where "Corrigir" is. The list opens on "Últimos 7 dias" and a retroactive ticket (the 2ª pesagem months ago) would not be in it; the page is the one place that always shows the ticket that was just typed.
 
 ## The draft
 
