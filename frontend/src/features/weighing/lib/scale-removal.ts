@@ -131,7 +131,7 @@ export function linkChips(link: TicketLink): string[] {
     case "service_contract":
       return [`Contrato de serviço ${link.reference ?? ""}`.trim()];
     case "harvest_closing":
-      return [`Fechamento da safra ${link.reference ?? ""}`.trim()];
+      return [link.reference ? `Fechamento da safra ${link.reference}` : "Fechamento de safra"];
     case "title":
       return [`Título ${link.reference ?? ""}`.trim()];
     case "closed_harvest":

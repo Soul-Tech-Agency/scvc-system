@@ -1,4 +1,5 @@
 import type { operations } from "@/lib/api/schema";
+import { SCALE_REVIEW_SUMMARY_KEY } from "@/lib/records/scale-review-summary";
 
 export type ScaleListParams = NonNullable<operations["weighing_scale_list"]["parameters"]["query"]>;
 export type TicketListParams = NonNullable<operations["weighing_ticket_list"]["parameters"]["query"]>;
@@ -42,7 +43,7 @@ export const ticketKeys = {
 
 export const scaleReviewKeys = {
   all: [...ROOT, "scale-reviews"] as const,
-  summary: () => [...scaleReviewKeys.all, "summary"] as const,
+  summary: () => SCALE_REVIEW_SUMMARY_KEY,
 };
 
 export const participantAliasKeys = {

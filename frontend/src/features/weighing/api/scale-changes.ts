@@ -55,13 +55,16 @@ export type ScaleRedoCandidate = { ticket_id: string; scale_code: string; differ
 
 export type CorrectionSource = "user" | "scale" | "scale_transport" | "scale_redo";
 
-export type ScaleCorrection = TicketCorrection & {
+export type ScaleCorrection = Omit<TicketCorrection, "source" | "changes" | "scale_change_id"> & {
   source?: CorrectionSource | null;
   changes?: readonly FieldChange[] | null;
   scale_change_id?: string | null;
 };
 
-export type ScaleTicket = Omit<Ticket, "corrections"> & {
+export type ScaleTicket = Omit<
+  Ticket,
+  "corrections" | "scale_change" | "scale_changes" | "scale_redos" | "scale_redo_candidates"
+> & {
   corrections: readonly ScaleCorrection[];
   scale_change?: ScaleChange | null;
   scale_changes?: readonly ScaleChange[];
