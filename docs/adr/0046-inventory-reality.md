@@ -1,6 +1,6 @@
 # ADR 0046: Inventory matches reality (#127, slices S1 to S5)
 
-**Status:** proposed (2026-12-14 night, America/Sao_Paulo), Software Architect. **Revision 5** (2026-12-15, R4 review fixes, section R5 wins over R4 where they differ). **Revision 4** (2026-12-15, the user's EST-03: a reversed charge's receivable is never removed; section R4 wins over every earlier section). **Revision 3** (2026-12-15, round 2 text fixes on `f0f17b78`, section R3, edits in place). **Revision 2** (2026-12-15, review round 1 on `f04f0ca1`): section R2 at the end wins over every earlier section where they differ; Q_res, Q_s1, Q_other are production figures kept in the user's conversation, never here (I-1). Track **Full** (stock ledger, money, owner-only writes, events between three modules, migrations). Reviews needed: Database Architect (D2, D5, D7, D9), Code Reviewer, QA [Security] (D3.4 owner gate, D3.6 preview token, D8 company isolation and assistant).
+**Status:** proposed (2026-12-14 night, America/Sao_Paulo), Software Architect. **Revision 6** (2026-12-15: the user accepted R2-Q1 (a) and R2-Q8 in `decisions.md` "2026-12-15"; section R6). **Revision 5** (2026-12-15, R4 review fixes, section R5 wins over R4 where they differ). **Revision 4** (2026-12-15, the user's EST-03: a reversed charge's receivable is never removed; section R4 wins over every earlier section). **Revision 3** (2026-12-15, round 2 text fixes on `f0f17b78`, section R3, edits in place). **Revision 2** (2026-12-15, review round 1 on `f04f0ca1`): section R2 at the end wins over every earlier section where they differ; Q_res, Q_s1, Q_other are production figures kept in the user's conversation, never here (I-1). Track **Full** (stock ledger, money, owner-only writes, events between three modules, migrations). Reviews needed: Database Architect (D2, D5, D7, D9), Code Reviewer, QA [Security] (D3.4 owner gate, D3.6 preview token, D8 company isolation and assistant).
 **Spec:** `docs/product/features/inventory-reality.md` rev 3 (`agent/po-inventory` @ `48711267`): AC-1 to AC-23a, decisions Q-1 to Q-27, the night decisions (quirera in grain, S1's opening quantity, sócio fees always), open Q-30. **Not here:** S6/S7 (blocked by Q-18), the data fixes DF-1..DF-8 (operational runs, AC-32..AC-35; D10 only states what they need from this design).
 **Screens:** `frontend/docs/design/screens/inventory/grain-debts.md`, `grain-debt-actions.md`, `cleaning-residue.md`, `screens/weighing/owner-vs-destination.md` (`agent/ux-inventory` @ `8b922c39`); their questions are answered in D11.
 **Aligned with:** ADR 0042 amendment #140 "Não cobrar" (`agent/arch-alloc` @ `11f0925d`: reason 10–200, owner only, preview with an HMAC token, reversal with a reason, `find_negative_partner_balances` of A5, slice I-K8 on `agent/ik8`); #128 sócio current account (`agent/po-socio` @ `ccbdfac6`: D-7, AC-15..AC-19, AC-30, AC-33, G-2, G-3); ADR 0013 and ADR 0031 (negative balances), ADR 0032 (manual reversals), ADR 0034 (W1 shortfall), ADR 0008 (ticket redo). The #129 period close (ADR 0045, written in parallel) decides how a closed month blocks stock movements; every write here is a stock movement and follows it with no special case.
@@ -344,7 +344,7 @@ No existing row changes; every new column is nullable or has a default every exi
 |---|---|---|---|---|
 | I-0 | Shared: `TransferPurpose::DebtWaived`; `MovementRegistered` (+3 fields, + `due_on`), `TicketStockRequested`/`Posted`/`ReversalRequested`/`Reversed` and `TicketAwaitingLinkDetected` fields; `finance` match arm for `DebtWaived` (step 6, nothing) | backend-dev **Integration** (`shared_kernel`) | ½ d | this ADR approved |
 | G1 | M-I1, M-I2; `MovementOrigin::GrainDebtAction`, `TicketResidue` decode; `negative_policy` rows; reads `GET /grain-debts`, `/summary`, `/history` (actions only) | backend-dev `Owns: inventory` | 1 d | I-0, I-K8 |
-| G2 | Charge use case and route, bounded increase, 409/422s, audit (ports and fakes are in G1, R2.12) | inventory | 1 d | G1, R1, **R2-Q1** (R3.1); deployed only after the release gate of R3.3 |
+| G2 | Charge use case and route, bounded increase, 409/422s, audit (ports and fakes are in G1, R2.12) | inventory | 1 d | G1, R1 (R2-Q1 decided 2026-12-15, R6); deployed only after the release gate of R3.3 |
 | G3 | `finance`: typed-price branch of step 3, `find_shareholder_ids`, `find_board_prices_in_effect`, `find_sale_titles_by_movement` | backend-dev `Owns: finance` | ½ d | I-0; the finance lane free (after #140 N1 per the Maestro) |
 | G4 | Waive preview/register/reverse (owner gate, HMAC token, reason CHECK), generic-reverse refusal, audit | inventory, top tier | 1 d | G2 |
 | G5 | Offset; `Correction` `grain_debt` reversibility; M-I3 `debt_covered` and the covered lines in the history | inventory | 1 d | G2 |
@@ -374,8 +374,8 @@ Reviews: Database Architect (approved with changes, items 1–15), QA [Security]
 A charge at a price the caller types, below the market, is a waiver in money without the waiver's gate. So:
 - The server reads the lousa of the debt's product in effect **now** (`BoardPriceDirectory`, before the transaction). The body's `board_price_shown` is withdrawn; the action stores the server-read `reference_board_price_id` and `reference_price_per_sack` for **every** kind that has one (charge and waive), one name for both (CR low "one name").
 - `price_per_sack` ≥ the lousa: owner or `movement:create`, as before.
-- `price_per_sack` < the lousa, or **no lousa in effect**: the recommended answer to R2-Q1 (a) is only the company's **owner**; anyone else 422 `charge_below_board_price_owner_only` ("Preço abaixo da lousa de hoje (ou sem lousa): só o dono da companhia pode cobrar assim.", proposed). The answer's `error.reference_price_per_sack` lets the dialog say why. The owner's charge below the lousa is audited with both prices.
-- **Superseded by R3.1:** no interim rule. Q-8 (a) / AC-8 / AC-9 (owner or `movement:create`, any price) stay the decided rule, and **G2 waits for R2-Q1**; it is built once, with the answer.
+- `price_per_sack` < the lousa, or **no lousa in effect**: **decided by the user 2026-12-15 (R2-Q1 (a), R6)**: only the company's **owner**; anyone else 422 `charge_below_board_price_owner_only` ("Preço abaixo da lousa de hoje (ou sem lousa): só o dono da companhia pode cobrar assim.", proposed). The answer's `error.reference_price_per_sack` lets the dialog say why. The owner's charge below the lousa is audited with both prices.
+- **Superseded by R3.1, then by R6 (decided):** no interim rule was needed. Q-8 (a) / AC-8 / AC-9 (owner or `movement:create`, any price) stay the decided rule, and **G2 waits for R2-Q1**; it is built once, with the answer.
 - `due_on` ≤ today + 365 days (L-6), `invalid` otherwise.
 
 ### R2.2 Unmarking "Não é depositante" never releases tickets silently (Sec M-1; CR F7)
@@ -425,7 +425,7 @@ Arithmetic is checked (`i128` for `q × p / 60_000`; overflow → `invalid`). GD
 
 ### R2.9 Database (DBA 2, 4, 5, 6, 7, 8, 13; Sec L-2, L-5)
 
-- **M-I0 (new, first; needs the user's OK, R2-Q8):** `UNIQUE (company_id, id)` on `inventory.products` and `inventory.harvests` (small, in a transaction) and on `inventory.movements` (`CREATE UNIQUE INDEX CONCURRENTLY`, no-transaction migration, then `ADD CONSTRAINT … UNIQUE USING INDEX`), so the composite FKs can exist. `production-data.md` lists a unique index over existing rows as needing approval; the DBA brings it to the user. If refused: simple FKs on `id` plus a use-case check of the company and a test.
+- **M-I0 (new, first; approved by the user 2026-12-15, R2-Q8, R6):** `UNIQUE (company_id, id)` on `inventory.products` and `inventory.harvests` (small, in a transaction) and on `inventory.movements` (`CREATE UNIQUE INDEX CONCURRENTLY`, no-transaction migration, then `ADD CONSTRAINT … UNIQUE USING INDEX`), so the composite FKs can exist. `production-data.md` lists a unique index over existing rows as needing approval; the DBA brings it to the user. If refused: simple FKs on `id` plus a use-case check of the company and a test.
 - **Composite FKs** (L-2): `(company_id, from_harvest_id)` → harvests, `(company_id, reversal_movement_id)` → movements, besides D3.2's.
 - **`grain_debt_actions` shape (DBA 8):** named CHECKs per kind, each written as an implication (R3.5 wins on the exact clauses). New column `reversed_at`. The reversal update is `… WHERE id = $1 AND reversal_movement_id IS NULL` (0 rows → `already_reversed`).
 - **NOT VALID / VALIDATE (DBA 5):** every added CHECK or FK on `movements`, `movement_lines`, `stock_balances` is `NOT VALID` in one migration and `VALIDATE`d in the next. M-I2's partial unique index on `movements (origin_id) WHERE origin = 'grain_debt'` is `CONCURRENTLY`. M-I2's content guard covers `movements_origin_check`, `movements_transfer_purpose_check` and `movements_origin_kind_check`, each matched against its exact known clauses.
@@ -453,7 +453,7 @@ DF-7, DF-8 and P-1 are per `(product, harvest)`: DF-7 adjusts each residue balan
 | # | Change |
 |---|---|
 | G1 | also M-I0 (after the user's OK), M-I4 with `is_residue`, the ports `ShareholderDirectory`, `BoardPriceDirectory`, `SaleDirectory` with fakes; R1 keeps only the settings routes and the removal guard |
-| G2 + G3 | ship in the **same release**; GD-1 end to end after INT; G2 waits for **R2-Q1** and depends on R1 (R3.3) |
+| G2 + G3 | ship in the **same release**; GD-1 end to end after INT; G2 depends on R1 and the residue configuration (R3.3); R2-Q1 decided (R6) |
 | G4 | split: **G4a** preview + register (token, owner gate), **G4b** reverse + generic-reverse refusal + `PartnerPurged` subscriber; both wait for the PO aligning AC-12 to 10–200 (R2-Q2) |
 | O1 | builds AC-3 literally (no release flag, no alert) until R2-Q3/R2-Q4b are answered |
 | O3 (new; was "N1") | `notification`: the `owner_to_confirm` sentence, own lane, after R2-Q4b; with its INT |
@@ -684,7 +684,7 @@ To be folded into ADR 0042 by its owner (this ADR changes nothing there by itsel
 |---|---|---|
 | **G3a** | typed-price branch of step 3 (only with `grain_debt_action_id` + origin `grain_debt`, R2.7), `sales.grain_debt_action_id` (M-F1), the fail-closed refusal of the soft-delete branch (R5.5), `find_shareholder_ids`, `find_board_prices_in_effect`, `find_sale_titles_by_movement`, the **Ignored** branch for `debt_waived`/`correction` reversals (R5.1); confirms the manual title routes | I-0 (with `reverses_transfer_purpose` and `actor_user_id`); ships **with G2** |
 | **G3b** | step-5 branch (R5.2), the late-settlement retirement (R5.3), `add_offsets_reason_code_grain_debt_charge` + validate (R5.6), `find_charge_title_state` | R2 1-0a, 1-0b1, 1-0b2 on `main` |
-| G2 | as before; with option **(B)** the charge-reversal path answers 422 `grain_debt_charge_reversal_unavailable` **in the inventory route, before any write**, until G3b is on `main` (then the pre-check of R4.2.2 replaces it); with option (A), G2 ships with G3b | G1, R1, R2-Q1, R4-Q1 |
+| G2 | as before (R2-Q1 decided, R6); with option **(B)** the charge-reversal path answers 422 `grain_debt_charge_reversal_unavailable` **in the inventory route, before any write**, until G3b is on `main` (then the pre-check of R4.2.2 replaces it); with option (A), G2 ships with G3b | G1, R1, the residue configuration (R3.3), R4-Q1 |
 
 ### R5.8 Finding → change
 
@@ -697,3 +697,14 @@ To be folded into ADR 0042 by its owner (this ADR changes nothing there by itsel
 | CR 5, DBA 3 | R5.6 text for ADR 0042 and the migration |
 | DBA 1 | R5.2 decision under the title lock; concurrency test |
 | DBA 2 | R5.5 `sales.grain_debt_action_id`, fail-closed branch, GD-14 on the database, manual routes |
+
+## R6. Revision 6: R2-Q1 and R2-Q8 decided (user, 2026-12-15)
+
+Source: `docs/delivery/decisions.md`, entry "2026-12-15" ("aceito todas as recomendações"; EST-07/EST-08 texts approved).
+
+| Question | Decision | Effect |
+|---|---|---|
+| R2-Q1 | (a): a charge below the lousa of the day, or with no lousa in effect, only by the company's owner; 422 `charge_below_board_price_owner_only` for anyone else | R2.1's rule is the decided rule (R3.1's wait is over). G2 no longer waits on a question: it depends on G1, R1 and the owner configuring the residue product of each grain in production (R3.3's release gate), and on R4-Q1 for how its reversal ships (R5.7) |
+| R2-Q8 | approved: M-I0's `UNIQUE (company_id, id)` on `inventory.products`, `inventory.harvests` and `inventory.movements` (the last `CONCURRENTLY`) | G1's migrations no longer wait; the fallback of R2.9 (simple FKs) is withdrawn |
+
+The PO folds R2-Q1 into the spec (AC-8/AC-9: below the lousa or without one, owner only) and the module docs (`stock-balances.md`, Grain debts). R2.14 and R2.15 read with these two removed. The Maestro reports that the same entry accepted the other recommendations of R2.15; their decisions follow each one's recommendation and the slices that named them (R2.12, R3.3, R5.7) proceed accordingly. **Still open with the user: R4-Q1 only** (the charge before or after R2's "Estornado").
