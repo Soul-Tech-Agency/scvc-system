@@ -6,7 +6,7 @@ SET LOCAL lock_timeout = '5s';
 CREATE OR REPLACE FUNCTION finance.assert_offsets_checks_known()
 RETURNS void
 LANGUAGE plpgsql
-SET search_path = pg_catalog
+SET search_path = pg_catalog, pg_temp
 AS $fn$
 DECLARE
   known_purposes CONSTANT text[] := ARRAY[
@@ -26,11 +26,40 @@ DECLARE
   reversal_reason_bound CONSTANT text :=
     $t$CHECK (((reversal_reason IS NULL) OR ((length(reversal_reason) >= 1) AND (length(reversal_reason) <= 200))))$t$;
   not_charged_reason CONSTANT text :=
-    $t$CHECK (((purpose <> ALL (ARRAY['not_charged'::text, 'creditor_forgave'::text, 'intercompany_not_charged'::text])) OR ((reason !~ '[[:cntrl:]]'::text) AND ((reversal_reason IS NULL) OR (reversal_reason !~ '[[:cntrl:]]'::text)) AND (length(regexp_replace(reason, '^[[:space:]\xa0\x2000-\x200b\x3000]+|[[:space:]\xa0\x2000-\x200b\x3000]+$'::text, ''::text, 'g'::text)) >= 10) AND ((reversal_reason IS NULL) OR (length(regexp_replace(reversal_reason, '^[[:space:]\xa0\x2000-\x200b\x3000]+|[[:space:]\xa0\x2000-\x200b\x3000]+$'::text, ''::text, 'g'::text)) >= 10)))))$t$;
+    $t$CHECK (((purpose <> ALL (ARRAY['not_charged'::text, 'creditor_forgave'::text, 'intercompany_not_charged'::text])) OR ((reason !~ '[\x00-\x1f\x7f-\x9f\x202a-\x202e\x2066-\x2069\x2028\x2029]'::text) AND ((reversal_reason IS NULL) OR (reversal_reason !~ '[\x00-\x1f\x7f-\x9f\x202a-\x202e\x2066-\x2069\x2028\x2029]'::text)) AND (length(regexp_replace(reason, '^[\t\n\v\f\r \x85\xa0\x1680\x180e\x2000-\x200f\x2028\x2029\x202f\x205f\x2060\x3000\xfeff]+|[\t\n\v\f\r \x85\xa0\x1680\x180e\x2000-\x200f\x2028\x2029\x202f\x205f\x2060\x3000\xfeff]+$'::text, ''::text, 'g'::text)) >= 10) AND ((reversal_reason IS NULL) OR (length(regexp_replace(reversal_reason, '^[\t\n\v\f\r \x85\xa0\x1680\x180e\x2000-\x200f\x2028\x2029\x202f\x205f\x2060\x3000\xfeff]+|[\t\n\v\f\r \x85\xa0\x1680\x180e\x2000-\x200f\x2028\x2029\x202f\x205f\x2060\x3000\xfeff]+$'::text, ''::text, 'g'::text)) >= 10)))))$t$;
+  known_names CONSTANT text[] := ARRAY[
+    'offsets_amount_check', 'offsets_purpose_check', 'offsets_purpose_shape',
+    'offsets_reversal_shape', 'offsets_intercompany_shape', 'offsets_reason_check',
+    'offsets_reversal_reason_check', 'offsets_not_charged_reason_check'
+  ];
+  m1_names CONSTANT text[] := ARRAY[
+    'offsets_purpose_check', 'offsets_purpose_shape', 'offsets_reversal_shape',
+    'offsets_reason_check', 'offsets_reversal_reason_check'
+  ];
   item record;
   body text;
   found text[];
+  missing text[];
 BEGIN
+  SELECT array_agg(c.conname::text ORDER BY c.conname) INTO found
+  FROM pg_constraint c
+  WHERE c.conrelid = 'finance.offsets'::regclass AND c.contype = 'c'
+    AND c.conname::text <> ALL (known_names);
+  IF found IS NOT NULL THEN
+    RAISE EXCEPTION 'finance.offsets: unknown checks: %', found;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_attribute a
+              WHERE a.attrelid = 'finance.offsets'::regclass AND a.attname = 'purpose'
+                AND NOT a.attisdropped) THEN
+    SELECT array_agg(n ORDER BY n) INTO missing
+    FROM unnest(m1_names) AS n
+    WHERE NOT EXISTS (SELECT 1 FROM pg_constraint c
+                       WHERE c.conrelid = 'finance.offsets'::regclass AND c.contype = 'c'
+                         AND c.conname = n);
+    IF missing IS NOT NULL THEN
+      RAISE EXCEPTION 'finance.offsets: purpose exists but these checks are missing: %', missing;
+    END IF;
+  END IF;
   FOR item IN
     SELECT c.conname::text AS name, pg_get_constraintdef(c.oid) AS def
     FROM pg_constraint c
@@ -62,6 +91,8 @@ BEGIN
   END LOOP;
 END
 $fn$;
+
+REVOKE EXECUTE ON FUNCTION finance.assert_offsets_checks_known() FROM PUBLIC;
 
 SELECT finance.assert_offsets_checks_known();
 

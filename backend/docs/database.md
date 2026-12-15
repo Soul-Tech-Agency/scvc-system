@@ -35,3 +35,5 @@ pub async fn migrate(db: impl Acquire<'_, Database = Postgres>) -> sqlx::Result<
     Ok(())
 }
 ```
+
+- A content guard that compares `pg_get_constraintdef` text (such as `finance.assert_offsets_checks_known()`) matches the PostgreSQL 16 output exactly. After a major PostgreSQL upgrade it fails closed (every migration calling it stops) until its known texts are checked against the new version and the guard is updated in a new migration.

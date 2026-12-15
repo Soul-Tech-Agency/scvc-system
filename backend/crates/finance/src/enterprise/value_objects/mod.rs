@@ -90,6 +90,8 @@ pub mod input_purchase_status;
 pub mod installment_status;
 pub mod money;
 pub mod offset_purpose;
+#[cfg_attr(not(test), expect(dead_code))]
+pub mod offset_reason;
 pub mod owner_group;
 pub mod paid_days;
 pub mod payment_modality;

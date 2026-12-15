@@ -4,6 +4,7 @@ pub enum OffsetPurpose {
     Encontro,
     NotCharged,
     CreditorForgave,
+    IntercompanyNotCharged,
 }
 
 text_enum!(OffsetPurpose, "purpose", "Finalidade da compensação inválida.", {
@@ -11,6 +12,7 @@ text_enum!(OffsetPurpose, "purpose", "Finalidade da compensação inválida.", {
     Encontro => "encontro",
     NotCharged => "not_charged",
     CreditorForgave => "creditor_forgave",
+    IntercompanyNotCharged => "intercompany_not_charged",
 });
 
 #[cfg(test)]

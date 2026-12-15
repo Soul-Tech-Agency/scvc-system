@@ -10,6 +10,9 @@ use crate::application::usecases::fixtures::{Kit, date, sacks};
 use crate::enterprise::entities::contract::{Contract, ContractTerms};
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
+use crate::enterprise::value_objects::offset_reason::{
+    NOT_CHARGED_REASON, REVERSAL_REASON, SAMPLES,
+};
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
 
@@ -830,4 +833,97 @@ fn every_offset_migration_calls_the_guard_before_and_after_its_change() {
         assert_eq!(sql.matches(call).count(), calls, "{name}");
         assert!(sql.find(call).unwrap() < sql.find("ALTER TABLE").unwrap_or(usize::MAX));
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn nc_4_the_rust_rules_and_the_check_agree_on_every_sample(pool: PgPool) {
+    migrate(&pool).await;
+    let reason = "Cliente quitou por fora";
+
+    for (input, expected) in SAMPLES {
+        assert_eq!(
+            accepted(&pool, "not_charged", input, None).await,
+            *expected,
+            "reason {input:?}"
+        );
+        assert_eq!(
+            accepted(&pool, "not_charged", reason, Some(input)).await,
+            *expected,
+            "reversal {input:?}"
+        );
+        assert_eq!(
+            NOT_CHARGED_REASON.check(input).is_ok(),
+            *expected,
+            "{input:?}"
+        );
+        assert_eq!(REVERSAL_REASON.check(input).is_ok(), *expected, "{input:?}");
+        if let Ok(trimmed) = NOT_CHARGED_REASON.check(input) {
+            assert!(
+                accepted(&pool, "creditor_forgave", &trimmed, Some(&trimmed)).await,
+                "{trimmed:?}"
+            );
+        }
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_guard_refuses_a_missing_m1_check(pool: PgPool) {
+    migrate(&pool).await;
+
+    for name in [
+        "offsets_purpose_check",
+        "offsets_purpose_shape",
+        "offsets_reversal_shape",
+        "offsets_reason_check",
+        "offsets_reversal_reason_check",
+    ] {
+        let mut tx = pool.begin().await.unwrap();
+        run(
+            &mut tx,
+            &format!("ALTER TABLE finance.offsets DROP CONSTRAINT {name}"),
+        )
+        .await
+        .unwrap();
+
+        let error = run(&mut tx, GUARD).await.unwrap_err();
+
+        assert!(error.contains("missing"), "{name}: {error}");
+        assert!(error.contains(name), "{name}: {error}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_guard_refuses_a_check_with_an_unknown_name(pool: PgPool) {
+    migrate(&pool).await;
+    let mut tx = pool.begin().await.unwrap();
+    run(
+        &mut tx,
+        "ALTER TABLE finance.offsets ADD CONSTRAINT offsets_purpose_check_old
+           CHECK (purpose IN ('barter', 'encontro')) NOT VALID",
+    )
+    .await
+    .unwrap();
+
+    let error = run(&mut tx, GUARD).await.unwrap_err();
+
+    assert!(error.contains("unknown checks"), "{error}");
+    assert!(error.contains("offsets_purpose_check_old"), "{error}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_guard_runs_with_a_fixed_search_path_and_only_for_its_owner(pool: PgPool) {
+    migrate(&pool).await;
+
+    let (config, public): (Vec<String>, bool) = sqlx::query_as(
+        "SELECT p.proconfig,
+                has_function_privilege('public', p.oid, 'EXECUTE')
+         FROM pg_proc p
+         WHERE p.oid = 'finance.assert_offsets_checks_known()'::regprocedure",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(config, ["search_path=pg_catalog, pg_temp"]);
+    assert!(!public);
 }
