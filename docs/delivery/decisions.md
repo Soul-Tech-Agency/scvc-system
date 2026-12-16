@@ -1232,3 +1232,14 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
   - D-33: "Digite os quilos descontados que estão no ticket de papel. O sistema só subtrai do peso líquido."
   - D-43: without a measurement, "{tipo} · {x} kg ({y}%)"; the user asked what "medido {x}" is (open).
   - D-44: "…a entrada de {peso final} kg de {produto}…" (no fixed number).
+
+## 2026-12-16 (America/Sao_Paulo, evening), R4-Q1 again, moisture, NF-e answers, texts
+
+- **R4-Q1 → (B)** (reverses the earlier (A)): the grain-debt charge (#127 G2) ships before R2, without "Estornar a cobrança", with two conditions until R2 arrives: (1) only an owner charges a grain debt; (2) the charge asks for confirmation with the text "Por enquanto esta cobrança não pode ser estornada. Confira quantidade e preço." The reversal attempt answers "Estornar a cobrança ainda não está disponível." (approved). Release order per ADR 0046 R3.3: R1 deployed (owner sets residue products) before G2.
+- **18 (a):** scale discount codes' moisture mark applies only to the next tickets (snapshot per ticket; existing tickets backfilled once with the current mark). "Pode aplicar" only after the user sees the preview (how many tickets, which harvests).
+- **D-43b:** "Leitura 18,5%", with each kind's unit.
+- **RA-1..RA-11 approved**; RA-1..RA-4: month, harvest and date must be variables, not fixed text (Maestro to confirm).
+- **Q-5 (nfe):** homologation and production numbering are independent at SEFAZ; the system needs one counter per environment; nothing to void. Accountant list: A-8 becomes "A empresa já emite NF-e hoje? Em qual série e qual o último número usado?"
+- **Q-17 (nfe) approved** (versions "vale a partir de"; the unique-index swap is approved), and it must be ready **before** NF-e issuing goes to production (CBS 2027).
+- **Accountant list:** merge A-12 and A-13 into one question about 2027; confirm the regime (Lucro Real, CRT 3); include the farm if it also issues.
+- **Everything else: as recommended, and all listed texts approved:** 19 yes (screen shows "cancelamento enviado sem resposta"); 20 → ask the accountant, no plates on no-freight sales meanwhile; Q-1..Q-4, Q-6..Q-16, Q-18, Q-19 (nfe) as recommended; F-1..F-11; the 7 discount-kind error texts.
