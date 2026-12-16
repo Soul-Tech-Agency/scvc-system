@@ -37,12 +37,13 @@ use crate::application::usecases::unique;
 use crate::enterprise::entities::invoice::Invoice;
 use crate::enterprise::value_objects::invoice::{InvoiceDirection, InvoiceOperation};
 
-pub const PERSONAL_FIELDS: [&str; 5] = [
+pub const PERSONAL_FIELDS: [&str; 6] = [
     "/issuer_document",
     "/issuer_name",
     "/recipient_document",
     "/issue/additional_info",
     "/issue/cancellation/reason",
+    "/issue/unanswered_cancellation/reason",
 ];
 
 pub fn today_brasilia() -> chrono::NaiveDate {
@@ -95,6 +96,8 @@ pub fn invoice_json(invoice: &Invoice) -> Value {
             "unanswered_cancellation": issue.unanswered_cancellation.as_ref().map(|mark| json!({
                 "reason": mark.reason,
                 "sent_at": mark.sent_at,
+                "failed_queries": mark.failed_queries,
+                "queried_at": mark.queried_at,
             })),
         })),
         "created_at": invoice.created_at(),
@@ -302,6 +305,10 @@ mod tests {
             })
             .unwrap();
         invoice
+            .mark_cancellation_unanswered("Venda desfeita a pedido do João", Utc::now())
+            .unwrap();
+        let marked = invoice_json(&invoice);
+        invoice
             .cancel(
                 Cancellation::new(
                     "Venda desfeita a pedido do João",
@@ -316,9 +323,15 @@ mod tests {
 
         for path in PERSONAL_FIELDS {
             assert!(
-                json.pointer(path).is_some_and(|value| !value.is_null()),
+                [&json, &marked]
+                    .iter()
+                    .any(|json| json.pointer(path).is_some_and(|value| !value.is_null())),
                 "{path}"
             );
         }
+        assert_eq!(
+            marked["issue"]["unanswered_cancellation"]["reason"],
+            "Venda desfeita a pedido do João"
+        );
     }
 }

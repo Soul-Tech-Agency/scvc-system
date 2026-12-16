@@ -1779,7 +1779,7 @@ mod tests {
             found["data"]["issue"]["cancellation"]["reason"],
             CANCEL_REASON
         );
-        assert_eq!(events(&pool).await - before, 2);
+        assert_eq!(events(&pool).await - before, 4);
     }
 
     #[sqlx::test(migrations = false)]
@@ -1805,15 +1805,24 @@ mod tests {
             },
         );
 
-        assert_eq!(second.0, StatusCode::OK, "{}", second.1);
-        assert_eq!(first.0, StatusCode::CONFLICT, "{}", first.1);
-        assert_eq!(first.1["error"]["code"], "conflict");
+        assert_eq!(first.0, StatusCode::OK, "{}", first.1);
+        assert_eq!(second.0, StatusCode::BAD_GATEWAY, "{}", second.1);
+        assert_eq!(second.1["error"]["code"], "cancel_status_unknown");
         let (_, found) = api
             .owner(Method::GET, &format!("/invoices/{id}"), None)
             .await;
         assert_eq!(found["data"]["issue"]["status"], "canceled");
-        assert_eq!(found["data"]["issue"]["cancellation"]["reason"], SECOND);
-        assert_eq!(events(&pool).await - before, 2);
+        assert_eq!(
+            found["data"]["issue"]["cancellation"]["reason"],
+            CANCEL_REASON
+        );
+        assert_eq!(events(&pool).await - before, 4);
+        let cancels = gateway
+            .calls()
+            .iter()
+            .filter(|call| matches!(call, Call::Cancel { .. }))
+            .count();
+        assert_eq!(cancels, 1);
         let rows: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM fiscal.invoice_cancellations WHERE invoice_id = $1",
         )
@@ -1850,6 +1859,15 @@ mod tests {
             unanswered_reason(&pool, &id).await.as_deref(),
             Some(CANCEL_REASON)
         );
+        sqlx::query(
+            "UPDATE fiscal.issued_invoices
+             SET unanswered_cancel_sent_at = unanswered_cancel_sent_at - interval '10 minutes'
+             WHERE invoice_id = $1",
+        )
+        .bind(Uuid::parse_str(&id).unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
 
         let (unknown, unknown_body) = api
             .owner(Method::POST, &uri, Some(json!({ "reason": CANCEL_REASON })))
@@ -1914,7 +1932,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn a_refusal_saved_after_the_cancellation_never_writes_authorized_over_canceled(
+    async fn a_refusal_keeps_its_answer_clears_its_mark_and_the_note_can_be_canceled_after(
         pool: PgPool,
     ) {
         let gateway = Arc::new(
@@ -1926,64 +1944,18 @@ mod tests {
         ready_to_issue(&api).await;
         let id = issued_id(&api).await;
         let before = events(&pool).await;
-        let hold = gateway.hold_next_cancellation();
         let uri = format!("/invoices/{id}/cancel");
 
-        let (refused, accepted) = tokio::join!(
-            api.owner(Method::POST, &uri, Some(json!({ "reason": CANCEL_REASON }))),
-            async {
-                hold.asked().await;
-                let accepted = api
-                    .owner(Method::POST, &uri, Some(json!({ "reason": CANCEL_REASON })))
-                    .await;
-                hold.answer();
-                accepted
-            },
-        );
-
-        assert_eq!(accepted.0, StatusCode::OK, "{}", accepted.1);
-        assert_eq!(refused.0, StatusCode::CONFLICT, "{}", refused.1);
-        let (_, found) = api
-            .owner(Method::GET, &format!("/invoices/{id}"), None)
+        let refused = api
+            .owner(Method::POST, &uri, Some(json!({ "reason": CANCEL_REASON })))
             .await;
-        assert_eq!(found["data"]["issue"]["status"], "canceled");
-        assert_eq!(
-            found["data"]["issue"]["answers"].as_array().unwrap().len(),
-            2
-        );
-        assert_eq!(events(&pool).await - before, 2);
-    }
-
-    #[sqlx::test(migrations = false)]
-    async fn a_refusal_saved_before_the_cancellation_keeps_its_answer_and_the_note_ends_canceled(
-        pool: PgPool,
-    ) {
-        let gateway = Arc::new(
-            FakeNfeGateway::authorizing()
-                .canceling_in_turn(cancel_answer(true))
-                .canceling_in_turn(cancel_answer(false)),
-        );
-        let api = api_with(&pool, gateway.clone()).await;
-        ready_to_issue(&api).await;
-        let id = issued_id(&api).await;
-        let before = events(&pool).await;
-        let hold = gateway.hold_next_cancellation();
-        let uri = format!("/invoices/{id}/cancel");
-
-        let (accepted, refused) = tokio::join!(
-            api.owner(Method::POST, &uri, Some(json!({ "reason": CANCEL_REASON }))),
-            async {
-                hold.asked().await;
-                let refused = api
-                    .owner(Method::POST, &uri, Some(json!({ "reason": CANCEL_REASON })))
-                    .await;
-                hold.answer();
-                refused
-            },
-        );
-
         assert_eq!(refused.0, StatusCode::UNPROCESSABLE_ENTITY, "{}", refused.1);
         assert_eq!(refused.1["error"]["code"], "cancel_rejected");
+        assert_eq!(unanswered_reason(&pool, &id).await, None);
+
+        let accepted = api
+            .owner(Method::POST, &uri, Some(json!({ "reason": CANCEL_REASON })))
+            .await;
         assert_eq!(accepted.0, StatusCode::OK, "{}", accepted.1);
         let (_, found) = api
             .owner(Method::GET, &format!("/invoices/{id}"), None)
@@ -1993,7 +1965,8 @@ mod tests {
             found["data"]["issue"]["answers"].as_array().unwrap().len(),
             3
         );
-        assert_eq!(events(&pool).await - before, 4);
+        assert_eq!(unanswered_reason(&pool, &id).await, None);
+        assert_eq!(events(&pool).await - before, 8);
     }
 
     #[sqlx::test(migrations = false)]

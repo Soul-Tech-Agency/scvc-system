@@ -1,4 +1,4 @@
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, NaiveDate, SubsecRound, TimeDelta, Utc};
 use shared_kernel::DomainError;
 use shared_kernel::value_objects::Document;
 use uuid::Uuid;
@@ -70,6 +70,22 @@ impl Cancellation {
 pub struct UnansweredCancellation {
     pub reason: String,
     pub sent_at: DateTime<Utc>,
+    pub failed_queries: i32,
+    pub queried_at: Option<DateTime<Utc>>,
+}
+
+pub const MARK_WAIT: TimeDelta = TimeDelta::minutes(3);
+pub const FREQUENT_QUERIES: i32 = 6;
+pub const SLOW_QUERY_INTERVAL: TimeDelta = TimeDelta::hours(1);
+
+impl UnansweredCancellation {
+    pub fn is_due(&self, now: DateTime<Utc>) -> bool {
+        self.sent_at < now - MARK_WAIT
+            && (self.failed_queries < FREQUENT_QUERIES
+                || self
+                    .queried_at
+                    .is_none_or(|queried_at| queried_at <= now - SLOW_QUERY_INTERVAL))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -419,7 +435,21 @@ impl Invoice {
         if issue.status != IssueStatus::Authorized {
             return Err(not_authorized());
         }
-        issue.unanswered_cancellation = Some(UnansweredCancellation { reason, sent_at });
+        issue.unanswered_cancellation = Some(UnansweredCancellation {
+            reason,
+            sent_at: sent_at.trunc_subsecs(6),
+            failed_queries: 0,
+            queried_at: None,
+        });
+        Ok(())
+    }
+
+    pub fn record_failed_status_query(&mut self, now: DateTime<Utc>) -> Result<(), DomainError> {
+        let issue = self.issue_mut()?;
+        if let Some(mark) = issue.unanswered_cancellation.as_mut() {
+            mark.failed_queries = mark.failed_queries.saturating_add(1);
+            mark.queried_at = Some(now.trunc_subsecs(6));
+        }
         Ok(())
     }
 
@@ -724,7 +754,9 @@ mod tests {
             invoice.unanswered_cancellation(),
             Some(&UnansweredCancellation {
                 reason: "Venda desfeita pelo comprador".to_string(),
-                sent_at,
+                sent_at: sent_at.trunc_subsecs(6),
+                failed_queries: 0,
+                queried_at: None,
             })
         );
         invoice.clear_unanswered_cancellation().unwrap();
@@ -845,5 +877,53 @@ mod tests {
         assert_eq!(invoice.operation(), Some(purchase));
         assert_eq!(invoice.total(), 100);
         assert!(invoice.is_removed());
+    }
+
+    fn mark(
+        sent_at: DateTime<Utc>,
+        failed_queries: i32,
+        queried_at: Option<DateTime<Utc>>,
+    ) -> UnansweredCancellation {
+        UnansweredCancellation {
+            reason: "Venda desfeita pelo comprador".to_string(),
+            sent_at,
+            failed_queries,
+            queried_at,
+        }
+    }
+
+    #[test]
+    fn a_mark_is_queried_only_after_the_wait_and_hourly_after_six_failed_queries() {
+        let now = Utc::now();
+        let old = now - TimeDelta::hours(5);
+
+        assert!(!mark(now - TimeDelta::minutes(2), 0, None).is_due(now));
+        assert!(mark(now - TimeDelta::minutes(4), 0, None).is_due(now));
+        assert!(mark(old, 5, Some(now - TimeDelta::minutes(5))).is_due(now));
+        assert!(!mark(old, 6, Some(now - TimeDelta::minutes(59))).is_due(now));
+        assert!(mark(old, 6, Some(now - TimeDelta::minutes(60))).is_due(now));
+    }
+
+    #[test]
+    fn a_failed_status_query_is_counted_on_the_mark() {
+        let mut invoice = issued();
+        invoice
+            .record_answer(answer(
+                SefazStep::Transmission,
+                IssueStatus::Authorized,
+                Some("1"),
+            ))
+            .unwrap();
+        invoice
+            .mark_cancellation_unanswered("Venda desfeita pelo comprador", Utc::now())
+            .unwrap();
+        let now = Utc::now();
+
+        invoice.record_failed_status_query(now).unwrap();
+        invoice.record_failed_status_query(now).unwrap();
+
+        let stored = invoice.unanswered_cancellation().unwrap();
+        assert_eq!(stored.failed_queries, 2);
+        assert_eq!(stored.queried_at, Some(now.trunc_subsecs(6)));
     }
 }

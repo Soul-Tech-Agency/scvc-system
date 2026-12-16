@@ -349,16 +349,26 @@ impl InvoiceRepository for FakeInvoiceRepository {
     async fn unanswered_cancellations(
         &self,
         company_id: Uuid,
+        sent_before: DateTime<Utc>,
     ) -> Result<Vec<Invoice>, RepositoryError> {
-        Ok(self
+        let mut marked: Vec<Invoice> = self
             .all()
             .into_iter()
             .filter(|invoice| {
                 invoice.company_id() == company_id
                     && invoice.status() == Some(IssueStatus::Authorized)
-                    && invoice.unanswered_cancellation().is_some()
+                    && invoice
+                        .unanswered_cancellation()
+                        .is_some_and(|mark| mark.sent_at < sent_before)
             })
-            .collect())
+            .collect();
+        marked.sort_by_key(|invoice| {
+            (
+                invoice.unanswered_cancellation().map(|mark| mark.sent_at),
+                invoice.id(),
+            )
+        });
+        Ok(marked)
     }
 
     async fn has_issued(&self, company_id: Uuid) -> Result<bool, RepositoryError> {

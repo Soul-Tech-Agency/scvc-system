@@ -104,6 +104,7 @@ pub trait InvoiceRepository: Send + Sync {
     async fn unanswered_cancellations(
         &self,
         company_id: Uuid,
+        sent_before: DateTime<Utc>,
     ) -> Result<Vec<Invoice>, RepositoryError>;
 
     async fn has_issued(&self, company_id: Uuid) -> Result<bool, RepositoryError>;

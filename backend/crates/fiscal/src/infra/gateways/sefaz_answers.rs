@@ -186,23 +186,23 @@ fn child<'a>(node: Node<'a, 'a>, name: &str) -> Option<Node<'a, 'a>> {
 
 fn registered_cancellation(
     raw: &str,
+    document: &Xml<'_>,
     access_key: &str,
+    authorization: &str,
     code: &str,
     message: &str,
     now: DateTime<Utc>,
-) -> Result<Option<RegisteredCancellation>, String> {
-    if !xml_depth::within_limit(raw.as_bytes()) {
-        return Err("SEFAZ's answer is nested too deep".to_string());
-    }
-    let document = Xml::parse(raw).map_err(|error| error.to_string())?;
-    let found = document
+) -> Option<RegisteredCancellation> {
+    document
         .descendants()
         .filter(|node| node.is_element() && node.tag_name().name() == "procEventoNFe")
         .find_map(|node| {
             let event = child(node, "evento")?;
             let answer = child(node, "retEvento")?;
             let accepted = matches!(text_of(answer, "cStat"), Some("135" | "155"));
-            let same_note = text_of(answer, "chNFe").is_none_or(|key| key == access_key);
+            let same_note = text_of(answer, "chNFe") == Some(access_key)
+                && text_of(event, "chNFe") == Some(access_key)
+                && text_of(event, "nProt") == Some(authorization);
             let protocol = text_of(answer, "nProt").filter(|protocol| !protocol.is_empty())?;
             (text_of(event, "tpEvento") == Some(CANCELLATION_EVENT) && accepted && same_note).then(
                 || RegisteredCancellation {
@@ -215,8 +215,7 @@ fn registered_cancellation(
                     event_xml: raw[node.range()].to_string(),
                 },
             )
-        });
-    Ok(found)
+        })
 }
 
 pub fn cancellation_status(
@@ -231,29 +230,36 @@ pub fn cancellation_status(
     if classify(&code) == Outcome::Transient {
         return Err(transient(&code, &message));
     }
-    if answer
-        .ch_nfe
-        .as_deref()
-        .is_some_and(|key| key != access_key)
-    {
-        return Err("SEFAZ answered about another note".to_string());
+    if !xml_depth::within_limit(raw.as_bytes()) {
+        return Err("SEFAZ's answer is nested too deep".to_string());
     }
-    let authorization = answer
-        .protocol_xml
-        .as_deref()
-        .and_then(|xml| extract_xml_tag_value(xml, "nProt"));
-    if authorization
-        .as_deref()
-        .is_some_and(|found| found != protocol)
-    {
-        return Err("SEFAZ answered with another authorization protocol".to_string());
+    let document = Xml::parse(raw).map_err(|error| error.to_string())?;
+    let consulta = document
+        .descendants()
+        .find(|node| node.is_element() && node.tag_name().name() == "retConsSitNFe")
+        .ok_or_else(|| "SEFAZ's answer is not a consulta".to_string())?;
+    let named = child(consulta, "chNFe")
+        .and_then(|node| node.text())
+        .map(str::trim);
+    if named != Some(access_key) {
+        return Err("SEFAZ's answer does not name this note".to_string());
     }
-    if let Some(registered) = registered_cancellation(raw, access_key, &code, &message, now)? {
-        return Ok(CancellationStatus::Registered(registered));
+    let authorization = child(consulta, "protNFe").and_then(|node| text_of(node, "nProt"));
+    if authorization != Some(protocol) {
+        return Err("SEFAZ's answer does not carry this note's authorization protocol".to_string());
     }
-    match classify(&code) {
-        Outcome::Settled(IssueStatus::Authorized) => Ok(CancellationStatus::NotCanceled),
-        Outcome::Settled(IssueStatus::Canceled) => {
+    let registered =
+        registered_cancellation(raw, &document, access_key, protocol, &code, &message, now);
+    match (classify(&code), registered) {
+        (Outcome::Settled(IssueStatus::Canceled), Some(registered)) => {
+            Ok(CancellationStatus::Registered(registered))
+        }
+        (Outcome::Settled(IssueStatus::Authorized), None) => Ok(CancellationStatus::NotCanceled),
+        (Outcome::Settled(IssueStatus::Authorized), Some(_)) => {
+            tracing::warn!(code = %code, "SEFAZ shows the note authorized with a cancellation event");
+            Err("SEFAZ shows the note authorized with a cancellation event".to_string())
+        }
+        (Outcome::Settled(IssueStatus::Canceled), None) => {
             tracing::warn!(code = %code, "SEFAZ shows the note canceled without its event");
             Err("SEFAZ shows the note canceled without the cancellation event".to_string())
         }
@@ -636,10 +642,8 @@ mod tests {
 
     #[test]
     fn a_cancellation_answer_without_its_date_is_registered_at_the_time_of_the_query() {
-        let event = cancellation_event("110111", "135").replace(
-            "<dhRegEvento>2026-11-27T10:30:00-03:00</dhRegEvento>",
-            "",
-        );
+        let event = cancellation_event("110111", "135")
+            .replace("<dhRegEvento>2026-11-27T10:30:00-03:00</dhRegEvento>", "");
         let raw = consulta("101", "Cancelamento homologado", &event);
         let now = DateTime::parse_from_rfc3339("2026-12-01T12:00:00Z")
             .unwrap()
@@ -672,11 +676,7 @@ mod tests {
     #[test]
     fn an_answer_nested_too_deep_is_a_failure() {
         let depth = 5_000;
-        let raw = format!(
-            "{}{}",
-            "<a>".repeat(depth),
-            "</a>".repeat(depth)
-        );
+        let raw = format!("{}{}", "<a>".repeat(depth), "</a>".repeat(depth));
 
         assert!(cancellation_status(&raw, KEY, AUTHORIZATION, Utc::now()).is_err());
     }
@@ -701,5 +701,60 @@ mod tests {
         );
 
         assert!(cancellation_status(&raw, KEY, AUTHORIZATION, Utc::now()).is_err());
+    }
+
+    #[test]
+    fn an_authorized_answer_carrying_a_cancellation_event_is_a_failure() {
+        let raw = consulta(
+            "100",
+            "Autorizado o uso da NF-e",
+            &cancellation_event("110111", "135"),
+        );
+
+        assert!(cancellation_status(&raw, KEY, AUTHORIZATION, Utc::now()).is_err());
+    }
+
+    #[test]
+    fn an_answer_without_the_key_or_the_authorization_protocol_is_a_failure() {
+        let full = consulta(
+            "101",
+            "Cancelamento homologado",
+            &cancellation_event("110111", "135"),
+        );
+        let without_key = full.replacen(
+            &format!("<cUF>41</cUF><chNFe>{KEY}</chNFe>"),
+            "<cUF>41</cUF>",
+            1,
+        );
+        let without_authorization = full.replacen(
+            &format!("<protNFe versao=\"4.00\"><infProt><chNFe>{KEY}</chNFe><nProt>{AUTHORIZATION}</nProt><cStat>100</cStat></infProt></protNFe>"),
+            "",
+            1,
+        );
+
+        for raw in [without_key, without_authorization] {
+            assert!(cancellation_status(&raw, KEY, AUTHORIZATION, Utc::now()).is_err());
+        }
+    }
+
+    #[test]
+    fn a_cancellation_event_of_another_key_or_authorization_is_not_a_registration() {
+        let other_key = "41261011222333000181550010000000431123456785";
+        let event = cancellation_event("110111", "135");
+        let other_event_key = event.replacen(
+            &format!("<chNFe>{KEY}</chNFe><tpEvento>110111</tpEvento><detEvento>"),
+            &format!("<chNFe>{other_key}</chNFe><tpEvento>110111</tpEvento><detEvento>"),
+            1,
+        );
+        let other_authorization = event.replacen(
+            &format!("<detEvento><nProt>{AUTHORIZATION}</nProt>"),
+            "<detEvento><nProt>141260000000002</nProt>",
+            1,
+        );
+
+        for event in [other_event_key, other_authorization] {
+            let raw = consulta("101", "Cancelamento homologado", &event);
+            assert!(cancellation_status(&raw, KEY, AUTHORIZATION, Utc::now()).is_err());
+        }
     }
 }

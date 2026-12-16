@@ -39,7 +39,8 @@ macro_rules! select_invoices {
                 i.issuer_document, i.issuer_name, i.recipient_document, i.issued_on, i.total,
                 i.created_at, i.deleted_at, o.operation, o.operation_id, s.status, s.environment,
                 s.tax_rule_id, s.processing_since, s.additional_info, c.reason, c.protocol,
-                c.canceled_at, s.unanswered_cancel_reason, s.unanswered_cancel_sent_at
+                c.canceled_at, s.unanswered_cancel_reason, s.unanswered_cancel_sent_at,
+                s.unanswered_cancel_failed_queries, s.unanswered_cancel_queried_at
          FROM fiscal.invoices i
          LEFT JOIN fiscal.invoice_operations o ON o.invoice_id = i.id
          LEFT JOIN fiscal.issued_invoices s ON s.invoice_id = i.id
@@ -89,6 +90,8 @@ struct InvoiceRow {
     canceled_at: Option<DateTime<Utc>>,
     unanswered_cancel_reason: Option<String>,
     unanswered_cancel_sent_at: Option<DateTime<Utc>>,
+    unanswered_cancel_failed_queries: Option<i32>,
+    unanswered_cancel_queried_at: Option<DateTime<Utc>>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -149,9 +152,12 @@ impl InvoiceRow {
                         self.unanswered_cancel_reason,
                         self.unanswered_cancel_sent_at,
                     ) {
-                        (Some(reason), Some(sent_at)) => {
-                            Some(UnansweredCancellation { reason, sent_at })
-                        }
+                        (Some(reason), Some(sent_at)) => Some(UnansweredCancellation {
+                            reason,
+                            sent_at,
+                            failed_queries: self.unanswered_cancel_failed_queries.unwrap_or(0),
+                            queried_at: self.unanswered_cancel_queried_at,
+                        }),
                         _ => None,
                     },
                 })
@@ -416,14 +422,17 @@ async fn write_issue(conn: &mut PgConnection, invoice: &Invoice) -> Result<(), R
     sqlx::query(
         "INSERT INTO fiscal.issued_invoices
            (invoice_id, sale_id, status, environment, tax_rule_id, processing_since,
-            additional_info, unanswered_cancel_reason, unanswered_cancel_sent_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+            additional_info, unanswered_cancel_reason, unanswered_cancel_sent_at,
+            unanswered_cancel_failed_queries, unanswered_cancel_queried_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
          ON CONFLICT (invoice_id) DO UPDATE SET
            status = EXCLUDED.status, environment = EXCLUDED.environment,
            tax_rule_id = EXCLUDED.tax_rule_id, processing_since = EXCLUDED.processing_since,
            additional_info = EXCLUDED.additional_info,
            unanswered_cancel_reason = EXCLUDED.unanswered_cancel_reason,
-           unanswered_cancel_sent_at = EXCLUDED.unanswered_cancel_sent_at",
+           unanswered_cancel_sent_at = EXCLUDED.unanswered_cancel_sent_at,
+           unanswered_cancel_failed_queries = EXCLUDED.unanswered_cancel_failed_queries,
+           unanswered_cancel_queried_at = EXCLUDED.unanswered_cancel_queried_at",
     )
     .bind(invoice.id())
     .bind(sale_of(invoice)?)
@@ -443,6 +452,18 @@ async fn write_issue(conn: &mut PgConnection, invoice: &Invoice) -> Result<(), R
             .unanswered_cancellation
             .as_ref()
             .map(|mark| mark.sent_at),
+    )
+    .bind(
+        issue
+            .unanswered_cancellation
+            .as_ref()
+            .map_or(0, |mark| mark.failed_queries),
+    )
+    .bind(
+        issue
+            .unanswered_cancellation
+            .as_ref()
+            .and_then(|mark| mark.queried_at),
     )
     .execute(&mut *conn)
     .await?;
@@ -660,14 +681,17 @@ impl InvoiceRepository for PgInvoiceRepository {
     async fn unanswered_cancellations(
         &self,
         company_id: Uuid,
+        sent_before: DateTime<Utc>,
     ) -> Result<Vec<Invoice>, RepositoryError> {
         let rows = sqlx::query_as::<_, InvoiceRow>(concat!(
             select_invoices!(),
             " WHERE i.company_id = $1 AND s.status = 'authorized'
-                AND s.unanswered_cancel_sent_at IS NOT NULL
+                AND s.unanswered_cancel_sent_at < $2
+                AND s.unanswered_cancel_reason IS NOT NULL
               ORDER BY s.unanswered_cancel_sent_at, i.id"
         ))
         .bind(company_id)
+        .bind(sent_before)
         .fetch_all(&self.pool)
         .await?;
         self.assemble(rows).await
@@ -1335,6 +1359,171 @@ mod tests {
             1
         );
         assert!(setup.repository.has_issued(setup.company_id).await.unwrap());
+    }
+
+    async fn authorized(setup: &Setup, number: i64) -> Invoice {
+        let mut invoice = issued(setup, number, Uuid::now_v7());
+        setup
+            .repository
+            .register_issued(&invoice, number, &action(invoice.id()))
+            .await
+            .unwrap();
+        invoice
+            .record_answer(answer(
+                SefazStep::Transmission,
+                IssueStatus::Authorized,
+                "1",
+            ))
+            .unwrap();
+        setup
+            .repository
+            .save(
+                &invoice,
+                Some(IssueStatus::Processing),
+                &[],
+                &action(invoice.id()),
+            )
+            .await
+            .unwrap();
+        invoice
+    }
+
+    async fn marked(setup: &Setup, number: i64, sent_at: DateTime<Utc>) -> Invoice {
+        let mut invoice = authorized(setup, number).await;
+        invoice
+            .mark_cancellation_unanswered("Venda desfeita pelo comprador", sent_at)
+            .unwrap();
+        setup
+            .repository
+            .save_with_mark(
+                &invoice,
+                Some(IssueStatus::Authorized),
+                None,
+                &[],
+                &action(invoice.id()),
+            )
+            .await
+            .unwrap();
+        invoice
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_save_from_a_mark_no_longer_stored_conflicts_and_writes_nothing(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let sent_at = Utc::now() - TimeDelta::minutes(10);
+        let mut invoice = marked(&setup, 1, sent_at).await;
+        let stored_at = invoice.unanswered_cancellation().unwrap().sent_at;
+
+        let found = setup
+            .repository
+            .find_by_id(setup.company_id, invoice.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            found.unanswered_cancellation(),
+            invoice.unanswered_cancellation()
+        );
+
+        invoice.record_failed_status_query(Utc::now()).unwrap();
+        let stale = setup
+            .repository
+            .save_with_mark(
+                &invoice,
+                Some(IssueStatus::Authorized),
+                None,
+                &[],
+                &action(invoice.id()),
+            )
+            .await;
+        assert!(matches!(stale, Err(RepositoryError::Conflict(_))));
+        let unchanged = setup
+            .repository
+            .find_by_id(setup.company_id, invoice.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            unchanged.unanswered_cancellation().unwrap().failed_queries,
+            0
+        );
+
+        setup
+            .repository
+            .save_with_mark(
+                &invoice,
+                Some(IssueStatus::Authorized),
+                Some(stored_at),
+                &[],
+                &action(invoice.id()),
+            )
+            .await
+            .unwrap();
+        let counted = setup
+            .repository
+            .find_by_id(setup.company_id, invoice.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            counted.unanswered_cancellation(),
+            invoice.unanswered_cancellation()
+        );
+        assert_eq!(counted.unanswered_cancellation().unwrap().failed_queries, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn lists_the_marks_older_than_asked_oldest_first_and_only_of_the_company(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let other = self::setup(&pool).await;
+        let now = Utc::now();
+        let newer = marked(&setup, 1, now - TimeDelta::minutes(5)).await;
+        let older = marked(&setup, 2, now - TimeDelta::minutes(20)).await;
+        marked(&setup, 3, now - TimeDelta::minutes(1)).await;
+        authorized(&setup, 4).await;
+        marked(&other, 1, now - TimeDelta::minutes(30)).await;
+
+        let listed = setup
+            .repository
+            .unanswered_cancellations(setup.company_id, now - TimeDelta::minutes(3))
+            .await
+            .unwrap();
+
+        let ids: Vec<Uuid> = listed.iter().map(Invoice::id).collect();
+        assert_eq!(ids, [older.id(), newer.id()]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_mark_with_only_one_of_its_columns_is_read_as_no_mark(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let reason_only = authorized(&setup, 1).await;
+        let time_only = authorized(&setup, 2).await;
+        sqlx::query(
+            "UPDATE fiscal.issued_invoices SET unanswered_cancel_reason = 'Venda desfeita pelo comprador'
+             WHERE invoice_id = $1",
+        )
+        .bind(reason_only.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE fiscal.issued_invoices SET unanswered_cancel_sent_at = now() - interval '1 hour'
+             WHERE invoice_id = $1",
+        )
+        .bind(time_only.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        for invoice in [&reason_only, &time_only] {
+            let found = setup
+                .repository
+                .find_by_id(setup.company_id, invoice.id())
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(found.unanswered_cancellation().is_none());
+        }
     }
 
     #[sqlx::test(migrations = false)]

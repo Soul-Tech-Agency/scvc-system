@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use chrono::Utc;
-use shared_kernel::{Actor, UseCaseError};
+use chrono::{SubsecRound, Utc};
+use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::invoice_json;
@@ -11,7 +11,7 @@ use crate::application::gateways::nfe_gateway::{
 };
 use crate::application::repositories::traits::invoice_repository::NewFile;
 use crate::application::usecases::rule;
-use crate::enterprise::entities::invoice::{Cancellation, Invoice, SefazAnswer};
+use crate::enterprise::entities::invoice::{Cancellation, Invoice, MARK_WAIT, SefazAnswer};
 use crate::enterprise::value_objects::access_key::AccessKey;
 use crate::enterprise::value_objects::invoice::{FileKind, IssueStatus, SefazStep};
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
@@ -41,18 +41,28 @@ fn not_authorized() -> UseCaseError {
     )
 }
 
+#[derive(Debug)]
+struct StatusUnknown;
+
+impl std::fmt::Display for StatusUnknown {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(CANCEL_STATUS_UNKNOWN)
+    }
+}
+
+impl std::error::Error for StatusUnknown {}
+
 pub fn status_unknown() -> UseCaseError {
     UseCaseError::Gateway {
         service: SERVICE,
-        source: CANCEL_STATUS_UNKNOWN.into(),
+        source: Box::new(StatusUnknown),
     }
 }
 
 pub fn is_status_unknown(error: &UseCaseError) -> bool {
     matches!(
         error,
-        UseCaseError::Gateway { service, source }
-            if *service == SERVICE && source.to_string() == CANCEL_STATUS_UNKNOWN
+        UseCaseError::Gateway { source, .. } if source.downcast_ref::<StatusUnknown>().is_some()
     )
 }
 
@@ -204,19 +214,33 @@ async fn cancel(
     reason: &str,
 ) -> Result<Invoice, UseCaseError> {
     let marked_at = invoice.unanswered_cancellation().map(|mark| mark.sent_at);
-    let previous = invoice.status();
-    let before = invoice_json(&invoice);
-    if marked_at.is_some() {
-        match cancellation_status(deps, secret, note).await? {
-            CancellationStatus::Registered(registered) => {
-                return save_registered(deps, actor, ACTION, invoice, registered).await;
-            }
-            CancellationStatus::NotCanceled => invoice.clear_unanswered_cancellation()?,
+    if let Some(marked_at) = marked_at {
+        if marked_at >= Utc::now() - MARK_WAIT {
+            return Err(status_unknown());
+        }
+        if let CancellationStatus::Registered(registered) =
+            cancellation_status(deps, secret, note).await?
+        {
+            return save_registered(deps, actor, ACTION, invoice, registered).await;
         }
     }
 
-    let sent_at = Utc::now();
-    let reply = match deps
+    let sent_at = Utc::now().trunc_subsecs(6);
+    let before = invoice_json(&invoice);
+    invoice.mark_cancellation_unanswered(reason, sent_at)?;
+    let action = changed_action(actor, ACTION, before, &invoice);
+    deps.invoices
+        .save_with_mark(
+            &invoice,
+            Some(IssueStatus::Authorized),
+            marked_at,
+            &[],
+            &action,
+        )
+        .await?;
+
+    let before = invoice_json(&invoice);
+    let reply = deps
         .gateway
         .cancel(
             secret,
@@ -229,23 +253,13 @@ async fn cancel(
             },
         )
         .await
-    {
-        Ok(reply) => reply,
-        Err(error @ UseCaseError::Gateway { .. }) => {
+        .inspect_err(|error| {
             tracing::warn!(
                 invoice_id = %invoice.id(),
                 error = %error,
                 "SEFAZ did not answer the cancellation; the note keeps the mark"
             );
-            invoice.mark_cancellation_unanswered(reason, sent_at)?;
-            let action = changed_action(actor, ACTION, before, &invoice);
-            deps.invoices
-                .save_with_mark(&invoice, previous, marked_at, &[], &action)
-                .await?;
-            return Err(error);
-        }
-        Err(error) => return Err(error),
-    };
+        })?;
 
     invoice.record_answer(SefazAnswer {
         step: SefazStep::Cancellation,
@@ -259,36 +273,61 @@ async fn cancel(
         reference: reply.protocol.clone(),
         answered_at: reply.answered_at,
     })?;
-    let mut files = Vec::new();
-    if reply.accepted {
-        invoice.cancel(Cancellation::new(
-            reason,
-            reply.protocol.as_deref().unwrap_or_default(),
-            reply.answered_at,
-        )?)?;
-        if let Some(xml) = reply.event_xml {
-            files.push(NewFile {
-                kind: FileKind::CancellationXml,
-                bytes: xml.into_bytes(),
-            });
-        }
-    }
-    let action = changed_action(actor, ACTION, before, &invoice);
-    deps.invoices
-        .save_with_mark(&invoice, previous, marked_at, &files, &action)
-        .await?;
 
     if !reply.accepted {
+        invoice.clear_unanswered_cancellation()?;
+        let action = changed_action(actor, ACTION, before, &invoice);
+        deps.invoices
+            .save_with_mark(
+                &invoice,
+                Some(IssueStatus::Authorized),
+                Some(sent_at),
+                &[],
+                &action,
+            )
+            .await?;
         return Err(rule("cancel_rejected", &reply.message));
     }
-    Ok(invoice)
+
+    invoice.cancel(Cancellation::new(
+        reason,
+        reply.protocol.as_deref().unwrap_or_default(),
+        reply.answered_at,
+    )?)?;
+    let files: Vec<NewFile> = reply
+        .event_xml
+        .map(|xml| NewFile {
+            kind: FileKind::CancellationXml,
+            bytes: xml.into_bytes(),
+        })
+        .into_iter()
+        .collect();
+    let action = changed_action(actor, ACTION, before, &invoice);
+    match deps
+        .invoices
+        .save(&invoice, Some(IssueStatus::Authorized), &files, &action)
+        .await
+    {
+        Ok(()) => Ok(invoice),
+        Err(RepositoryError::Conflict(name)) => {
+            let stored = deps
+                .invoices
+                .find_by_id(invoice.company_id(), invoice.id())
+                .await?;
+            match stored {
+                Some(stored) if stored.status() == Some(IssueStatus::Canceled) => Ok(stored),
+                _ => Err(RepositoryError::Conflict(name).into()),
+            }
+        }
+        Err(error) => Err(error.into()),
+    }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use chrono::Utc;
+    use shared_kernel::DomainError;
     use shared_kernel::events::ActionPerformed;
-    use shared_kernel::{DomainError, RepositoryError};
 
     use super::*;
     use crate::application::gateways::fakes::nfe_gateway::{
@@ -440,7 +479,7 @@ mod tests {
                     .file_kinds(note.id())
                     .contains(&FileKind::CancellationXml)
             );
-            assert_eq!(world.invoices.actions().len(), 4);
+            assert_eq!(world.invoices.actions().len(), 5);
             assert_eq!(cancel_calls(&world), 1);
         }
     }
@@ -540,22 +579,21 @@ mod tests {
                 second
             });
 
-        assert!(matches!(
-            first,
-            Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
-        ));
-        assert_eq!(second.unwrap().data.status(), Some(IssueStatus::Canceled));
+        assert!(is_status_unknown(&second.err().unwrap()));
+        assert_eq!(first.unwrap().data.status(), Some(IssueStatus::Canceled));
         let stored = world.invoices.stored(note.id()).unwrap();
         let issue = stored.issue().unwrap();
-        assert_eq!(issue.cancellation.as_ref().unwrap().reason(), SECOND);
+        assert_eq!(issue.cancellation.as_ref().unwrap().reason(), REASON);
         assert_eq!(issue.answers.len(), 2);
+        assert!(stored.unanswered_cancellation().is_none());
+        assert_eq!(cancel_calls(&world), 1);
         let cancels = world
             .invoices
             .actions()
             .iter()
             .filter(|action| action.action == "fiscal.invoice.cancel")
             .count();
-        assert_eq!(cancels, 1);
+        assert_eq!(cancels, 2);
     }
 
     #[tokio::test]
@@ -798,7 +836,36 @@ mod tests {
             )
             .await;
         assert!(matches!(lost, Err(UseCaseError::Gateway { .. })));
-        world.invoices.stored(note.id()).unwrap()
+        age_mark(world, note.id()).await
+    }
+
+    pub(crate) async fn age_mark(world: &World, id: Uuid) -> Invoice {
+        use crate::application::repositories::traits::invoice_repository::InvoiceRepository;
+        let stored = world.invoices.stored(id).unwrap();
+        let mark = stored.unanswered_cancellation().unwrap().clone();
+        let mut aged = stored.clone();
+        aged.mark_cancellation_unanswered(
+            &mark.reason,
+            mark.sent_at - chrono::TimeDelta::minutes(10),
+        )
+        .unwrap();
+        world
+            .invoices
+            .save_with_mark(
+                &aged,
+                Some(IssueStatus::Authorized),
+                Some(mark.sent_at),
+                &[],
+                &ActionPerformed::new(
+                    &system(world.company_id),
+                    "fiscal.invoice.cancel",
+                    "invoice",
+                    id,
+                ),
+            )
+            .await
+            .unwrap();
+        world.invoices.stored(id).unwrap()
     }
 
     fn status_queries(world: &World) -> usize {
@@ -826,7 +893,11 @@ mod tests {
                 .contains(&FileKind::CancellationXml)
         );
         let actions = world.invoices.actions();
-        let action = actions.last().unwrap();
+        let action = actions
+            .iter()
+            .rev()
+            .find(|action| action.after.is_some())
+            .unwrap();
         assert_eq!(action.action, "fiscal.invoice.cancel");
         let after = &action.after.as_ref().unwrap()["issue"];
         assert_eq!(after["status"], "authorized");
@@ -999,7 +1070,9 @@ mod tests {
         let checked = CheckProcessingInvoicesUseCase::new(world.deps.clone())
             .handle(
                 &system(world.company_id),
-                CheckProcessingInvoicesRequest { now: Utc::now() },
+                CheckProcessingInvoicesRequest {
+                    now: Utc::now() + chrono::TimeDelta::minutes(4),
+                },
             )
             .await
             .unwrap();
@@ -1022,17 +1095,115 @@ mod tests {
             )
             .await;
         assert!(matches!(lost, Err(UseCaseError::Gateway { .. })));
+        age_mark(&world, note.id()).await;
         let hold = world.gateway.hold_next_cancellation();
 
         user_cancels_while_the_check_settles(&world, note.id(), &hold).await;
 
         quiesce().await;
         let stored = world.invoices.stored(note.id()).unwrap();
+        assert_eq!(stored.status(), Some(IssueStatus::Canceled));
         assert!(
             stored.status() == Some(IssueStatus::Canceled)
                 || stored.unanswered_cancellation().is_some(),
             "SEFAZ accepted the cancellation but the note is {:?} without the mark",
             stored.status()
         );
+    }
+
+    #[tokio::test]
+    async fn the_mark_is_saved_before_the_cancellation_is_sent() {
+        let world = world(ids(), |_| Options::default());
+        let note = issue(&world).await;
+        let hold = world.gateway.hold_next_cancellation();
+        let usecase = CancelInvoiceUseCase::new(world.deps.clone());
+        let actor = member(world.company_id, &["invoice:update"]);
+
+        tokio::select! {
+            _ = usecase.handle(&actor, cancel(note.id(), REASON)) => {
+                panic!("the cancellation ended before SEFAZ answered")
+            }
+            () = hold.asked() => {}
+        }
+
+        let waiting = world.invoices.stored(note.id()).unwrap();
+        assert_eq!(waiting.status(), Some(IssueStatus::Authorized));
+        assert_eq!(waiting.unanswered_cancellation().unwrap().reason, REASON);
+        hold.answer();
+        let canceled = settled(&world, note.id(), IssueStatus::Canceled).await;
+        assert!(canceled.unanswered_cancellation().is_none());
+    }
+
+    #[tokio::test]
+    async fn a_mark_younger_than_the_wait_is_not_asked_nor_sent_again() {
+        let world = world(ids(), |_| Options {
+            gateway: FakeNfeGateway::authorizing().failing_cancellation(),
+            ..Options::default()
+        });
+        let note = issue(&world).await;
+        let usecase = CancelInvoiceUseCase::new(world.deps.clone());
+        let actor = member(world.company_id, &["invoice:update"]);
+        assert!(
+            usecase
+                .handle(&actor, cancel(note.id(), REASON))
+                .await
+                .is_err()
+        );
+        let marked = world.invoices.stored(note.id()).unwrap();
+
+        let again = usecase.handle(&actor, cancel(note.id(), SECOND)).await;
+
+        assert!(is_status_unknown(&again.err().unwrap()));
+        assert_eq!(status_queries(&world), 0);
+        assert_eq!(cancel_calls(&world), 1);
+        assert_eq!(world.invoices.stored(note.id()).unwrap(), marked);
+    }
+
+    #[tokio::test]
+    async fn an_accepted_answer_for_a_note_already_canceled_returns_the_stored_note() {
+        use crate::application::repositories::traits::invoice_repository::InvoiceRepository;
+        let world = world(ids(), |_| Options::default());
+        let note = issue(&world).await;
+        let hold = world.gateway.hold_next_cancellation();
+        let usecase = CancelInvoiceUseCase::new(world.deps.clone());
+        let actor = member(world.company_id, &["invoice:update"]);
+
+        let (answered, ()) =
+            tokio::join!(usecase.handle(&actor, cancel(note.id(), REASON)), async {
+                hold.asked().await;
+                let mut other = world.invoices.stored(note.id()).unwrap();
+                other
+                    .cancel(Cancellation::new(SECOND, "135260000000077", Utc::now()).unwrap())
+                    .unwrap();
+                world
+                    .invoices
+                    .save(
+                        &other,
+                        Some(IssueStatus::Authorized),
+                        &[],
+                        &ActionPerformed::new(
+                            &system(world.company_id),
+                            "fiscal.invoice.check_processing",
+                            "invoice",
+                            note.id(),
+                        ),
+                    )
+                    .await
+                    .unwrap();
+                hold.answer();
+            });
+
+        let data = answered.unwrap().data;
+        assert_eq!(data.status(), Some(IssueStatus::Canceled));
+        assert_eq!(
+            data.issue()
+                .unwrap()
+                .cancellation
+                .as_ref()
+                .unwrap()
+                .reason(),
+            SECOND
+        );
+        assert_eq!(data, world.invoices.stored(note.id()).unwrap());
     }
 }
