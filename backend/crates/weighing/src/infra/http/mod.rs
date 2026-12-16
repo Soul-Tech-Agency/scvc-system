@@ -3721,4 +3721,136 @@ mod tests {
         let (_, scales) = api.owner(Method::GET, "/scales", None).await;
         assert_eq!(scales["meta"]["total"], 0);
     }
+
+    async fn manual_ticket_id(api: &Api) -> String {
+        let (status, created) = api
+            .call(
+                As::Owner,
+                Method::POST,
+                "/manual-tickets",
+                Some(manual_body(api)),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        created["data"]["id"].as_str().unwrap().to_string()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_manual_ticket_is_corrected_over_http_with_registry_ids(pool: PgPool) {
+        let api = api(&pool).await;
+        let id = manual_ticket_id(&api).await;
+        let uri = format!("/tickets/{id}");
+
+        let (status, body) = api
+            .call(
+                As::Member(&["ticket:update"]),
+                Method::PATCH,
+                &uri,
+                Some(json!({
+                    "reason": "Motorista e documento errados",
+                    "partners": { "driver": null, "carrier": api.world.joao },
+                    "source_document": "NF 99",
+                    "tractor_plate": "XYZ9A87"
+                })),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let data = &body["data"];
+        assert_eq!(data["origin"], "manual");
+        assert_eq!(data["manual"]["source_document"], "NF 99");
+        assert_eq!(data["manual"]["number"], 1);
+        assert_eq!(data["scale_code"], "M-1");
+        assert!(data["scale_id"].is_null());
+        let roles: Vec<&str> = data["participants"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|participant| participant["partner_type"].as_str().unwrap())
+            .collect();
+        assert!(roles.contains(&"carrier") && !roles.contains(&"driver"));
+        let (status, cleared) = api
+            .owner(
+                Method::PATCH,
+                &uri,
+                Some(json!({ "reason": "Sem documento", "source_document": null })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{cleared}");
+        assert!(cleared["data"]["manual"]["source_document"].is_null());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_manual_correction_answers_the_weight_confirmation_and_refuses_scale_fields(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let id = manual_ticket_id(&api).await;
+        let uri = format!("/tickets/{id}");
+
+        let (status, refused) = api
+            .owner(
+                Method::PATCH,
+                &uri,
+                Some(json!({ "reason": "Peso errado", "gross_weight_kg": 70000 })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        assert_eq!(refused["error"]["code"], "weight_confirmation_required");
+        assert_eq!(refused["error"]["field"], "gross_weight_kg");
+
+        for (field, value) in [
+            ("scale_code", json!("123")),
+            ("third_party", json!(true)),
+            ("gross_weight_kg", json!(100001)),
+        ] {
+            let mut patch = json!({ "reason": "Tentativa", "weight_confirmed": true });
+            patch[field] = value;
+            let (status, body) = api.owner(Method::PATCH, &uri, Some(patch)).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{field} {body}");
+            assert_eq!(body["error"]["code"], "invalid", "{field}");
+            assert_eq!(body["error"]["field"], field);
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_manual_fields_are_refused_on_a_scale_ticket_and_by_another_company(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let (_, created) = api.send(&scale["id"], api.ticket()).await;
+        let scale_uri = format!("/tickets/{}", created["data"]["id"].as_str().unwrap());
+        let manual_id = manual_ticket_id(&api).await;
+
+        for (field, value) in [
+            ("product_id", json!(api.world.soybean)),
+            ("partners", json!({ "driver": null })),
+            ("own_stock", json!(true)),
+            ("source_document", json!("1")),
+            ("weight_confirmed", json!(true)),
+        ] {
+            let mut patch = json!({ "reason": "Tentativa" });
+            patch[field] = value;
+            let (status, body) = api.owner(Method::PATCH, &scale_uri, Some(patch)).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{field} {body}");
+            assert_eq!(body["error"]["field"], field);
+        }
+        let (status, _) = api
+            .call(
+                As::Stranger,
+                Method::PATCH,
+                &format!("/tickets/{manual_id}"),
+                Some(json!({ "reason": "Invasão", "tractor_plate": null })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, _) = api
+            .call(
+                As::Member(&["manual_ticket:create", "ticket:read"]),
+                Method::PATCH,
+                &format!("/tickets/{manual_id}"),
+                Some(json!({ "reason": "Sem permissão", "tractor_plate": null })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+    }
 }

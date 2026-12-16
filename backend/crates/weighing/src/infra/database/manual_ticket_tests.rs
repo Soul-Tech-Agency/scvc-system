@@ -1274,3 +1274,301 @@ async fn a_manual_ticket_is_corrected_in_the_database_with_registry_ids(pool: Pg
     .unwrap();
     assert_eq!(document, (None, None));
 }
+
+async fn insert_automatic_reversal(pool: &PgPool, ticket_id: Uuid) {
+    sqlx::query(
+        "INSERT INTO weighing.ticket_scale_removals
+           (id, ticket_id, status, outcome, automatic, detected_at, reversed_at, created_at)
+         VALUES ($1, $2, 'excluded', 'reversed_by_system', true, now(), now(), now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(ticket_id)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_daily_summary_ignores_the_automatic_reversals_of_a_manual_ticket(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let scale_ticket = pg.import(pg.request()).await;
+    let manual_ticket = create(&pg, manual(&pg)).await;
+    insert_automatic_reversal(&pool, scale_ticket.id()).await;
+    insert_automatic_reversal(&pool, manual_ticket.id()).await;
+    let now = Utc::now();
+    let day = now
+        .with_timezone(&chrono_tz::America::Sao_Paulo)
+        .date_naive();
+
+    let digests = pg
+        .tickets()
+        .auto_reversals_between(
+            day,
+            now - chrono::Duration::hours(1),
+            now + chrono::Duration::hours(1),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(digests.len(), 1);
+    assert_eq!(digests[0].scale_id, pg.world.scale.id());
+    assert_eq!(
+        digests[0].tickets,
+        [(scale_ticket.id(), scale_ticket.scale_code().to_string())]
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_hourly_alert_lists_a_scale_ticket_waiting_for_links_but_never_a_manual_one(
+    pool: PgPool,
+) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let waiting = pg.import(pg.request()).await;
+    let manual_ticket = create(&pg, manual(&pg)).await;
+    sqlx::query("UPDATE weighing.ticket_stock SET stock_status = 'awaiting_links'")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let due = pg
+        .tickets()
+        .awaiting_alerts(Utc::now() + chrono::Duration::hours(1))
+        .await
+        .unwrap();
+
+    let ids: Vec<Uuid> = due
+        .iter()
+        .flat_map(|scale| scale.ticket_ids.clone())
+        .collect();
+    assert_eq!(ids, [waiting.id()]);
+    assert!(!ids.contains(&manual_ticket.id()));
+}
+
+async fn check_duplicates(
+    pg: &PgWorld,
+    actor: Actor,
+    plate: Option<&str>,
+    direction: &str,
+    at_time: &str,
+) -> (i64, Option<Vec<Uuid>>) {
+    let found = CheckManualDuplicatesUseCase::new(pg.tickets())
+        .handle(
+            &actor,
+            CheckManualDuplicatesRequest {
+                tractor_plate: plate.map(str::to_string),
+                direction: direction.to_string(),
+                second_weighing_at: at(at_time),
+            },
+        )
+        .await
+        .unwrap()
+        .data;
+    (
+        found.count,
+        found
+            .matches
+            .map(|matches| matches.iter().map(|found| found.id).collect()),
+    )
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_duplicate_check_counts_all_but_lists_five_and_skips_removed_and_other_directions(
+    pool: PgPool,
+) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let mut inbound = Vec::new();
+    for minute in 0..7 {
+        inbound.push(
+            create(
+                &pg,
+                RegisterManualTicketRequest {
+                    second_weighing_at: at(&format!("2026-10-13T08:{:02}:00-03:00", minute * 5)),
+                    ..manual(&pg)
+                },
+            )
+            .await
+            .id(),
+        );
+    }
+    let removed = create(&pg, manual(&pg)).await;
+    sqlx::query("UPDATE weighing.tickets SET deleted_at = now() WHERE id = $1")
+        .bind(removed.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+    create(
+        &pg,
+        RegisterManualTicketRequest {
+            direction: "outbound".to_string(),
+            partners: vec![(PartnerType::Customer, pg.world.joao)],
+            own_stock: true,
+            ..manual(&pg)
+        },
+    )
+    .await;
+    create(
+        &pg,
+        RegisterManualTicketRequest {
+            tractor_plate: Some("ZZZ9Z99".to_string()),
+            ..manual(&pg)
+        },
+    )
+    .await;
+
+    let (count, matches) = check_duplicates(
+        &pg,
+        owner(pg.company_id()),
+        Some("ABC1D23"),
+        "inbound",
+        "2026-10-13T20:00:00-03:00",
+    )
+    .await;
+
+    assert_eq!(count, 7);
+    assert_eq!(matches.unwrap(), inbound[..5]);
+    let (clerk_count, clerk_matches) = check_duplicates(
+        &pg,
+        creator(&pg),
+        Some("abc-1d23"),
+        "inbound",
+        "2026-10-13T20:00:00-03:00",
+    )
+    .await;
+    assert_eq!((clerk_count, clerk_matches), (7, None));
+    let (without_plate, _) = check_duplicates(
+        &pg,
+        owner(pg.company_id()),
+        None,
+        "inbound",
+        "2026-10-13T20:00:00-03:00",
+    )
+    .await;
+    assert_eq!(without_plate, 0);
+    let (next_day, _) = check_duplicates(
+        &pg,
+        owner(pg.company_id()),
+        Some("ABC1D23"),
+        "inbound",
+        "2026-10-14T08:00:00-03:00",
+    )
+    .await;
+    assert_eq!(next_day, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_ticket_held_by_a_scale_removal_episode_still_counts_as_a_possible_duplicate(
+    pool: PgPool,
+) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let held = pg.import(pg.request()).await;
+    ReportScalePresenceUseCase::new(pg.tickets(), pg.sources())
+        .handle(
+            &integration(pg.company_id(), &["ticket:create"]),
+            ReportScalePresenceRequest {
+                scale_id: pg.world.scale.id(),
+                external_id: held.external_id().to_string(),
+                present: Some(false),
+                observed_at: Some(Utc::now().to_rfc3339()),
+                removed_at_scale_at: None,
+                backlog: false,
+                source: None,
+            },
+        )
+        .await
+        .unwrap();
+    let episodes: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM weighing.ticket_scale_removals WHERE ticket_id = $1",
+    )
+    .bind(held.id())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(episodes, 1);
+
+    let (count, matches) = check_duplicates(
+        &pg,
+        owner(pg.company_id()),
+        Some("ABC1D23"),
+        "inbound",
+        &held.second_weighing_at().to_rfc3339(),
+    )
+    .await;
+
+    assert_eq!(count, 1);
+    assert_eq!(matches.unwrap(), [held.id()]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_search_of_digits_finds_the_manual_number_and_the_filters_work_on_manual_tickets(
+    pool: PgPool,
+) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let bare = |at_time: &str| RegisterManualTicketRequest {
+        tractor_plate: None,
+        trailer_plates: Vec::new(),
+        source_document: None,
+        second_weighing_at: at(at_time),
+        ..manual(&pg)
+    };
+    create(&pg, bare("2026-10-13T08:00:00-03:00")).await;
+    create(&pg, bare("2026-10-13T09:00:00-03:00")).await;
+    create(&pg, bare("2026-10-13T10:00:00-03:00")).await;
+
+    assert_eq!(listed(&pg, search("M-2")).await, ["M-2"]);
+    assert_eq!(listed(&pg, search("m-3")).await, ["M-3"]);
+    assert_eq!(listed(&pg, search("2")).await, ["M-2"]);
+    assert_eq!(listed(&pg, search("4")).await, Vec::<String>::new());
+
+    assert_eq!(
+        listed(
+            &pg,
+            ListTicketsRequest {
+                negative_balance: Some(false),
+                ..Default::default()
+            }
+        )
+        .await,
+        ["M-1", "M-2", "M-3"]
+    );
+    assert_eq!(
+        listed(
+            &pg,
+            ListTicketsRequest {
+                stock_status: Some("requested".to_string()),
+                direction: Some("inbound".to_string()),
+                third_party: Some(false),
+                corrected: Some(false),
+                ..Default::default()
+            }
+        )
+        .await,
+        ["M-1", "M-2", "M-3"]
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_manual_ticket_is_stored_with_no_third_party_mark_and_no_name_copy(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let ticket = create(&pg, manual(&pg)).await;
+
+    let (third_party, last_sent, names): (bool, Option<String>, i64) = sqlx::query_as(
+        "SELECT t.third_party, t.last_sent_fingerprint,
+                (SELECT count(*) FROM weighing.ticket_participants p
+                 WHERE p.ticket_id = t.id AND p.name IS NOT NULL)
+              + (SELECT count(*) FROM weighing.ticket_products p
+                 WHERE p.ticket_id = t.id AND p.name IS NOT NULL)
+              + (SELECT count(*) FROM weighing.participant_aliases a
+                 WHERE a.scale_id = t.scale_id AND (a.name IS NOT NULL OR a.normalized_name <> ''))
+              + (SELECT count(*) FROM weighing.product_aliases a
+                 WHERE a.scale_id = t.scale_id AND (a.name IS NOT NULL OR a.normalized_name <> ''))
+         FROM weighing.tickets t WHERE t.id = $1",
+    )
+    .bind(ticket.id())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    assert!(!third_party);
+    assert_eq!(last_sent, None);
+    assert_eq!(names, 0);
+}
