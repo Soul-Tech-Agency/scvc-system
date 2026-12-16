@@ -2128,6 +2128,108 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_charge_records_its_action_and_the_buyer_on_the_sale_action() {
+        let kit = Kit::new();
+        let movement = charge(&kit, Some(9_000), None);
+        let action_id = movement.grain_debt_action_id.unwrap();
+
+        apply(&kit, movement).await.unwrap();
+
+        let action = kit.store.actions().pop().unwrap();
+        assert_eq!(action.entity, "sale");
+        assert_eq!(
+            action.after.unwrap()["grain_debt_action_id"],
+            json!(action_id)
+        );
+        assert_eq!(action.subject_ids, vec![kit.producer]);
+    }
+
+    #[tokio::test]
+    async fn a_charge_with_a_price_that_is_not_positive_writes_nothing() {
+        for price in [0, -1] {
+            let kit = Kit::new();
+
+            let result = apply(&kit, charge(&kit, Some(price), None)).await;
+
+            assert!(matches!(result, Err(UseCaseError::Domain(_))));
+            assert!(kit.store.state().sales.is_empty());
+            assert!(kit.store.live_titles().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_charge_without_a_typed_price_keeps_the_lousa_rule_and_no_marker() {
+        let kit = Kit::new();
+
+        apply(&kit, charge(&kit, None, None)).await.unwrap();
+
+        let sale = kit.store.state().sales[0].clone();
+        assert_eq!(sale.status(), CommercialStatus::Pending);
+        assert!(kit.store.live_titles().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_charge_delivered_twice_creates_one_sale_and_one_receivable() {
+        let kit = Kit::new();
+        let movement = charge(&kit, Some(9_000), None);
+
+        apply(&kit, movement.clone()).await.unwrap();
+        let second = apply(&kit, movement).await;
+
+        assert!(second.is_ok());
+        assert_eq!(kit.store.state().sales.len(), 1);
+        assert_eq!(kit.store.live_titles().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_reversal_event_without_the_new_field_still_refuses_a_charge_by_its_sale() {
+        let kit = Kit::new();
+        let movement = charge(&kit, Some(9_000), None);
+        apply(&kit, movement.clone()).await.unwrap();
+        let reversal = MovementRegistered {
+            reverses_transfer_purpose: None,
+            grain_debt_action_id: None,
+            origin: None,
+            ..reversal_of(&movement)
+        };
+
+        let result = apply(&kit, reversal).await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
+                code: "grain_debt_charge_reversal_unavailable",
+                ..
+            }))
+        ));
+        assert_eq!(kit.store.live_titles().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_reversal_of_an_ordinary_sale_still_cancels_it_and_removes_its_receivable() {
+        let kit = Kit::new();
+        kit.board_price(kit.soybean.id, "2026-03-10T11:00:00Z", 12_000);
+        let sale = movement(
+            &kit,
+            MovementKind::Transfer,
+            Some(TransferPurpose::Sale),
+            vec![
+                change(&kit, None, -sacks(10)),
+                change(&kit, Some(kit.producer), sacks(10)),
+            ],
+        );
+        apply(&kit, sale.clone()).await.unwrap();
+
+        apply(&kit, reversal_of(&sale)).await.unwrap();
+
+        assert!(kit.store.live_titles().is_empty());
+        assert_eq!(
+            kit.store.state().sales[0].status(),
+            CommercialStatus::Canceled
+        );
+    }
+
+    #[tokio::test]
     async fn the_purchase_transfer_records_the_movement_on_the_purchase() {
         let kit = Kit::new();
         let purchase = Purchase::new(PurchaseDraft {

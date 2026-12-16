@@ -233,3 +233,142 @@ async fn the_board_price_in_effect_is_the_latest_up_to_the_moment(pool: PgPool) 
             .is_empty()
     );
 }
+
+#[sqlx::test(migrations = false)]
+async fn the_board_price_in_effect_includes_the_exact_moment(pool: PgPool) {
+    migrate(&pool).await;
+    let (company, product, id) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let at = moment("2026-11-10T15:00:00Z");
+    sqlx::query(
+        "INSERT INTO finance.board_prices (id, company_id, product_id, effective_at, price_per_sack, created_at)
+         VALUES ($1, $2, $3, $4, 11000, now())",
+    )
+    .bind(id)
+    .bind(company)
+    .bind(product)
+    .bind(at)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let found = find_board_prices_in_effect(&pool, company, &[product], at)
+        .await
+        .unwrap();
+    let before =
+        find_board_prices_in_effect(&pool, company, &[product], moment("2026-11-10T14:59:59Z"))
+            .await
+            .unwrap();
+
+    assert_eq!(found[&product].board_price_id, id);
+    assert!(before.is_empty());
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_removed_receivable_is_not_found_by_its_movement(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    let movement = charge(&kit, 9_000);
+    apply(&pool, &kit, movement.clone()).await.unwrap();
+    sqlx::query("UPDATE finance.titles SET deleted_at = now() WHERE company_id = $1")
+        .bind(kit.company_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let titles = find_sale_titles_by_movement(&pool, kit.company_id, &[movement.movement_id])
+        .await
+        .unwrap();
+
+    assert!(titles.is_empty());
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_ordinary_sale_has_no_grain_debt_action(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    let movement = MovementRegistered {
+        origin: None,
+        grain_debt_action_id: None,
+        price_per_sack: None,
+        ..charge(&kit, 9_000)
+    };
+
+    apply(&pool, &kit, movement.clone()).await.unwrap();
+
+    let marked: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM finance.sales WHERE movement_id = $1 AND grain_debt_action_id IS NOT NULL",
+    )
+    .bind(movement.movement_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(marked, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_charge_marker_has_its_partial_index(pool: PgPool) {
+    migrate(&pool).await;
+
+    let definition: String = sqlx::query_scalar(
+        "SELECT indexdef FROM pg_indexes WHERE schemaname = 'finance' AND indexname = 'sales_grain_debt_action_id_idx'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    assert!(definition.contains("WHERE (grain_debt_action_id IS NOT NULL)"));
+}
+
+const MARKER_UP: &str =
+    include_str!("../../../migrations/20261216130000_add_sales_grain_debt_action_id.up.sql");
+const MARKER_DOWN: &str =
+    include_str!("../../../migrations/20261216130000_add_sales_grain_debt_action_id.down.sql");
+const INDEX_UP: &str =
+    include_str!("../../../migrations/20261216130100_add_sales_grain_debt_action_id_index.up.sql");
+const INDEX_DOWN: &str = include_str!(
+    "../../../migrations/20261216130100_add_sales_grain_debt_action_id_index.down.sql"
+);
+
+async fn run(pool: &PgPool, sql: &'static str) -> Result<(), sqlx::Error> {
+    sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+        .execute(pool)
+        .await
+        .map(|_| ())
+}
+
+async fn marker_column_exists(pool: &PgPool) -> bool {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'finance' AND table_name = 'sales' AND column_name = 'grain_debt_action_id')",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_marker_migrations_revert_and_run_again_on_an_empty_table(pool: PgPool) {
+    migrate(&pool).await;
+
+    run(&pool, INDEX_DOWN).await.unwrap();
+    run(&pool, MARKER_DOWN).await.unwrap();
+    assert!(!marker_column_exists(&pool).await);
+    run(&pool, MARKER_UP).await.unwrap();
+    run(&pool, INDEX_UP).await.unwrap();
+    run(&pool, MARKER_UP).await.unwrap();
+    run(&pool, INDEX_UP).await.unwrap();
+
+    assert!(marker_column_exists(&pool).await);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_marker_down_refuses_while_a_charge_exists(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    apply(&pool, &kit, charge(&kit, 9_000)).await.unwrap();
+
+    let refused = run(&pool, MARKER_DOWN).await;
+
+    assert!(refused.is_err());
+    assert!(marker_column_exists(&pool).await);
+}
