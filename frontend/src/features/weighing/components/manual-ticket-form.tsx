@@ -75,6 +75,7 @@ import {
   type ManualTicketInput,
   type ManualTicketValues,
 } from "../schemas/manual-ticket-schema";
+import { MANUAL_EXCLUDED_PARTNER_TYPES } from "../lib/manual-limits";
 import { normalizePlate } from "../schemas/correction-schema";
 import { PLATE_HELP, TrailerPlates } from "./correction-parts";
 import { DUPLICATE_STATUS, DuplicateWarning } from "./manual-ticket-duplicates";
@@ -202,6 +203,7 @@ function PartnerField({
           aria-required={optional ? undefined : controlProps["aria-required"]}
           ref={field.ref}
           typeFirst={name}
+          excludeTypes={MANUAL_EXCLUDED_PARTNER_TYPES}
           value={field.value}
           onChange={(next, record) => {
             if (next && record) queryClient.setQueryData(partnerKeys.detail(next), record);

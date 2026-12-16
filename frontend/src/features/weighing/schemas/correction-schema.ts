@@ -13,7 +13,7 @@ import {
   MANUAL_GROSS_MAX_KG,
   MANUAL_LIMIT_MESSAGES,
   MANUAL_MAX_TRAILER_PLATES,
-  MANUAL_TEXT_MAX,
+  MANUAL_SOURCE_DOCUMENT_MAX,
 } from "../lib/manual-limits";
 import { reasonSchema } from "./reason-schema";
 
@@ -158,8 +158,8 @@ function manualIssues(values: CorrectionInput): Issue[] {
   if (plates > MANUAL_MAX_TRAILER_PLATES) {
     issues.push({ path: ["trailer_plates"], message: CORRECTION_MESSAGES.trailerPlatesMax });
   }
-  if ([...values.source_document.trim()].length > MANUAL_TEXT_MAX) {
-    issues.push({ path: ["source_document"], message: CORRECTION_MESSAGES.textLong });
+  if ([...values.source_document.trim()].length > MANUAL_SOURCE_DOCUMENT_MAX) {
+    issues.push({ path: ["source_document"], message: MANUAL_LIMIT_MESSAGES.sourceDocumentLong });
   }
   return issues;
 }

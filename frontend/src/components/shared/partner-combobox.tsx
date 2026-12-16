@@ -33,6 +33,12 @@ export const PARTNER_INCOMPLETE_TEXTS = {
 
 export const SEARCH_ALL_PARTNERS = "Digite para buscar em todos os parceiros.";
 
+export const EXCLUDING_PARTNERS_PAGE_SIZE = 100;
+
+export function isExcludedPartner(partner: Pick<Partner, "types">, excludeTypes: readonly PartnerType[]): boolean {
+  return partner.types.length > 0 && partner.types.every((type) => excludeTypes.includes(type));
+}
+
 export type TypeFirstTexts = {
   emptyText: string;
   createLabel: string;
@@ -77,6 +83,7 @@ export type PartnerComboboxProps = RecordPickerProps<Partner> & {
   type?: PartnerType;
   typeFirst?: PartnerType;
   createHref?: string;
+  excludeTypes?: readonly PartnerType[];
 };
 
 export function partnerCountText(count: number): string {
@@ -100,9 +107,11 @@ export function PartnerCombobox({
   type,
   typeFirst,
   createHref,
+  excludeTypes,
   companyId,
   ...props
 }: PartnerComboboxProps) {
+  const excluding = (excludeTypes?.length ?? 0) > 0;
   const scope = { companyId };
   const first = typeFirst ? TYPE_FIRST_TEXTS[typeFirst] : undefined;
   const fixed = type ? TYPE_TEXTS[type] : undefined;
@@ -110,7 +119,7 @@ export function PartnerCombobox({
   const params = (search: string) => {
     const listType = type ?? (listsFirst(search) ? typeFirst : undefined);
     return {
-      per_page: PICKER_PAGE_SIZE,
+      per_page: excluding ? EXCLUDING_PARTNERS_PAGE_SIZE : PICKER_PAGE_SIZE,
       ...(search ? { search } : {}),
       ...(listType ? { type: listType } : {}),
     };
@@ -137,6 +146,8 @@ export function PartnerCombobox({
     fetchList: (search, signal) => fetchPartners(params(search), { ...scope, signal }),
     detailKey: (id) => partnerKeys.detail(id, scope),
     fetchDetail: (id, signal) => fetchPartner(id, { ...scope, signal }),
+    include: excludeTypes && excluding ? (partner) => !isExcludedPartner(partner, excludeTypes) : undefined,
+    maxOptions: excluding ? PICKER_PAGE_SIZE : undefined,
     recordId: (partner) => partner.id,
     toOption: (partner) => ({
       value: partner.id,

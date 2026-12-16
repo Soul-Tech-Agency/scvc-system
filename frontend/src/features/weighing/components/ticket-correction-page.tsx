@@ -52,7 +52,7 @@ import { formatQuantity, kgDecimalToGrams } from "@/lib/units";
 
 import { discountAliasKeys, participantAliasKeys, productAliasKeys } from "../api/keys";
 import { isManualTicket, manualOf, type ManualInfo } from "../lib/manual-ticket";
-import { MANUAL_GROSS_CONFIRM_FROM_KG, MANUAL_MAX_TRAILER_PLATES } from "../lib/manual-limits";
+import { MANUAL_EXCLUDED_PARTNER_TYPES, MANUAL_GROSS_CONFIRM_FROM_KG, MANUAL_MAX_TRAILER_PLATES } from "../lib/manual-limits";
 import {
   ticketQueryOptions,
   useRepostTicket,
@@ -405,6 +405,7 @@ function ManualRecordField({
             aria-required={required ? controlProps["aria-required"] : undefined}
             ref={field.ref}
             typeFirst={name}
+            excludeTypes={MANUAL_EXCLUDED_PARTNER_TYPES}
             placeholder={placeholder}
             value={field.value?.id ?? null}
             leadingOptions={name === "producer" ? [{ value: MANUAL_OWN_STOCK, label: COMPANY_STOCK_LABEL }] : undefined}

@@ -294,16 +294,16 @@ describe("ManualTicketPage QA", () => {
       expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
     });
 
-    it("limits the document to 200 characters", async () => {
+    it("limits the document to 60 characters", async () => {
       renderManual(<ManualTicketPage />);
       await toStepThree();
       await fillStepThree();
       const document = screen.getByRole("textbox", { name: /Nº do documento de origem/ });
       await userEvent.click(document);
-      await userEvent.paste("9".repeat(201));
-      expect(screen.getByText("201/200")).toBeInTheDocument();
+      await userEvent.paste("9".repeat(61));
+      expect(screen.getByText("61/60")).toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
-      expect(await screen.findByText("Use no máximo 200 caracteres.")).toBeInTheDocument();
+      expect(await screen.findByText("Use no máximo 60 caracteres.")).toBeInTheDocument();
     });
 
     it("sends the document, the trailer plates and the optional partners", async () => {

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
+import { aPartner } from "@/test/factories";
 import { resetNavigation, router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
@@ -12,6 +13,7 @@ import {
   fillStepOne,
   fillStepThree,
   fillStepTwo,
+  joao,
   next,
   reachReview,
   renderManual,
@@ -366,6 +368,23 @@ describe("ManualTicketPage", () => {
     expect(success).toHaveBeenCalledWith("Ticket manual M-12 registrado. Formulário limpo.", {
       action: { label: "Ver ticket", onClick: expect.any(Function) },
     });
+  });
+
+  it("leaves brokers, employees and suppliers out of the producer picker, unless they also have another role", async () => {
+    serveRecords({
+      partners: [
+        joao,
+        aPartner({ id: "01960000-0000-7000-8000-000000000a93", name: "Corretora Grão Certo", types: ["broker"] }),
+        aPartner({ id: "01960000-0000-7000-8000-000000000a94", name: "Sítio Fornecedor", types: ["producer", "supplier"] }),
+      ],
+    });
+    renderManual(<ManualTicketPage />);
+    await stepHeading("O ticket");
+
+    await userEvent.click(await screen.findByRole("combobox", { name: "Produtor" }));
+    expect(await screen.findByRole("option", { name: /João da Silva/ })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /Sítio Fornecedor/ })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /Corretora Grão Certo/ })).not.toBeInTheDocument();
   });
 
   it("limits the trailer plates to 5", async () => {

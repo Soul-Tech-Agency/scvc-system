@@ -81,6 +81,22 @@ describe("TicketCorrectionPage of a manual ticket", () => {
     ]);
   });
 
+  it("refuses a source document above 60 characters", async () => {
+    serveTicket(aManualTicket({ stock_status: "reverted" }));
+    const bodies = capturePatch();
+    renderPage(<TicketCorrectionPage id={MANUAL_TICKET_ID} />);
+
+    await screen.findByRole("heading", { level: 1, name: "Corrigir ticket M-12" });
+    const document = screen.getByRole("textbox", { name: /Nº do documento de origem/ });
+    await userEvent.clear(document);
+    await userEvent.type(document, "1".repeat(61));
+    await typeReason("Documento trocado");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar correção" }));
+
+    expect(await screen.findByText("Use no máximo 60 caracteres.")).toBeInTheDocument();
+    expect(bodies).toEqual([]);
+  });
+
   it("confirms a changed gross weight from 60.000 kg and refuses above 100.000 kg", async () => {
     serveTicket(aManualTicket({ stock_status: "reverted" }));
     const bodies = capturePatch();

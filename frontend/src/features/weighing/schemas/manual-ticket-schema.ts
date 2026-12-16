@@ -21,14 +21,20 @@ import {
   MANUAL_OWN_STOCK,
   MANUAL_REASON_OTHER_MIN,
   MANUAL_SOURCE_DOCUMENT_COUNTER_FROM,
+  MANUAL_SOURCE_DOCUMENT_MAX,
   MANUAL_TEXT_MAX,
 } from "../lib/manual-limits";
 
 export const MANUAL_REASON_OTHER_MAX = MANUAL_TEXT_MAX;
-export const MANUAL_SOURCE_DOCUMENT_MAX = MANUAL_TEXT_MAX;
 export const MAX_TRAILER_PLATES = MANUAL_MAX_TRAILER_PLATES;
 export const OWN_STOCK = MANUAL_OWN_STOCK;
-export { MANUAL_GROSS_CONFIRM_FROM_KG, MANUAL_GROSS_MAX_KG, MANUAL_REASON_OTHER_MIN, MANUAL_SOURCE_DOCUMENT_COUNTER_FROM };
+export {
+  MANUAL_GROSS_CONFIRM_FROM_KG,
+  MANUAL_GROSS_MAX_KG,
+  MANUAL_REASON_OTHER_MIN,
+  MANUAL_SOURCE_DOCUMENT_COUNTER_FROM,
+  MANUAL_SOURCE_DOCUMENT_MAX,
+};
 export const LET_STOCK_CHOOSE = "estoque-escolhe";
 
 export const MANUAL_MESSAGES = {
@@ -52,7 +58,7 @@ export const MANUAL_MESSAGES = {
   reasonTextShort: "Use pelo menos 10 caracteres.",
   reasonTextLong: MANUAL_LIMIT_MESSAGES.textLong,
   reasonTextControl: "O motivo não pode ter quebra de linha nem caracteres de controle.",
-  sourceDocumentLong: MANUAL_LIMIT_MESSAGES.textLong,
+  sourceDocumentLong: MANUAL_LIMIT_MESSAGES.sourceDocumentLong,
   missingRecord: "Algum cadastro deixou de existir: o produto, um parceiro ou a safra. Escolha de novo.",
 };
 

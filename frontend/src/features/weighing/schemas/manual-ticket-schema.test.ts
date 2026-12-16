@@ -34,6 +34,13 @@ function messages(values: ManualTicketInput): string[] {
 }
 
 describe("manualTicketIssues", () => {
+  it("limits the source document to 60 characters", () => {
+    expect(messages(filled({ source_document: "a".repeat(60) }))).toEqual([]);
+    expect(messages(filled({ source_document: "a".repeat(61) }))).toEqual([
+      "source_document: Use no máximo 60 caracteres.",
+    ]);
+  });
+
   it("accepts a complete ticket", () => {
     expect(messages(filled())).toEqual([]);
   });
