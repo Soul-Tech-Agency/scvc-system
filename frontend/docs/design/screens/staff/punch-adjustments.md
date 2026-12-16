@@ -52,7 +52,7 @@ A `Sheet` from the right on a desktop (`sm:max-w-md`) and from the bottom below 
 - **An Entrada open for more than 24 hours** has the mark **Marcação incompleta** and counts nothing; the same `Alert` text reads "A Entrada de 13:00 não tem Saída. Se faltou uma Saída, inclua a marcação que falta."
 - **A disregarded punch** is under its own heading, "Desconsideradas", with its time struck through and the word. It has no buttons: a disregarded punch cannot change or be disregarded again (`punch_disregarded`).
 - **Buttons** per punch ("Alterar", "Desconsiderar", `outline` `sm`, 44 px on a phone) appear only with `time_punch:update`. In a closed month they are present and disabled, with the reason written once at the top of the sheet (state, not permission: section 8).
-- **A closed month:** an `Alert` (`info`) at the top: "O mês de outubro de 2026 está fechado. Para ajustar, reabra o mês." with the link "Ver o mês" (`/funcionarios/{id}/ponto?mes=2026-10`). "Incluir marcação" is disabled too.
+- **A closed month:** an `Alert` (`info`) at the top: "O mês de outubro de 2026 está fechado. Para ajustar, reabra o mês." for the owner or a member with `time_punch:update` (who can reopen); for any other reader (`time_punch:read` only): "O mês de outubro de 2026 está fechado. Para ajustar, alguém com permissão precisa reabrir o mês.", with the link "Ver o mês" (`/funcionarios/{id}/ponto?mes=2026-10`). "Incluir marcação" is disabled too.
 - **Empty day:** "Sem marcação neste dia." and the button "Incluir marcação".
 
 **Reading the pairs.** The punches are paired by the order of the time (Entrada, Saída, Entrada, Saída), so an included or disregarded punch can change the role of the ones after it. Every dialog below says so in one line.
@@ -111,7 +111,7 @@ Call: `POST /time-punches/{id}/disregard` `{ reason }` (`staff_time_punch_disreg
 | Submitting | the button with `Spinner` and its pending label; the fields disabled |
 | 422 `invalid` on `reason` | `FieldError` under "Motivo": the API's message, "Informe o motivo do ajuste."; focus on it |
 | 422 `invalid` on `punched_at` | `FieldError` under "Hora" with the API's message; focus on it |
-| 422 `month_closed` | `Alert` destructive in the dialog: the API's message, "Este mês já foi fechado. Reabra o mês para ajustar."; when the punch's own month is open, the line "Esta marcação faz parte de uma jornada que começou no mês anterior, que está fechado." is added; the dialog stays open and its button is disabled |
+| 422 `month_closed` | `Alert` destructive in the dialog: the API's message, "Este mês já foi fechado. Reabra o mês para ajustar." (everyone who reaches this dialog has `time_punch:update` or is the owner, so all can reopen); when the punch's own month is open, the line "Esta marcação faz parte de uma jornada que começou no mês anterior, que está fechado." is added; the dialog stays open and its button is disabled |
 | 422 `punch_disregarded` | `Alert` destructive with the API's message ("Esta marcação foi desconsiderada."); the sheet is read again |
 | 409 `conflict` (someone changed the punch) | `Alert` destructive with the API's message and "Atualizar", which reads the punch again |
 | 403 `forbidden` | `Alert` destructive with the API's message |
