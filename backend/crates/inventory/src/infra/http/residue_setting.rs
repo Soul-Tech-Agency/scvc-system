@@ -100,7 +100,7 @@ pub async fn get(
     path = "/residue-settings",
     operation_id = "inventory_residue_settings_put",
     tag = "inventory",
-    security(("session" = []), ("integration_key" = [])),
+    security(("session" = [])),
     request_body(
         content = Vec<ResidueSettingItemBody>,
         description = "1 to 100 grains, each once: the residue product to set (`null` clears it) and, for the compare-and-set, the residue product the screen showed. Only existing products of the company: nothing is created, and no stock moves"
@@ -109,10 +109,10 @@ pub async fn get(
         (status = 200, description = "Every grain's setting after the change, all rows applied or none; a row with the same value changes nothing", body = ResidueSettingListBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `product:update` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Only the company's owner, in person, configures the residue products: a member, an integration key or an assistant connection gets `forbidden`", body = ErrorBody),
         (status = 404, description = "A product that is not in the company or was removed (`not_found`, with `index`), or the active company is not a grain merchant (`not_found`)", body = ErrorBody),
         (status = 409, description = "A grain's setting is no longer the expected one, or a product changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The residue product is not in kilograms (`product_not_in_kilograms`), a grain of another crop (`residue_product_crop_mismatch`), or `invalid`: not a grain, the grain itself, a chain of residue products, a repeated grain, or not 1 to 100 rows (with `field`, and `index` for a row)", body = ErrorBody),
+        (status = 422, description = "The residue product is not in kilograms (`product_not_in_kilograms`), or `invalid`: the grain is not a grain product, the residue product is a grain product or the grain itself, a repeated grain, or not 1 to 100 rows (with `field`, and `index` for a row)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

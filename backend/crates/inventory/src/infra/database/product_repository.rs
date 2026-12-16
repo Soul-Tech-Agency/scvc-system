@@ -5,7 +5,8 @@ use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::corrupt;
+use super::residue_setting_repository::clear_residue_marks;
+use super::{corrupt, write_error};
 use crate::application::repositories::traits::product_repository::{
     ProductFilter, ProductRepository,
 };
@@ -216,6 +217,23 @@ impl ProductRepository for PgProductRepository {
         .await?)
     }
 
+    async fn is_residue_product(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<bool, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (
+               SELECT 1 FROM inventory.products
+               WHERE company_id = $1
+                 AND (residue_product_id = $2 OR (id = $2 AND is_residue)))",
+        )
+        .bind(company_id)
+        .bind(id)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
     async fn register(
         &self,
         product: &Product,
@@ -250,8 +268,8 @@ impl ProductRepository for PgProductRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        let stored: Option<Option<DateTime<Utc>>> = sqlx::query_scalar(
-            "SELECT deleted_at FROM inventory.products
+        let stored: Option<(Option<DateTime<Utc>>, Option<Uuid>)> = sqlx::query_as(
+            "SELECT deleted_at, residue_product_id FROM inventory.products
              WHERE id = $1 AND company_id = $2
              FOR UPDATE",
         )
@@ -259,7 +277,7 @@ impl ProductRepository for PgProductRepository {
         .bind(product.company_id())
         .fetch_optional(&mut *tx)
         .await?;
-        let Some(stored) = stored else {
+        let Some((stored, residue_product_id)) = stored else {
             return Err(RepositoryError::Conflict("inventory.products".to_string()));
         };
         if stored.is_none() && product.deleted_at().is_some() {
@@ -290,6 +308,27 @@ impl ProductRepository for PgProductRepository {
                 return Err(RepositoryError::Conflict(
                     "products_residue_product_fkey".to_string(),
                 ));
+            }
+            if let Some(residue_id) = residue_product_id {
+                sqlx::query(
+                    "SELECT id FROM inventory.products
+                     WHERE company_id = $1 AND id = $2
+                     FOR UPDATE",
+                )
+                .bind(product.company_id())
+                .bind(residue_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(write_error)?;
+                sqlx::query(
+                    "UPDATE inventory.products SET residue_product_id = NULL
+                     WHERE id = $1 AND company_id = $2",
+                )
+                .bind(product.id())
+                .bind(product.company_id())
+                .execute(&mut *tx)
+                .await?;
+                clear_residue_marks(&mut tx, product.company_id(), &[residue_id]).await?;
             }
         }
         let updated = sqlx::query(

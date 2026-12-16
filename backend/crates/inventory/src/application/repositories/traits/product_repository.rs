@@ -57,6 +57,9 @@ pub trait ProductRepository: Send + Sync {
         id: Uuid,
     ) -> Result<Option<String>, RepositoryError>;
 
+    async fn is_residue_product(&self, company_id: Uuid, id: Uuid)
+    -> Result<bool, RepositoryError>;
+
     async fn register(
         &self,
         product: &Product,

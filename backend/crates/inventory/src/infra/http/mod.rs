@@ -2335,6 +2335,7 @@ mod tests {
         for granted in [
             &["product:read"][..],
             &["product:create", "product:delete"][..],
+            &["product:read", "product:update"][..],
             &[][..],
         ] {
             let (status, _) = settings
@@ -2376,7 +2377,7 @@ mod tests {
         .await
         .unwrap();
 
-        assert_eq!(denied, [StatusCode::FORBIDDEN; 3]);
+        assert_eq!(denied, [StatusCode::FORBIDDEN; 4]);
         assert_eq!(no_read, StatusCode::FORBIDDEN);
         assert_eq!(key_put, StatusCode::FORBIDDEN);
         assert_eq!(foreign_status, StatusCode::NOT_FOUND);

@@ -22,6 +22,13 @@ fn product_json(product: &Product) -> serde_json::Value {
     })
 }
 
+fn residue_mark_refusal() -> shared_kernel::UseCaseError {
+    super::rule(
+        "product_is_residue_product",
+        "Este produto foi o resíduo da limpeza de um grão e parceiros ainda devem dele. Ele não pode ser apagado.",
+    )
+}
+
 fn residue_product_refusal(grain_name: &str) -> shared_kernel::UseCaseError {
     super::rule(
         "product_is_residue_product",

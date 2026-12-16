@@ -19,6 +19,7 @@ pub struct FakeProductRepository {
     stock_arriving: Mutex<HashSet<Uuid>>,
     in_use: Mutex<HashSet<Uuid>>,
     residues: Mutex<HashMap<Uuid, String>>,
+    residue_marks: Mutex<HashSet<Uuid>>,
     actions: Mutex<Vec<ActionPerformed>>,
     events: Mutex<Vec<EventEnvelope>>,
 }
@@ -51,6 +52,11 @@ impl FakeProductRepository {
             .lock()
             .unwrap()
             .insert(product_id, grain_name.to_string());
+        self
+    }
+
+    pub fn marked_as_residue(self, product_id: Uuid) -> Self {
+        self.residue_marks.lock().unwrap().insert(product_id);
         self
     }
 
@@ -179,6 +185,15 @@ impl ProductRepository for FakeProductRepository {
         id: Uuid,
     ) -> Result<Option<String>, RepositoryError> {
         Ok(self.residues.lock().unwrap().get(&id).cloned())
+    }
+
+    async fn is_residue_product(
+        &self,
+        _company_id: Uuid,
+        id: Uuid,
+    ) -> Result<bool, RepositoryError> {
+        Ok(self.residue_marks.lock().unwrap().contains(&id)
+            || self.residues.lock().unwrap().contains_key(&id))
     }
 
     async fn register(

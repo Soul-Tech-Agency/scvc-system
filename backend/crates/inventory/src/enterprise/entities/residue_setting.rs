@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
@@ -24,7 +22,7 @@ impl ResidueSetting {
         if !grain.is_grain() {
             return Err(DomainError::Invalid {
                 field: "grain_product_id",
-                message: "Só um produto de grão tem produto do resíduo da limpeza.".to_string(),
+                message: "Só produtos de grão têm produto do resíduo da limpeza.".to_string(),
             });
         }
         if let Some(residue) = residue {
@@ -40,19 +38,16 @@ impl ResidueSetting {
                     message: "O produto do resíduo precisa ser desta companhia.".to_string(),
                 });
             }
+            if residue.is_grain() {
+                return Err(DomainError::Invalid {
+                    field: "residue_product_id",
+                    message: "O produto do resíduo não pode ser um produto de grão.".to_string(),
+                });
+            }
             if residue.unit() != MeasurementUnit::Kilogram {
                 return Err(DomainError::Rule {
                     code: "product_not_in_kilograms",
                     message: "O produto do resíduo precisa ser medido em quilos.".to_string(),
-                });
-            }
-            if let Some(crop) = residue.category().grain_crop()
-                && Some(crop) != grain.category().grain_crop()
-            {
-                return Err(DomainError::Rule {
-                    code: "residue_product_crop_mismatch",
-                    message: "Um produto do resíduo que é grão precisa ser da mesma cultura."
-                        .to_string(),
                 });
             }
         }
@@ -70,33 +65,6 @@ impl ResidueSetting {
     pub fn residue_product_id(&self) -> Option<Uuid> {
         self.residue_product_id
     }
-}
-
-pub fn check_no_chain(settings: &HashMap<Uuid, Option<Uuid>>) -> Result<(), DomainError> {
-    let mut grains: Vec<_> = settings.iter().collect();
-    grains.sort_by_key(|(grain, _)| **grain);
-    for (grain, residue) in grains {
-        let Some(residue) = residue else { continue };
-        if settings.get(residue).copied().flatten().is_some() {
-            return Err(DomainError::Invalid {
-                field: "residue_product_id",
-                message: "O produto do resíduo não pode ter um produto do resíduo próprio."
-                    .to_string(),
-            });
-        }
-        if settings
-            .iter()
-            .any(|(other, its)| other != grain && *its == Some(*grain))
-        {
-            return Err(DomainError::Invalid {
-                field: "grain_product_id",
-                message:
-                    "Este grão é o resíduo de outro grão e não pode ter um produto do resíduo."
-                        .to_string(),
-            });
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -194,14 +162,9 @@ mod tests {
     }
 
     #[test]
-    fn a_grain_residue_product_must_be_of_the_same_crop() {
+    fn a_residue_product_is_never_a_grain_product() {
         let company_id = Uuid::now_v7();
         let corn = product(company_id, "Milho", ProductCategory::Grain(Crop::Corn));
-        let soybean_residue = product(
-            company_id,
-            "Soja de descarte",
-            ProductCategory::Grain(Crop::Soybean),
-        );
         let corn_residue = product(
             company_id,
             "Milho quirera",
@@ -209,30 +172,11 @@ mod tests {
         );
 
         assert!(matches!(
-            ResidueSetting::configure(&corn, Some(&soybean_residue)),
-            Err(DomainError::Rule {
-                code: "residue_product_crop_mismatch",
+            ResidueSetting::configure(&corn, Some(&corn_residue)),
+            Err(DomainError::Invalid {
+                field: "residue_product_id",
                 ..
             })
         ));
-        assert!(ResidueSetting::configure(&corn, Some(&corn_residue)).is_ok());
-    }
-
-    #[test]
-    fn refuses_a_residue_product_with_a_residue_product_of_its_own() {
-        let (corn, quirera, other) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
-        let settings = HashMap::from([(corn, Some(quirera)), (quirera, Some(other))]);
-
-        assert!(check_no_chain(&settings).is_err());
-    }
-
-    #[test]
-    fn settings_without_a_chain_pass() {
-        let settings = HashMap::from([
-            (Uuid::now_v7(), Some(Uuid::now_v7())),
-            (Uuid::now_v7(), None),
-        ]);
-
-        assert!(check_no_chain(&settings).is_ok());
     }
 }

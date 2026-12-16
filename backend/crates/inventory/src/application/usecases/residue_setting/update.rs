@@ -11,7 +11,7 @@ use crate::application::repositories::traits::product_repository::ProductReposit
 use crate::application::repositories::traits::residue_setting_repository::{
     ResidueSettingChange, ResidueSettingRepository,
 };
-use crate::enterprise::entities::residue_setting::{ResidueSetting, check_no_chain};
+use crate::enterprise::entities::residue_setting::ResidueSetting;
 
 pub const MAX_ITEMS: usize = 100;
 
@@ -51,7 +51,11 @@ impl UpdateResidueSettingsUseCase {
         actor: &Actor,
         request: UpdateResidueSettingsRequest,
     ) -> Result<UpdateResidueSettingsResponse, UseCaseError> {
-        actor.require("product:update")?;
+        actor.caller().require_user()?;
+        if actor.caller().assistant_connection_id().is_some() {
+            return Err(UseCaseError::Forbidden("owner"));
+        }
+        actor.require_owner()?;
         check_items(&request.items)?;
 
         let company_id = actor.company_id();
@@ -75,12 +79,6 @@ impl UpdateResidueSettingsUseCase {
             }
             settings.push((setting, stored, item.expected_residue_product_id));
         }
-
-        let mut after = current.clone();
-        for (setting, _, _) in &settings {
-            after.insert(setting.grain_product_id(), setting.residue_product_id());
-        }
-        check_no_chain(&after)?;
 
         let changes: Vec<ResidueSettingChange> = settings
             .iter()
@@ -250,7 +248,7 @@ mod tests {
 
         let data = update(
             &world,
-            &member(world.company_id, &["product:update"]),
+            &owner(world.company_id),
             vec![item(world.grain.id(), Some(world.residue.id()), None)],
         )
         .await
@@ -428,40 +426,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn refuses_a_chain_of_residue_products() {
-        let world = world();
-        let other = soybean(world.company_id);
-        let settings = Arc::new(
-            FakeResidueSettingRepository::default()
-                .with(world.company_id, world.grain.id(), Some(other.id()))
-                .with(world.company_id, other.id(), None),
-        );
-        let usecase = UpdateResidueSettingsUseCase::new(
-            settings.clone(),
-            Arc::new(FakeProductRepository::with(vec![
-                world.grain.clone(),
-                world.residue.clone(),
-                other.clone(),
-            ])),
-        );
-
-        let result = usecase
-            .handle(
-                &owner(world.company_id),
-                UpdateResidueSettingsRequest {
-                    items: vec![item(other.id(), Some(world.residue.id()), None)],
-                },
-            )
-            .await;
-
-        assert!(matches!(
-            result,
-            Err(UseCaseError::Domain(DomainError::Invalid { .. }))
-        ));
-        assert!(settings.actions().is_empty());
-    }
-
-    #[tokio::test]
     async fn refuses_an_empty_list_more_than_one_hundred_and_a_repeated_grain() {
         let world = world();
         let actor = owner(world.company_id);
@@ -488,12 +452,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn requires_product_update() {
+    async fn only_the_owner_in_person_configures() {
         let world = world();
 
         for actor in [
-            member(world.company_id, &["product:read"]),
-            integration(world.company_id, &["product:read"]),
+            member(world.company_id, &["product:read", "product:update"]),
+            integration(world.company_id, &["product:read", "product:update"]),
+            owner(world.company_id).with_assistant_connection(Uuid::now_v7()),
         ] {
             assert!(matches!(
                 update(
@@ -502,7 +467,7 @@ mod tests {
                     vec![item(world.grain.id(), Some(world.residue.id()), None)]
                 )
                 .await,
-                Err(UseCaseError::Forbidden("product:update"))
+                Err(UseCaseError::Forbidden(_))
             ));
         }
         assert!(world.settings.actions().is_empty());

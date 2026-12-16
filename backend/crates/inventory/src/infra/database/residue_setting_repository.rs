@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use async_trait::async_trait;
 use shared_kernel::events::{ActionPerformed, EventEnvelope};
 use shared_kernel::{RepositoryError, outbox};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::residue_setting_repository::{
@@ -23,6 +23,29 @@ impl PgResidueSettingRepository {
 
 fn conflict() -> RepositoryError {
     RepositoryError::Conflict("inventory.products".to_string())
+}
+
+pub(super) async fn clear_residue_marks(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    product_ids: &[Uuid],
+) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "UPDATE inventory.products AS p SET is_residue = false
+         WHERE p.company_id = $1 AND p.id = ANY($2) AND p.is_residue
+           AND NOT EXISTS (
+             SELECT 1 FROM inventory.products AS g
+             WHERE g.company_id = p.company_id AND g.residue_product_id = p.id)
+           AND NOT EXISTS (
+             SELECT 1 FROM inventory.stock_balances AS b
+             WHERE b.company_id = p.company_id AND b.product_id = p.id
+               AND b.owner_id IS NOT NULL AND b.quantity < 0)",
+    )
+    .bind(company_id)
+    .bind(product_ids)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
 }
 
 #[async_trait]
@@ -98,7 +121,7 @@ impl ResidueSettingRepository for PgResidueSettingRepository {
         }
         if new_residues
             .iter()
-            .any(|id| !matches!(stored.get(id), Some((true, _, _))))
+            .any(|id| !matches!(stored.get(id), Some((true, category, _)) if category != "grain"))
         {
             return Err(conflict());
         }
@@ -113,20 +136,6 @@ impl ResidueSettingRepository for PgResidueSettingRepository {
         .bind(&residues)
         .execute(&mut *tx)
         .await?;
-        let chained: bool = sqlx::query_scalar(
-            "SELECT EXISTS (
-               SELECT 1 FROM inventory.products AS g
-               JOIN inventory.products AS r
-                 ON r.company_id = g.company_id AND r.id = g.residue_product_id
-               WHERE g.company_id = $1 AND g.deleted_at IS NULL
-                 AND r.residue_product_id IS NOT NULL)",
-        )
-        .bind(company_id)
-        .fetch_one(&mut *tx)
-        .await?;
-        if chained {
-            return Err(conflict());
-        }
         sqlx::query(
             "UPDATE inventory.products SET is_residue = true
              WHERE company_id = $1 AND id = ANY($2) AND NOT is_residue",
@@ -135,21 +144,7 @@ impl ResidueSettingRepository for PgResidueSettingRepository {
         .bind(&new_residues)
         .execute(&mut *tx)
         .await?;
-        sqlx::query(
-            "UPDATE inventory.products AS p SET is_residue = false
-             WHERE p.company_id = $1 AND p.id = ANY($2) AND p.is_residue
-               AND NOT EXISTS (
-                 SELECT 1 FROM inventory.products AS g
-                 WHERE g.company_id = p.company_id AND g.residue_product_id = p.id)
-               AND NOT EXISTS (
-                 SELECT 1 FROM inventory.stock_balances AS b
-                 WHERE b.company_id = p.company_id AND b.product_id = p.id
-                   AND b.owner_id IS NOT NULL AND b.quantity < 0)",
-        )
-        .bind(company_id)
-        .bind(&old_residues)
-        .execute(&mut *tx)
-        .await?;
+        clear_residue_marks(&mut tx, company_id, &old_residues).await?;
 
         let envelopes: Vec<EventEnvelope> = actions.iter().map(ActionPerformed::envelope).collect();
         outbox::enqueue_events(&mut tx, &envelopes).await?;
@@ -317,26 +312,22 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn a_chain_written_at_once_is_a_conflict(pool: PgPool) {
+    async fn a_grain_as_residue_product_is_a_conflict_and_writes_nothing(pool: PgPool) {
         migrate(&pool).await;
         let company_id = Uuid::now_v7();
-        let corn_a = soybean(company_id);
-        let mut corn_b = soybean(company_id);
-        corn_b.rename("Soja descarte").unwrap();
-        let residue = meal(company_id);
-        store(&pool, &[&corn_a, &corn_b, &residue]).await;
+        let grain = soybean(company_id);
+        let mut other = soybean(company_id);
+        other.rename("Soja descarte").unwrap();
+        store(&pool, &[&grain, &other]).await;
         let repository = PgResidueSettingRepository::new(pool.clone());
-        repository
-            .save(company_id, &[change(&corn_a, Some(&corn_b), None)], &[])
-            .await
-            .unwrap();
 
         assert!(matches!(
             repository
-                .save(company_id, &[change(&corn_b, Some(&residue), None)], &[])
+                .save(company_id, &[change(&grain, Some(&other), None)], &[])
                 .await,
             Err(RepositoryError::Conflict(_))
         ));
+        assert!(!is_residue(&pool, other.id()).await);
     }
 
     #[sqlx::test(migrations = false)]
@@ -382,7 +373,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn a_removed_grain_no_longer_blocks_the_removal_of_its_residue_product_but_still_blocks_the_purge(
+    async fn removing_a_grain_clears_its_setting_so_its_residue_product_may_be_removed_and_purged(
         pool: PgPool,
     ) {
         migrate(&pool).await;
@@ -409,11 +400,60 @@ mod tests {
             .purge(&removed_residue, &action(residue.id()), &[])
             .await;
 
+        let cleared: Option<Uuid> =
+            sqlx::query_scalar("SELECT residue_product_id FROM inventory.products WHERE id = $1")
+                .bind(grain.id())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+
+        assert_eq!(cleared, None);
         assert_eq!(held, None);
         assert!(removal.is_ok(), "{removal:?}");
+        assert!(purge.is_ok(), "{purge:?}");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn removing_a_grain_keeps_the_residue_mark_while_a_partner_owes_the_residue(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let (grain, residue) = (soybean(company_id), meal(company_id));
+        store(&pool, &[&grain, &residue]).await;
+        PgResidueSettingRepository::new(pool.clone())
+            .save(company_id, &[change(&grain, Some(&residue), None)], &[])
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO inventory.stock_balances (company_id, product_id, owner_id, harvest_id, quantity, value)
+             VALUES ($1, $2, $3, NULL, -1000, 0)",
+        )
+        .bind(company_id)
+        .bind(residue.id())
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+        let products = PgProductRepository::new(pool.clone());
+        let mut removed_grain = grain.clone();
+        removed_grain.remove();
+
+        products
+            .save(&removed_grain, &action(grain.id()))
+            .await
+            .unwrap();
+
+        assert!(is_residue(&pool, residue.id()).await);
+        assert_eq!(
+            products.residue_of(company_id, residue.id()).await.unwrap(),
+            None
+        );
         assert!(
-            matches!(purge, Err(RepositoryError::Conflict(_))),
-            "{purge:?}"
+            products
+                .is_residue_product(company_id, residue.id())
+                .await
+                .unwrap()
         );
     }
 }

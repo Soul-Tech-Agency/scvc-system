@@ -389,6 +389,9 @@ struct GrainDebtActionRow {
     reversed_by: Option<Uuid>,
     reversed_at: Option<DateTime<Utc>>,
     reversal_reason: Option<String>,
+    category: Option<String>,
+    subcategory: Option<String>,
+    unit: Option<String>,
 }
 
 async fn grain_debt_actions(
@@ -396,13 +399,15 @@ async fn grain_debt_actions(
     company_id: Uuid,
 ) -> Result<ExportEntry, RepositoryError> {
     let rows: Vec<GrainDebtActionRow> = sqlx::query_as(
-        "SELECT id, kind, owner_id, product_id, harvest_id, from_harvest_id, quantity,
-                price_per_sack, due_on, reference_price_per_sack, reason, movement_id,
-                created_by, created_at, reversal_movement_id, reversed_by, reversed_at,
-                reversal_reason
-         FROM inventory.grain_debt_actions
-         WHERE company_id = $1
-         ORDER BY created_at, id",
+        "SELECT a.id, a.kind, a.owner_id, a.product_id, a.harvest_id, a.from_harvest_id,
+                a.quantity, a.price_per_sack, a.due_on, a.reference_price_per_sack, a.reason,
+                a.movement_id, a.created_by, a.created_at, a.reversal_movement_id,
+                a.reversed_by, a.reversed_at, a.reversal_reason,
+                p.category, p.subcategory, p.unit
+         FROM inventory.grain_debt_actions a
+         LEFT JOIN inventory.products p ON p.id = a.product_id AND p.company_id = a.company_id
+         WHERE a.company_id = $1
+         ORDER BY a.created_at, a.id",
     )
     .bind(company_id)
     .fetch_all(&mut *conn)
@@ -415,7 +420,8 @@ async fn grain_debt_actions(
         "Id do produto",
         "Id da safra",
         "Id da safra de origem",
-        "Quantidade (kg)",
+        "Unidade",
+        "Quantidade",
         "Preço por saca",
         "Vencimento",
         "Preço da lousa",
@@ -430,6 +436,11 @@ async fn grain_debt_actions(
     ]);
     for row in rows {
         let kind: GrainDebtActionKind = row.kind.parse().map_err(corrupt)?;
+        let measure = Measure::read(
+            row.category.as_deref(),
+            row.subcategory.as_deref(),
+            row.unit.as_deref(),
+        )?;
         csv.row([
             CsvField::uuid(row.id),
             CsvField::text(labels::grain_debt_action(kind)),
@@ -437,7 +448,8 @@ async fn grain_debt_actions(
             CsvField::uuid(row.product_id),
             row.harvest_id.map(CsvField::uuid).unwrap_or_default(),
             row.from_harvest_id.map(CsvField::uuid).unwrap_or_default(),
-            CsvField::quantity(row.quantity, 3),
+            CsvField::text(labels::unit(measure.unit)),
+            measure.quantity(row.quantity),
             row.price_per_sack.map(CsvField::money).unwrap_or_default(),
             row.due_on.map(CsvField::date).unwrap_or_default(),
             row.reference_price_per_sack
@@ -1277,7 +1289,7 @@ mod tests {
                 (
                     "estoque/acoes_dividas_de_grao.csv",
                     "Id;Ação;Id do parceiro;Id do produto;Id da safra;Id da safra de origem;\
-                     Quantidade (kg);Preço por saca;Vencimento;Preço da lousa;Motivo;\
+                     Unidade;Quantidade;Preço por saca;Vencimento;Preço da lousa;Motivo;\
                      Id de quem registrou;Registrado em;Id do movimento;Id do estorno;\
                      Id de quem estornou;Estornado em;Motivo do estorno",
                 ),
@@ -1814,17 +1826,17 @@ mod tests {
             file(&files, "estoque/acoes_dividas_de_grao.csv"),
             csv(&[
                 "Id;Ação;Id do parceiro;Id do produto;Id da safra;Id da safra de origem;\
-                 Quantidade (kg);Preço por saca;Vencimento;Preço da lousa;Motivo;\
+                 Unidade;Quantidade;Preço por saca;Vencimento;Preço da lousa;Motivo;\
                  Id de quem registrou;Registrado em;Id do movimento;Id do estorno;\
                  Id de quem estornou;Estornado em;Motivo do estorno"
                     .to_string(),
                 format!(
-                    "{charge_action};Cobrada;{partner};{soy};{harvest};;600;60,00;\
+                    "{charge_action};Cobrada;{partner};{soy};{harvest};;kg;600;60,00;\
                      10/04/2026;65,00;;{user};05/03/2026 09:01;{};;;;",
                     movements[0]
                 ),
                 format!(
-                    "{waive_action};Não cobrada;{partner};{soy};{harvest};;600;;;65,00;\
+                    "{waive_action};Não cobrada;{partner};{soy};{harvest};;kg;600;;;65,00;\
                      '=Acordo com o produtor;{user};06/03/2026 09:01;{};{waive_reversal};\
                      {reverser};07/03/2026 09:01;'+Lançado por engano",
                     movements[1]
