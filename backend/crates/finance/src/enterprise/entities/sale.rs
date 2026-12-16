@@ -645,7 +645,6 @@ impl Sale {
         Ok(diff)
     }
 
-    #[cfg(test)]
     pub fn price_typed(
         &mut self,
         price_per_sack: i64,
