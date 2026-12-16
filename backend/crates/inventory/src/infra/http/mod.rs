@@ -1575,4 +1575,78 @@ mod tests {
             .await;
         assert_eq!(status, StatusCode::OK);
     }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_history_hides_the_board_price_from_a_reader_without_board_price_or_title_read(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let soybean = api
+            .created("/products", json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" }))
+            .await;
+        let product_id: Uuid = soybean["id"].as_str().unwrap().parse().unwrap();
+        let movement_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO inventory.movements
+               (id, company_id, kind, origin, origin_id, transfer_purpose, occurred_at, created_at)
+             VALUES ($1, $2, 'transfer', 'grain_debt', $3, 'debt_waived', now(), now())",
+        )
+        .bind(movement_id)
+        .bind(api.company_id)
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO inventory.grain_debt_actions
+               (id, company_id, kind, owner_id, product_id, quantity, reference_board_price_id,
+                reference_price_per_sack, reason, movement_id, created_by, created_at)
+             VALUES ($1, $2, 'waive', $3, $4, 6000000, $5, 12000, 'Acordo com o produtor', $6,
+                     $7, now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(api.company_id)
+        .bind(api.joao)
+        .bind(product_id)
+        .bind(Uuid::now_v7())
+        .bind(movement_id)
+        .bind(api.user_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let mut seen = Vec::new();
+        for granted in [
+            None,
+            Some(&["stock_balance:read", "board_price:read"][..]),
+            Some(&["stock_balance:read", "title:read"][..]),
+            Some(&["stock_balance:read"][..]),
+        ] {
+            let (status, body) = api
+                .call(granted, Method::GET, "/grain-debts/history", None)
+                .await;
+            assert_eq!(status, StatusCode::OK);
+            let entry = &body["data"][0];
+            seen.push((
+                entry["reference_price_per_sack"].clone(),
+                entry["reference_value"].clone(),
+                entry["reason"].clone(),
+            ));
+        }
+
+        let shown = (
+            json!(12_000),
+            json!(1_200_000),
+            json!("Acordo com o produtor"),
+        );
+        assert_eq!(
+            seen,
+            [
+                shown.clone(),
+                shown.clone(),
+                shown,
+                (Value::Null, Value::Null, json!("Acordo com o produtor")),
+            ]
+        );
+    }
 }

@@ -769,6 +769,87 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn an_action_never_points_to_a_harvest_of_another_company(pool: PgPool) {
+        let stock = stock(&pool).await;
+        let other = soybean_harvest(Uuid::now_v7());
+        PgHarvestRepository::new(pool.clone())
+            .register(&other, &action(other.id()))
+            .await
+            .unwrap();
+
+        let debt_harvest = insert(
+            &pool,
+            Row {
+                harvest_id: Some(other.id()),
+                ..row(&stock, "charge", Uuid::now_v7())
+            },
+        )
+        .await;
+        let source_harvest = insert(
+            &pool,
+            Row {
+                from_harvest_id: Some(other.id()),
+                ..row(&stock, "offset", Uuid::now_v7())
+            },
+        )
+        .await;
+
+        assert_eq!(
+            check_violation(debt_harvest),
+            "grain_debt_actions_harvest_fkey"
+        );
+        assert_eq!(
+            check_violation(source_harvest),
+            "grain_debt_actions_from_harvest_fkey"
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_action_never_points_to_a_movement_of_another_company(pool: PgPool) {
+        let stock = stock(&pool).await;
+        let foreign = movement(&pool, Uuid::now_v7(), "sale").await;
+        let charge = insert(&pool, row(&stock, "charge", Uuid::now_v7()))
+            .await
+            .unwrap();
+
+        let error = sqlx::query(
+            "INSERT INTO inventory.grain_debt_actions
+               (id, company_id, kind, owner_id, product_id, quantity, price_per_sack,
+                movement_id, created_by, created_at)
+             VALUES ($1, $2, 'charge', $3, $4, 1000, 6000, $5, $6, now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(stock.company_id)
+        .bind(Uuid::now_v7())
+        .bind(stock.soybean.id())
+        .bind(foreign)
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap_err();
+        let reversal = sqlx::query(
+            "UPDATE inventory.grain_debt_actions
+             SET reversal_movement_id = $2, reversed_by = $3, reversed_at = now()
+             WHERE id = $1",
+        )
+        .bind(charge)
+        .bind(foreign)
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap_err();
+
+        assert_eq!(
+            error.as_database_error().unwrap().constraint(),
+            Some("grain_debt_actions_movement_fkey")
+        );
+        assert_eq!(
+            reversal.as_database_error().unwrap().constraint(),
+            Some("grain_debt_actions_reversal_movement_fkey")
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn a_reversal_without_its_author_or_a_reason_on_a_charge_reversal_is_refused(
         pool: PgPool,
     ) {

@@ -342,8 +342,13 @@ impl GrainDebtHistoryEntryData {
                 .copied()
                 .filter(|_| response.shows_money),
             reason: action.reason().map(str::to_string),
-            reference_price_per_sack: action.reference().price_per_sack,
-            reference_value: action.reference_value().filter(|_| is_grain),
+            reference_price_per_sack: action
+                .reference()
+                .price_per_sack
+                .filter(|_| response.shows_board_price),
+            reference_value: action
+                .reference_value()
+                .filter(|_| is_grain && response.shows_board_price),
             ticket_id: None,
             ticket_code: None,
             movement_id: action.movement_id(),
@@ -387,7 +392,7 @@ pub struct GrainDebtHistoryQuery {
     security(("session" = []), ("integration_key" = [])),
     params(GrainDebtHistoryQuery),
     responses(
-        (status = 200, description = "The grain-debt actions of the active company, newest first, `from` and `to` included: a charge is `charged`, a waiver `waived` (with its `reason`, shown to whoever reads this history), an offset `paid_with_grain` with `source` `offset`; the entries that covered a debt with a delivery or another movement are not listed yet, so `covered` answers none. `price_per_sack`, `value` (the charge's receivable in cents, rounded half up per 60 kg sack) and `title_id` (null until finance applies the charge) are null unless the caller is the owner or has `title:read`. `reference_price_per_sack` is the board price read when the action was registered; `reference_value` values a grain waiver at it (null without one). `reversed` is null until the action is reversed", body = GrainDebtHistoryBody),
+        (status = 200, description = "The grain-debt actions of the active company, newest first, `from` and `to` included: a charge is `charged`, a waiver `waived` (with its `reason`, shown to whoever reads this history), an offset `paid_with_grain` with `source` `offset`; the entries that covered a debt with a delivery or another movement are not listed yet, so `covered` answers none. `price_per_sack`, `value` (the charge's receivable in cents, rounded half up per 60 kg sack) and `title_id` (null until finance applies the charge) are null unless the caller is the owner or has `title:read`. `reference_price_per_sack` is the board price read when the action was registered; `reference_value` values a grain waiver at it (null without one); both are null unless the caller is the owner or has `board_price:read` or `title:read`. `reversed` is null until the action is reversed", body = GrainDebtHistoryBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `stock_balance:read` (`forbidden`)", body = ErrorBody),

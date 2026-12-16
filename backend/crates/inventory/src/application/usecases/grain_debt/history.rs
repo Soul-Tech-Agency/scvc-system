@@ -52,6 +52,7 @@ pub struct GrainDebtHistoryResponse {
     pub users: HashMap<Uuid, String>,
     pub titles: HashMap<Uuid, Uuid>,
     pub shows_money: bool,
+    pub shows_board_price: bool,
     pub meta: PageMeta,
 }
 
@@ -93,6 +94,7 @@ impl GrainDebtHistoryUseCase {
         let period = Period::new(request.from, request.to)?;
         let company_id = actor.company_id();
         let shows_money = actor.has("title:read");
+        let shows_board_price = shows_money || actor.has("board_price:read");
         let kind = match request.action {
             None => None,
             Some(GrainDebtHistoryAction::Charged) => Some(GrainDebtActionKind::Charge),
@@ -105,6 +107,7 @@ impl GrainDebtHistoryUseCase {
                     users: HashMap::new(),
                     titles: HashMap::new(),
                     shows_money,
+                    shows_board_price,
                     meta: PageMeta::new(&page, 0),
                 });
             }
@@ -186,6 +189,7 @@ impl GrainDebtHistoryUseCase {
             users,
             titles,
             shows_money,
+            shows_board_price,
             meta: PageMeta::new(&page, actions.total),
         })
     }
@@ -203,7 +207,9 @@ mod tests {
     use crate::application::repositories::fakes::grain_debt_repository::FakeGrainDebtRepository;
     use crate::application::repositories::fakes::harvest_repository::FakeHarvestRepository;
     use crate::application::repositories::fakes::product_repository::FakeProductRepository;
-    use crate::application::usecases::fixtures::{member, owner, soybean, soybean_harvest};
+    use crate::application::usecases::fixtures::{
+        integration, member, owner, soybean, soybean_harvest,
+    };
     use crate::enterprise::entities::grain_debt_action::{
         GrainDebtActionRecord, GrainDebtActionReversal,
     };
@@ -401,6 +407,7 @@ mod tests {
             .unwrap();
 
         assert!(!response.shows_money);
+        assert!(!response.shows_board_price);
         assert!(response.titles.is_empty());
         assert_eq!(response.data.len(), 3);
     }
@@ -420,6 +427,37 @@ mod tests {
 
         assert!(response.shows_money);
         assert_eq!(response.titles.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_owner_or_a_member_with_board_price_read_or_title_read_sees_the_board_price() {
+        let history = history();
+        let mut seen = Vec::new();
+
+        for actor in [
+            owner(history.company_id),
+            member(
+                history.company_id,
+                &["stock_balance:read", "board_price:read"],
+            ),
+            member(history.company_id, &["stock_balance:read", "title:read"]),
+            member(history.company_id, &["stock_balance:read"]),
+            integration(history.company_id, &["stock_balance:read"]),
+        ] {
+            let response = history.usecase.handle(&actor, request()).await.unwrap();
+            seen.push((response.shows_board_price, response.shows_money));
+        }
+
+        assert_eq!(
+            seen,
+            [
+                (true, true),
+                (true, false),
+                (true, true),
+                (false, false),
+                (false, false)
+            ]
+        );
     }
 
     #[tokio::test]
