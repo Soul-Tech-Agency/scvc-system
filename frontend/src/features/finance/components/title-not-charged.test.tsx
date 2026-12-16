@@ -25,7 +25,7 @@ const REVERSED = anEntry({
   reversed: { by_name: "Carlos Lima", at: "2026-12-11T15:00:00Z", reason: "Foi lançado na conta errada." },
 });
 
-function waived(entries: NotChargedEntry[] = [anEntry(), REVERSED], overrides: Partial<ReturnType<typeof aTitle>> = {}) {
+function waived(entries: NotChargedEntry[] = [REVERSED, anEntry()], overrides: Partial<ReturnType<typeof aTitle>> = {}) {
   return {
     ...aTitle({
       kind: "receivable",

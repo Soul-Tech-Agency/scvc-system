@@ -117,20 +117,65 @@ export const NOT_CHARGED_TEXTS = {
   reversing: "Estornando…",
   reverseIntercompany: "Este Não cobrado vale para as duas companhias. Estorne pelo acerto entre companhias.",
   reversedBadge: "Estornado",
-  reversedLine: (by: string, at: string, reason: string) => `Estornado por ${by} em ${at}: ${reason}`,
+  reversedLine: (by: string | null, at: string, reason: string | null) =>
+    reason ? `Estornado por ${memberName(by)} em ${at}: ${reason}` : `Estornado por ${memberName(by)} em ${at}.`,
   intercompanyPrefix: "Não cobrado entre companhias",
   hasNotCharged: "Estorne o Não cobrado antes.",
 };
 
+export const NOT_A_MEMBER = "(não é mais membro)";
+
+export function memberName(name: string | null): string {
+  return name ?? NOT_A_MEMBER;
+}
+
 export function notChargedLineText(
   prefix: string,
   amount: number,
-  reason: string,
-  by: string,
+  reason: string | null,
+  by: string | null,
   settledOn: string,
 ): string {
-  return `${prefix}: ${formatMoney(amount)} · ${reason} · ${by}, ${formatCalendarDate(settledOn)}`;
+  const parts = [`${prefix}: ${formatMoney(amount)}`, ...(reason ? [reason] : []), `${memberName(by)}, ${formatCalendarDate(settledOn)}`];
+  return parts.join(" · ");
 }
+
+type ListTexts = {
+  filter: string;
+  all: string;
+  only: string;
+  column: string;
+  line: (amount: number) => string;
+  emptyTitle: string;
+  emptyText: string;
+};
+
+export const NOT_CHARGED_LIST_TEXTS: Readonly<Record<TitleKind, ListTexts>> = {
+  receivable: {
+    filter: "Não cobrado",
+    all: "Todas",
+    only: "Só com Não cobrado",
+    column: "Não cobrado",
+    line: (amount) => `Não cobrado ${formatMoney(amount)}`,
+    emptyTitle: "Nenhuma conta com Não cobrado",
+    emptyText: "Quando você deixar de cobrar uma conta, ela aparece aqui, com o valor.",
+  },
+  payable: {
+    filter: "Perdoado pelo credor",
+    all: "Todas",
+    only: "Só com Perdoado pelo credor",
+    column: "Perdoado",
+    line: (amount) => `Perdoado ${formatMoney(amount)}`,
+    emptyTitle: "Nenhuma conta com Perdoado pelo credor",
+    emptyText: "Quando o credor perdoar uma conta, ela aparece aqui, com o valor.",
+  },
+};
+
+export const INSTALLMENTS_NOT_CHARGED_TEXTS = {
+  money: "Recebido/Pago",
+  column: { receivable: "Não cobrado", payable: "Perdoado" } as Readonly<Record<TitleKind, string>>,
+  footnote: "Recebido/Pago é só dinheiro. Não cobrado e Perdoado pelo credor não são pagamento.",
+};
 
 export function notChargedSeal(kind: TitleKind, amount: number): string {
   return `${NOT_CHARGED_KIND_TEXTS[kind].state}: ${formatMoney(amount)}`;

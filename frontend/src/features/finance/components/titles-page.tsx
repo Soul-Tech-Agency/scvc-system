@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, Coins, HandCoins } from "lucide-react";
+import { Building2, CircleSlash, Coins, HandCoins } from "lucide-react";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useState, type ReactNode } from "react";
 
@@ -47,8 +47,8 @@ import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-p
 import { PLANTING_TEXTS, PlantingFilter, useShowsPlanting } from "./planting-field";
 import { RemoveTitleDialog } from "./remove-title-dialog";
 import { NotChargedDialog } from "./not-charged-dialog";
-import { canOfferNotCharged } from "../api/not-charged";
-import { NOT_CHARGED_KIND_TEXTS } from "../lib/not-charged-texts";
+import { canOfferNotCharged, listNotChargedAmount } from "../api/not-charged";
+import { NOT_CHARGED_KIND_TEXTS, NOT_CHARGED_LIST_TEXTS } from "../lib/not-charged-texts";
 import { RowActions, type RowAction } from "./row-actions";
 import { SettlementDialog } from "./settlement-dialog";
 import { TextLink } from "@/components/shared/text-link";
@@ -136,6 +136,7 @@ const titleFilters = {
   comprovante: parseAsStringLiteral(["sem", "com"] as const),
   nota: parseAsStringLiteral(["sem", "com"] as const),
   divergencia: parseAsStringLiteral(["com"] as const),
+  "nao-cobrado": parseAsStringLiteral(["sim"] as const),
 };
 
 const periodKeys = { periodo: parseAsString, de: parseAsString, ate: parseAsString };
@@ -150,6 +151,7 @@ type FilterValues = {
   comprovante: "sem" | "com" | null;
   nota: "sem" | "com" | null;
   divergencia: "com" | null;
+  "nao-cobrado": "sim" | null;
 };
 
 function nextInstallment(title: Title) {
@@ -272,6 +274,7 @@ function OriginLine({ title }: { title: Title }) {
 function TitlesList({ kind }: { kind: TitleKind }) {
   const texts = TITLES_TEXTS[kind];
   const kindTexts = TITLE_KIND_TEXTS[kind];
+  const notChargedListTexts = NOT_CHARGED_LIST_TEXTS[kind];
   const canCreate = useCan("title:create");
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters, activeKeys: listedKeys } = useListFilters(titleFilters);
@@ -283,9 +286,10 @@ function TitlesList({ kind }: { kind: TitleKind }) {
   const plantingFilter = withPlanting ? filters.plantio : null;
   const activeKeys = listedKeys.filter((key) => key !== "plantio" || plantingFilter !== null);
   const originOnly = filters.origem !== null && filters.origem_id !== null;
-  const shownStatus: StatusFilter | null = filters.situacao ?? (originOnly ? "todas" : null);
+  const notChargedOnly = filters["nao-cobrado"] === "sim";
+  const shownStatus: StatusFilter | null = filters.situacao ?? (originOnly || notChargedOnly ? "todas" : null);
   const status: StatusFilter = shownStatus ?? "open";
-  const params: TitleListParams = {
+  const params: TitleListParams & { not_charged?: boolean } = {
     ...pagination.apiParams,
     kind,
     ...periodDateParams(period.value, today),
@@ -296,6 +300,7 @@ function TitlesList({ kind }: { kind: TitleKind }) {
     ...(filters.origem && filters.origem_id ? { origin_id: filters.origem_id } : {}),
     ...(plantingFilter ? { planting_id: plantingFilter } : {}),
     ...documentFilterParams(filters),
+    ...(notChargedOnly ? { not_charged: true } : {}),
   };
   const titles = useTitles(params);
   const overdue = useOverdueTitles(kind);
@@ -364,6 +369,11 @@ function TitlesList({ kind }: { kind: TitleKind }) {
             {info.row.original.description}
           </TextLink>
           <SecondLine title={info.row.original} />
+          {notChargedOnly ? (
+            <span className="text-sm tabular-nums text-muted-foreground xl:hidden">
+              {notChargedListTexts.line(listNotChargedAmount(info.row.original))}
+            </span>
+          ) : null}
           <span className="xl:hidden">
             <OriginLine title={info.row.original} />
           </span>
@@ -395,6 +405,16 @@ function TitlesList({ kind }: { kind: TitleKind }) {
       meta: { align: "right", className: "max-lg:hidden" },
       cell: (info) => <Money value={info.row.original.open_amount} />,
     }),
+    ...(notChargedOnly
+      ? [
+          helper.display({
+            id: "not_charged",
+            header: notChargedListTexts.column,
+            meta: { align: "right", className: "max-xl:hidden" },
+            cell: (info) => <Money value={listNotChargedAmount(info.row.original)} />,
+          }),
+        ]
+      : []),
     helper.display({
       id: "status",
       header: "Situação",
@@ -404,6 +424,7 @@ function TitlesList({ kind }: { kind: TitleKind }) {
           status={info.row.original.status}
           overdue={info.row.original.overdue}
           reverted={info.row.original.origin_status === "reverted"}
+          notChargedAmount={listNotChargedAmount(info.row.original)}
         />
       ),
     }),
@@ -430,7 +451,15 @@ function TitlesList({ kind }: { kind: TitleKind }) {
   const totals = titles.data?.meta.totals;
   const createLink = canCreate ? <CreateLink href={newTitlePath(kind)}>{texts.newLabel}</CreateLink> : null;
   const neverHad = anyTitles.data?.meta.total === 0;
-  const empty = isFiltered ? (
+  const onlyNotCharged =
+    notChargedOnly && !periodChanged && activeKeys.every((key) => key === "nao-cobrado");
+  const empty = onlyNotCharged ? (
+    <EmptyState
+      icon={CircleSlash}
+      title={notChargedListTexts.emptyTitle}
+      description={notChargedListTexts.emptyText}
+    />
+  ) : isFiltered ? (
     <FilteredEmpty description={documentFilterEmpty(filters) ?? TITLES_COMMON_TEXTS.filteredText} onClear={clearAll} />
   ) : (
     <EmptyState
@@ -451,6 +480,7 @@ function TitlesList({ kind }: { kind: TitleKind }) {
     comprovante: filters.comprovante,
     nota: filters.nota,
     divergencia: filters.divergencia,
+    "nao-cobrado": filters["nao-cobrado"],
   };
 
   const apply = ({ period: nextPeriod, ...rest }: FilterValues) => {
@@ -524,10 +554,14 @@ function TitlesList({ kind }: { kind: TitleKind }) {
       },
     ]),
     ...documentFilterChips(filters, setFilters),
+    ...(notChargedOnly
+      ? [{ key: "nao-cobrado", label: notChargedListTexts.only, onRemove: () => setFilters({ "nao-cobrado": null }) }]
+      : []),
   ];
   const moreActiveCount =
     (filters.categoria ? 1 : 0) + (filters.origem ? 1 : 0) + (plantingFilter ? 1 : 0) +
-    (filters.comprovante ? 1 : 0) + (filters.nota ? 1 : 0) + (filters.divergencia ? 1 : 0);
+    (filters.comprovante ? 1 : 0) + (filters.nota ? 1 : 0) + (filters.divergencia ? 1 : 0) +
+    (notChargedOnly ? 1 : 0);
 
   const filterArea: ReactNode = (
     <FilterBar<FilterValues>
@@ -612,7 +646,7 @@ function TitlesList({ kind }: { kind: TitleKind }) {
               onChange={(next) => change({ nota: next === "sem" || next === "com" ? next : null })}
             />
           </FilterField>
-          <FilterField kind="select" className="sm:col-span-2">
+          <FilterField kind="select">
             <FilterSelect
               label={DOCUMENT_FILTER_TEXTS.mismatch.label}
               allLabel={DOCUMENT_FILTER_TEXTS.mismatch.all}
@@ -621,11 +655,20 @@ function TitlesList({ kind }: { kind: TitleKind }) {
               onChange={(next) => change({ divergencia: next === "com" ? next : null })}
             />
           </FilterField>
+          <FilterField kind="select">
+            <FilterSelect
+              label={notChargedListTexts.filter}
+              allLabel={notChargedListTexts.all}
+              options={[{ value: "sim", label: notChargedListTexts.only }]}
+              value={draft["nao-cobrado"]}
+              onChange={(next) => change({ "nao-cobrado": next === "sim" ? next : null })}
+            />
+          </FilterField>
         </>
       )}
       moreActiveCount={moreActiveCount}
       chips={[...linkChips, ...filterChips]}
-      filterCount={8 + (withPlanting ? 1 : 0)}
+      filterCount={9 + (withPlanting ? 1 : 0)}
       activeCount={activeKeys.filter((key) => key !== "origem_id").length + (periodChanged ? 1 : 0)}
       isFiltered={isFiltered}
       onClear={clearAll}
@@ -707,6 +750,7 @@ function TitlesList({ kind }: { kind: TitleKind }) {
                 status={title.status}
                 overdue={title.overdue}
                 reverted={title.origin_status === "reverted"}
+                notChargedAmount={listNotChargedAmount(title)}
               />
               <TitleDocumentMarkers info={documentInfoOf(title)} />
             </div>

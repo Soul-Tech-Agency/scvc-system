@@ -78,7 +78,13 @@ import { CounterpartValue, IntercompanyOrigin } from "../shared-accounts/compone
 import { counterpartCompanyOf } from "../shared-accounts/intercompany";
 import { TitleOrigin, useOriginHref } from "./title-origin";
 import { useTitleNotCharged } from "./title-not-charged";
-import { isNotChargedSettlement } from "../api/not-charged";
+import {
+  installmentMoney,
+  installmentNotCharged,
+  installmentStatusOf,
+  isNotChargedSettlement,
+} from "../api/not-charged";
+import { INSTALLMENTS_NOT_CHARGED_TEXTS } from "../lib/not-charged-texts";
 import { useTitleShareholderMark } from "./title-shareholder-mark";
 import { intercompanySettlementOf, paidWithLabel } from "../shared-accounts/intercompany";
 
@@ -261,7 +267,7 @@ function PartnerValue({ title }: { title: TitleDetail }) {
 function InstallmentStatus({ installment, kind }: { installment: Installment; kind: TitleKind }) {
   return (
     <span className="flex flex-wrap items-center gap-1.5">
-      <TitleStatusBadge status={installment.status} kind={kind} />
+      <TitleStatusBadge status={installmentStatusOf(installment)} kind={kind} />
       {installment.overdue ? <OverdueBadge /> : null}
     </span>
   );
@@ -271,17 +277,21 @@ function InstallmentsSection({
   title,
   kind,
   canSettle,
+  notChargedAmount,
   headingRef,
   onSettle,
 }: {
   title: TitleDetail;
   kind: TitleKind;
   canSettle: boolean;
+  notChargedAmount: number;
   headingRef: RefObject<HTMLHeadingElement | null>;
   onSettle: (number: number) => void;
 }) {
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
-  const settledLabel = TITLE_KIND_TEXTS[kind].settledAmount;
+  const settledLabel = INSTALLMENTS_NOT_CHARGED_TEXTS.money;
+  const showNotCharged = notChargedAmount > 0;
+  const notChargedLabel = INSTALLMENTS_NOT_CHARGED_TEXTS.column[kind];
   const settleButton = (installment: Installment, wide: boolean) =>
     canSettle && installment.open > 0 ? (
       <Button
@@ -318,6 +328,11 @@ function InstallmentsSection({
                 <TableHead scope="col" className="bg-muted px-3 text-right">
                   {settledLabel}
                 </TableHead>
+                {showNotCharged ? (
+                  <TableHead scope="col" className="bg-muted px-3 text-right">
+                    {notChargedLabel}
+                  </TableHead>
+                ) : null}
                 <TableHead scope="col" className="bg-muted px-3 text-right">
                   Em aberto
                 </TableHead>
@@ -340,8 +355,13 @@ function InstallmentsSection({
                     <Money value={installment.amount} />
                   </TableCell>
                   <TableCell className="px-3 text-right">
-                    <Money value={installment.settled} />
+                    <Money value={installmentMoney(installment)} />
                   </TableCell>
+                  {showNotCharged ? (
+                    <TableCell className="px-3 text-right">
+                      <Money value={installmentNotCharged(installment)} />
+                    </TableCell>
+                  ) : null}
                   <TableCell className="px-3 text-right">
                     <Money value={installment.open} />
                   </TableCell>
@@ -369,8 +389,16 @@ function InstallmentsSection({
                 </dd>
                 <dt className="text-muted-foreground">{settledLabel}</dt>
                 <dd className="text-right">
-                  <Money value={installment.settled} />
+                  <Money value={installmentMoney(installment)} />
                 </dd>
+                {showNotCharged ? (
+                  <>
+                    <dt className="text-muted-foreground">{notChargedLabel}</dt>
+                    <dd className="text-right">
+                      <Money value={installmentNotCharged(installment)} />
+                    </dd>
+                  </>
+                ) : null}
                 <dt className="text-muted-foreground">Em aberto</dt>
                 <dd className="text-right">
                   <Money value={installment.open} />
@@ -382,6 +410,9 @@ function InstallmentsSection({
           ))}
         </ul>
       )}
+      {showNotCharged ? (
+        <p className="text-sm text-muted-foreground">{INSTALLMENTS_NOT_CHARGED_TEXTS.footnote}</p>
+      ) : null}
     </section>
   );
 }
@@ -783,6 +814,7 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
         title={title}
         kind={kind}
         canSettle={canSettle}
+        notChargedAmount={notCharged.live}
         headingRef={installmentsHeading}
         onSettle={(number) => setSettling({ number })}
       />
