@@ -1139,3 +1139,10 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 - **T-2 (não cobrar) (a):** "Perdoado pelo credor" appears in two places of the expense report (summary line and detail table by category), on the user's condition that the forgiven amount never adds to the total paid (already the rule: A14.3, `paid` excludes creditor_forgave). Rejected: (b) detail only.
 - **"Fora do total" (forgiven block):** still pending; the user asked for an example with values.
 - **Dependencies:** the user's message approved a serde_json hotfix, a temporary close of open sign-up or a JSON body limit, and the yanked-crate bump. Maestro finding (same day): production 3c31c945 already has serde_json 1.0.157, serde 1.0.230 and pin-project-lite 0.2.19 (commit 79928e63); cargo audit on main finds 0 vulnerabilities. None of those three actions is needed; the user is told and asked whether to still close sign-up.
+
+## 2026-12-16 (America/Sao_Paulo), #140 withheld taxes
+
+- **"Fora do total" (forgiven block):** approved as shown (example with values, same day).
+- **Point 1:** "Não cobrar" / "Perdoado pelo credor" is refused on a title manually registered in the withheld-taxes category, with the same 422 `not_charged_origin_excluded` text ("Esta conta não pode deixar de ser cobrada (folha de pagamento ou guia de impostos)."), as already for MonthlyWithholding guides and payroll.
+- **Point 2:** keep the "Impostos retidos repassados" row in the forgiven block's "Fora do total"; it shows only when its value is not zero, so a record that slipped through a gap stays visible. Rejected: removing the row.
+- **Existing data:** the user asked to list any Não cobrado / Perdoado pelo credor already on a withheld-tax title and preview a reversal before applying. Maestro: #140 has never been deployed (N1a's offset purposes are not on main/production), so no such record can exist in production; nothing to reverse.
