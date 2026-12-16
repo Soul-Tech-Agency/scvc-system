@@ -63,7 +63,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Safra do ticket | `harvest_id` (an `inventory` harvest) |
 | Pesagem avulsa (de terceiros) | `third_party` |
 | Corrigir o ticket | `update` a `Ticket` (see `docs/corrections.md`) |
-| Ticket manual; Nº do documento de origem; Possível duplicado (#132, not built) | for the Architect (`docs/tickets.md`, Manual ticket) |
+| Ticket manual; Nº do documento de origem; Possível duplicado; Estoque da companhia (the manual ticket's own-stock producer) (#132, not built) | for the Architect (`docs/tickets.md`, Manual ticket) |
 
 ## This module's permissions
 
@@ -108,4 +108,4 @@ A ticket's `register` record has no subjects when its participants are linked to
 
 ## Pending (do not implement until defined)
 
-- Manual ticket (#132), Q-16 (manual): who registers the discount kinds of manual tickets (blocks S2).
+- Manual ticket (#132), Q-21 (manual): whether the manual ticket's partner search shows a partner that is broker, employee, or supplier and also has a ticket type (blocks only that case of AC-28).
