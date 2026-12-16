@@ -172,7 +172,7 @@ Production: build/first-round = main 3c31c945 (PR #14 merged 2026-12-14: scale B
 |---|---|---|
 | PR #16 Scale B2/B3 and scale screens (agent/rel-scale e92acba1) | full local verification in the PR body; e2e per PR #15 rule; 19 load-only failures pass alone; gate 0 blocking (vs ed520ad6; int-1216, which contains this branch, also passed vs 3c31c945) | user "pode mergear", then int-1216 PR |
 | PR #15 ops rule (docs-only) | open | user merge |
-| int-1216 frontend typecheck red: p3a1 partner contract (documents_count, matched_document, documents) vs test factories — integration fix in progress |
+| int-1216 frontend typecheck | FIXED 45225127 (partner mocks; lint/typecheck/8486 tests/build green; CR APPROVED) | int-1216 ready for its PR after #16 merges (needs e2e per PR #15 rule) |
 | PRODUCTION_REF repo variable is ed520ad6, production is 3c31c945 | stale | user/DevOps update it |
 | #126 E6-W (weighing guard) agent/e6w 0546a0bd | APPROVED: CR, backend-qa (qa-e6w e7206d7d; QA confirmed the purchase-payable gap was real at 22bbba95, closed by the encontro link) | E-I: FinanceEncontroDirectory to weighing::router and resolve_scale_removals job; openapi/schema.ts `encontro` link kind; review screen label "Encontro de contas" (designer); doc line on `encontro` link in scale-removals.md |
 | #132 S1a+S1b+Q-20 agent/s1a 4e42ef5c | CR+DBA, Security APPROVED; backend-qa final verdict pending | S1-I (shared_kernel perms, auth text, router args closed_harvests + manual_ticket_router, search_ids adapters, rate limit, assistant ops, openapi) |
