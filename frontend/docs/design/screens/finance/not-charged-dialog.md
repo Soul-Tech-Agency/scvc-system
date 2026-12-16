@@ -146,13 +146,13 @@ The table splits what closed each parcela. The column "Pago" (receivable: "Receb
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
-| Pago (Recebido) | `Money`, money only | right | `installments[].settled_money` (never `settled`, which is money plus Não cobrado) |
+| Recebido/Pago (the column's text, in that order, both kinds; user 2026-12-16) | `Money`, money only | right | `installments[].settled_money` (never `settled`, which is money plus Não cobrado) |
 | Não cobrado (Perdoado) | `Money`; "R$ 0,00" when none | right | `installments[].not_charged` |
 | Em aberto | as today | right | `installments[].open` |
 
 - **The column "Não cobrado" is drawn only when the conta's `not_charged_amount` is above 0.** A conta without it keeps the table it has today (same columns, no new empty column).
 - **Situação of a parcela** (`status` is `open`, `partial` or `settled`; the API has no `not_charged` status per parcela): a parcela with `status` `settled` whose `settled_money` is 0 and `not_charged` is above 0 shows the badge "Não cobrado" (payable: "Perdoado pelo credor"), as the conta's status does (`patterns-not-charged.md` section 5); with money and Não cobrado together it shows "Paga" ("Recebida"). The screen only reads two fields to choose the word; it decides nothing (proposed, see Questions).
-- **Footnote under the table**, drawn only when the "Não cobrado" column is: "Pago é só o dinheiro que saiu. Não cobrado não é pagamento: nenhuma conta do banco foi mexida." (receivable: "Recebido é só o dinheiro que entrou. Não cobrado não é recebimento: nenhuma conta do banco foi mexida.") (proposed). The old footnote idea "Pago inclui o Não cobrado" is **not true and is not written**.
+- **Footnote under the table**, drawn only when the "Não cobrado" column is: exactly "Recebido/Pago é só dinheiro. Não cobrado e Perdoado pelo credor não são pagamento." (approved by the user, 2026-12-16; the same text for both kinds). The old footnote idea "Pago inclui o Não cobrado" is **not true and is not written**.
 - Phone: each parcela block gains the pair "Não cobrado" between "Pago" and "Em aberto", under the same rule.
 - "Dar baixa" on a parcela is unchanged; its default amount is `open`.
 
@@ -207,7 +207,7 @@ Checked against the list items (`GET /titles`, the same `TitleData` as the get, 
 | Totals line | unchanged: "Em aberto" and "Vencido" are what is left to settle, and `meta.totals` already leaves waived amounts out (they are no longer open) |
 | Row menu | the item "Não cobrar" (section 1) |
 | Attention strip | unchanged (a Não cobrado is not overdue) |
-| Search box | the API has `q` (description), but this screen has no search box in its spec; nothing is added here (see Questions) |
+| Search box | none for now (user, T-4); the API's `q` is not used |
 
 **Empty with the filter on.** When "Só com Não cobrado" is the **only** change from the defaults (route kind aside; "Situação: Todas" being the one it sets itself) and the answer has no item: `Empty` `CircleSlash`, title "Nenhuma conta com Não cobrado", text "Quando você deixar de cobrar uma conta, ela aparece aqui, com o valor." (proposed); a payable list: title "Nenhuma conta com Perdoado pelo credor", text "Quando o credor perdoar uma conta, ela aparece aqui, com o valor." (proposed). With any other filter also changed (parceiro, categoria, origem, vencimento, talhão, another Situação), the generic "Nada encontrado" with "Limpar filtros" stays, because the filter alone might have results. No create button (the action is on a conta, not here). The rest of the lists' states stay.
 
@@ -218,7 +218,7 @@ Checked against the list items (`GET /titles`, the same `TitleData` as the get, 
 | Dialog ready, submitting, errors | `patterns-not-charged.md` section 3 |
 | Page loading | as `title.md`; the "Não cobrado" section waits for the conta |
 | Conta without any Não cobrado | no section, no row in "A conta", no selo, no column "Não cobrado" in "Parcelas", no footnote |
-| A name `null` in a line | "(não é mais membro)" in its place (proposed); never blank, never "—" alone |
+| A name `null` in a line | "(não é mais membro)" in its place (approved, T-1); never blank, never "—" alone |
 | Only reversed lines | the section is drawn (the history stays), the selo and the row in "A conta" are not (`not_charged_amount` is 0) |
 | No permission (not the owner) | the menu item, the section's "Estornar" and the filter's helper are not drawn; the section and the selo are still read by everyone who can open the conta |
 | Success of the registration | toast "Não cobrado registrado." (a payable: "Dívida perdoada pelo credor registrada."); the status or selo appears; focus on the section heading |
