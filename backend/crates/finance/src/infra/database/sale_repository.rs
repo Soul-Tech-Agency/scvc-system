@@ -17,7 +17,7 @@ macro_rules! select_sales {
     () => {
         "SELECT s.id, s.company_id, s.movement_id, s.movement_kind, s.ticket_id, s.buyer_id,
                 s.product_id, s.quantity, s.sold_on, s.occurred_at, s.harvest_id, s.price_per_sack,
-                s.contract_id, s.status, s.version, s.created_at
+                s.contract_id, s.status, s.version, s.created_at, s.grain_debt_action_id
          FROM finance.sales s"
     };
 }
@@ -58,6 +58,7 @@ pub(super) struct SaleRow {
     status: String,
     version: i64,
     created_at: DateTime<Utc>,
+    grain_debt_action_id: Option<Uuid>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -134,6 +135,7 @@ pub(super) async fn assemble(
                 status: row.status.parse::<CommercialStatus>().map_err(corrupt)?,
                 version: row.version,
                 created_at: row.created_at,
+                grain_debt_action_id: row.grain_debt_action_id,
             })
             .map_err(corrupt)
         })

@@ -127,6 +127,7 @@ pub struct Sale {
     status: CommercialStatus,
     version: i64,
     created_at: DateTime<Utc>,
+    grain_debt_action_id: Option<Uuid>,
 }
 
 pub struct SaleDraft {
@@ -160,6 +161,7 @@ pub struct SaleRecord {
     pub status: CommercialStatus,
     pub version: i64,
     pub created_at: DateTime<Utc>,
+    pub grain_debt_action_id: Option<Uuid>,
 }
 
 fn invalid(field: &'static str, message: &str) -> DomainError {
@@ -204,6 +206,7 @@ impl Sale {
             status: CommercialStatus::Pending,
             version: 0,
             created_at: Utc::now(),
+            grain_debt_action_id: None,
         })
     }
 
@@ -240,7 +243,18 @@ impl Sale {
             status: record.status,
             version: record.version,
             created_at: record.created_at,
+            grain_debt_action_id: record.grain_debt_action_id,
         })
+    }
+
+    /// ADR 0046 R5.5: the sale of a grain-debt charge, priced at the typed price; set once, by
+    /// the charge's movement.
+    pub fn mark_grain_debt_charge(&mut self, action_id: Uuid) {
+        self.grain_debt_action_id = Some(action_id);
+    }
+
+    pub fn grain_debt_action_id(&self) -> Option<Uuid> {
+        self.grain_debt_action_id
     }
 
     pub fn id(&self) -> Uuid {
@@ -730,6 +744,7 @@ mod tests {
             status: CommercialStatus::Pending,
             version: 0,
             created_at: Utc::now(),
+            grain_debt_action_id: None,
         })
         .unwrap();
 
