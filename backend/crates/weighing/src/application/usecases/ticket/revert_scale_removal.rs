@@ -207,6 +207,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_encontro_of_another_company_does_not_block_estornar() {
+        let (world, ticket) = deleted_in(StockStatus::Posted).await;
+        let encontros =
+            crate::application::ports::fakes::encontro_directory::FakeEncontroDirectory::default();
+        encontros.add(uuid::Uuid::now_v7(), ticket.stock().movement_id().unwrap());
+
+        let reverted = RevertScaleRemovalUseCase::new(
+            world.store.clone(),
+            world.sources(),
+            std::sync::Arc::new(encontros),
+        )
+        .handle(
+            &member(world.company_id, &["ticket:update"]),
+            revert(ticket.id(), Some("duplicate")),
+        )
+        .await
+        .unwrap()
+        .data;
+
+        assert_eq!(reverted.stock().status(), StockStatus::ReversalRequested);
+    }
+
+    #[tokio::test]
     async fn a_posted_ticket_asks_the_stock_to_reverse_and_waits_reverting() {
         let (world, ticket) = deleted_in(StockStatus::Posted).await;
         let movement_id = ticket.stock().movement_id().unwrap();

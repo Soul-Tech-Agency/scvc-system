@@ -1865,6 +1865,31 @@ async fn a_change_on_a_ticket_with_a_live_encontro_goes_to_review_and_is_never_r
 }
 
 #[tokio::test]
+async fn declining_a_change_ignores_a_live_encontro() {
+    let bench = Bench::switched_off();
+    let ticket = bench.weight_change_held().await;
+    bench.resolve().await;
+    let held = bench.stored(&ticket);
+    bench
+        .encontros
+        .add(bench.world.company_id, held.stock().movement_id().unwrap());
+
+    let declined = bench
+        .decide(
+            &owner(bench.world.company_id),
+            &held,
+            ScaleChangeDecision::Decline,
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        declined.latest_scale_change().unwrap().status(),
+        ScaleChangeStatus::Declined
+    );
+}
+
+#[tokio::test]
 async fn a_failing_encontro_read_leaves_the_change_waiting_and_never_reverses() {
     let bench = Bench::new();
     let ticket = bench.weight_change_held().await;
@@ -1876,4 +1901,29 @@ async fn a_failing_encontro_read_leaves_the_change_waiting_and_never_reverses() 
     assert_eq!(stored, ticket);
     assert!(bench.world.store.actions().is_empty());
     assert!(bench.world.store.events().is_empty());
+}
+
+#[tokio::test]
+async fn an_encontro_of_another_company_does_not_block_applying_a_change() {
+    let bench = Bench::switched_off();
+    let ticket = bench.weight_change_held().await;
+    bench.resolve().await;
+    let held = bench.stored(&ticket);
+    bench
+        .encontros
+        .add(uuid::Uuid::now_v7(), held.stock().movement_id().unwrap());
+
+    let applied = bench
+        .decide(
+            &owner(bench.world.company_id),
+            &held,
+            ScaleChangeDecision::Apply,
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        applied.pending_scale_change().unwrap().status(),
+        ScaleChangeStatus::Reverting
+    );
 }
