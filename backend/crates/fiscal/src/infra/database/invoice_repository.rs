@@ -400,8 +400,9 @@ async fn insert_invoice(conn: &mut PgConnection, invoice: &Invoice) -> Result<()
     sqlx::query(
         "INSERT INTO fiscal.invoices
            (id, company_id, direction, kind, access_key, number, series, issuer_document,
-            issuer_name, recipient_document, issued_on, total, created_at, deleted_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+            issuer_name, recipient_document, issued_on, total, created_at, deleted_at,
+            environment)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
     )
     .bind(invoice.id())
     .bind(invoice.company_id())
@@ -417,6 +418,7 @@ async fn insert_invoice(conn: &mut PgConnection, invoice: &Invoice) -> Result<()
     .bind(invoice.total())
     .bind(invoice.created_at())
     .bind(invoice.deleted_at())
+    .bind(invoice.issue().map(|issue| issue.environment.as_str()))
     .execute(&mut *conn)
     .await?;
     write_operation(conn, invoice).await
@@ -877,12 +879,19 @@ impl InvoiceRepository for PgInvoiceRepository {
             .collect()
     }
 
-    async fn has_issued(&self, company_id: Uuid) -> Result<bool, RepositoryError> {
+    async fn has_issued(
+        &self,
+        company_id: Uuid,
+        environment: NfeEnvironment,
+    ) -> Result<bool, RepositoryError> {
         Ok(sqlx::query_scalar(
             "SELECT EXISTS (
-               SELECT 1 FROM fiscal.invoices WHERE company_id = $1 AND direction = 'issued')",
+               SELECT 1 FROM fiscal.invoices i
+               JOIN fiscal.issued_invoices s ON s.invoice_id = i.id
+               WHERE i.company_id = $1 AND s.environment = $2)",
         )
         .bind(company_id)
+        .bind(environment.as_str())
         .fetch_one(&self.pool)
         .await?)
     }
@@ -989,16 +998,25 @@ impl InvoiceRepository for PgInvoiceRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        let taken = sqlx::query(
-            "UPDATE fiscal.profiles SET next_number = next_number + 1
-             WHERE company_id = $1 AND next_number = $2",
-        )
-        .bind(invoice.company_id())
-        .bind(number)
-        .execute(&mut *tx)
-        .await?;
+        let (statement, counter) = match invoice.issue().map(|issue| issue.environment) {
+            Some(NfeEnvironment::Production) => (
+                "UPDATE fiscal.profiles SET next_production_number = next_production_number + 1
+                 WHERE company_id = $1 AND next_production_number = $2",
+                "fiscal.profiles.next_production_number",
+            ),
+            _ => (
+                "UPDATE fiscal.profiles SET next_number = next_number + 1
+                 WHERE company_id = $1 AND next_number = $2",
+                "fiscal.profiles.next_number",
+            ),
+        };
+        let taken = sqlx::query(statement)
+            .bind(invoice.company_id())
+            .bind(number)
+            .execute(&mut *tx)
+            .await?;
         if taken.rows_affected() != 1 {
-            return Err(conflict("fiscal.profiles.next_number"));
+            return Err(conflict(counter));
         }
         let invoiced: bool = sqlx::query_scalar(
             "SELECT EXISTS (
@@ -1183,6 +1201,9 @@ mod tests {
     use crate::application::usecases::fixtures::{
         COMPANY_CNPJ, FARMER_CPF, access_key, date, document, ready_profile, received,
         received_data, tax_profile, tax_rule,
+    };
+    use crate::enterprise::entities::fiscal_profile::{
+        FiscalProfile, FiscalProfileRecord, ProfileData,
     };
     use crate::enterprise::entities::invoice::IssuedDraft;
     use crate::enterprise::value_objects::destination::Destination;
@@ -1464,7 +1485,13 @@ mod tests {
                 .len(),
             1
         );
-        assert!(setup.repository.has_issued(setup.company_id).await.unwrap());
+        assert!(
+            setup
+                .repository
+                .has_issued(setup.company_id, NfeEnvironment::Homologation)
+                .await
+                .unwrap()
+        );
     }
 
     async fn authorized(setup: &Setup, number: i64) -> Invoice {
@@ -1723,6 +1750,246 @@ mod tests {
         assert_eq!(last.len(), 2);
         assert_eq!(last["ABC1D23"].as_str(), "SP");
         assert_eq!(last["XYZ9K87"].as_str(), "PR");
+    }
+
+    const N1_VERSION: i64 = 20_261_216_170_000;
+    const N1_DOWN: &str =
+        include_str!("../../../migrations/20261216170000_add_production_numbering.down.sql");
+
+    async fn revert_n1(pool: &PgPool) -> sqlx::Result<()> {
+        let mut tx = pool.begin().await?;
+        sqlx::raw_sql(N1_DOWN).execute(&mut *tx).await?;
+        sqlx::query("DELETE FROM fiscal._sqlx_migrations WHERE version = $1")
+            .bind(N1_VERSION)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await
+    }
+
+    fn in_environment(setup: &Setup, number: i64, environment: NfeEnvironment) -> Invoice {
+        Invoice::issued(IssuedDraft {
+            company_id: setup.company_id,
+            number,
+            series: 1,
+            issuer_document: document(COMPANY_CNPJ),
+            issuer_name: "Cerealista Boa Safra Ltda".to_string(),
+            recipient_document: document(FARMER_CPF),
+            issued_on: date("2026-10-15"),
+            total: 6_500_000,
+            sale_id: Uuid::now_v7(),
+            environment,
+            tax_rule_id: setup.rule_id,
+            additional_info: None,
+        })
+        .unwrap()
+    }
+
+    async fn environment_column(pool: &PgPool, id: Uuid) -> Option<String> {
+        sqlx::query_scalar("SELECT environment FROM fiscal.invoices WHERE id = $1")
+            .bind(id)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn n1_copies_each_issued_notes_environment_and_starts_production_at_one(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let note = in_environment(&setup, 1, NfeEnvironment::Homologation);
+        setup
+            .repository
+            .register_issued(&note, 1, &action(note.id()))
+            .await
+            .unwrap();
+        let received = received(setup.company_id, None);
+        setup
+            .repository
+            .register_received(&received, &[], &action(received.id()))
+            .await
+            .unwrap();
+        revert_n1(&pool).await.unwrap();
+
+        crate::migrate(&pool).await.unwrap();
+
+        assert_eq!(
+            environment_column(&pool, note.id()).await.as_deref(),
+            Some("homologation")
+        );
+        assert_eq!(environment_column(&pool, received.id()).await, None);
+        let (homologation, production): (i64, i64) = sqlx::query_as(
+            "SELECT next_number, next_production_number FROM fiscal.profiles WHERE company_id = $1",
+        )
+        .bind(setup.company_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!((homologation, production), (2, 1));
+        let highest: Option<i64> = sqlx::query_scalar(
+            "SELECT max(CASE WHEN number ~ '^[0-9]{1,9}$' THEN number::bigint END)
+             FROM fiscal.invoices
+             WHERE company_id = $1 AND environment = 'homologation'
+               AND CASE WHEN series ~ '^[0-9]{1,3}$' THEN series::int END = 1",
+        )
+        .bind(setup.company_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert!(highest.unwrap() < homologation);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn n1_refuses_to_run_when_a_production_note_exists(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let note = in_environment(&setup, 1, NfeEnvironment::Homologation);
+        setup
+            .repository
+            .register_issued(&note, 1, &action(note.id()))
+            .await
+            .unwrap();
+        revert_n1(&pool).await.unwrap();
+        sqlx::query("UPDATE fiscal.issued_invoices SET environment = 'production'")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let refused = crate::migrate(&pool).await;
+
+        assert!(
+            refused
+                .as_ref()
+                .is_err_and(|error| error.to_string().contains("AC-22")),
+            "{refused:?}"
+        );
+        let applied: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM fiscal._sqlx_migrations WHERE version = $1)",
+        )
+        .bind(N1_VERSION)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert!(!applied);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn n1_cannot_be_reverted_once_production_numbering_is_in_use(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let production = in_environment(&setup, 1, NfeEnvironment::Production);
+        setup
+            .repository
+            .register_issued(&production, 1, &action(production.id()))
+            .await
+            .unwrap();
+
+        let with_note = revert_n1(&pool).await;
+        assert!(
+            with_note
+                .as_ref()
+                .is_err_and(|error| error.to_string().contains("production numbering is in use")),
+            "{with_note:?}"
+        );
+
+        sqlx::query("DELETE FROM fiscal.invoices WHERE id = $1")
+            .bind(production.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+        let with_counter = revert_n1(&pool).await;
+        assert!(
+            with_counter
+                .as_ref()
+                .is_err_and(|error| error.to_string().contains("production numbering is in use")),
+            "{with_counter:?}"
+        );
+
+        sqlx::query("UPDATE fiscal.profiles SET next_production_number = 1")
+            .execute(&pool)
+            .await
+            .unwrap();
+        revert_n1(&pool).await.unwrap();
+        crate::migrate(&pool).await.unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_production_note_takes_the_production_counter_and_keeps_its_environment(
+        pool: PgPool,
+    ) {
+        let setup = setup(&pool).await;
+        let production = in_environment(&setup, 1, NfeEnvironment::Production);
+
+        setup
+            .repository
+            .register_issued(&production, 1, &action(production.id()))
+            .await
+            .unwrap();
+        let again = in_environment(&setup, 1, NfeEnvironment::Production);
+        let stale = setup
+            .repository
+            .register_issued(&again, 1, &action(again.id()))
+            .await;
+
+        assert!(matches!(
+            stale,
+            Err(RepositoryError::Conflict(name)) if name == "fiscal.profiles.next_production_number"
+        ));
+        let profile = PgFiscalProfileRepository::new(pool.clone())
+            .find(setup.company_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(profile.next_production_number(), 2);
+        assert_eq!(profile.next_number(), 1);
+        assert_eq!(
+            environment_column(&pool, production.id()).await.as_deref(),
+            Some("production")
+        );
+        assert!(
+            setup
+                .repository
+                .has_issued(setup.company_id, NfeEnvironment::Production)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !setup
+                .repository
+                .has_issued(setup.company_id, NfeEnvironment::Homologation)
+                .await
+                .unwrap()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn each_counter_is_locked_only_by_the_notes_of_its_own_environment(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let production = in_environment(&setup, 1, NfeEnvironment::Production);
+        setup
+            .repository
+            .register_issued(&production, 1, &action(production.id()))
+            .await
+            .unwrap();
+        let profiles = PgFiscalProfileRepository::new(pool.clone());
+        let stored = profiles.find(setup.company_id).await.unwrap().unwrap();
+        let changed = FiscalProfile::restore(FiscalProfileRecord {
+            company_id: setup.company_id,
+            data: ProfileData {
+                next_number: 500,
+                ..stored.data()
+            },
+            environment: stored.environment(),
+            next_production_number: 77,
+            certificate: stored.certificate().cloned(),
+            updated_at: Utc::now(),
+        })
+        .unwrap();
+
+        profiles
+            .save(&changed, &action(setup.company_id))
+            .await
+            .unwrap();
+
+        let saved = profiles.find(setup.company_id).await.unwrap().unwrap();
+        assert_eq!(saved.next_number(), 500);
+        assert_eq!(saved.next_production_number(), 2);
     }
 
     #[sqlx::test(migrations = false)]

@@ -58,7 +58,7 @@ impl IssueInvoiceUseCase {
             actor,
             PrepareInput {
                 mode: PrepareMode::Issue,
-                number: profile.next_number(),
+                number: profile.next_number_for(profile.environment()),
                 environment: profile.environment(),
                 profile,
                 sale,
@@ -86,7 +86,10 @@ impl IssueInvoiceUseCase {
 
         let mut attempt = 1;
         loop {
-            let number = prepared.profile.clone().issued_number()?;
+            let number = prepared
+                .profile
+                .clone()
+                .issued_number(prepared.document.environment)?;
             prepared.document.number = number;
             let invoice = Invoice::issued(IssuedDraft {
                 company_id,

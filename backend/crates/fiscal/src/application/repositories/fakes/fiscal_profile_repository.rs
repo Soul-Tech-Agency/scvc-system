@@ -5,6 +5,8 @@ use shared_kernel::RepositoryError;
 use shared_kernel::events::{ActionPerformed, EventEnvelope};
 use uuid::Uuid;
 
+use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
+
 use crate::application::repositories::traits::fiscal_profile_repository::{
     CertificateExpiry, FiscalProfileRepository,
 };
@@ -40,7 +42,7 @@ impl FakeFiscalProfileRepository {
             .cloned()
     }
 
-    pub fn advance(&self, company_id: Uuid, expected: i64) -> bool {
+    pub fn advance(&self, company_id: Uuid, environment: NfeEnvironment, expected: i64) -> bool {
         let mut profiles = self.profiles.lock().unwrap();
         let Some(profile) = profiles
             .iter_mut()
@@ -48,7 +50,8 @@ impl FakeFiscalProfileRepository {
         else {
             return false;
         };
-        profile.next_number() == expected && profile.issued_number().is_ok()
+        profile.next_number_for(environment) == expected
+            && profile.issued_number(environment).is_ok()
     }
 
     pub fn actions(&self) -> Vec<ActionPerformed> {

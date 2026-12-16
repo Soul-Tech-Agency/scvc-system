@@ -23,7 +23,8 @@ macro_rules! select_profiles {
         concat!(
             "SELECT p.company_id, p.legal_name, p.trade_name, p.state_registration, p.tax_regime,
                     p.street, p.number, p.complement, p.district, p.city, p.city_code, p.state,
-                    p.zip, p.environment, p.series, p.next_number, p.updated_at,
+                    p.zip, p.environment, p.series, p.next_number, p.next_production_number,
+                    p.updated_at,
                     c.pfx, c.password, c.owner, c.expires_at, c.last_warned_days
              FROM fiscal.profiles p ",
             $join,
@@ -50,6 +51,7 @@ struct ProfileRow {
     environment: String,
     series: i32,
     next_number: i64,
+    next_production_number: i64,
     updated_at: DateTime<Utc>,
     pfx: Option<Vec<u8>>,
     password: Option<Vec<u8>>,
@@ -106,6 +108,7 @@ impl ProfileRow {
                 .environment
                 .parse::<NfeEnvironment>()
                 .map_err(corrupt)?,
+            next_production_number: self.next_production_number,
             certificate,
             updated_at: self.updated_at,
         })
@@ -167,8 +170,9 @@ impl FiscalProfileRepository for PgFiscalProfileRepository {
             "INSERT INTO fiscal.profiles
                (company_id, legal_name, trade_name, state_registration, tax_regime, street, number,
                 complement, district, city, city_code, state, zip, environment, series, next_number,
-                updated_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+                updated_at, next_production_number)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
+                     $18)
              ON CONFLICT (company_id) DO UPDATE SET
                legal_name = EXCLUDED.legal_name,
                trade_name = EXCLUDED.trade_name,
@@ -186,10 +190,19 @@ impl FiscalProfileRepository for PgFiscalProfileRepository {
                series = EXCLUDED.series,
                next_number = CASE
                  WHEN EXISTS (
-                   SELECT 1 FROM fiscal.invoices
-                   WHERE company_id = EXCLUDED.company_id AND direction = 'issued')
+                   SELECT 1 FROM fiscal.invoices i
+                   JOIN fiscal.issued_invoices s ON s.invoice_id = i.id
+                   WHERE i.company_id = EXCLUDED.company_id AND s.environment = 'homologation')
                  THEN fiscal.profiles.next_number
                  ELSE EXCLUDED.next_number
+               END,
+               next_production_number = CASE
+                 WHEN EXISTS (
+                   SELECT 1 FROM fiscal.invoices i
+                   JOIN fiscal.issued_invoices s ON s.invoice_id = i.id
+                   WHERE i.company_id = EXCLUDED.company_id AND s.environment = 'production')
+                 THEN fiscal.profiles.next_production_number
+                 ELSE EXCLUDED.next_production_number
                END,
                updated_at = EXCLUDED.updated_at",
         )
@@ -210,6 +223,7 @@ impl FiscalProfileRepository for PgFiscalProfileRepository {
         .bind(profile.series())
         .bind(profile.next_number())
         .bind(profile.updated_at())
+        .bind(profile.next_production_number())
         .execute(&mut *tx)
         .await?;
         if let Some(certificate) = profile.certificate() {

@@ -14,7 +14,8 @@ The company as the issuer of notes. One per company.
 | address | `Address` (shared_kernel) | required |
 | environment | `NfeEnvironment` | starts as `Homologation` |
 | series | `i32` | default 1 |
-| next_number | `i64` | the next note's number in the series; starts at 1, or after the last note issued elsewhere |
+| next_number | `i64` | the **homologation** counter: the next homologation note's number in the series; starts at 1 (ADR 0050 D3.1: the counter every note issued before N1 used) |
+| next_production_number | `i64` | the **production** counter (ADR 0050 D3.1, N1); starts at 1; not in the API yet (slice P1 adds `next_homologation_number` / `next_production_number`) |
 | certificate | `Option<Certificate>` | the A1 certificate, once uploaded: the `.pfx` file and its password, encrypted, the `owner` (the name in it), `expires_at`, and `last_warned_days` (see Certificate and Certificate expiry warning) |
 | updated_at | `DateTime<Utc>` | |
 
@@ -57,7 +58,7 @@ The company as the issuer of notes. One per company.
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| profile get / update | owner only | `update` changes everything but `environment`, `next_number` after the first issued note, and the certificate |
+| profile get / update | owner only | `update` changes everything but `environment`, `next_number` after the first homologation note (each counter is locked only by the notes of its own environment), and the certificate |
 | profile set certificate | owner only | see Certificate |
 | profile set environment | owner only | see Homologation first |
 | alert_expiring_certificates | `System` only | `AlertExpiringCertificatesUseCase`, run daily by `app`; see Certificate expiry warning |

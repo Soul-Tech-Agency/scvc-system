@@ -37,6 +37,7 @@ pub struct FiscalProfile {
     environment: NfeEnvironment,
     series: i32,
     next_number: i64,
+    next_production_number: i64,
     certificate: Option<Certificate>,
     updated_at: DateTime<Utc>,
 }
@@ -45,6 +46,7 @@ pub struct FiscalProfileRecord {
     pub company_id: Uuid,
     pub data: ProfileData,
     pub environment: NfeEnvironment,
+    pub next_production_number: i64,
     pub certificate: Option<Certificate>,
     pub updated_at: DateTime<Utc>,
 }
@@ -97,6 +99,7 @@ impl FiscalProfile {
             environment: NfeEnvironment::Homologation,
             series: data.series,
             next_number: data.next_number,
+            next_production_number: 1,
             certificate: None,
             updated_at: shared_kernel::now(),
         })
@@ -104,6 +107,14 @@ impl FiscalProfile {
 
     pub fn restore(record: FiscalProfileRecord) -> Result<Self, DomainError> {
         let data = check(record.data)?;
+        if !(1..=MAX_NUMBER).contains(&record.next_production_number) {
+            return Err(DomainError::Invalid {
+                field: "next_production_number",
+                message:
+                    "O próximo número de produção deve ser um número inteiro de 1 a 999999999."
+                        .to_string(),
+            });
+        }
         Ok(Self {
             company_id: record.company_id,
             legal_name: data.legal_name,
@@ -114,6 +125,7 @@ impl FiscalProfile {
             environment: record.environment,
             series: data.series,
             next_number: data.next_number,
+            next_production_number: record.next_production_number,
             certificate: record.certificate,
             updated_at: record.updated_at,
         })
@@ -158,6 +170,17 @@ impl FiscalProfile {
 
     pub fn next_number(&self) -> i64 {
         self.next_number
+    }
+
+    pub fn next_production_number(&self) -> i64 {
+        self.next_production_number
+    }
+
+    pub fn next_number_for(&self, environment: NfeEnvironment) -> i64 {
+        match environment {
+            NfeEnvironment::Homologation => self.next_number,
+            NfeEnvironment::Production => self.next_production_number,
+        }
     }
 
     pub fn certificate(&self) -> Option<&Certificate> {
@@ -225,8 +248,12 @@ impl FiscalProfile {
         Ok(())
     }
 
-    pub fn issued_number(&mut self) -> Result<i64, DomainError> {
-        let number = self.next_number;
+    pub fn issued_number(&mut self, environment: NfeEnvironment) -> Result<i64, DomainError> {
+        let counter = match environment {
+            NfeEnvironment::Homologation => &mut self.next_number,
+            NfeEnvironment::Production => &mut self.next_production_number,
+        };
+        let number = *counter;
         if number >= MAX_NUMBER {
             return Err(DomainError::Rule {
                 code: "series_exhausted",
@@ -234,7 +261,7 @@ impl FiscalProfile {
                     .to_string(),
             });
         }
-        self.next_number = number + 1;
+        *counter = number + 1;
         Ok(number)
     }
 }
@@ -380,8 +407,41 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(profile.issued_number().unwrap(), 41);
+        assert_eq!(
+            profile.issued_number(NfeEnvironment::Homologation).unwrap(),
+            41
+        );
         assert_eq!(profile.next_number(), 42);
+    }
+
+    #[test]
+    fn each_environment_takes_its_number_from_its_own_counter() {
+        let mut profile = FiscalProfile::new(
+            Uuid::now_v7(),
+            ProfileData {
+                next_number: 41,
+                ..data()
+            },
+        )
+        .unwrap();
+
+        assert_eq!(profile.next_number_for(NfeEnvironment::Production), 1);
+        assert_eq!(
+            profile.issued_number(NfeEnvironment::Production).unwrap(),
+            1
+        );
+        assert_eq!(
+            profile.issued_number(NfeEnvironment::Production).unwrap(),
+            2
+        );
+        assert_eq!(profile.next_production_number(), 3);
+        assert_eq!(profile.next_number(), 41);
+        assert_eq!(
+            profile.issued_number(NfeEnvironment::Homologation).unwrap(),
+            41
+        );
+        assert_eq!(profile.next_number_for(NfeEnvironment::Homologation), 42);
+        assert_eq!(profile.next_production_number(), 3);
     }
 
     #[test]
@@ -395,8 +455,11 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(profile.issued_number().unwrap(), MAX_NUMBER - 1);
-        match profile.issued_number() {
+        assert_eq!(
+            profile.issued_number(NfeEnvironment::Homologation).unwrap(),
+            MAX_NUMBER - 1
+        );
+        match profile.issued_number(NfeEnvironment::Homologation) {
             Err(DomainError::Rule { code, message }) => {
                 assert_eq!(code, "series_exhausted");
                 assert_eq!(

@@ -179,7 +179,7 @@ impl PreviewInvoiceUseCase {
             actor,
             PrepareInput {
                 mode: PrepareMode::Preview,
-                number: profile.next_number(),
+                number: profile.next_number_for(profile.environment()),
                 environment: profile.environment(),
                 profile,
                 sale,
@@ -192,7 +192,10 @@ impl PreviewInvoiceUseCase {
         .await?;
         check_plates(&prepared.document.transport.vehicles)?;
         deps.gateway.validate(&prepared.document).await?;
-        let expected_number = prepared.profile.clone().issued_number()?;
+        let expected_number = prepared
+            .profile
+            .clone()
+            .issued_number(prepared.document.environment)?;
         Ok(Previewed {
             operation: PreviewOperation::Issue,
             sale_id,

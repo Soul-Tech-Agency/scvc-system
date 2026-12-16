@@ -18,7 +18,14 @@ use crate::enterprise::entities::invoice::Invoice;
 use crate::enterprise::value_objects::invoice::{
     FileKind, InvoiceDirection, InvoiceOperation, IssueStatus, OperationKind,
 };
+use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
 use crate::enterprise::value_objects::vehicle::{VehicleUf, plate_key};
+
+fn environment_of(invoice: &Invoice) -> NfeEnvironment {
+    invoice
+        .issue()
+        .map_or(NfeEnvironment::Homologation, |issue| issue.environment)
+}
 
 #[derive(Default)]
 pub struct FakeInvoiceRepository {
@@ -405,9 +412,14 @@ impl InvoiceRepository for FakeInvoiceRepository {
         Ok(found)
     }
 
-    async fn has_issued(&self, company_id: Uuid) -> Result<bool, RepositoryError> {
+    async fn has_issued(
+        &self,
+        company_id: Uuid,
+        environment: NfeEnvironment,
+    ) -> Result<bool, RepositoryError> {
         Ok(self.all().iter().any(|invoice| {
-            invoice.company_id() == company_id && invoice.direction() == InvoiceDirection::Issued
+            invoice.company_id() == company_id
+                && invoice.issue().map(|issue| issue.environment) == Some(environment)
         }))
     }
 
@@ -504,7 +516,7 @@ impl InvoiceRepository for FakeInvoiceRepository {
         let rival = self.rival.lock().unwrap().take();
         if let Some(rival) = rival {
             if let Some(profiles) = &profiles {
-                profiles.advance(rival.company_id(), number);
+                profiles.advance(rival.company_id(), environment_of(&rival), number);
             }
             self.invoices.lock().unwrap().push(rival);
             return Err(RepositoryError::Conflict(
@@ -524,7 +536,7 @@ impl InvoiceRepository for FakeInvoiceRepository {
             return Err(RepositoryError::Conflict(ACTIVE_SALE_CONFLICT.to_string()));
         }
         if let Some(profiles) = profiles
-            && !profiles.advance(invoice.company_id(), number)
+            && !profiles.advance(invoice.company_id(), environment_of(invoice), number)
         {
             return Err(RepositoryError::Conflict(
                 "fiscal.profiles.next_number".to_string(),

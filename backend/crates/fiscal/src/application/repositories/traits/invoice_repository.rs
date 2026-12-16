@@ -12,6 +12,7 @@ use crate::enterprise::entities::invoice::Invoice;
 use crate::enterprise::value_objects::invoice::{
     FileKind, InvoiceDirection, InvoiceKind, InvoiceOperation, IssueStatus, OperationKind,
 };
+use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
 use crate::enterprise::value_objects::vehicle::VehicleUf;
 
 pub const ACTIVE_SALE_CONFLICT: &str = "issued_invoices_active_sale_key";
@@ -114,7 +115,11 @@ pub trait InvoiceRepository: Send + Sync {
         plate_keys: &[String],
     ) -> Result<HashMap<String, VehicleUf>, RepositoryError>;
 
-    async fn has_issued(&self, company_id: Uuid) -> Result<bool, RepositoryError>;
+    async fn has_issued(
+        &self,
+        company_id: Uuid,
+        environment: NfeEnvironment,
+    ) -> Result<bool, RepositoryError>;
 
     async fn details(
         &self,

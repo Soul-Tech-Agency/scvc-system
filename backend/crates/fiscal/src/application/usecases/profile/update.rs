@@ -10,6 +10,7 @@ use crate::application::repositories::traits::fiscal_profile_repository::FiscalP
 use crate::application::repositories::traits::invoice_repository::InvoiceRepository;
 use crate::application::usecases::{invalid, rule};
 use crate::enterprise::entities::fiscal_profile::{FiscalProfile, ProfileData};
+use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
 use crate::enterprise::value_objects::tax_regime::TaxRegime;
 
 #[derive(Default)]
@@ -125,7 +126,7 @@ impl UpdateProfileUseCase {
         if data.next_number != current.next_number
             && self
                 .invoice_repository
-                .has_issued(actor.company_id())
+                .has_issued(actor.company_id(), NfeEnvironment::Homologation)
                 .await?
         {
             return Err(rule(
@@ -165,6 +166,8 @@ mod tests {
     use shared_kernel::DomainError;
     use uuid::Uuid;
 
+    use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
+
     use super::*;
     use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
     use crate::application::repositories::fakes::fiscal_profile_repository::FakeFiscalProfileRepository;
@@ -173,7 +176,6 @@ mod tests {
         COMPANY_CNPJ, document, member, owner, profile, ready_profile,
     };
     use crate::enterprise::entities::invoice::{Invoice, IssuedDraft};
-    use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
 
     struct Setup {
         profiles: Arc<FakeFiscalProfileRepository>,
@@ -218,7 +220,11 @@ mod tests {
     }
 
     fn issued(company_id: Uuid) -> Invoice {
-        Invoice::issued(IssuedDraft {
+        Invoice::issued(draft(company_id)).unwrap()
+    }
+
+    fn draft(company_id: Uuid) -> IssuedDraft {
+        IssuedDraft {
             company_id,
             number: 1,
             series: 1,
@@ -231,8 +237,7 @@ mod tests {
             environment: NfeEnvironment::Homologation,
             tax_rule_id: Uuid::now_v7(),
             additional_info: None,
-        })
-        .unwrap()
+        }
     }
 
     #[tokio::test]
@@ -322,6 +327,32 @@ mod tests {
         let action = &setup.profiles.actions()[0];
         assert_eq!(action.before.as_ref().unwrap()["series"], 1);
         assert_eq!(action.after.as_ref().unwrap()["series"], 2);
+    }
+
+    #[tokio::test]
+    async fn a_production_note_does_not_lock_the_homologation_counter() {
+        let company_id = Uuid::now_v7();
+        let production = Invoice::issued(IssuedDraft {
+            environment: NfeEnvironment::Production,
+            ..draft(company_id)
+        })
+        .unwrap();
+        let setup = setup(vec![profile(company_id)], vec![production], company_id);
+
+        let updated = setup
+            .usecase
+            .handle(
+                &owner(company_id),
+                UpdateProfileRequest {
+                    next_number: Some(900),
+                    ..UpdateProfileRequest::default()
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(updated.next_number(), 900);
     }
 
     #[tokio::test]
