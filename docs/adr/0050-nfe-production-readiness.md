@@ -1,7 +1,7 @@
 # ADR 0050: NF-e ready for production (taxes, rule versions, numbering per environment), CC-e and inutilização tables
 
 **Status:** **proposed (2026-12-16, America/Sao_Paulo)**, Software Architect. Track **Full** (migrations, permissions, the fiscal engine, a dependency). Reviews needed: Database Architect (D2, D3, D4), QA [Security] (D1.6 dependency, D5 permissions, D4 SEFAZ parsing), Code Reviewer on each slice.
-**Design reviews (2026-12-16, folded in this revision):** Database Architect: approved with required changes R1–R19, all folded; each is marked "(R*n*)" where it applies. QA [Security]: changes required F1–F10, all folded; each is marked "(F*n*)". See the review record at the end.
+**Design reviews (2026-12-16, folded in this revision):** Database Architect: approved with required changes R1–R19, all folded; second review approved at `bf9d1deb` with F-a, F-b and nits, folded; each is marked "(R*n*)" where it applies. QA [Security]: changes required F1–F10, all folded, then approved at `bf9d1deb`; each is marked "(F*n*)". See the review record at the end.
 **User decisions (2026-12-16, `docs/delivery/decisions.md` on `agent/delivery-1210`):** Q-5, Q-13 to Q-19 (nfe). **The unique-index swap for tax rules is approved (Q-17)**; D2 does not need it (see D2.1). **The invoice-number index swap of D3.3 is NOT approved yet**: it needs the user's approval.
 **Specs (read-only inputs, branch `agent/po-nfe` `ab0f8f5f`):** [accountant-tax-rules](../product/features/accountant-tax-rules.md) (#142 slices 1-3, #143), [nfe-number-voiding](../product/features/nfe-number-voiding.md) (#17, slice 0 AC-18..AC-23), [nfe-correction-letter](../product/features/nfe-correction-letter.md) (#16), [nfe-contingency](../product/features/nfe-contingency.md) (#18, only its place in the order).
 **Module docs:** `backend/crates/fiscal/CLAUDE.md`, `docs/tax-rules.md`, `docs/profile-and-certificate.md`, `docs/issuing.md`, `docs/invoices.md`, `docs/integration.md`, `docs/pending.md`; `backend/docs/production-data.md`.
@@ -217,7 +217,7 @@ Then `TaxRule::choose` as today: among the rules with a version in force, the NC
 
 **D2.6 Migration T1 (additive; no user approval needed).** One migration, transactional:
 1. `SET LOCAL lock_timeout = '5s'`; create the table and its indexes, and add `tax_rules.revision` (D2.1).
-2. Copy every rule into its first version: `INSERT ... SELECT id, company_id, id, NULL, nature, cfop, taxes, additional_info, created_at, NULL FROM fiscal.tax_rules` (the first version **reuses the rule's id**, so the copy is checkable).
+2. Copy every rule into its first version: `INSERT INTO fiscal.tax_rule_versions (id, company_id, rule_id, valid_from, nature, cfop, taxes, additional_info, created_at, deleted_at) SELECT id, company_id, id, NULL, nature, cfop, taxes, additional_info, created_at, NULL FROM fiscal.tax_rules` (the first version **reuses the rule's id**, so the copy is checkable).
 3. `ALTER TABLE fiscal.issued_invoices ADD COLUMN tax_rule_version_id UUID`; `UPDATE ... SET tax_rule_version_id = tax_rule_id`; then `SET NOT NULL` (a new column filled in the same migration, `production-data.md:9`) and add `issued_invoices_tax_rule_version_fkey` (D2.1).
 4. A `DO` block (`production-data.md:13`) raises when (R5):
    - the count of versions differs from the count of rules;
@@ -275,7 +275,7 @@ Then `TaxRule::choose` as today: among the rules with a version in force, the NC
   - answers keep the client's 10 MB cap and UTF-8 check (`docs/issuing.md:16`);
   - the answer is parsed with no DTD and no entity expansion (the parser refuses a `<!DOCTYPE>`);
   - logs carry the row's id, the company's id, the cStat and a fixed error kind; never the certificate, its password, the XML, the text or the reason.
-- **Stop rule (R14).** `attempts` is `INTEGER`. A row `sending` leaves the automatic loop after **48 attempts or 2 days since it was sent**, whichever comes first: the job sets `stopped_at`, writes one `ActionPerformed` (actor `System`), and the row is listed for attention on the note (letters) or the "Inutilizações" tab (voidings), with "A SEFAZ não respondeu depois de várias tentativas. Tente de novo ou fale com o seu contador." (**text for the PO**). "Tentar de novo" (owner or `invoice:update`) clears `stopped_at` and puts the row back in the loop. Until then the row stays `sending` and keeps blocking another letter of the note or an overlapping voiding.
+- **Stop rule (R14).** `attempts` is `INTEGER` and counts every send since the row was created (the F2 and F3 rules for a resend read it). The stop rule counts a window that starts at the later of the row's sending time (`sent_at` for a letter, `requested_at` for a voiding) and `resumed_at`: a row `sending` leaves the automatic loop after **48 attempts in the window** (`attempts - attempts_at_resume >= 48`) **or 2 days since the window started** (`now() - greatest(<sending time>, resumed_at) > interval '2 days'`), whichever comes first. The job then sets `stopped_at`, writes one `ActionPerformed` (actor `System`), and the row is listed for attention on the note (letters) or the "Inutilizações" tab (voidings), with "A SEFAZ não respondeu depois de várias tentativas. Tente de novo ou fale com o seu contador." (**text for the PO**). "Tentar de novo" (owner or `invoice:update`) clears `stopped_at`, sets `resumed_at = now()` and `attempts_at_resume = attempts`, and puts the row back in the loop, so a fresh window of 48 attempts and 2 days starts (DBA F-a); without that, a row older than 2 days would stop again at once. Until then the row stays `sending` and keeps blocking another letter of the note or an overlapping voiding.
 
 **D4.1 Correction letters.**
 
@@ -292,6 +292,8 @@ CREATE TABLE fiscal.invoice_corrections (
   sent_at       TIMESTAMPTZ NOT NULL,
   attempts      INTEGER NOT NULL DEFAULT 1 CHECK (attempts >= 1),
   stopped_at    TIMESTAMPTZ,
+  resumed_at    TIMESTAMPTZ,
+  attempts_at_resume INTEGER NOT NULL DEFAULT 0 CHECK (attempts_at_resume >= 0),
   code          TEXT,
   message       TEXT,
   protocol      TEXT,
@@ -303,10 +305,13 @@ CREATE TABLE fiscal.invoice_corrections (
   CONSTRAINT invoice_corrections_registered_at
     CHECK ((status = 'registered') = (registered_at IS NOT NULL)),
   CONSTRAINT invoice_corrections_stopped_only_sending
-    CHECK (stopped_at IS NULL OR status = 'sending')
+    CHECK (stopped_at IS NULL OR status = 'sending'),
+  CONSTRAINT invoice_corrections_resume_within_attempts
+    CHECK (attempts_at_resume <= attempts)
 );
 CREATE UNIQUE INDEX invoice_corrections_sequence_key
-  ON fiscal.invoice_corrections (invoice_id, sequence) WHERE status <> 'rejected';
+  ON fiscal.invoice_corrections (invoice_id, sequence)
+  WHERE status <> 'rejected' OR code = 'event_mismatch';
 CREATE UNIQUE INDEX invoice_corrections_one_sending
   ON fiscal.invoice_corrections (invoice_id) WHERE status = 'sending';
 CREATE INDEX invoice_corrections_sending_idx
@@ -325,7 +330,7 @@ CREATE TABLE fiscal.invoice_correction_files (
 );
 ```
 
-- **Sequence (AC-7, AC-9):** taken in the transaction that inserts the letter `sending`, under the note's row lock (`SELECT ... FROM fiscal.invoices WHERE id = $1 AND company_id = $2 FOR UPDATE`): 1 + the highest sequence among the note's letters not `rejected`. A rejected letter's sequence was never registered at SEFAZ, so it is used again; the limit counts letters not rejected (a 21st answers `correction_limit_reached`). The partial unique index keeps one `sending` per note (`correction_pending`). The lock is held only by that short insert transaction, never across signing or the SEFAZ call.
+- **Sequence (AC-7, AC-9):** taken in the transaction that inserts the letter `sending`, under the note's row lock (`SELECT ... FROM fiscal.invoices WHERE id = $1 AND company_id = $2 FOR UPDATE`): 1 + the highest sequence among the note's letters that **hold** their sequence: those not `rejected`, and those `rejected` with code `event_mismatch` (DBA F-b: SEFAZ already holds an event with that `nSeqEvento`, so it can never be used again). A letter rejected by SEFAZ for any other reason never registered its sequence, so that sequence is used again. The 20-letter limit counts the same letters (a 21st answers `correction_limit_reached`), and the partial unique index covers the same set. The partial unique index keeps one `sending` per note (`correction_pending`). The lock is held only by that short insert transaction, never across signing or the SEFAZ call.
 - **The signed event XML is stored at the `sending` insert**, so every resend is the same bytes (same `Id`, `dhEvento`, sequence and text).
 - **Lost answer (AC-10, F2).** The check takes letters `sending` for more than 3 minutes and not stopped, and queries the note by its key (situation query, `consult.rs:93`). A returned event counts as **this** letter only when every one of these matches the stored signed event: `chNFe`, `tpAmb`, `tpEvento` 110110, `nSeqEvento`, the event's `Id`, and its content (the `DigestValue` of its signature, or else its `xCorrecao` compared after parsing with the stored text), with cStat 135 or 136. Then the letter is `registered`, and the stored `procEventoNFe` is the stored signed event plus that `retEvento`.
   - An event of this sequence that matches the key but not the content is **not** ours: the letter becomes `rejected` with the fixed code `event_mismatch`, and the owners get an alert (same path as the certificate warning), with the note's id and sequence only. Nothing is registered.
@@ -354,6 +359,8 @@ CREATE TABLE fiscal.number_voidings (
   requested_at  TIMESTAMPTZ NOT NULL,
   attempts      INTEGER NOT NULL DEFAULT 1 CHECK (attempts >= 1),
   stopped_at    TIMESTAMPTZ,
+  resumed_at    TIMESTAMPTZ,
+  attempts_at_resume INTEGER NOT NULL DEFAULT 0 CHECK (attempts_at_resume >= 0),
   code          TEXT,
   message       TEXT,
   protocol      TEXT,
@@ -367,7 +374,9 @@ CREATE TABLE fiscal.number_voidings (
   CONSTRAINT number_voidings_confirmed_at
     CHECK ((status = 'confirmed_without_protocol') = (confirmed_at IS NOT NULL)),
   CONSTRAINT number_voidings_stopped_only_sending
-    CHECK (stopped_at IS NULL OR status = 'sending')
+    CHECK (stopped_at IS NULL OR status = 'sending'),
+  CONSTRAINT number_voidings_resume_within_attempts
+    CHECK (attempts_at_resume <= attempts)
 );
 CREATE INDEX number_voidings_range_idx
   ON fiscal.number_voidings (company_id, environment, series, first_number);
@@ -461,7 +470,8 @@ Production issuing needs **P1, P2 and P3**, plus the accountant's values (Part A
 | DBA R11 | D3.1 |
 | DBA R12 | D3.5, D4.2, both numbering checks |
 | DBA R13 | D4.1, D4.2 (`registered_at`, `confirmed_at` checks) |
-| DBA R14 | D4.0 (stop rule), `attempts INTEGER`, `stopped_at` |
+| DBA R14 | D4.0 (stop rule), `attempts INTEGER`, `stopped_at`; window restarted by `resumed_at` and `attempts_at_resume` (F-a) |
+| DBA F-a, F-b (second review) | D4.0, D4.1, D4.2 (resume window); D4.1 (`event_mismatch` holds its sequence, index widened) |
 | DBA R15 | D4.1, D4.2 (locks only in the short insert transaction) |
 | DBA R16 | D4.1, D4.2 (named cascades, explicit voiding delete, tests); D2.6 (versions in the purge) |
 | DBA R17, R18, R19 | `docs/ops/checks/*.sql` |

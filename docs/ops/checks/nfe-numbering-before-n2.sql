@@ -39,6 +39,10 @@ SELECT 'issued_number_not_1_to_999999999', count(*)
 FROM fiscal.invoices
 WHERE direction = 'issued' AND number !~ '^[1-9][0-9]{0,8}$'
 UNION ALL
+SELECT 'issued_series_not_numeric', count(*)
+FROM fiscal.invoices
+WHERE direction = 'issued' AND (series IS NULL OR series !~ '^[0-9]{1,3}$')
+UNION ALL
 SELECT 'duplicate_under_new_key (company, environment, series, number)', count(*)
 FROM (
   SELECT company_id, environment, series, number
@@ -55,6 +59,8 @@ FROM (
          CASE WHEN number ~ '^[0-9]{1,9}$' THEN number::bigint END AS note_number
   FROM fiscal.invoices
   WHERE direction = 'issued'
+    AND series ~ '^[0-9]{1,3}$'
+    AND number ~ '^[0-9]{1,9}$'
   GROUP BY 1, 2, 3
   HAVING count(DISTINCT environment) > 1
 ) both_environments;
