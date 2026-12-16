@@ -296,7 +296,7 @@ mod tests {
     };
     use crate::application::gateways::nfe_gateway::{CancelReply, CancellationStatus};
     use crate::application::repositories::traits::fiscal_profile_repository::FiscalProfileRepository;
-    use crate::application::usecases::fixtures::{certificate, member, owner};
+    use crate::application::usecases::fixtures::{certificate, member, owner, system};
     use crate::application::usecases::invoice::issue::tests::{
         Options, World, calls_of, dropped_after, ids, quiesce, settled, world,
     };
@@ -978,5 +978,61 @@ mod tests {
         assert_eq!(cancel_calls(&world), 1);
         assert_eq!(world.invoices.stored(note.id()).unwrap(), note);
         assert_eq!(world.invoices.actions().len(), actions);
+    }
+
+    async fn user_cancels_while_the_check_settles(
+        world: &World,
+        note_id: Uuid,
+        hold: &Arc<crate::application::gateways::fakes::nfe_gateway::Hold>,
+    ) {
+        use crate::application::usecases::invoice::check_processing::{
+            CheckProcessingInvoicesRequest, CheckProcessingInvoicesUseCase,
+        };
+        let usecase = CancelInvoiceUseCase::new(world.deps.clone());
+        let actor = member(world.company_id, &["invoice:update"]);
+        tokio::select! {
+            _ = usecase.handle(&actor, cancel(note_id, REASON)) => {
+                panic!("the cancellation ended before SEFAZ answered")
+            }
+            () = hold.asked() => {}
+        }
+        let checked = CheckProcessingInvoicesUseCase::new(world.deps.clone())
+            .handle(
+                &system(world.company_id),
+                CheckProcessingInvoicesRequest { now: Utc::now() },
+            )
+            .await
+            .unwrap();
+        assert_eq!(checked.failed, 0);
+        hold.answer();
+    }
+
+    #[tokio::test]
+    async fn a_check_clearing_the_mark_while_the_user_cancels_does_not_lose_the_accepted_cancellation()
+     {
+        let world = world(ids(), |_| Options {
+            gateway: FakeNfeGateway::authorizing().failing_cancellation(),
+            ..Options::default()
+        });
+        let note = issue(&world).await;
+        let lost = CancelInvoiceUseCase::new(world.deps.clone())
+            .handle(
+                &member(world.company_id, &["invoice:update"]),
+                cancel(note.id(), REASON),
+            )
+            .await;
+        assert!(matches!(lost, Err(UseCaseError::Gateway { .. })));
+        let hold = world.gateway.hold_next_cancellation();
+
+        user_cancels_while_the_check_settles(&world, note.id(), &hold).await;
+
+        quiesce().await;
+        let stored = world.invoices.stored(note.id()).unwrap();
+        assert!(
+            stored.status() == Some(IssueStatus::Canceled)
+                || stored.unanswered_cancellation().is_some(),
+            "SEFAZ accepted the cancellation but the note is {:?} without the mark",
+            stored.status()
+        );
     }
 }

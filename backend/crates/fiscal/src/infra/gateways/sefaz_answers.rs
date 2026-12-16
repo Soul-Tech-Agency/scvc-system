@@ -579,4 +579,127 @@ mod tests {
             .is_err()
         );
     }
+
+    fn registered(raw: &str) -> RegisteredCancellation {
+        match cancellation_status(raw, KEY, AUTHORIZATION, Utc::now()).unwrap() {
+            CancellationStatus::Registered(registered) => registered,
+            other => panic!("expected a registered cancellation, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_late_cancellation_answered_155_is_registered() {
+        let raw = consulta(
+            "101",
+            "Cancelamento homologado",
+            &cancellation_event("110111", "155"),
+        );
+
+        assert_eq!(registered(&raw).protocol, "141260000000099");
+    }
+
+    #[test]
+    fn the_cancellation_event_is_found_among_other_events() {
+        let events = format!(
+            "{}{}",
+            cancellation_event("110110", "135"),
+            cancellation_event("110111", "135")
+        );
+        let raw = consulta("101", "Cancelamento homologado", &events);
+
+        let found = registered(&raw);
+
+        assert!(found.event_xml.contains("<tpEvento>110111</tpEvento>"));
+        assert!(!found.event_xml.contains("<tpEvento>110110</tpEvento>"));
+    }
+
+    #[test]
+    fn a_cancellation_event_of_another_note_is_not_a_registration() {
+        let other = "41261011222333000181550010000000431123456785";
+        let event = cancellation_event("110111", "135").replace(
+            &format!("<chNFe>{KEY}</chNFe><tpEvento>110111</tpEvento><dhRegEvento>"),
+            &format!("<chNFe>{other}</chNFe><tpEvento>110111</tpEvento><dhRegEvento>"),
+        );
+        let raw = consulta("101", "Cancelamento homologado", &event);
+
+        assert!(cancellation_status(&raw, KEY, AUTHORIZATION, Utc::now()).is_err());
+    }
+
+    #[test]
+    fn a_cancellation_answer_without_its_protocol_is_not_a_registration() {
+        let event = cancellation_event("110111", "135")
+            .replace("<nProt>141260000000099</nProt>", "<nProt></nProt>");
+        let raw = consulta("101", "Cancelamento homologado", &event);
+
+        assert!(cancellation_status(&raw, KEY, AUTHORIZATION, Utc::now()).is_err());
+    }
+
+    #[test]
+    fn a_cancellation_answer_without_its_date_is_registered_at_the_time_of_the_query() {
+        let event = cancellation_event("110111", "135").replace(
+            "<dhRegEvento>2026-11-27T10:30:00-03:00</dhRegEvento>",
+            "",
+        );
+        let raw = consulta("101", "Cancelamento homologado", &event);
+        let now = DateTime::parse_from_rfc3339("2026-12-01T12:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+
+        let CancellationStatus::Registered(found) =
+            cancellation_status(&raw, KEY, AUTHORIZATION, now).unwrap()
+        else {
+            panic!("expected a registered cancellation");
+        };
+
+        assert_eq!(found.registered_at, now);
+    }
+
+    #[test]
+    fn an_answer_that_is_not_xml_or_not_a_consulta_is_a_failure() {
+        for raw in [
+            "".to_string(),
+            "not xml at all".to_string(),
+            "<soap:Envelope".to_string(),
+            soap("<retConsSitNFe><xMotivo>sem codigo</xMotivo></retConsSitNFe>"),
+        ] {
+            assert!(
+                cancellation_status(&raw, KEY, AUTHORIZATION, Utc::now()).is_err(),
+                "{raw}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_answer_nested_too_deep_is_a_failure() {
+        let depth = 5_000;
+        let raw = format!(
+            "{}{}",
+            "<a>".repeat(depth),
+            "</a>".repeat(depth)
+        );
+
+        assert!(cancellation_status(&raw, KEY, AUTHORIZATION, Utc::now()).is_err());
+    }
+
+    #[test]
+    fn the_service_being_down_is_a_failure_even_with_a_cancellation_event() {
+        let raw = consulta(
+            "108",
+            "Serviço Paralisado Momentaneamente",
+            &cancellation_event("110111", "135"),
+        );
+
+        assert!(cancellation_status(&raw, KEY, AUTHORIZATION, Utc::now()).is_err());
+    }
+
+    #[test]
+    fn a_note_answered_about_with_another_key_is_a_failure() {
+        let raw = consulta("100", "Autorizado o uso da NF-e", "").replacen(
+            &format!("<cStat>100</cStat><xMotivo>Autorizado o uso da NF-e</xMotivo><cUF>41</cUF><chNFe>{KEY}</chNFe>"),
+            "<cStat>100</cStat><xMotivo>Autorizado o uso da NF-e</xMotivo><cUF>41</cUF><chNFe>41261011222333000181550010000000431123456785</chNFe>",
+            1,
+        );
+
+        assert!(cancellation_status(&raw, KEY, AUTHORIZATION, Utc::now()).is_err());
+    }
 }
