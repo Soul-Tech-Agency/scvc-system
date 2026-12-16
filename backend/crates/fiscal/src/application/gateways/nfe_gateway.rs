@@ -10,6 +10,7 @@ use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
 use crate::enterprise::value_objects::sealed_secret::CertificateSecret;
 use crate::enterprise::value_objects::state_registration::StateRegistration;
 use crate::enterprise::value_objects::tax_regime::TaxRegime;
+use crate::enterprise::value_objects::vehicle::{VehicleRole, VehicleUf};
 
 pub const SERVICE: &str = "sefaz";
 
@@ -66,10 +67,17 @@ pub struct NfeCarrier {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NfeVehicle {
+    pub role: VehicleRole,
+    pub plate: String,
+    pub uf: Option<VehicleUf>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NfeTransport {
     pub mode: FreightMode,
     pub carrier: Option<NfeCarrier>,
-    pub plates: Vec<String>,
+    pub vehicles: Vec<NfeVehicle>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -14,7 +14,7 @@ use super::{PERSONAL_FIELDS, invoice_json};
 use crate::application::gateways::certificate_cipher::{CertificateCipher, SecretField};
 use crate::application::gateways::nfe_gateway::{
     FreightMode, NfeCarrier, NfeDocument, NfeEmitter, NfeGateway, NfeInstallment, NfeItem,
-    NfeParty, NfeRecipient, NfeTransport, SefazReply,
+    NfeParty, NfeRecipient, NfeTransport, NfeVehicle, SefazReply,
 };
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::finance_directory::{FinanceDirectory, FreightTerms, SaleInfo};
@@ -46,6 +46,9 @@ use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
 use crate::enterprise::value_objects::sealed_secret::CertificateSecret;
 use crate::enterprise::value_objects::state_registration::StateRegistration;
 use crate::enterprise::value_objects::unit_price::price_per_kilogram;
+use crate::enterprise::value_objects::vehicle::{
+    NoteVehicle, VehicleRole, VehicleUf, plate_key, uf_missing,
+};
 
 pub const HOMOLOGATION_RECIPIENT: &str =
     "NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL";
@@ -179,6 +182,89 @@ pub enum PrepareMode {
     Preview,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypedVehicle {
+    pub plate: String,
+    pub uf: VehicleUf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VehicleSource {
+    Typed(Vec<TypedVehicle>),
+    Stored(Vec<NoteVehicle>),
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct VehicleInput {
+    pub plate: String,
+    pub uf: String,
+}
+
+pub fn typed_vehicles(input: Vec<VehicleInput>) -> Result<Vec<TypedVehicle>, UseCaseError> {
+    input
+        .into_iter()
+        .map(|vehicle| {
+            Ok(TypedVehicle {
+                uf: VehicleUf::new(&vehicle.plate, &vehicle.uf)?,
+                plate: vehicle.plate,
+            })
+        })
+        .collect()
+}
+
+pub fn note_vehicles(vehicles: &[NfeVehicle]) -> Result<Vec<NoteVehicle>, UseCaseError> {
+    vehicles
+        .iter()
+        .map(|vehicle| {
+            let uf = vehicle.uf.clone().ok_or_else(|| {
+                UseCaseError::from(uf_missing(&vehicle.plate)).on_field("vehicles")
+            })?;
+            Ok(NoteVehicle {
+                role: vehicle.role,
+                plate: vehicle.plate.clone(),
+                uf,
+            })
+        })
+        .collect()
+}
+
+async fn ticket_vehicles(
+    deps: &IssuingDeps,
+    company_id: Uuid,
+    ticket_id: Option<Uuid>,
+    typed: &[TypedVehicle],
+) -> Result<Vec<NfeVehicle>, UseCaseError> {
+    let Some(ticket_id) = ticket_id else {
+        return Ok(Vec::new());
+    };
+    let Some(found) = deps.tickets.vehicles(company_id, ticket_id).await? else {
+        return Ok(Vec::new());
+    };
+    let uf_of = |plate: &str| {
+        let key = plate_key(plate);
+        typed
+            .iter()
+            .find(|vehicle| plate_key(&vehicle.plate) == key)
+            .map(|vehicle| vehicle.uf.clone())
+    };
+    Ok(found
+        .tractor_plate
+        .into_iter()
+        .map(|plate| (VehicleRole::Tractor, plate))
+        .chain(
+            found
+                .trailer_plates
+                .into_iter()
+                .map(|plate| (VehicleRole::Trailer, plate)),
+        )
+        .map(|(role, plate)| NfeVehicle {
+            role,
+            uf: uf_of(&plate),
+            plate,
+        })
+        .collect())
+}
+
 pub struct PrepareInput {
     pub mode: PrepareMode,
     pub profile: FiscalProfile,
@@ -187,6 +273,7 @@ pub struct PrepareInput {
     pub environment: NfeEnvironment,
     pub additional_info: Option<String>,
     pub stored_rule: Option<Uuid>,
+    pub vehicles: VehicleSource,
     pub now: DateTime<Utc>,
 }
 
@@ -204,6 +291,7 @@ pub async fn prepare(
         environment,
         additional_info,
         stored_rule,
+        vehicles,
         now,
     } = input;
     let issuer_document = company_document(deps.companies.as_ref(), company_id).await?;
@@ -317,7 +405,7 @@ pub async fn prepare(
         None => NfeTransport {
             mode: FreightMode::NoFreight,
             carrier: None,
-            plates: Vec::new(),
+            vehicles: Vec::new(),
         },
         Some(freight) => {
             let carrier = carrier.map(|(carrier, document)| NfeCarrier {
@@ -328,16 +416,18 @@ pub async fn prepare(
                     .flatten(),
                 address: carrier.address,
             });
-            let plates = match sale.ticket_id {
-                Some(ticket_id) => deps
-                    .tickets
-                    .find(company_id, &[ticket_id])
-                    .await?
+            let vehicles = match vehicles {
+                VehicleSource::Typed(typed) => {
+                    ticket_vehicles(deps, company_id, sale.ticket_id, &typed).await?
+                }
+                VehicleSource::Stored(stored) => stored
                     .into_iter()
-                    .next()
-                    .map(|ticket| ticket.plates)
-                    .unwrap_or_default(),
-                None => Vec::new(),
+                    .map(|vehicle| NfeVehicle {
+                        role: vehicle.role,
+                        plate: vehicle.plate,
+                        uf: Some(vehicle.uf),
+                    })
+                    .collect(),
             };
             NfeTransport {
                 mode: match freight.terms {
@@ -345,7 +435,7 @@ pub async fn prepare(
                     FreightTerms::Fob => FreightMode::ByRecipient,
                 },
                 carrier,
-                plates,
+                vehicles,
             }
         }
     };
@@ -693,7 +783,11 @@ pub fn preview_document(document: &NfeDocument) -> Value {
                 "state_registration": registration_json(carrier.state_registration.as_ref()),
                 "address": carrier.address.as_ref().map(address_json),
             })),
-            "plates": document.transport.plates,
+            "vehicles": document.transport.vehicles.iter().map(|vehicle| json!({
+                "role": vehicle.role.as_str(),
+                "plate": vehicle.plate,
+                "uf": vehicle.uf.as_ref().map(VehicleUf::as_str),
+            })).collect::<Vec<_>>(),
         },
         "installments": document.installments.iter().map(|installment| json!({
             "number": installment.number,

@@ -9,6 +9,7 @@ use crate::enterprise::value_objects::invoice::{
 };
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
 use crate::enterprise::value_objects::text::{ISSUER_NAME, NUMBER, REASON, SERIES};
+use crate::enterprise::value_objects::vehicle::NoteVehicle;
 
 const MIN_REASON: usize = 15;
 
@@ -98,6 +99,7 @@ pub struct IssueData {
     pub cancellation: Option<Cancellation>,
     pub additional_info: Option<String>,
     pub unanswered_cancellation: Option<UnansweredCancellation>,
+    pub vehicles: Vec<NoteVehicle>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -254,10 +256,18 @@ impl Invoice {
                 cancellation: None,
                 additional_info: draft.additional_info,
                 unanswered_cancellation: None,
+                vehicles: Vec::new(),
             }),
             created_at: Utc::now(),
             deleted_at: None,
         })
+    }
+
+    pub fn with_vehicles(mut self, vehicles: Vec<NoteVehicle>) -> Self {
+        if let Some(issue) = self.issue.as_mut() {
+            issue.vehicles = vehicles;
+        }
+        self
     }
 
     pub fn restore(record: InvoiceRecord) -> Result<Self, DomainError> {
@@ -802,7 +812,12 @@ mod tests {
 
     #[test]
     fn only_a_rejected_note_is_sent_again_and_it_keeps_its_number() {
-        let mut invoice = issued();
+        let vehicles = vec![NoteVehicle {
+            role: crate::enterprise::value_objects::vehicle::VehicleRole::Tractor,
+            plate: "ABC1D23".to_string(),
+            uf: crate::enterprise::value_objects::vehicle::VehicleUf::new("ABC1D23", "SP").unwrap(),
+        }];
+        let mut invoice = issued().with_vehicles(vehicles.clone());
         invoice.sign(AccessKey::new(KEY).unwrap()).unwrap();
         invoice
             .record_answer(answer(SefazStep::Transmission, IssueStatus::Rejected, None))
@@ -821,6 +836,7 @@ mod tests {
         assert_eq!(invoice.status(), Some(IssueStatus::Processing));
         assert_eq!(invoice.number(), "42");
         assert_eq!(invoice.issue().unwrap().tax_rule_id, rule_id);
+        assert_eq!(invoice.issue().unwrap().vehicles, vehicles);
         assert!(invoice.access_key().is_none());
     }
 

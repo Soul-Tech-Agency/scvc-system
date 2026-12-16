@@ -18,6 +18,7 @@ use crate::enterprise::entities::invoice::Invoice;
 use crate::enterprise::value_objects::invoice::{
     FileKind, InvoiceDirection, InvoiceOperation, IssueStatus, OperationKind,
 };
+use crate::enterprise::value_objects::vehicle::{VehicleUf, plate_key};
 
 #[derive(Default)]
 pub struct FakeInvoiceRepository {
@@ -369,6 +370,33 @@ impl InvoiceRepository for FakeInvoiceRepository {
             )
         });
         Ok(marked)
+    }
+
+    async fn last_vehicle_ufs(
+        &self,
+        company_id: Uuid,
+        plate_keys: &[String],
+    ) -> Result<HashMap<String, VehicleUf>, RepositoryError> {
+        let mut notes: Vec<Invoice> = self
+            .all()
+            .into_iter()
+            .filter(|invoice| invoice.company_id() == company_id)
+            .collect();
+        notes.sort_by_key(|invoice| (invoice.created_at(), invoice.id()));
+        let mut found = HashMap::new();
+        for invoice in notes.iter().rev() {
+            for vehicle in invoice
+                .issue()
+                .map(|issue| issue.vehicles.as_slice())
+                .unwrap_or_default()
+            {
+                let key = plate_key(&vehicle.plate);
+                if plate_keys.contains(&key) {
+                    found.entry(key).or_insert_with(|| vehicle.uf.clone());
+                }
+            }
+        }
+        Ok(found)
     }
 
     async fn has_issued(&self, company_id: Uuid) -> Result<bool, RepositoryError> {

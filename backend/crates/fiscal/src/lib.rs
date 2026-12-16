@@ -19,7 +19,7 @@ pub use application::ports::integration_key_directory::IntegrationKeyDirectory;
 pub use application::ports::member_directory::MemberDirectory;
 pub use application::ports::partner_directory::{PartnerDirectory, PartnerInfo, PartnerRef};
 pub use application::ports::product_catalog::{ProductCatalog, ProductInfo};
-pub use application::ports::ticket_directory::{TicketDirectory, TicketInfo};
+pub use application::ports::ticket_directory::{TicketDirectory, TicketInfo, TicketVehicles};
 pub use application::usecases::import::{
     IMPORT_PERMISSION, PERMISSION as INVOICE_CREATE_PERMISSION,
 };

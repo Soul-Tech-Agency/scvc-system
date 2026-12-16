@@ -6,15 +6,16 @@ use uuid::Uuid;
 
 use super::invoice_json;
 use super::issuing::{
-    Fingerprinted, IssuingDeps, PrepareInput, PrepareMode, PreviewOperation, already_invoiced,
-    changed_action, prepare, preview_document, priced_sale, read_fingerprint, ready_profile,
-    sale_conflict, same_as_preview, sign_and_send_detached, today,
+    Fingerprinted, IssuingDeps, PrepareInput, PrepareMode, PreviewOperation, VehicleSource,
+    already_invoiced, changed_action, note_vehicles, prepare, preview_document, priced_sale,
+    read_fingerprint, ready_profile, sale_conflict, same_as_preview, sign_and_send_detached, today,
 };
 use crate::application::usecases::rule;
 use crate::enterprise::entities::invoice::Invoice;
 use crate::enterprise::value_objects::invoice::{InvoiceOperation, IssueStatus};
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
 use crate::enterprise::value_objects::text::ADDITIONAL_INFO;
+use crate::enterprise::value_objects::vehicle::NoteVehicle;
 
 pub struct RetryInvoiceRequest {
     pub id: Uuid,
@@ -35,6 +36,13 @@ pub(super) fn not_rejected() -> UseCaseError {
         "invoice_not_rejected",
         "Só uma nota rejeitada pela SEFAZ pode ser enviada de novo. Uma nota denegada mantém o número e não é reenviada.",
     )
+}
+
+pub(super) fn stored_vehicles(invoice: &Invoice) -> Vec<NoteVehicle> {
+    invoice
+        .issue()
+        .map(|issue| issue.vehicles.clone())
+        .unwrap_or_default()
 }
 
 pub(super) struct RejectedNote {
@@ -122,12 +130,14 @@ impl RetryInvoiceUseCase {
                 environment,
                 additional_info: additional_info.clone(),
                 stored_rule: None,
+                vehicles: VehicleSource::Stored(stored_vehicles(&invoice)),
                 now,
             },
         )
         .await?;
         prepared.document.series = series;
         deps.gateway.validate(&prepared.document).await?;
+        note_vehicles(&prepared.document.transport.vehicles)?;
         same_as_preview(
             expected.as_deref(),
             Fingerprinted {
@@ -227,6 +237,7 @@ mod tests {
                     sale_id: world.sale_id,
                     additional_info: None,
                     document_sha256: None,
+                    vehicles: Vec::new(),
                 },
             )
             .await
@@ -387,6 +398,7 @@ mod tests {
                     sale_id: world.sale_id,
                     additional_info: None,
                     document_sha256: None,
+                    vehicles: Vec::new(),
                 },
             )
             .await;
@@ -561,6 +573,7 @@ mod tests {
                     sale_id: world.sale_id,
                     additional_info: Some("Pedido 123".to_string()),
                     document_sha256: None,
+                    vehicles: Vec::new(),
                 },
             )
             .await

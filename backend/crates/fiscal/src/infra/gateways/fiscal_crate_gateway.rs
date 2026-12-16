@@ -153,6 +153,14 @@ impl NfeGateway for FiscalCrateGateway {
         if document.environment != environment {
             return Err(gateway_error("the note was built for another environment"));
         }
+        if document
+            .transport
+            .vehicles
+            .iter()
+            .any(|vehicle| vehicle.uf.is_none())
+        {
+            return Err(gateway_error("a vehicle of the note has no UF"));
+        }
         let document = document.clone();
         let certificate = certificate.clone();
         let pending = self.pending;

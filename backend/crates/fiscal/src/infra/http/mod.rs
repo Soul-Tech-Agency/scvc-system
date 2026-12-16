@@ -468,6 +468,8 @@ fn router_with(
         invoice::RetryPreviewBody,
         invoice::InvoicePreviewTaxRule,
         invoice::InvoicePreviewData,
+        invoice::InvoicePreviewVehicle,
+        invoice::VehicleBody,
         invoice::InvoicePreviewBody,
         invoice::CancelInvoiceBody,
         invoice::UpdateInvoiceBody,
@@ -1913,6 +1915,51 @@ mod tests {
         .fetch_one(pool)
         .await
         .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_issue_and_its_preview_take_vehicles_and_refuse_a_uf_that_is_not_a_state(
+        pool: PgPool,
+    ) {
+        let gateway = Arc::new(FakeNfeGateway::authorizing());
+        let api = api_with(&pool, gateway.clone()).await;
+        ready_to_issue(&api).await;
+
+        let (status, previewed) = api
+            .owner(
+                Method::POST,
+                "/invoices/issue/preview",
+                Some(json!({ "sale_id": api.sale_id, "vehicles": [] })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{previewed}");
+        assert_eq!(previewed["data"]["vehicles"], json!([]));
+
+        let (status, refused) = api
+            .owner(
+                Method::POST,
+                "/invoices/issue",
+                Some(json!({
+                    "sale_id": api.sale_id,
+                    "vehicles": [{ "plate": "ABC1D23", "uf": "XX" }],
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        assert_eq!(refused["error"]["code"], "invalid");
+        assert_eq!(refused["error"]["field"], "vehicles");
+
+        let (status, unknown) = api
+            .owner(
+                Method::POST,
+                "/invoices/issue",
+                Some(json!({
+                    "sale_id": api.sale_id,
+                    "vehicles": [{ "plate": "ABC1D23", "uf": "SP", "rntc": "1" }],
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{unknown}");
     }
 
     fn cancel_answer(accepted: bool) -> CancelReply {

@@ -28,6 +28,7 @@ use crate::enterprise::value_objects::invoice::{
     SefazStep,
 };
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
+use crate::enterprise::value_objects::vehicle::{NoteVehicle, VehicleRole, VehicleUf, plate_key};
 
 const TABLE: &str = "fiscal.invoices";
 pub const HAS_TITLE: &str =
@@ -118,8 +119,30 @@ impl AnswerRow {
     }
 }
 
+#[derive(sqlx::FromRow)]
+struct VehicleRow {
+    invoice_id: Uuid,
+    role: String,
+    plate: String,
+    uf: String,
+}
+
+impl VehicleRow {
+    fn into_vehicle(self) -> Result<NoteVehicle, RepositoryError> {
+        Ok(NoteVehicle {
+            role: self.role.parse::<VehicleRole>().map_err(corrupt)?,
+            uf: VehicleUf::new(&self.plate, &self.uf).map_err(corrupt)?,
+            plate: self.plate,
+        })
+    }
+}
+
 impl InvoiceRow {
-    fn into_invoice(self, answers: Vec<SefazAnswer>) -> Result<Invoice, RepositoryError> {
+    fn into_invoice(
+        self,
+        answers: Vec<SefazAnswer>,
+        vehicles: Vec<NoteVehicle>,
+    ) -> Result<Invoice, RepositoryError> {
         let operation = match (self.operation, self.operation_id) {
             (Some(kind), Some(id)) => Some(InvoiceOperation::new(
                 kind.parse::<OperationKind>().map_err(corrupt)?,
@@ -160,6 +183,7 @@ impl InvoiceRow {
                         }),
                         _ => None,
                     },
+                    vehicles,
                 })
             }
             _ => None,
@@ -329,10 +353,30 @@ impl PgInvoiceRepository {
                     .push(row.into_answer()?);
             }
         }
+        let mut vehicles: HashMap<Uuid, Vec<NoteVehicle>> = HashMap::new();
+        if !ids.is_empty() {
+            let rows = sqlx::query_as::<_, VehicleRow>(
+                "SELECT invoice_id, role, plate, uf
+                 FROM fiscal.invoice_vehicles
+                 WHERE invoice_id = ANY($1)
+                 ORDER BY invoice_id, position",
+            )
+            .bind(&ids)
+            .fetch_all(&self.pool)
+            .await?;
+            for row in rows {
+                let invoice_id = row.invoice_id;
+                vehicles
+                    .entry(invoice_id)
+                    .or_default()
+                    .push(row.into_vehicle()?);
+            }
+        }
         rows.into_iter()
             .map(|row| {
                 let mine = answers.remove(&row.id).unwrap_or_default();
-                row.into_invoice(mine)
+                let carried = vehicles.remove(&row.id).unwrap_or_default();
+                row.into_invoice(mine, carried)
             })
             .collect()
     }
@@ -512,6 +556,45 @@ async fn write_issue(conn: &mut PgConnection, invoice: &Invoice) -> Result<(), R
         .bind(&codes)
         .bind(&messages)
         .bind(&references)
+        .execute(&mut *conn)
+        .await?;
+    }
+    if !issue.vehicles.is_empty() {
+        let positions: Vec<i16> = (0..issue.vehicles.len())
+            .map(|position| i16::try_from(position).unwrap_or(i16::MAX))
+            .collect();
+        let roles: Vec<&str> = issue
+            .vehicles
+            .iter()
+            .map(|vehicle| vehicle.role.as_str())
+            .collect();
+        let plates: Vec<&str> = issue
+            .vehicles
+            .iter()
+            .map(|vehicle| vehicle.plate.as_str())
+            .collect();
+        let keys: Vec<String> = issue
+            .vehicles
+            .iter()
+            .map(|vehicle| plate_key(&vehicle.plate))
+            .collect();
+        let ufs: Vec<&str> = issue
+            .vehicles
+            .iter()
+            .map(|vehicle| vehicle.uf.as_str())
+            .collect();
+        sqlx::query(
+            "INSERT INTO fiscal.invoice_vehicles (invoice_id, position, role, plate, plate_key, uf)
+             SELECT $1, * FROM UNNEST($2::smallint[], $3::text[], $4::text[], $5::text[],
+                                      $6::text[])
+             ON CONFLICT (invoice_id, position) DO NOTHING",
+        )
+        .bind(invoice.id())
+        .bind(&positions)
+        .bind(&roles)
+        .bind(&plates)
+        .bind(&keys)
+        .bind(&ufs)
         .execute(&mut *conn)
         .await?;
     }
@@ -768,6 +851,27 @@ impl InvoiceRepository for PgInvoiceRepository {
         .await?;
         rows.into_iter()
             .map(|(kind, id)| Ok((kind.parse::<OperationKind>().map_err(corrupt)?, id)))
+            .collect()
+    }
+
+    async fn last_vehicle_ufs(
+        &self,
+        company_id: Uuid,
+        plate_keys: &[String],
+    ) -> Result<HashMap<String, VehicleUf>, RepositoryError> {
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT DISTINCT ON (v.plate_key) v.plate_key, v.uf
+             FROM fiscal.invoice_vehicles v
+             JOIN fiscal.invoices i ON i.id = v.invoice_id
+             WHERE i.company_id = $1 AND i.deleted_at IS NULL AND v.plate_key = ANY($2)
+             ORDER BY v.plate_key, i.created_at DESC, i.id DESC, v.position",
+        )
+        .bind(company_id)
+        .bind(plate_keys)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|(key, uf)| Ok((key.clone(), VehicleUf::new(&key, &uf).map_err(corrupt)?)))
             .collect()
     }
 
@@ -1524,6 +1628,83 @@ mod tests {
                 .unwrap();
             assert!(found.unanswered_cancellation().is_none());
         }
+    }
+
+    fn with_plates(invoice: Invoice, plates: &[(VehicleRole, &str, &str)]) -> Invoice {
+        invoice.with_vehicles(
+            plates
+                .iter()
+                .map(|(role, plate, uf)| NoteVehicle {
+                    role: *role,
+                    plate: plate.to_string(),
+                    uf: VehicleUf::new(plate, uf).unwrap(),
+                })
+                .collect(),
+        )
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_notes_plates_are_kept_in_order_and_the_last_uf_of_a_plate_is_found(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let other = self::setup(&pool).await;
+        let first = with_plates(
+            issued(&setup, 1, Uuid::now_v7()),
+            &[
+                (VehicleRole::Tractor, "ABC-1D23", "PR"),
+                (VehicleRole::Trailer, "XYZ9K87", "PR"),
+            ],
+        );
+        setup
+            .repository
+            .register_issued(&first, 1, &action(first.id()))
+            .await
+            .unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        let second = with_plates(
+            issued(&setup, 2, Uuid::now_v7()),
+            &[(VehicleRole::Tractor, "abc1d23", "SP")],
+        );
+        setup
+            .repository
+            .register_issued(&second, 2, &action(second.id()))
+            .await
+            .unwrap();
+        let foreign = with_plates(
+            issued(&other, 1, Uuid::now_v7()),
+            &[(VehicleRole::Trailer, "XYZ9K87", "RJ")],
+        );
+        other
+            .repository
+            .register_issued(&foreign, 1, &action(foreign.id()))
+            .await
+            .unwrap();
+
+        let found = setup
+            .repository
+            .find_by_id(setup.company_id, first.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            found.issue().unwrap().vehicles,
+            first.issue().unwrap().vehicles
+        );
+
+        let last = setup
+            .repository
+            .last_vehicle_ufs(
+                setup.company_id,
+                &[
+                    "ABC1D23".to_string(),
+                    "XYZ9K87".to_string(),
+                    "NOP0Q00".to_string(),
+                ],
+            )
+            .await
+            .unwrap();
+        assert_eq!(last.len(), 2);
+        assert_eq!(last["ABC1D23"].as_str(), "SP");
+        assert_eq!(last["XYZ9K87"].as_str(), "PR");
     }
 
     #[sqlx::test(migrations = false)]

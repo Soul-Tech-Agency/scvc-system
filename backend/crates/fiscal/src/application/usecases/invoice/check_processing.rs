@@ -6,8 +6,8 @@ use shared_kernel::{Actor, DomainError, UseCaseError};
 use super::cancel::{authorized_note, cancellation_status, clear_mark, save_registered};
 use super::invoice_json;
 use super::issuing::{
-    IssuingDeps, PrepareInput, PrepareMode, certificate, changed_action, prepare, priced_sale,
-    record_reply, sign_and_send, transmit,
+    IssuingDeps, PrepareInput, PrepareMode, VehicleSource, certificate, changed_action, prepare,
+    priced_sale, record_reply, sign_and_send, transmit,
 };
 use crate::application::gateways::nfe_gateway::{CancellationStatus, QueryReply};
 use crate::application::repositories::traits::invoice_repository::FileContent;
@@ -197,6 +197,7 @@ impl CheckProcessingInvoicesUseCase {
                         environment: issue.environment,
                         additional_info: issue.additional_info.clone(),
                         stored_rule: Some(issue.tax_rule_id),
+                        vehicles: VehicleSource::Stored(issue.vehicles.clone()),
                         now,
                     },
                 )
@@ -248,6 +249,7 @@ mod tests {
                     sale_id: world.sale_id,
                     additional_info: None,
                     document_sha256: None,
+                    vehicles: Vec::new(),
                 },
             )
             .await
@@ -341,6 +343,7 @@ mod tests {
                         sale_id: world.sale_id,
                         additional_info: None,
                         document_sha256: None,
+                        vehicles: Vec::new(),
                     },
                 )
                 .await
@@ -377,6 +380,7 @@ mod tests {
                         sale_id: world.sale_id,
                         additional_info: None,
                         document_sha256: None,
+                        vehicles: Vec::new(),
                     },
                 )
                 .await
@@ -481,6 +485,7 @@ mod tests {
                         sale_id: world.sale_id,
                         additional_info: None,
                         document_sha256: None,
+                        vehicles: Vec::new(),
                     },
                 )
                 .await
@@ -531,6 +536,7 @@ mod tests {
                         sale_id: world.sale_id,
                         additional_info: Some("Pedido 123".to_string()),
                         document_sha256: None,
+                        vehicles: Vec::new(),
                     },
                 )
                 .await

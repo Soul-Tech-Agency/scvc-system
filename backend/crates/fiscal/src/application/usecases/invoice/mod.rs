@@ -252,6 +252,8 @@ mod hotfix_xml_qa_tests;
 
 #[cfg(test)]
 mod partner_incomplete_qa_tests;
+#[cfg(test)]
+mod vehicles_tests;
 
 #[cfg(test)]
 mod tests {
