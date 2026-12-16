@@ -1,6 +1,6 @@
 # ADR 0051: Fractional quantities for unit products (#144)
 
-**Status:** **proposed (2026-12-17, America/Sao_Paulo)**, Software Architect. Track **Full** (stock valuation, a migration, an owner-only write, the assistant). Reviews needed: Database Architect (D1, D4.3, D10), QA [Security] (D4 owner gate, D10 read-only SQL), Code Reviewer on each slice.
+**Status:** **proposed (2026-12-17, America/Sao_Paulo)**, Software Architect. Database Architect: approved with required changes on `b7cb9376` (S1, M-U1, M1–M3), folded in this revision; D2 (A) confirmed by the DBA, and the user decides (A) or (B) as Q-15 (frac). Track **Full** (stock valuation, a migration, an owner-only write, the assistant). Reviews needed: Database Architect (D1, D4.3, D10), QA [Security] (D4 owner gate, D10 read-only SQL), Code Reviewer on each slice.
 **Spec:** [fractional-unit-quantities](../product/features/fractional-unit-quantities.md) (#144, `agent/po-fraction` `85efbe16`: AC-1..AC-20, Q-0, Q-12..Q-14 (frac) open).
 **User decisions (2026-12-17):** Q-1 (b) new unit in thousandths, nothing rescaled; Q-3 (b) any "un" product, whole or fractional at creation, not changeable once it has movements, then only by migration; Q-4 (c) "un" on screens, "Unidade (aceita decimais)" in the product form, never "sc"; Q-5 (a) up to 3 decimals, no trailing zeros; Q-6 manual pair of adjustments, owner only, a tool later only if the count shows many products; Q-7 (a) the new product keeps the name, the old one becomes "{nome} (unidade inteira)", deactivated for new entries once zeroed; Q-8 integrations and the assistant still create whole "un" products; Q-9 fractional doses; Q-10 (a) existing applications stay.
 **Provisional:** everything about the API's representation of a fractional quantity (D5) until **Q-0 (frac)**, the cut-off end of the user's request, is answered.
@@ -53,11 +53,12 @@ DECLARE
   before CONSTANT text :=
     $t$CHECK ((unit = ANY (ARRAY['kilogram'::text, 'liter'::text, 'unit'::text])))$t$;
   after CONSTANT text :=
-    $t$CHECK ((unit = ANY (ARRAY['kilogram'::text, 'liter'::text, 'unit'::text, 'fractional_unit'::text])))$t$;
+    $t$CHECK ((unit = ANY (ARRAY['kilogram'::text, 'liter'::text, 'unit'::text, 'fractional_unit'::text])))$t$;  -- both texts checked on postgres:16
   live text;
 BEGIN
   SELECT pg_get_constraintdef(oid) INTO live FROM pg_constraint
   WHERE conrelid = 'inventory.products'::regclass AND conname = 'products_unit_check';
+  live := regexp_replace(live, ' NOT VALID$', '');
   IF live IS DISTINCT FROM before AND live IS DISTINCT FROM after THEN
     RAISE EXCEPTION 'inventory.products_unit_check is not in a known shape: %', live;
   END IF;
@@ -69,6 +70,7 @@ ALTER TABLE inventory.products
     CHECK (unit IN ('kilogram', 'liter', 'unit', 'fractional_unit'));
 ```
 
+- The live text is compared with ` NOT VALID` stripped, so a constraint left unvalidated by a hand fix still matches its shape (DBA, `b7cb9376`).
 - It only widens: every existing row passes, so no `NOT VALID`/`VALIDATE` step is needed (the table is small and the check is a scan of `products`, not of the ledger). It rewrites no row.
 - The down narrows: it first raises when any row has `fractional_unit` (`DO` block, as [production-data](../../backend/docs/production-data.md) line 10 requires), then restores the 3-value check by the same content guard. Production never runs it.
 - Test (U1, `backend-qa`): the migration from both known shapes (`before` and an already-widened one) succeeds; an unknown shape fails and changes nothing; down with a `fractional_unit` row fails.
@@ -148,9 +150,63 @@ Today's removal already does what Q-7 needs, with one gap, which D4 closes:
 - **Events:** each movement publishes `MovementRegistered` as any movement; `finance` ignores it (not grain, no input purchase). Adjustments carry no `used_in_harvest_id`, so harvest costs never count them (AC-18).
 - **Reversal:** `POST /movements/{id}/reverse` on a `unit_migration` movement is owner-only and reverses **every movement of its `migration_id`** in one transaction (each puts back exactly its quantity and cost, ADR 0032 D4 rules for the own stock and partners), so the pair is never half undone. A member with `movement:create` gets 403.
 
-#### D4.3 Migration `M-U2` for the origin (slice U4b, with D4)
+#### D4.3 Migrations `M-U2` and `M-U3` for the origin (slice U4b, with D4; DBA review of `b7cb9376` folded)
 
-`backend/crates/inventory/migrations/20261217100100_add_unit_migration_origin.{up,down}.sql`: `movements_origin_check` and `movements_origin_kind_check` widened by content with `'unit_migration'` and `OR (origin = 'unit_migration' AND kind = 'adjustment')`, `NOT VALID` then validated in the same file (the table is the ledger: `VALIDATE` takes only `SHARE UPDATE EXCLUSIVE`). **The guard accepts both known shapes:** `main`'s 7 origins and `g1`'s 9 (`grain_debt`, `ticket_residue`), and writes back the shape it found plus `unit_migration`, so the order with `g1` never matters. The Database Architect reviews the exact texts. Down: refuses while a `unit_migration` row exists.
+**Precondition:** `g1` (ADR 0046, `20261216100100`..`20261216100500`) is merged **and released** before U4b. `g1`'s own guard accepts only `main`'s 7-origin text, so if U4b ran first `g1` would refuse to start (D9 gate).
+
+**`M-U2`**, `backend/crates/inventory/migrations/20261217100100_add_unit_migration_origin.{up,down}.sql`: widens both CHECKs `NOT VALID`. **`M-U3`**, `20261217100200_validate_unit_migration_origin.{up,down}.sql`: only `VALIDATE CONSTRAINT movements_origin_check` and `… movements_origin_kind_check` (as `g1`'s `20261216100300`), so the full scan of the ledger runs under `SHARE UPDATE EXCLUSIVE` in its own transaction, never under the `ACCESS EXCLUSIVE` that `M-U2`'s `ALTER … DROP/ADD CONSTRAINT` holds. Its down is a no-op (`SELECT 1;`).
+
+**Guard by set, not by one fixed text.** `M-U2` reads each constraint with `pg_get_constraintdef(oid)`, strips a trailing `' NOT VALID'`, and accepts exactly one of the texts below (deparsed by Postgres 16, production's major: the Architect produced every text below with `pg_get_constraintdef` on a scratch `postgres:16` from the migrations' own SQL; `NOT VALID` is printed as a ` NOT VALID` suffix, which is why it is stripped; QA asserts them again on the test database). Any other text raises and changes nothing. The base found (`main` or `g1`) decides what is written back: the origins found plus `unit_migration`, and the kind branches found plus the new branch. A text that already has `unit_migration` is left as it is (re-run safe).
+
+`movements_origin_check`:
+
+| Shape | Deparsed text |
+|---|---|
+| O7 (`main`) | `CHECK ((origin = ANY (ARRAY['manual'::text, 'ticket'::text, 'purchase'::text, 'input_purchase'::text, 'harvest_closing'::text, 'field_application'::text, 'reversal'::text])))` |
+| O7+U | `CHECK ((origin = ANY (ARRAY['manual'::text, 'ticket'::text, 'purchase'::text, 'input_purchase'::text, 'harvest_closing'::text, 'field_application'::text, 'reversal'::text, 'unit_migration'::text])))` |
+| O9 (`g1`) | `CHECK ((origin = ANY (ARRAY['manual'::text, 'ticket'::text, 'purchase'::text, 'input_purchase'::text, 'harvest_closing'::text, 'field_application'::text, 'reversal'::text, 'grain_debt'::text, 'ticket_residue'::text])))` |
+| O9+U | `CHECK ((origin = ANY (ARRAY['manual'::text, 'ticket'::text, 'purchase'::text, 'input_purchase'::text, 'harvest_closing'::text, 'field_application'::text, 'reversal'::text, 'grain_debt'::text, 'ticket_residue'::text, 'unit_migration'::text])))` |
+
+`movements_origin_kind_check` (K7 is `main`'s, character for character as `g1`'s guard has it):
+
+| Shape | Deparsed text |
+|---|---|
+| K7 (`main`) | `CHECK ((((origin = 'manual'::text) AND (kind <> 'reversal'::text)) OR ((origin = 'ticket'::text) AND (kind = ANY (ARRAY['entry'::text, 'exit'::text]))) OR ((origin = 'purchase'::text) AND (kind = 'transfer'::text) AND (transfer_purpose = 'purchase'::text)) OR ((origin = 'input_purchase'::text) AND (kind = 'entry'::text)) OR ((origin = 'harvest_closing'::text) AND (kind = 'adjustment'::text)) OR ((origin = 'field_application'::text) AND (kind = 'exit'::text)) OR ((origin = 'reversal'::text) AND (kind = 'reversal'::text))))` |
+| K7+U | `CHECK ((((origin = 'manual'::text) AND (kind <> 'reversal'::text)) OR ((origin = 'ticket'::text) AND (kind = ANY (ARRAY['entry'::text, 'exit'::text]))) OR ((origin = 'purchase'::text) AND (kind = 'transfer'::text) AND (transfer_purpose = 'purchase'::text)) OR ((origin = 'input_purchase'::text) AND (kind = 'entry'::text)) OR ((origin = 'harvest_closing'::text) AND (kind = 'adjustment'::text)) OR ((origin = 'field_application'::text) AND (kind = 'exit'::text)) OR ((origin = 'reversal'::text) AND (kind = 'reversal'::text)) OR ((origin = 'unit_migration'::text) AND (kind = 'adjustment'::text))))` |
+| K9 (`g1`) | `CHECK ((((origin = 'manual'::text) AND (kind <> 'reversal'::text)) OR ((origin = 'ticket'::text) AND (kind = ANY (ARRAY['entry'::text, 'exit'::text]))) OR ((origin = 'purchase'::text) AND (kind = 'transfer'::text) AND (transfer_purpose = 'purchase'::text)) OR ((origin = 'input_purchase'::text) AND (kind = 'entry'::text)) OR ((origin = 'harvest_closing'::text) AND (kind = 'adjustment'::text)) OR ((origin = 'field_application'::text) AND (kind = 'exit'::text)) OR ((origin = 'reversal'::text) AND (kind = 'reversal'::text)) OR ((origin = 'grain_debt'::text) AND (kind = 'transfer'::text)) OR ((origin = 'ticket_residue'::text) AND (kind = 'entry'::text))))` |
+| K9+U | `CHECK ((((origin = 'manual'::text) AND (kind <> 'reversal'::text)) OR ((origin = 'ticket'::text) AND (kind = ANY (ARRAY['entry'::text, 'exit'::text]))) OR ((origin = 'purchase'::text) AND (kind = 'transfer'::text) AND (transfer_purpose = 'purchase'::text)) OR ((origin = 'input_purchase'::text) AND (kind = 'entry'::text)) OR ((origin = 'harvest_closing'::text) AND (kind = 'adjustment'::text)) OR ((origin = 'field_application'::text) AND (kind = 'exit'::text)) OR ((origin = 'reversal'::text) AND (kind = 'reversal'::text)) OR ((origin = 'grain_debt'::text) AND (kind = 'transfer'::text)) OR ((origin = 'ticket_residue'::text) AND (kind = 'entry'::text)) OR ((origin = 'unit_migration'::text) AND (kind = 'adjustment'::text))))` |
+
+The migration spells each of the eight texts out in full as `CONSTANT text` (no string building in the comparison), and the two CHECKs must agree on the base (O7 with K7, O9 with K9), or it raises.
+
+Written back (SQL source; Postgres deparses it to the `+U` shape of the base found):
+
+```sql
+-- base g1 (O9/K9); base main is the same without the grain_debt and ticket_residue values and branches
+ALTER TABLE inventory.movements
+  DROP CONSTRAINT movements_origin_check,
+  ADD CONSTRAINT movements_origin_check CHECK (
+    origin IN ('manual', 'ticket', 'purchase', 'input_purchase', 'harvest_closing', 'field_application', 'reversal', 'grain_debt', 'ticket_residue', 'unit_migration')
+  ) NOT VALID,
+  DROP CONSTRAINT movements_origin_kind_check,
+  ADD CONSTRAINT movements_origin_kind_check CHECK (
+    (origin = 'manual' AND kind <> 'reversal')
+    OR (origin = 'ticket' AND kind IN ('entry', 'exit'))
+    OR (origin = 'purchase' AND kind = 'transfer' AND transfer_purpose = 'purchase')
+    OR (origin = 'input_purchase' AND kind = 'entry')
+    OR (origin = 'harvest_closing' AND kind = 'adjustment')
+    OR (origin = 'field_application' AND kind = 'exit')
+    OR (origin = 'reversal' AND kind = 'reversal')
+    OR (origin = 'grain_debt' AND kind = 'transfer')
+    OR (origin = 'ticket_residue' AND kind = 'entry')
+    OR (origin = 'unit_migration' AND kind = 'adjustment')
+  ) NOT VALID;
+```
+
+The choice between the two `ALTER`s is made inside the `DO` block (`IF base = 'g1' THEN EXECUTE … ELSE EXECUTE … END IF`, each a fixed literal). `movements_transfer_purpose_check` is not touched.
+
+**Down of `M-U2`:** a `DO` block raises while `EXISTS (SELECT 1 FROM inventory.movements WHERE origin = 'unit_migration')`; then it reads both CHECKs the same way (accepting only O7+U/K7+U or O9+U/K9+U), and re-adds them **without** `unit_migration` and without its branch, keeping every other value and branch of the base found, **validated** (no `NOT VALID`: no row can break the narrower CHECK once the `DO` block passed).
+
+**Tests (U4b, `backend-qa`):** up from O7/K7 and from O9/K9 (both end at the `+U` shape, then `M-U3` validates); up re-run on a `+U` shape changes nothing; an unknown text, or O7 with K9, raises and changes nothing; down with a `unit_migration` row raises; down without one returns to the base found, validated (`convalidated` true).
 
 #### D4.4 The old product may be removed
 
@@ -236,7 +292,7 @@ Order: U1 first (it adds the value every other slice reads). U2, U3, U4a and U5 
 | **U2 MCP** | `backend-dev`, Owns: `mcp` | D6 | S | `backend-qa`, Code Reviewer, QA [Security] (assistant surface) |
 | **U3 frontend** | `frontend-dev`, Integration (shared `src/lib/`) then module owners | D7; designer first for 7.2 and the form label | M | `frontend-qa`, Code Reviewer |
 | **U4a farming docs and tests** | `backend-dev`, Owns: `farming` | no code change expected (fact 7); docs already updated by the PO; tests: a `fractional_unit` application with dose `110` per alqueire, suggested quantity and `dose_per_pump` in thousandths, posting and cancel returning exact cost; export columns documented as "smallest unit (thousandths for `fractional_unit`)" (contradiction 8 of the spec stays raw integers, consistent with `finance`) | S | `backend-qa`, Code Reviewer |
-| **U4b migration pair** | `backend-dev`, Owns: `inventory` | D3, D4 (usecase, route, M-U2, owner-only reverse, audit); frontend screen follows in U3's module owner | M | `backend-qa`, Code Reviewer, QA [Security] (owner gate, value moving), Database Architect (M-U2) |
+| **U4b migration pair** | `backend-dev`, Owns: `inventory` | D3, D4 (usecase, route, M-U2 and M-U3, owner-only reverse, audit); frontend screen follows in U3's module owner | M | **Starts only after `g1` is merged and released** (D4.3); `backend-qa`, Code Reviewer, QA [Security] (owner gate, value moving), Database Architect (M-U2, M-U3) |
 | **U5 finance export header** | `backend-dev`, Owns: `finance` | `itens_das_compras_de_insumos.csv` header `Quantidade (g, mL ou un)` → `Quantidade (g, mL, un ou milésimos de un)`, values unchanged (raw integers, joined with `estoque/produtos.csv` for the unit); update `INPUT_PURCHASE_ITEMS_HEADER` in tests and `finance/docs/integration.md` | S | `backend-qa`, Code Reviewer |
 
 Integration: QA [Integration & E2E] runs the AC-9 journey (input purchase of 11 sacos → two applications → plantio costs and harvest costs → export) once on the integrated revision, plus the full local verification of the root `CLAUDE.md`.
@@ -245,7 +301,7 @@ Deviation from the spec, for the PO: AC-15 asks `itens_das_aplicacoes.csv` for `
 
 ### D10. Production count (Q-2 (frac)), read-only
 
-[`docs/ops/checks/unit-products-count.sql`](../ops/checks/unit-products-count.sql), run by the user (or SRE with the user's authorisation) with `psql -f`. It opens `BEGIN READ ONLY`, sets `statement_timeout = '60s'` and `lock_timeout = '5s'`, stops on the first error (`ON_ERROR_STOP`), and ends with `ROLLBACK`. Output: per company id, the number of products with unit `unit` (not removed / removed), with any movement line, with a non-zero balance, with a negative partner balance, and with applications by stock status; then the product ids (no names) that have movements. No names, no partner ids, no quantities of anyone.
+[`docs/ops/checks/unit-products-count.sql`](../ops/checks/unit-products-count.sql), run by the user (or SRE with the user's authorisation) with `psql -f`. It opens `BEGIN READ ONLY`, sets `statement_timeout = '60s'` and `lock_timeout = '5s'`, stops on the first error (`ON_ERROR_STOP`), and ends with `ROLLBACK`. Output: per company id, the number of products with unit `unit` (not removed / removed), with any movement line, with a non-zero balance, with a negative partner balance, with applications by stock status, with any input purchase item, and with an input purchase awaiting its entry (status `registered` and no `inventory.movements` row with `origin = 'input_purchase'` and `origin_id` = the purchase's id, in the same company: the entry `RegisterInputPurchaseEntriesUseCase` writes, `docs/tickets-and-purchases.md`; served by `movements_origin_idx (origin, origin_id)`); then the product ids (no names) that have movements, with the same awaiting flags. A purchase awaiting its entry holds a whole-unit integer outside the ledger (the D2 risk). No names, no partner ids, no quantities of anyone.
 
 ## Consequences
 
@@ -256,7 +312,7 @@ Deviation from the spec, for the PO: AC-15 asks `itens_das_aplicacoes.csv` for `
 ## Open (for the user, through the Maestro)
 
 1. **Q-0 (frac):** the end of the request (D5 is provisional).
-2. **Q-3 reading (D2):** keep the unit fixed after creation (A, recommended) or build the guarded change (B). The PO's docs currently say (B) without the guards.
+2. **Q-15 (frac), the Q-3 reading (D2):** keep the unit fixed after creation (A, recommended) or build the guarded change (B). The PO's docs currently say (B) without the guards.
 3. **Q-12 (frac):** (a)+(d) recommended (D3).
 4. **Q-13 (frac):** (a) warning only, recommended (D4.6).
 5. **Q-14 (frac):** (a) recommended, as an own origin and route (D4.1).
