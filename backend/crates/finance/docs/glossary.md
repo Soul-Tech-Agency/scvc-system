@@ -21,7 +21,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Ligação entre contrato de compra e de venda | `ContractLink` |
 | Coberto / descoberto / margem | computed from a contract's `ContractLink`s (see ContractLink in `docs/contracts.md`) |
 | Compra de grão do produtor | `Purchase` |
-| Venda (saída do estoque próprio) | `Sale` |
+| Venda (saída do estoque da companhia) | `Sale` |
 | Saca (60 kg) | sack |
 | Lousa (o preço em vigor a partir de um momento) | `BoardPrice` |
 | Retirada (o produtor tira o grão dele do armazém) | `Withdrawal` |
