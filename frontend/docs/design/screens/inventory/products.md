@@ -6,7 +6,7 @@ Rules: `backend/crates/inventory/docs/products-and-harvests.md` (Product entity 
 
 ## Purpose
 
-Find a product fast, and open, remove, or register one. A product is anything the company keeps in stock or uses: grain, seed, fertilizer, defensivos, fuel, parts, packaging. Each has a category, a type inside the category (the "sub-item": soja, ureia, diesel S10), and a unit (kg, L, un) that never change after the product is registered. The list is the home of the area's registry; the stock itself is in `stock-balances.md`.
+Find a product fast, and open, remove, or register one. A product is anything the company keeps in stock or uses: grain, seed, fertilizer, defensivos, fuel, parts, packaging. Each has a category, a type inside the category (the "sub-item": soja, ureia, diesel S10), and a unit (kg, L, un; "un" is whole or "aceita decimais", both shown "un") that never change after the product is registered (whole and decimal "un" can change until the first movement, see `product-form.md`). The list is the home of the area's registry; the stock itself is in `stock-balances.md`.
 
 ## Layout
 
@@ -51,7 +51,7 @@ The default view is every product, newest first (the API's order), 20 per page. 
 | Nome | a link to `/estoque/produtos/{id}` | left | `name` |
 | Categoria | the category in words (the "Business term" column of `product-form.md`) | left | `category` |
 | Tipo | the sub-item in words; "—" for Outros | left | `subcategory` |
-| Unidade | "kg", "L", or "un", with the full word in `title` ("quilograma", "litro", "unidade") | left | `unit` |
+| Unidade | "kg", "L", or "un", with the full word in `title` ("quilograma", "litro", "unidade"; for a fractional product "unidade (aceita decimais)", so the two can be told apart by hover and by screen readers) | left | `unit` |
 | (Ações) | `MoreHorizontal` menu | right | — |
 
 ## Row actions
