@@ -57,6 +57,8 @@ The scale (backlog #6, #7, #8), grain merchants only:
 | Participantes da balança | `/balanca/codigos/participantes` | `screens/weighing/participant-aliases.md` |
 | Produtos da balança | `/balanca/codigos/produtos` | `screens/weighing/product-aliases.md` |
 | Descontos da balança | `/balanca/codigos/descontos` | `screens/weighing/discount-aliases.md` |
+| Tipos de desconto do ticket manual (`?busca=`, `umidade`, `pagina`) | `/balanca/tipos-de-desconto` | `screens/weighing/manual-discount-kinds.md` |
+| Descontos do ticket manual de entrada (step 2 of the form, the correction, the ticket's table; no route) | none | `screens/weighing/ticket-manual-discounts.md` |
 | Balança: para revisar (the queue of tickets deleted or changed at the scale, with the decisions) | `/balanca/revisao` (`?aba=exclusoes\|alteracoes`, `balanca`, `mostrar=revisar\|sem-motivo`, `busca`, `pagina`) | `screens/weighing/scale-review.md` |
 | Motivo da exclusão (a dialog and a group of fields; no route) | none | `screens/weighing/scale-removal-reason.md` |
 | Aviso da balança (two banners in the shell and the counter of "Para revisar"; no route) | none | `screens/weighing/scale-review-banner.md` |

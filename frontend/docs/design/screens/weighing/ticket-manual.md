@@ -127,7 +127,7 @@ The reason's text and the plates are personal fields: they are on this page only
 |---|---|
 | O ticket | "Número" (M-12), "Sentido", "1ª pesagem", "2ª pesagem" (when the 1ª was left empty it shows the same time as the 2ª, as the API stores it); the plates are in "Transporte" as in `ticket-scale-status.md` |
 | Pesos | as today (bruto, tara, líquido, descontos "0 kg", final, the badge "Peso do estoque"). The "Sacas" column follows the product's category |
-| Descontos | absent in S1 (a manual ticket has none until S2) |
+| Descontos | absent in S1 (a manual ticket has none until S2); from S2 the table of `ticket.md`, see `ticket-manual-discounts.md` |
 | Produto e participantes | columns "Papel" and "No sistema" only: the product's and the partner's names as links (`/estoque/produtos/{id}`, `/parceiros/{id}`, with the read permissions), "Estoque da companhia" for the producer's own stock, "Parceiro removido" / "Produto removido" in `text-muted-foreground` when the record is gone; no "Sem vínculo" and no action column. The hidden `caption` stays "Produto e participantes do ticket" |
 
 ### Dialogs
@@ -159,7 +159,7 @@ A manual ticket is corrected with the same page, the same reason, the same "Corr
 | Produtor | `PartnerCombobox` with "Estoque da companhia" first (Q-17, decided); required; locked in the stock; the search hides a partner only when all of its types are broker, employee or supplier (Q-18 + Q-21 (a), decided) |
 | Cliente | `PartnerCombobox`, clearable; locked in the stock |
 | Transportadora, Motorista, Cerealista | `PartnerCombobox`, clearable; free always |
-| Descontos | **section absent** in S1 (S2) |
+| Descontos | **section absent** in S1; from S2 it is the section of `ticket-manual-discounts.md` ("The correction") |
 | Pesagem avulsa | **absent** (AC-11) |
 
 The pickers never say "código", "Sem vínculo", or "Vincular": they pick records (6.12), and the placeholders are "Escolha o produto", "Escolha o produtor", "Escolha o cliente", "Escolha a transportadora", "Escolha o motorista", "Escolha a cerealista". Without `product:read` or `partner:read` the picker is replaced by the current value and "Você não tem permissão para ver os produtos." (or "os parceiros."), as 6.12 says. The names in the summary of "O que vai mudar" are the registry's: "Produtor: de João da Silva para Marco." (no "código"). The field registry of `ticket.md` gains `source_document` = "Nº do documento de origem".
@@ -171,7 +171,7 @@ The pickers never say "código", "Sem vínculo", or "Vincular": they pick record
 | Gross weight above 100.000 kg | error under Peso bruto: "O peso bruto não pode passar de 100.000 kg."; the save does not go |
 | Gross weight from 60.000 kg inclusive, **when the weight is one of the fields the person changed** | on "Salvar correção" (or "Salvar e relançar") the same `ConfirmDialog` as the form: title "Confirmar o peso bruto de 62.300 kg?", text "O peso bruto é de 60.000 kg ou mais. Confira se você não digitou um número a mais. O limite é 100.000 kg.", buttons "Voltar" and "Confirmar e salvar"; the request carries `weight_confirmed: true`. A correction that leaves the gross weight alone (a plate, a driver) never asks and never sends it (ADR 0049 D7.3). If the API answers 422 `weight_confirmation_required` anyway, the dialog opens |
 | A weighing after now | "A data da pesagem não pode ser depois de agora." under the field (same rule and same text as creating; decided, Q-M6, 2026-12-16) |
-| Closed safra (decided, Q-20 (a), 2026-12-16) | the refusal holds for **a person's correction that changes the date, the product, or the direction**, and for **a person's repost** ("Relançar" and "Salvar e relançar"). Automatic reposts are not refused and have no screen. The API's 422 `manual_ticket_harvest_closed` shows an `Alert` `destructive` (`role="alert"`) at the top of the page with the text of the form, "A safra {safra} está fechada. Reabra a safra para lançar um ticket nela."; when the date is among the changed fields it has the button "Mudar a data" (focuses the 2ª pesagem), otherwise the `Alert` has no button (decided, Q-M7, 2026-12-16). A correction of other fields (a plate, a driver, the document number) is never refused for this reason |
+| Closed safra (decided, Q-20 (a), 2026-12-16) | the refusal holds for **a person's correction that changes the date, the product, or the direction**, and for **a person's repost** ("Relançar" and "Salvar e relançar"). Automatic reposts are not refused and have no screen. The API's 422 `manual_ticket_harvest_closed` shows an `Alert` `destructive` (`role="alert"`) at the top of the page with the text of the form (by role: an owner reads "A safra {safra} está fechada. Reabra a safra para lançar um ticket nela."; anyone else reads "A safra {safra} está fechada. Um dono precisa reabrir a safra para lançar um ticket nela.", D-51); when the date is among the changed fields it has the button "Mudar a data" (focuses the 2ª pesagem), otherwise the `Alert` has no button (decided, Q-M7, 2026-12-16). A correction of other fields (a plate, a driver, the document number) is never refused for this reason |
 | Duplicate warning | not on a correction: the spec puts it on creating only |
 
 ### What stays as it is

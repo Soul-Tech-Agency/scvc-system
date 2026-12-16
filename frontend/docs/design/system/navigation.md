@@ -56,6 +56,7 @@ Entries defined by the weighing specs (backlog #6 to #8); the group serves grain
 | Balança | Tickets | `/balanca/tickets` | `ReceiptText` | `ticket:read` |
 | Balança | Para revisar (an outline `Badge` with the count of exclusões and alterações while above 0, `screens/weighing/scale-review-banner.md`) | `/balanca/revisao` | `ListChecks` | `ticket:read` |
 | Balança | Códigos da balança | `/balanca/codigos` (opens the first of Participantes, Produtos, Descontos the member may read) | `Link2` | any of `participant_alias:read`, `product_alias:read`, `discount_alias:read` |
+| Balança | Tipos de desconto (the kinds of discount of the manual ticket, `screens/weighing/manual-discount-kinds.md`; read-only for who cannot edit) | `/balanca/tipos-de-desconto` | `Percent` | the owner, or any of `manual_ticket:create`, `ticket:read`, `discount_alias:read` |
 | Balança | Balanças | `/balanca/balancas` | `Scale` | `scale:read` |
 
 Entries defined by the finance and contract specs (backlog #9 and #10). `finance` has two groups so that the grain buyer and the financial clerk each find their work together; both serve both company kinds, but the **Kinds** column narrows some rows to the cerealista (decided by the user, 2026-10-26; `backend/crates/finance/docs/company-kinds.md`). The order inside each group is the order below, with the later entries placed as the paragraph after the tables says:
