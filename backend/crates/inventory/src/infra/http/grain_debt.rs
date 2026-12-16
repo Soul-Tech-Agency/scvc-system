@@ -313,7 +313,14 @@ pub struct GrainDebtHistoryEntryData {
 impl GrainDebtHistoryEntryData {
     fn new(action: &GrainDebtAction, response: &GrainDebtHistoryResponse) -> Self {
         let labels = &response.labels;
-        let user = |id: Uuid| response.users.get(&id).cloned();
+        let user = |id: Uuid| {
+            response
+                .users
+                .get(&id)
+                .cloned()
+                .filter(|_| response.shows_people)
+        };
+        let reason = |value: Option<String>| value.filter(|_| response.shows_people);
         let money = |value: Option<i64>| value.filter(|_| response.shows_money);
         let is_grain = labels
             .product(action.product_id())
@@ -341,7 +348,7 @@ impl GrainDebtHistoryEntryData {
                 .get(&action.movement_id())
                 .copied()
                 .filter(|_| response.shows_money),
-            reason: action.reason().map(str::to_string),
+            reason: reason(action.reason().map(str::to_string)),
             reference_price_per_sack: action
                 .reference()
                 .price_per_sack
@@ -355,7 +362,7 @@ impl GrainDebtHistoryEntryData {
             reversed: action.reversal().map(|reversal| GrainDebtReversedData {
                 at: reversal.reversed_at,
                 by_name: user(reversal.reversed_by),
-                reason: reversal.reason.clone(),
+                reason: reason(reversal.reason.clone()),
                 reversal_movement_id: reversal.movement_id,
             }),
         }
@@ -392,7 +399,7 @@ pub struct GrainDebtHistoryQuery {
     security(("session" = []), ("integration_key" = [])),
     params(GrainDebtHistoryQuery),
     responses(
-        (status = 200, description = "The grain-debt actions of the active company, newest first, `from` and `to` included: a charge is `charged`, a waiver `waived` (with its `reason`, shown to whoever reads this history), an offset `paid_with_grain` with `source` `offset`; the entries that covered a debt with a delivery or another movement are not listed yet, so `covered` answers none. `price_per_sack`, `value` (the charge's receivable in cents, rounded half up per 60 kg sack) and `title_id` (null until finance applies the charge) are null unless the caller is the owner or has `title:read`. `reference_price_per_sack` is the board price read when the action was registered; `reference_value` values a grain waiver at it (null without one); both are null unless the caller is the owner or has `board_price:read` or `title:read`. `reversed` is null until the action is reversed", body = GrainDebtHistoryBody),
+        (status = 200, description = "The grain-debt actions of the active company, newest first, `from` and `to` included: a charge is `charged`, a waiver `waived` (with its `reason`), an offset `paid_with_grain` with `source` `offset`; the entries that covered a debt with a delivery or another movement are not listed yet, so `covered` answers none. `price_per_sack`, `value` (the charge's receivable in cents, rounded half up per 60 kg sack) and `title_id` (null until finance applies the charge) are null unless the caller is the owner or has `title:read`. `reference_price_per_sack` is the board price read when the action was registered; `reference_value` values a grain waiver at it (null without one); both are null unless the caller is the owner or has `board_price:read` or `title:read`. `reversed` is null until the action is reversed. `user_name`, `reason`, `reversed.by_name` and `reversed.reason` are null for an integration key: only people see them", body = GrainDebtHistoryBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `stock_balance:read` (`forbidden`)", body = ErrorBody),
@@ -428,4 +435,81 @@ pub async fn history(
             .collect(),
         meta: response.meta,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use shared_kernel::PageRequest;
+
+    use super::*;
+    use crate::enterprise::entities::grain_debt_action::{
+        GrainDebtActionRecord, GrainDebtActionReversal,
+    };
+
+    fn waiver(by: Uuid) -> GrainDebtAction {
+        GrainDebtAction::restore(GrainDebtActionRecord {
+            id: Uuid::now_v7(),
+            kind: GrainDebtActionKind::Waive,
+            owner_id: Uuid::now_v7(),
+            product_id: Uuid::now_v7(),
+            harvest_id: None,
+            from_harvest_id: None,
+            quantity: 6_000_000,
+            price_per_sack: None,
+            due_on: None,
+            reference_board_price_id: None,
+            reference_price_per_sack: None,
+            reason: Some("Acordo com o produtor".to_string()),
+            movement_id: Uuid::now_v7(),
+            created_by: by,
+            created_at: Utc::now(),
+            reversal: Some(GrainDebtActionReversal {
+                movement_id: Uuid::now_v7(),
+                reversed_by: by,
+                reversed_at: Utc::now(),
+                reason: Some("Lançado por engano".to_string()),
+            }),
+        })
+        .unwrap()
+    }
+
+    fn entry(shows_people: bool) -> GrainDebtHistoryEntryData {
+        let by = Uuid::now_v7();
+        let action = waiver(by);
+        let response = GrainDebtHistoryResponse {
+            data: Vec::new(),
+            labels: Labels::default(),
+            users: HashMap::from([(by, "Dono".to_string())]),
+            titles: HashMap::new(),
+            shows_money: false,
+            shows_board_price: false,
+            shows_people,
+            meta: PageMeta::new(&PageRequest::new(None, None).unwrap(), 1),
+        };
+        GrainDebtHistoryEntryData::new(&action, &response)
+    }
+
+    #[test]
+    fn an_integration_key_gets_null_names_and_reasons() {
+        let entry = entry(false);
+
+        let reversed = entry.reversed.unwrap();
+        assert_eq!(entry.user_name, None);
+        assert_eq!(entry.reason, None);
+        assert_eq!(reversed.by_name, None);
+        assert_eq!(reversed.reason, None);
+    }
+
+    #[test]
+    fn a_person_sees_the_names_and_the_reasons() {
+        let entry = entry(true);
+
+        let reversed = entry.reversed.unwrap();
+        assert_eq!(entry.user_name.as_deref(), Some("Dono"));
+        assert_eq!(entry.reason.as_deref(), Some("Acordo com o produtor"));
+        assert_eq!(reversed.by_name.as_deref(), Some("Dono"));
+        assert_eq!(reversed.reason.as_deref(), Some("Lançado por engano"));
+    }
 }

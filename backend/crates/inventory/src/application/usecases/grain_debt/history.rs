@@ -53,6 +53,7 @@ pub struct GrainDebtHistoryResponse {
     pub titles: HashMap<Uuid, Uuid>,
     pub shows_money: bool,
     pub shows_board_price: bool,
+    pub shows_people: bool,
     pub meta: PageMeta,
 }
 
@@ -95,6 +96,7 @@ impl GrainDebtHistoryUseCase {
         let company_id = actor.company_id();
         let shows_money = actor.has("title:read");
         let shows_board_price = shows_money || actor.has("board_price:read");
+        let shows_people = actor.user_id().is_some();
         let kind = match request.action {
             None => None,
             Some(GrainDebtHistoryAction::Charged) => Some(GrainDebtActionKind::Charge),
@@ -108,6 +110,7 @@ impl GrainDebtHistoryUseCase {
                     titles: HashMap::new(),
                     shows_money,
                     shows_board_price,
+                    shows_people,
                     meta: PageMeta::new(&page, 0),
                 });
             }
@@ -164,7 +167,7 @@ impl GrainDebtHistoryUseCase {
             .collect();
         user_ids.sort();
         user_ids.dedup();
-        let users = if user_ids.is_empty() {
+        let users = if !shows_people || user_ids.is_empty() {
             HashMap::new()
         } else {
             self.user_directory.names(company_id, &user_ids).await?
@@ -190,6 +193,7 @@ impl GrainDebtHistoryUseCase {
             titles,
             shows_money,
             shows_board_price,
+            shows_people,
             meta: PageMeta::new(&page, actions.total),
         })
     }
@@ -427,6 +431,42 @@ mod tests {
 
         assert!(response.shows_money);
         assert_eq!(response.titles.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_integration_key_gets_no_user_names_and_no_reasons() {
+        let history = history();
+
+        let response = history
+            .usecase
+            .handle(
+                &integration(history.company_id, &["stock_balance:read"]),
+                request(),
+            )
+            .await
+            .unwrap();
+
+        assert!(!response.shows_people);
+        assert!(response.users.is_empty());
+        assert_eq!(response.data.len(), 3);
+    }
+
+    #[tokio::test]
+    async fn a_member_with_stock_balance_read_sees_the_user_names_and_the_reasons() {
+        let history = history();
+
+        let response = history
+            .usecase
+            .handle(
+                &member(history.company_id, &["stock_balance:read"]),
+                request(),
+            )
+            .await
+            .unwrap();
+
+        assert!(response.shows_people);
+        assert_eq!(response.users[&history.clerk], "Carla");
+        assert_eq!(response.users[&history.boss], "Dono");
     }
 
     #[tokio::test]
