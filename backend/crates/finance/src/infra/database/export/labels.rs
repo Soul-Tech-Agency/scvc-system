@@ -83,6 +83,7 @@ pub fn title_origin(origin: TitleOriginKind) -> &'static str {
         TitleOriginKind::IntercompanyPayable => "Acerto entre companhias (a pagar)",
         TitleOriginKind::ServiceStatement => "Medição de contrato de serviço",
         TitleOriginKind::WaiverShortfallCharge => "Cobrança de isenção excedida",
+        TitleOriginKind::SaleAllocation => "Alocação de venda",
     }
 }
 
@@ -107,6 +108,7 @@ pub fn commission_origin(origin: CommissionOriginKind) -> &'static str {
         CommissionOriginKind::Purchase => "Compra",
         CommissionOriginKind::Sale => "Venda",
         CommissionOriginKind::Fixed => "Valor fixo do contrato",
+        CommissionOriginKind::SaleAllocation => "Alocação de venda",
     }
 }
 
@@ -329,6 +331,7 @@ mod tests {
                 "Acerto entre companhias (a pagar)",
                 "Medição de contrato de serviço",
                 "Cobrança de isenção excedida",
+                "Alocação de venda",
             ]
         );
     }
@@ -349,7 +352,12 @@ mod tests {
         );
         assert_eq!(
             words(CommissionOriginKind::ALL, commission_origin),
-            ["Compra", "Venda", "Valor fixo do contrato"]
+            [
+                "Compra",
+                "Venda",
+                "Valor fixo do contrato",
+                "Alocação de venda"
+            ]
         );
         assert_eq!(
             words(CommissionStatus::ALL, commission_status),

@@ -1,14 +1,18 @@
 pub mod cancel;
 pub mod get;
 pub mod list;
+pub mod reallocation;
+pub mod set_allocations;
+pub mod suggestion;
 pub mod update;
 
 use serde_json::json;
 use shared_kernel::Actor;
 
 use crate::application::usecases::LabelIds;
+use crate::application::usecases::commercial::sale_title_origins;
 use crate::enterprise::entities::sale::Sale;
-use crate::enterprise::value_objects::title_origin::TitleOrigin;
+use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 
 pub fn sale_json(sale: &Sale) -> serde_json::Value {
     let allocations: Vec<serde_json::Value> = sale
@@ -63,7 +67,13 @@ pub fn label_ids<'a>(actor: &Actor, sales: impl Iterator<Item = &'a Sale>) -> La
     let commissions = actor.has("commission:read");
     for sale in sales {
         if commissions {
-            ids.commissions.push(sale.id());
+            ids.commissions.push(CommissionOrigin::Sale(sale.id()));
+            ids.commissions.extend(
+                sale.allocations()
+                    .active()
+                    .iter()
+                    .map(|allocation| CommissionOrigin::SaleAllocation(allocation.id())),
+            );
         }
         ids.partners.extend(sale.buyer_id());
         ids.products.push(sale.product_id());
@@ -76,7 +86,10 @@ pub fn label_ids<'a>(actor: &Actor, sales: impl Iterator<Item = &'a Sale>) -> La
             ids.board_prices.extend(item.board_price_id());
             ids.fixations.extend(item.fixation_id());
         }
-        ids.titles.push(TitleOrigin::Sale(sale.id()));
+        ids.titles.extend(sale_title_origins(sale));
     }
     ids
 }
+
+#[cfg(test)]
+mod real_cases;

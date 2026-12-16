@@ -198,6 +198,8 @@ mod sale_allocation_read_tests;
 #[cfg(test)]
 mod sale_allocation_tests;
 #[cfg(test)]
+mod sale_split_tests;
+#[cfg(test)]
 mod scheduled_salary_intercompany_tests;
 #[cfg(test)]
 mod scheduled_salary_settled_tests;
@@ -230,7 +232,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 12] = [
+    const LATEST: [(&str, &str, &str); 14] = [
         (
             "20261202100000",
             include_str!(
@@ -298,6 +300,20 @@ pub(crate) mod testing {
             ),
             include_str!(
                 "../../../migrations/20261211120100_validate_offsets_sale_company_fkey.down.sql"
+            ),
+        ),
+        (
+            "20261211130000",
+            include_str!("../../../migrations/20261211130000_add_sale_allocation_origins.up.sql"),
+            include_str!("../../../migrations/20261211130000_add_sale_allocation_origins.down.sql"),
+        ),
+        (
+            "20261211130100",
+            include_str!(
+                "../../../migrations/20261211130100_validate_sale_allocation_origins.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20261211130100_validate_sale_allocation_origins.down.sql"
             ),
         ),
         (

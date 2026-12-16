@@ -117,6 +117,7 @@ mod tests {
                 date: sale.sold_on(),
                 quantity: sale.quantity(),
                 gross: None,
+                legacy: None,
             },
         )
         .unwrap()

@@ -411,6 +411,8 @@ async fn sale_priced_by_a_not_charged_fixation(
                 buyer_id: None,
                 price_per_sack: None,
                 contract_id: Some(contract.id()),
+                version: None,
+                confirm_end_allocations: None,
             },
         )
         .await
@@ -453,12 +455,20 @@ async fn repricing_a_sale_whose_fixation_receivable_has_a_live_not_charged_is_re
                 buyer_id: None,
                 price_per_sack: Some(14_000),
                 contract_id: None,
+                version: None,
+                confirm_end_allocations: None,
             },
         )
         .await
         .map(|_| ());
 
-    assert_refused_for_not_charged(result);
+    match result {
+        Err(UseCaseError::Detailed { code, keys, .. }) => {
+            assert_eq!(code, "sale_split_locked");
+            assert!(keys.title_id.is_some());
+        }
+        other => panic!("expected sale_split_locked, got {other:?}"),
+    }
     assert_eq!(kit.store.commits(), commits);
 }
 
@@ -577,6 +587,8 @@ async fn allocate_to(kit: &Kit, sale: Uuid, contract: Uuid) {
                 buyer_id: None,
                 price_per_sack: None,
                 contract_id: Some(contract),
+                version: None,
+                confirm_end_allocations: None,
             },
         )
         .await

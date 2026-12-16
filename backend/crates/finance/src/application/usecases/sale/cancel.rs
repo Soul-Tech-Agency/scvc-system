@@ -6,10 +6,12 @@ use super::sale_json;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
 use crate::application::usecases::brokerage::{self, books_json, brokers, write_books};
-use crate::application::usecases::commercial::{fixation_titles, release_fixation_items};
+use crate::application::usecases::commercial::{
+    fixation_titles, release_fixation_items, sale_title_origins,
+};
+use crate::application::usecases::not_charged::origin_guard::settled_refusal;
 use crate::enterprise::entities::sale::Sale;
-use crate::enterprise::entities::title::title_has_settlements;
-use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
+use crate::enterprise::entities::title::{Title, title_has_settlements};
 
 pub struct CancelSaleRequest {
     pub id: Uuid,
@@ -43,14 +45,12 @@ impl CancelSaleUseCase {
             .ok_or(UseCaseError::NotFound("sale"))?;
         let mut sale = stored.clone();
         sale.cancel()?;
-        let mut books: Vec<_> = brokerage::undo(
+        let mut books = brokerage::undo_all(
             &self.repositories,
             actor.company_id(),
-            CommissionOrigin::Sale(sale.id()),
+            &brokerage::sale_commission_origins(&stored),
         )
-        .await?
-        .into_iter()
-        .collect();
+        .await?;
         for book in &mut books {
             book.reconcile()?;
         }
@@ -69,26 +69,44 @@ impl CancelSaleUseCase {
         );
         if stored.is_priced_by_fixations() {
             let titles = fixation_titles(&self.repositories, actor.company_id(), &stored).await?;
-            match release_fixation_items(&stored, &titles) {
+            match release_fixation_items(stored.fixation_items(), &titles) {
                 Ok(released) => changes.titles.extend(released),
                 Err(blocking) => {
-                    return Err(
-                        crate::application::usecases::not_charged::origin_guard::settled_refusal(
-                            &self.repositories,
-                            actor.company_id(),
-                            &[blocking],
-                            title_has_settlements(),
-                        )
-                        .await,
-                    );
+                    return Err(settled_refusal(
+                        &self.repositories,
+                        actor.company_id(),
+                        &[blocking],
+                        title_has_settlements(),
+                    )
+                    .await);
                 }
             }
         }
-        if let Some(contract_id) = stored.contract_id() {
+        let mut receivables = self
+            .repositories
+            .titles
+            .by_origins(actor.company_id(), &sale_title_origins(&stored))
+            .await?;
+        receivables.sort_by_key(Title::id);
+        for mut receivable in receivables {
+            if receivable.has_settlements() {
+                return Err(settled_refusal(
+                    &self.repositories,
+                    actor.company_id(),
+                    &[receivable.id()],
+                    title_has_settlements(),
+                )
+                .await);
+            }
+            receivable.remove();
+            changes.titles.push(Stored::Changed(receivable));
+        }
+        let contract_ids: Vec<Uuid> = stored.allocated_contract_ids().collect();
+        if !contract_ids.is_empty() {
             changes.touched_contracts.extend(
                 self.repositories
                     .contracts
-                    .find(actor.company_id(), contract_id)
+                    .find_many(actor.company_id(), &contract_ids)
                     .await?,
             );
         }
@@ -215,6 +233,8 @@ mod tests {
                     buyer_id: None,
                     price_per_sack: None,
                     contract_id: Some(contract.id()),
+                    version: None,
+                    confirm_end_allocations: None,
                 },
             )
             .await

@@ -512,6 +512,37 @@ impl ContractRepository for PgContractRepository {
             .collect()
     }
 
+    async fn sale_candidates(
+        &self,
+        company_id: Uuid,
+        buyer_id: Uuid,
+        product_id: Uuid,
+        harvest_id: Uuid,
+        limit: i64,
+    ) -> Result<Vec<Contract>, RepositoryError> {
+        sqlx::query_as::<_, ContractRow>(concat!(
+            select_contracts!(),
+            " WHERE company_id = $1 AND deleted_at IS NULL AND kind = 'sale'
+                AND closed_at IS NULL AND product_id = $3 AND harvest_id = $4
+                AND (partner_id = $2 OR EXISTS (
+                  SELECT 1 FROM finance.contract_buyers cb
+                  WHERE cb.contract_id = finance.contracts.id AND cb.company_id = $1
+                    AND cb.partner_id = $2))
+              ORDER BY delivery_from, created_at, id
+              LIMIT $5"
+        ))
+        .bind(company_id)
+        .bind(buyer_id)
+        .bind(product_id)
+        .bind(harvest_id)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(ContractRow::into_contract)
+        .collect()
+    }
+
     async fn in_use(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError> {
         Ok(sqlx::query_scalar(
             "SELECT EXISTS (

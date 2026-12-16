@@ -128,16 +128,32 @@ impl CommissionRepository for PgCommissionRepository {
     async fn of_deliveries(
         &self,
         company_id: Uuid,
-        delivery_ids: &[Uuid],
+        origins: &[CommissionOrigin],
     ) -> Result<Vec<Commission>, RepositoryError> {
+        let (kinds, ids): (Vec<&str>, Vec<Uuid>) = origins
+            .iter()
+            .filter_map(|origin| origin.id().map(|id| (origin.kind().as_str(), id)))
+            .unzip();
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
         commissions(
             sqlx::query_as::<_, CommissionRow>(concat!(
+                "SELECT * FROM (",
                 select_commissions!(),
-                " WHERE c.company_id = $1 AND c.origin_id = ANY($2)
-                  ORDER BY c.created_at, c.id"
+                " JOIN unnest($2::text[], $3::uuid[]) AS d (origin, origin_id)
+                    ON c.origin = d.origin AND c.origin_id = d.origin_id
+                  WHERE c.status <> 'canceled' AND c.origin_id IS NOT NULL AND c.company_id = $1
+                  UNION ALL ",
+                select_commissions!(),
+                " JOIN unnest($2::text[], $3::uuid[]) AS d (origin, origin_id)
+                    ON c.origin = d.origin AND c.origin_id = d.origin_id
+                  WHERE c.status = 'canceled' AND c.company_id = $1
+                ) found ORDER BY created_at, id"
             ))
             .bind(company_id)
-            .bind(delivery_ids)
+            .bind(&kinds)
+            .bind(&ids)
             .fetch_all(&self.pool)
             .await?,
         )

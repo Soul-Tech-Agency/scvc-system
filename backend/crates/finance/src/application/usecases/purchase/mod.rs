@@ -11,6 +11,7 @@ use uuid::Uuid;
 use crate::application::usecases::LabelIds;
 use crate::application::usecases::commercial::{ContractRequest, SpotRequest};
 use crate::enterprise::entities::purchase::Purchase;
+use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,7 +89,8 @@ pub fn label_ids<'a>(actor: &Actor, purchases: impl Iterator<Item = &'a Purchase
     let commissions = actor.has("commission:read");
     for purchase in purchases {
         if commissions {
-            ids.commissions.push(purchase.id());
+            ids.commissions
+                .push(CommissionOrigin::Purchase(purchase.id()));
         }
         ids.partners.push(purchase.producer_id());
         ids.products.push(purchase.product_id());

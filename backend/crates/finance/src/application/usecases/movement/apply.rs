@@ -7,7 +7,7 @@ use uuid::Uuid;
 use crate::application::ports::product_catalog::GRAIN;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::brokerage::{
-    self, Book, books_json, brokers, settle_books, write_books,
+    self, Book, books_json, brokers, sale_commission_origins, settle_books, write_books,
 };
 use crate::application::usecases::commercial::{
     sale_title, title_of, undo_sale, undo_title, withdrawal_title,
@@ -395,7 +395,7 @@ impl ApplyMovementUseCase {
                 .undo_commission(
                     actor,
                     purchase.status(),
-                    CommissionOrigin::Purchase(purchase.id()),
+                    &[CommissionOrigin::Purchase(purchase.id())],
                 )
                 .await?;
             let mut personal = withholding::name_paths(&stored, "");
@@ -435,7 +435,7 @@ impl ApplyMovementUseCase {
             }
             let sale = undo_sale(&self.repositories, actor, stored.clone(), changes).await?;
             let books = self
-                .undo_commission(actor, sale.status(), CommissionOrigin::Sale(sale.id()))
+                .undo_commission(actor, sale.status(), &sale_commission_origins(&stored))
                 .await?;
             let mut after = sale_json(&sale);
             if let Some(object) = after.as_object_mut()
@@ -692,15 +692,13 @@ impl ApplyMovementUseCase {
         &self,
         actor: &Actor,
         status: CommercialStatus,
-        origin: CommissionOrigin,
+        origins: &[CommissionOrigin],
     ) -> Result<Vec<Book>, UseCaseError> {
         if status != CommercialStatus::Canceled {
             return Ok(Vec::new());
         }
-        let mut books: Vec<Book> = brokerage::undo(&self.repositories, actor.company_id(), origin)
-            .await?
-            .into_iter()
-            .collect();
+        let mut books =
+            brokerage::undo_all(&self.repositories, actor.company_id(), origins).await?;
         settle_books(&mut books, &self.repositories, &self.ports, actor).await?;
         Ok(books)
     }
@@ -2226,6 +2224,8 @@ mod tests {
                     buyer_id: None,
                     price_per_sack: Some(6_500),
                     contract_id: None,
+                    version: None,
+                    confirm_end_allocations: None,
                 },
             )
             .await
@@ -2274,6 +2274,8 @@ mod tests {
                         buyer_id: None,
                         price_per_sack: None,
                         contract_id: Some(contract.id()),
+                        version: None,
+                        confirm_end_allocations: None,
                     },
                 )
                 .await
@@ -2682,6 +2684,8 @@ mod tests {
                     buyer_id: None,
                     price_per_sack: None,
                     contract_id: Some(contract.id()),
+                    version: None,
+                    confirm_end_allocations: None,
                 },
             )
             .await
@@ -2836,13 +2840,159 @@ mod tests {
         ));
     }
 
+    mod split_sale {
+        use super::*;
+        use crate::application::usecases::sale::reallocation::LineRequest;
+        use crate::application::usecases::sale::set_allocations::{
+            SetSaleAllocationsRequest, SetSaleAllocationsUseCase,
+        };
+        use crate::enterprise::entities::commission::Commission;
+        use crate::enterprise::value_objects::commission_rate::CommissionRate;
+        use crate::enterprise::value_objects::commission_status::CommissionStatus;
+
+        struct Split {
+            exit: MovementRegistered,
+            sale_id: Uuid,
+            plain: Uuid,
+            brokered: Uuid,
+        }
+
+        async fn split_sale(kit: &Kit) -> Split {
+            let plain = kit.contract(
+                ContractKind::Sale,
+                1_000,
+                Pricing::Fixed(12_000),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            );
+            let brokered = kit.contract(
+                ContractKind::Sale,
+                1_000,
+                Pricing::Fixed(12_500),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            );
+            kit.brokerage(&brokered, CommissionRate::PerSack(10), Some("2026-06-30"));
+            let exit = MovementRegistered {
+                counterparty_id: Some(kit.buyer),
+                ..movement(
+                    kit,
+                    MovementKind::Exit,
+                    None,
+                    vec![change(kit, None, -sacks(100))],
+                )
+            };
+            apply(kit, exit.clone()).await.unwrap();
+            let sale = kit.store.state().sales[0].clone();
+            let saved = SetSaleAllocationsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    SetSaleAllocationsRequest {
+                        id: sale.id(),
+                        version: sale.version(),
+                        allocations: vec![
+                            LineRequest {
+                                contract_id: plain.id(),
+                                quantity: sacks(60),
+                            },
+                            LineRequest {
+                                contract_id: brokered.id(),
+                                quantity: sacks(40),
+                            },
+                        ],
+                        remainder_price_per_sack: None,
+                        confirm_over_contract: false,
+                    },
+                )
+                .await
+                .unwrap()
+                .data;
+            Split {
+                exit,
+                sale_id: saved.id(),
+                plain: saved.allocation_of(plain.id()).unwrap().id(),
+                brokered: saved.allocation_of(brokered.id()).unwrap().id(),
+            }
+        }
+
+        #[tokio::test]
+        async fn reversing_a_split_ticket_removes_every_allocations_receivable_and_commission() {
+            let kit = Kit::new();
+            let split = split_sale(&kit).await;
+            assert_eq!(kit.store.live_titles().len(), 3);
+
+            let outcome = apply(&kit, reversal_of(&split.exit)).await.unwrap();
+
+            assert_eq!(outcome, MovementOutcome::SaleUndone(split.sale_id));
+            assert_eq!(
+                kit.store.state().sales[0].status(),
+                CommercialStatus::Canceled
+            );
+            assert!(kit.store.live_titles().is_empty());
+            assert_eq!(
+                kit.commissions()
+                    .iter()
+                    .map(Commission::status)
+                    .collect::<Vec<_>>(),
+                [CommissionStatus::Canceled]
+            );
+        }
+
+        #[tokio::test]
+        async fn a_settled_allocation_keeps_its_receivable_and_the_sale_ends_reverted() {
+            let kit = Kit::new();
+            let split = split_sale(&kit).await;
+            let plain = kit
+                .store
+                .live_titles()
+                .into_iter()
+                .find(|title| title.origin() == TitleOrigin::SaleAllocation(split.plain))
+                .unwrap();
+            kit.pay(&plain, 1_000);
+
+            apply(&kit, reversal_of(&split.exit)).await.unwrap();
+
+            assert_eq!(
+                kit.store.state().sales[0].status(),
+                CommercialStatus::Reverted
+            );
+            let live = kit.store.live_titles();
+            assert!(
+                live.iter()
+                    .any(|title| title.origin() == TitleOrigin::SaleAllocation(split.plain))
+            );
+            assert!(
+                live.iter()
+                    .all(|title| title.origin() != TitleOrigin::SaleAllocation(split.brokered))
+            );
+        }
+
+        #[tokio::test]
+        async fn the_reversal_of_a_split_ticket_delivered_twice_changes_nothing_the_second_time() {
+            let kit = Kit::new();
+            let split = split_sale(&kit).await;
+            let reversal = reversal_of(&split.exit);
+            apply(&kit, reversal.clone()).await.unwrap();
+            let sales = kit.store.state().sales.clone();
+            let titles = kit.store.titles();
+            let commissions = kit.commissions();
+
+            apply(&kit, reversal).await.unwrap();
+
+            assert_eq!(kit.store.state().sales, sales);
+            assert_eq!(kit.store.titles(), titles);
+            assert_eq!(kit.commissions(), commissions);
+        }
+    }
+
     mod brokerage {
         use super::*;
         use crate::enterprise::entities::brokerage::Brokerage;
         use crate::enterprise::entities::commission::Commission;
         use crate::enterprise::value_objects::commission_rate::CommissionRate;
         use crate::enterprise::value_objects::commission_status::CommissionStatus;
-        use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
         async fn brokered_sales(kit: &Kit) -> (Brokerage, Vec<MovementRegistered>) {
             let contract = kit.contract(
@@ -2876,6 +3026,8 @@ mod tests {
                             buyer_id: None,
                             price_per_sack: None,
                             contract_id: Some(contract.id()),
+                            version: None,
+                            confirm_end_allocations: None,
                         },
                     )
                     .await
@@ -2929,12 +3081,14 @@ mod tests {
         async fn a_sale_that_ends_reverted_keeps_its_commission() {
             let kit = Kit::new();
             let (brokerage, exits) = brokered_sales(&kit).await;
-            let sale_id = kit.store.state().sales[1].id();
+            let origin = crate::application::usecases::commercial::sale_title_origin(
+                &kit.store.state().sales[1],
+            );
             let receivable = kit
                 .store
                 .live_titles()
                 .into_iter()
-                .find(|title| title.origin() == TitleOrigin::Sale(sale_id))
+                .find(|title| title.origin() == origin)
                 .unwrap();
             kit.pay(&receivable, 100_000);
 
@@ -3177,6 +3331,8 @@ mod tests {
                     buyer_id: None,
                     price_per_sack: None,
                     contract_id: Some(contract.id()),
+                    version: None,
+                    confirm_end_allocations: None,
                 },
             )
             .await
@@ -3266,15 +3422,20 @@ mod tests {
                     buyer_id: None,
                     price_per_sack: None,
                     contract_id: Some(contract.id()),
+                    version: None,
+                    confirm_end_allocations: None,
                 },
             )
             .await
             .unwrap();
+        let origin = crate::application::usecases::commercial::sale_title_origin(
+            &kit.store.state().sales[0],
+        );
         let receivable = kit
             .store
             .live_titles()
             .into_iter()
-            .find(|title| title.origin() == TitleOrigin::Sale(sale_id))
+            .find(|title| title.origin() == origin)
             .unwrap();
         crate::application::usecases::settlement::register::RegisterSettlementUseCase::new(
             kit.repositories.clone(),

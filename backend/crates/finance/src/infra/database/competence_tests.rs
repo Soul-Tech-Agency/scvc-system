@@ -225,6 +225,8 @@ impl Case {
                     version,
                     issued_on: issued_on.map(date),
                     replay,
+                    sale_basis: None,
+                    sale_part_contract_id: None,
                 },
             )
             .await

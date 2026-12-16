@@ -678,6 +678,15 @@ fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
     check_service(state, changes)?;
     check_versions!(state.purchases, &changes.purchases, "purchases");
     check_versions!(state.sales, &changes.sales, "sales");
+    if let Some(guard) = &changes.unsettled_titles
+        && state.settlements.iter().any(|settlement| {
+            settlement.company_id() == guard.company_id
+                && guard.title_ids.contains(&settlement.title_id())
+                && settlement.deleted_at().is_none()
+        })
+    {
+        return Err(conflict("titles"));
+    }
     check_versions!(state.withdrawals, &changes.withdrawals, "withdrawals");
     check_versions!(
         state.input_purchases,
@@ -802,6 +811,9 @@ fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
                 stored.id() != title.id()
                     && !stored.is_removed()
                     && stored.origin() == title.origin()
+                    && !changes.titles.iter().any(|other| {
+                        other.entity().id() == stored.id() && other.entity().is_removed()
+                    })
             })
         {
             return Err(conflict("titles_origin_key"));
@@ -1076,6 +1088,7 @@ impl UnitOfWork for FakeFinance {
             deleted_links,
             purchases,
             sales,
+            unsettled_titles: _,
             withdrawals,
             input_purchases,
             employee_payments,
@@ -1314,6 +1327,17 @@ impl UnitOfWork for FakeFinance {
         });
         apply_versioned!(state.purchases, purchases);
         apply_versioned!(state.sales, sales);
+        let allocated: Vec<(uuid::Uuid, uuid::Uuid)> = state
+            .sales
+            .iter()
+            .flat_map(|sale| {
+                sale.allocations()
+                    .active()
+                    .iter()
+                    .map(move |allocation| (allocation.id(), sale.id()))
+            })
+            .collect();
+        state.allocation_sales.extend(allocated);
         apply_versioned!(state.withdrawals, withdrawals);
         apply_versioned!(state.input_purchases, input_purchases);
         apply_versioned!(state.employee_payments, employee_payments);

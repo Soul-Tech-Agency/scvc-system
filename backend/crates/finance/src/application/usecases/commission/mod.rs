@@ -7,6 +7,7 @@ use uuid::Uuid;
 use crate::application::usecases::{LabelIds, Labels, Ports, Repositories, load_labels};
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::commission::Commission;
+use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,7 +30,16 @@ pub async fn views(
     } else {
         repositories.brokerages.find_many(company_id, &ids).await?
     };
-    let mut label_ids = LabelIds::default();
+    let mut label_ids = LabelIds {
+        allocation_sales: commissions
+            .iter()
+            .filter_map(|commission| match commission.origin() {
+                CommissionOrigin::SaleAllocation(id) => Some(id),
+                _ => None,
+            })
+            .collect(),
+        ..LabelIds::default()
+    };
     for brokerage in &brokerages {
         label_ids.partners.push(brokerage.broker_id());
         label_ids.contracts.push(brokerage.contract_id());
@@ -72,7 +82,7 @@ pub(crate) mod scenario {
         pub undated: Brokerage,
         pub contract: Contract,
         pub other_contract: Contract,
-        pub sales: Vec<Uuid>,
+        pub deliveries: Vec<Uuid>,
     }
 
     async fn deliver(kit: &Kit, contract: &Contract, occurred_at: &str) -> Uuid {
@@ -85,11 +95,15 @@ pub(crate) mod scenario {
                     buyer_id: None,
                     price_per_sack: None,
                     contract_id: Some(contract.id()),
+                    version: None,
+                    confirm_end_allocations: None,
                 },
             )
             .await
-            .unwrap();
-        sale.id()
+            .unwrap()
+            .data
+            .whole_allocation_id()
+            .unwrap()
     }
 
     pub async fn build(kit: &Kit) -> Scenario {
@@ -114,7 +128,7 @@ pub(crate) mod scenario {
         );
         let dated = kit.brokerage(&contract, CommissionRate::PerSack(10), Some("2026-06-30"));
         let undated = kit.brokerage(&other_contract, CommissionRate::PerSack(10), None);
-        let sales = vec![
+        let deliveries = vec![
             deliver(kit, &contract, "2026-03-10T15:00:00Z").await,
             deliver(kit, &contract, "2026-03-11T15:00:00Z").await,
             deliver(kit, &other_contract, "2026-04-02T15:00:00Z").await,
@@ -125,7 +139,7 @@ pub(crate) mod scenario {
             undated,
             contract,
             other_contract,
-            sales,
+            deliveries,
         }
     }
 }

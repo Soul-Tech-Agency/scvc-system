@@ -10,13 +10,16 @@ use crate::enterprise::entities::board_price::BoardPrice;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::purchase::{Purchase, SpotPrice};
-use crate::enterprise::entities::sale::Sale;
+use crate::enterprise::entities::sale::{Sale, SaleItem};
 use crate::enterprise::entities::settlement::{Settlement, SettlementDraft};
-use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
+use crate::enterprise::entities::title::{
+    InstallmentDraft, Title, TitleDraft, title_has_settlements,
+};
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
 use crate::enterprise::entities::withdrawal::Withdrawal;
 use crate::enterprise::value_objects::calendar::{end_of, format_date, start_of};
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -151,6 +154,51 @@ pub fn purchase_title(
     })?))
 }
 
+pub fn sale_title_origin(sale: &Sale) -> TitleOrigin {
+    sale.whole_allocation_id()
+        .map_or(TitleOrigin::Sale(sale.id()), TitleOrigin::SaleAllocation)
+}
+
+pub fn allocation_title_origins(sale: &Sale, allocation_id: Uuid) -> Vec<TitleOrigin> {
+    std::iter::once(TitleOrigin::SaleAllocation(allocation_id))
+        .chain(
+            sale.holds_legacy_money(allocation_id)
+                .then_some(TitleOrigin::Sale(sale.id())),
+        )
+        .collect()
+}
+
+pub fn allocation_commission_origins(sale: &Sale, allocation_id: Uuid) -> Vec<CommissionOrigin> {
+    std::iter::once(CommissionOrigin::SaleAllocation(allocation_id))
+        .chain(
+            sale.holds_legacy_money(allocation_id)
+                .then_some(CommissionOrigin::Sale(sale.id())),
+        )
+        .collect()
+}
+
+pub fn sale_title_origins(sale: &Sale) -> Vec<TitleOrigin> {
+    std::iter::once(TitleOrigin::Sale(sale.id()))
+        .chain(
+            sale.allocations()
+                .active()
+                .iter()
+                .map(|allocation| TitleOrigin::SaleAllocation(allocation.id())),
+        )
+        .collect()
+}
+
+fn describe_sale(sale: &Sale, contract: Option<&Contract>, product_name: Option<&str>) -> String {
+    let description = describe("Venda", product_name, sale.sold_on());
+    match (
+        sale.whole_allocation_id(),
+        contract.and_then(Contract::number),
+    ) {
+        (Some(_), Some(number)) => format!("{description} · contrato {}", number.as_str()),
+        _ => description,
+    }
+}
+
 pub fn sale_title(
     sale: &Sale,
     contract: Option<&Contract>,
@@ -170,9 +218,9 @@ pub fn sale_title(
         company_id: sale.company_id(),
         kind: TitleKind::Receivable,
         partner_id: buyer_id,
-        description: &describe("Venda", product_name, sale.sold_on()),
+        description: &describe_sale(sale, contract, product_name),
         category_id,
-        origin: TitleOrigin::Sale(sale.id()),
+        origin: sale_title_origin(sale),
         installments: vec![InstallmentDraft {
             due_on: contract.map_or(sale.sold_on(), |contract| contract.due_date(sale.sold_on())),
             amount: value,
@@ -257,12 +305,12 @@ pub async fn title_of(
 
 /// The fixation receivables a sale's items release, or the id of the first title that refuses
 /// (a settled one it would remove, or one it can't shrink).
-pub fn release_fixation_items(
-    sale: &Sale,
+pub fn release_fixation_items<'a>(
+    items: impl Iterator<Item = &'a SaleItem>,
     titles: &HashMap<Uuid, Title>,
 ) -> Result<Vec<Stored<Title>>, Uuid> {
     let mut values: BTreeMap<Uuid, i64> = BTreeMap::new();
-    for item in sale.fixation_items() {
+    for item in items {
         if let (Some(fixation_id), Some(value)) = (item.fixation_id(), item.value()) {
             *values.entry(fixation_id).or_default() += value;
         }
@@ -319,27 +367,39 @@ pub async fn undo_sale(
     changes: &mut Changes,
 ) -> Result<Sale, UseCaseError> {
     let company_id = actor.company_id();
+    let mut kept = false;
+    let mut released = Vec::new();
     if sale.is_priced_by_fixations() {
         let titles = fixation_titles(repositories, company_id, &sale).await?;
-        match release_fixation_items(&sale, &titles) {
-            Ok(released) => {
-                changes.titles.extend(released);
-                sale.undo(false);
-            }
-            Err(_) => sale.undo(true),
+        match release_fixation_items(sale.fixation_items(), &titles) {
+            Ok(titles) => released = titles,
+            Err(_) => kept = true,
         }
-    } else {
-        let mut title = title_of(repositories, company_id, TitleOrigin::Sale(sale.id())).await?;
-        let mut offset = false;
-        if let Some(title) = title.as_mut() {
-            offset = barter::undo_offsets(repositories, actor, &sale, title, changes).await?;
-        }
-        if offset && let Some(title) = title.as_ref().filter(|title| title.has_settlements()) {
-            changes.titles.push(Stored::Changed(title.clone()));
-        }
-        let kept = undo_title(title, changes);
-        sale.undo(kept);
     }
+    let mut receivables = repositories
+        .titles
+        .by_origins(company_id, &sale_title_origins(&sale))
+        .await?;
+    receivables.sort_by_key(Title::id);
+    let loaded = receivables.clone();
+    if !receivables.is_empty() {
+        barter::undo_offsets(repositories, actor, &sale, &mut receivables, changes).await?;
+    }
+    for (mut title, before) in receivables.into_iter().zip(loaded) {
+        if title.has_settlements() {
+            kept = true;
+            if title != before {
+                changes.titles.push(Stored::Changed(title));
+            }
+        } else {
+            title.remove();
+            changes.titles.push(Stored::Changed(title));
+        }
+    }
+    if !kept {
+        changes.titles.extend(released);
+    }
+    sale.undo(kept);
     changes.sales.push(Stored::Changed(sale.clone()));
     Ok(sale)
 }
@@ -348,8 +408,38 @@ struct Slot {
     fixation: Fixation,
     free: i64,
     title: Option<Title>,
+    added: i64,
+    released: i64,
     is_new: bool,
     changed: bool,
+}
+
+impl Slot {
+    fn new(fixation: Fixation, free: i64, title: Option<Title>) -> Self {
+        Self {
+            fixation,
+            free,
+            title,
+            added: 0,
+            released: 0,
+            is_new: false,
+            changed: false,
+        }
+    }
+
+    fn blocks(&self) -> bool {
+        let taken_off = self.released - self.added;
+        match &self.title {
+            Some(title) if taken_off > 0 => {
+                if taken_off >= title.amount() {
+                    title.has_settlements()
+                } else {
+                    !title.can_shrink(taken_off)
+                }
+            }
+            _ => false,
+        }
+    }
 }
 
 pub struct FixationPool {
@@ -404,12 +494,10 @@ impl FixationPool {
             category_id,
             slots: fixations
                 .into_iter()
-                .map(|fixation| Slot {
-                    free: fixation.quantity() - used.get(&fixation.id()).copied().unwrap_or(0),
-                    title: titles.remove(&fixation.id()),
-                    is_new: false,
-                    changed: false,
-                    fixation,
+                .map(|fixation| {
+                    let free = fixation.quantity() - used.get(&fixation.id()).copied().unwrap_or(0);
+                    let title = titles.remove(&fixation.id());
+                    Slot::new(fixation, free, title)
                 })
                 .collect(),
         })
@@ -425,13 +513,7 @@ impl FixationPool {
             contract: contract.clone(),
             product_name,
             category_id,
-            slots: vec![Slot {
-                free: fixation.quantity(),
-                title: None,
-                is_new: false,
-                changed: false,
-                fixation,
-            }],
+            slots: vec![Slot::new(fixation.clone(), fixation.quantity(), None)],
         }
     }
 
@@ -440,7 +522,8 @@ impl FixationPool {
             if slot.free <= 0 {
                 continue;
             }
-            let Some(item) = sale.take_from_fixation(
+            let Some(item) = sale.price_from_fixation(
+                self.contract.id(),
                 slot.fixation.id(),
                 slot.fixation.price_per_sack(),
                 slot.free,
@@ -449,25 +532,69 @@ impl FixationPool {
                 continue;
             };
             slot.free -= item.quantity();
-            let value = item.value().unwrap_or(0);
-            if value <= 0 {
+            slot.added += item.value().unwrap_or(0).max(0);
+        }
+        Ok(())
+    }
+
+    pub fn release<'a>(&mut self, items: impl Iterator<Item = &'a SaleItem>) {
+        for item in items {
+            let (Some(fixation_id), Some(value)) = (item.fixation_id(), item.value()) else {
                 continue;
+            };
+            if let Some(slot) = self
+                .slots
+                .iter_mut()
+                .find(|slot| slot.fixation.id() == fixation_id)
+            {
+                slot.free += item.quantity();
+                slot.released += value;
             }
-            match &mut slot.title {
-                Some(title) => {
-                    title.grow(value)?;
-                    slot.changed = true;
+        }
+    }
+
+    pub fn blocking_title(&self) -> Option<Uuid> {
+        self.slots
+            .iter()
+            .filter(|slot| slot.blocks())
+            .filter_map(|slot| slot.title.as_ref().map(Title::id))
+            .min()
+    }
+
+    pub fn finish(&mut self) -> Result<(), UseCaseError> {
+        if self.blocking_title().is_some() {
+            return Err(title_has_settlements().into());
+        }
+        for slot in &mut self.slots {
+            let net = slot.added - slot.released;
+            slot.added = 0;
+            slot.released = 0;
+            if net > 0 {
+                match &mut slot.title {
+                    Some(title) => {
+                        title.grow(net)?;
+                        slot.changed = true;
+                    }
+                    None => {
+                        slot.title = Some(fixation_title(
+                            &slot.fixation,
+                            &self.contract,
+                            self.product_name.as_deref(),
+                            self.category_id,
+                            net,
+                        )?);
+                        slot.is_new = true;
+                    }
                 }
-                None => {
-                    slot.title = Some(fixation_title(
-                        &slot.fixation,
-                        &self.contract,
-                        self.product_name.as_deref(),
-                        self.category_id,
-                        value,
-                    )?);
-                    slot.is_new = true;
+            } else if net < 0
+                && let Some(title) = &mut slot.title
+            {
+                if -net >= title.amount() {
+                    title.remove();
+                } else {
+                    title.shrink(-net)?;
                 }
+                slot.changed = true;
             }
         }
         Ok(())
@@ -631,18 +758,26 @@ pub async fn price_purchase(
     }
 }
 
-pub fn check_sale_contract(sale: &Sale, contract: &Contract) -> Result<(), UseCaseError> {
+pub fn sale_contract_fit(sale: &Sale, contract: &Contract, open: bool) -> Result<(), DomainError> {
     if contract.kind() != ContractKind::Sale
         || !sale
             .buyer_id()
             .is_some_and(|buyer| contract.is_buyer(buyer))
         || contract.product_id() != sale.product_id()
     {
-        return Err(rule("contract_mismatch", CONTRACT_MISMATCH));
+        return Err(DomainError::Rule {
+            code: "contract_mismatch",
+            message: CONTRACT_MISMATCH.to_string(),
+        });
     }
-    contract.check_open()?;
+    if open {
+        contract.check_open()?;
+    }
     if sale.harvest_id() != Some(contract.harvest_id()) {
-        return Err(rule("contract_harvest_mismatch", CONTRACT_HARVEST_MISMATCH));
+        return Err(DomainError::Rule {
+            code: "contract_harvest_mismatch",
+            message: CONTRACT_HARVEST_MISMATCH.to_string(),
+        });
     }
     Ok(())
 }
@@ -682,7 +817,7 @@ mod tests {
             })
             .collect();
 
-        let released = release_fixation_items(&sale, &titles).unwrap();
+        let released = release_fixation_items(sale.fixation_items(), &titles).unwrap();
 
         let ids: Vec<Uuid> = released.iter().map(|stored| stored.entity().id()).collect();
         let mut sorted = ids.clone();

@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 #[derive(Debug, thiserror::Error)]
 pub enum DomainError {
     #[error("invalid {field}: {message}")]
@@ -7,6 +9,20 @@ pub enum DomainError {
     },
     #[error("{message}")]
     Rule { code: &'static str, message: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OverContract {
+    pub contract_id: uuid::Uuid,
+    pub number: String,
+    pub excess: i64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ErrorKeys {
+    pub title_id: Option<uuid::Uuid>,
+    pub contract_id: Option<uuid::Uuid>,
+    pub over_contract: Vec<OverContract>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,6 +82,13 @@ pub enum UseCaseError {
         message: String,
         reason: Option<&'static str>,
         harvest_id: Option<uuid::Uuid>,
+    },
+    #[error("{message}")]
+    Detailed {
+        code: &'static str,
+        message: String,
+        field: Option<Cow<'static, str>>,
+        keys: Box<ErrorKeys>,
     },
     #[error("item {index}: {error}")]
     AtIndex {
@@ -161,6 +184,18 @@ mod tests {
         };
 
         assert_eq!(error.to_string(), "Saldo insuficiente.");
+    }
+
+    #[test]
+    fn detailed_displays_its_message() {
+        let error = UseCaseError::Detailed {
+            code: "title_has_settlements",
+            message: "Esta conta já tem baixa.".to_string(),
+            field: Some(Cow::Owned(format!("allocations[{}].quantity", 2))),
+            keys: Box::default(),
+        };
+
+        assert_eq!(error.to_string(), "Esta conta já tem baixa.");
     }
 
     #[test]

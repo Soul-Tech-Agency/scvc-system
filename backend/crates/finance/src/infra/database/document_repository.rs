@@ -2435,7 +2435,10 @@ impl DocumentRepository for PgDocumentRepository {
         Ok(sqlx::query_as(
             "SELECT fn.invoice_id, fn.access_key FROM finance.titles t
              JOIN finance.fiscal_notes fn ON fn.company_id = t.company_id AND fn.status = 'active'
-              AND ((fn.operation = t.origin AND fn.operation_id = t.origin_id) OR fn.title_id = t.id)
+              AND ((fn.operation = t.origin AND fn.operation_id = t.origin_id) OR fn.title_id = t.id
+                OR (t.origin = 'sale_allocation' AND fn.operation = 'sale'
+                    AND fn.operation_id = (SELECT a.sale_id FROM finance.sale_allocations a
+                                           WHERE a.id = t.origin_id AND a.company_id = t.company_id)))
              WHERE t.company_id = $1 AND t.id = $2
              ORDER BY fn.updated_at, fn.invoice_id",
         )

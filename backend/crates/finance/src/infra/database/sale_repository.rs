@@ -36,7 +36,14 @@ macro_rules! filter_sales {
               WHERE a.sale_id = s.id AND a.company_id = s.company_id
                 AND a.contract_id = $8 AND a.ended_at IS NULL))
             AND ($9::uuid IS NULL OR s.ticket_id = $9)
-            AND ($10::uuid IS NULL OR s.movement_id = $10)"
+            AND ($10::uuid IS NULL OR s.movement_id = $10)
+            AND ($11::boolean IS NULL OR $11 = (
+              s.status <> 'canceled' AND s.movement_kind = 'exit'
+              AND s.quantity > COALESCE((
+                SELECT SUM(a.quantity) FROM finance.sale_allocations a
+                WHERE a.sale_id = s.id AND a.company_id = s.company_id
+                  AND a.ended_at IS NULL), 0)))
+            AND ($12::text IS NULL OR s.movement_kind = $12)"
     };
 }
 
@@ -68,6 +75,7 @@ struct SaleItemRow {
     fixation_id: Option<Uuid>,
     board_price_id: Option<Uuid>,
     value: Option<i64>,
+    allocation_id: Option<Uuid>,
 }
 
 pub(super) async fn assemble(
@@ -80,7 +88,7 @@ pub(super) async fn assemble(
     let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
     let mut items: HashMap<Uuid, Vec<SaleItem>> = HashMap::new();
     for row in sqlx::query_as::<_, SaleItemRow>(
-        "SELECT sale_id, quantity, price_per_sack, fixation_id, board_price_id, value
+        "SELECT sale_id, quantity, price_per_sack, fixation_id, board_price_id, value, allocation_id
          FROM finance.sale_items WHERE sale_id = ANY($1) ORDER BY sale_id, line",
     )
     .bind(&ids)
@@ -94,6 +102,7 @@ pub(super) async fn assemble(
                 row.fixation_id,
                 row.board_price_id,
                 row.value,
+                row.allocation_id,
             )
             .map_err(corrupt)?,
         );
@@ -203,7 +212,7 @@ impl SaleRepository for PgSaleRepository {
         let rows = sqlx::query_as::<_, SaleRow>(concat!(
             select_sales!(),
             filter_sales!(),
-            " ORDER BY s.sold_on DESC, s.created_at DESC, s.id DESC LIMIT $11 OFFSET $12"
+            " ORDER BY s.sold_on DESC, s.created_at DESC, s.id DESC LIMIT $13 OFFSET $14"
         ))
         .bind(company_id)
         .bind(filter.buyer_id)
@@ -215,6 +224,8 @@ impl SaleRepository for PgSaleRepository {
         .bind(filter.contract_id)
         .bind(filter.ticket_id)
         .bind(filter.movement_id)
+        .bind(filter.unallocated)
+        .bind(filter.movement_kind.map(|kind| kind.as_str()))
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&mut *conn)
@@ -233,6 +244,8 @@ impl SaleRepository for PgSaleRepository {
         .bind(filter.contract_id)
         .bind(filter.ticket_id)
         .bind(filter.movement_id)
+        .bind(filter.unallocated)
+        .bind(filter.movement_kind.map(|kind| kind.as_str()))
         .fetch_one(&mut *conn)
         .await?;
         let items = assemble(&mut conn, rows).await?;
@@ -309,5 +322,24 @@ impl SaleRepository for PgSaleRepository {
         .fetch_all(&mut *conn)
         .await?;
         assemble(&mut conn, rows).await
+    }
+
+    async fn sales_of_allocations(
+        &self,
+        company_id: Uuid,
+        allocation_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, Uuid>, RepositoryError> {
+        if allocation_ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
+            "SELECT id, sale_id FROM finance.sale_allocations
+             WHERE company_id = $1 AND id = ANY($2)",
+        )
+        .bind(company_id)
+        .bind(allocation_ids)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().collect())
     }
 }

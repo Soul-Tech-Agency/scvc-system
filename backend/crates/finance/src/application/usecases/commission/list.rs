@@ -108,6 +108,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_commission_of_a_sale_allocation_names_its_sale() {
+        let kit = Kit::new();
+        let scenario = build(&kit).await;
+
+        let listed = list(&kit, request()).await;
+
+        for delivery in &scenario.deliveries {
+            let sale_id = kit
+                .store
+                .state()
+                .sales
+                .iter()
+                .find(|sale| sale.whole_allocation_id() == Some(*delivery))
+                .map(|sale| sale.id());
+            assert!(sale_id.is_some());
+            assert_eq!(listed.labels.sale_of_allocation(*delivery), sale_id);
+        }
+    }
+
+    #[tokio::test]
     async fn lists_the_commissions_latest_first_with_their_contract_delivery_and_brokerage() {
         let kit = Kit::new();
         let scenario = build(&kit).await;
@@ -122,9 +142,9 @@ mod tests {
         assert_eq!(
             origins,
             [
-                CommissionOrigin::Sale(scenario.sales[2]),
-                CommissionOrigin::Sale(scenario.sales[1]),
-                CommissionOrigin::Sale(scenario.sales[0]),
+                CommissionOrigin::SaleAllocation(scenario.deliveries[2]),
+                CommissionOrigin::SaleAllocation(scenario.deliveries[1]),
+                CommissionOrigin::SaleAllocation(scenario.deliveries[0]),
             ]
         );
         let latest = &listed.data[2];
@@ -355,7 +375,7 @@ mod tests {
         assert_eq!(first.totals.earned, 15_000);
         assert_eq!(
             second.data[0].commission.origin(),
-            CommissionOrigin::Sale(scenario.sales[0])
+            CommissionOrigin::SaleAllocation(scenario.deliveries[0])
         );
     }
 

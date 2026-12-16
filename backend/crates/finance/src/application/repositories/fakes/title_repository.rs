@@ -10,7 +10,7 @@ use crate::application::repositories::traits::title_repository::{
     TitleFilter, TitlePage, TitleRepository, TitleStatusFilter,
 };
 use crate::enterprise::entities::title::Title;
-use crate::enterprise::value_objects::title_origin::TitleOrigin;
+use crate::enterprise::value_objects::title_origin::{TitleOrigin, TitleOriginKind};
 
 fn matches(title: &Title, filter: &TitleFilter, today: NaiveDate, not_charged: i64) -> bool {
     let only_not_charged =
@@ -22,9 +22,11 @@ fn matches(title: &Title, filter: &TitleFilter, today: NaiveDate, not_charged: i
         && filter
             .category_id
             .is_none_or(|id| title.category_id() == id)
-        && filter
-            .origin
-            .is_none_or(|kind| title.origin().kind() == kind)
+        && filter.origin.is_none_or(|kind| {
+            title.origin().kind() == kind
+                || (kind == TitleOriginKind::Sale
+                    && title.origin().kind() == TitleOriginKind::SaleAllocation)
+        })
         && filter
             .origin_id
             .is_none_or(|id| title.origin().id() == Some(id))
@@ -187,6 +189,18 @@ impl TitleRepository for FakeFinance {
                     .iter()
                     .find(|statement| statement.company_id() == company_id && statement.id() == *id)
                     .map(|statement| statement.status().as_str()),
+                TitleOrigin::SaleAllocation(id) => state
+                    .sales
+                    .iter()
+                    .find(|sale| {
+                        sale.company_id() == company_id
+                            && sale
+                                .allocations()
+                                .active()
+                                .iter()
+                                .any(|allocation| allocation.id() == *id)
+                    })
+                    .map(|sale| sale.status().as_str()),
                 TitleOrigin::WaiverShortfallCharge(id) => state
                     .shortfall_charges
                     .iter()

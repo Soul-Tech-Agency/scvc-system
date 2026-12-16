@@ -142,6 +142,12 @@ pub struct RecalculatedTax {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnsettledTitles {
+    pub company_id: Uuid,
+    pub title_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsChange {
     pub before: Settings,
     pub after: Settings,
@@ -189,6 +195,7 @@ pub struct Changes {
     pub deleted_links: Vec<ContractLink>,
     pub purchases: Vec<Stored<Purchase>>,
     pub sales: Vec<Stored<Sale>>,
+    pub unsettled_titles: Option<UnsettledTitles>,
     pub withdrawals: Vec<Stored<Withdrawal>>,
     pub input_purchases: Vec<Stored<InputPurchase>>,
     pub employee_payments: Vec<Stored<EmployeePayment>>,

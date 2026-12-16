@@ -811,6 +811,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_receivables_of_sale_allocations_count_as_a_receber() {
+        let kit = Kit::new();
+        title(
+            &kit,
+            TitleKind::Receivable,
+            TitleOrigin::Sale(Uuid::now_v7()),
+            100_000,
+        );
+        title(
+            &kit,
+            TitleKind::Receivable,
+            TitleOrigin::SaleAllocation(Uuid::now_v7()),
+            250_000,
+        );
+
+        let figures = capacity(&kit).await;
+
+        assert_eq!(figures.receivable_titles, 350_000);
+    }
+
+    #[tokio::test]
     async fn a_negative_capacity_raises_the_alarm_and_zero_doesnt() {
         let kit = Kit::new();
         let account = kit.bank_account("Banco do Brasil", 10_000_000);

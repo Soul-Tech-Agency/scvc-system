@@ -11,7 +11,7 @@ A cerealista's figure: `finance` serves both company kinds, so the route answers
 | Figure | pt-BR | How |
 |---|---|---|
 | `accounts`, `cash` | Caixa | every account not removed, bank and cash, with its balance (see Account in `docs/accounts-and-transactions.md`), and their sum |
-| `receivable_titles` | Vendas a receber | the open amount (`amount` minus what is settled) of the receivables not removed whose origin is `Sale` or `Fixation`, overdue ones included |
+| `receivable_titles` | Vendas a receber | the open amount (`amount` minus what is settled) of the receivables not removed whose origin is `Sale`, `SaleAllocation` (#121 B3), or `Fixation`, overdue ones included |
 | `contracts_to_deliver` | Contratos fechados a entregar | over the open sale contracts not removed: a `Fixed` contract's `quantity − delivered`, when positive, at its price; a `ToBeFixed` contract's fixations' free quantity (see Items in `docs/stock-and-pricing.md`), each at its fixation's price. A quantity a fixar not fixed yet counts nothing |
 | `receivable` | A receber | `receivable_titles + contracts_to_deliver` |
 | `producer_payable_titles` | Contas a pagar de compras | the open amount of the payables not removed whose origin is `Purchase` (the producer's net value) |

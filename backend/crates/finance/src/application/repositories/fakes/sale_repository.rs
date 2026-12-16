@@ -1,5 +1,8 @@
+use std::collections::HashMap;
+
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use shared_kernel::value_objects::MovementKind;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
@@ -56,6 +59,15 @@ impl SaleRepository for FakeFinance {
                         .ticket_id
                         .is_none_or(|id| sale.ticket_id() == Some(id))
                     && filter.movement_id.is_none_or(|id| sale.movement_id() == id)
+                    && filter
+                        .movement_kind
+                        .is_none_or(|kind| sale.movement_kind() == kind)
+                    && filter.unallocated.is_none_or(|unallocated| {
+                        unallocated
+                            == (sale.status() != CommercialStatus::Canceled
+                                && sale.movement_kind() == MovementKind::Exit
+                                && sale.unallocated_quantity() > 0)
+                    })
             })
             .cloned()
             .collect();
@@ -95,7 +107,6 @@ impl SaleRepository for FakeFinance {
                         allocation.target_id() == contract_id
                             && sale
                                 .allocation_items(allocation.id())
-                                .iter()
                                 .any(|item| !item.is_priced())
                     })
             })
@@ -125,5 +136,29 @@ impl SaleRepository for FakeFinance {
             .collect();
         sales.sort_by_key(|sale| (sale.occurred_at(), sale.id()));
         Ok(sales)
+    }
+
+    async fn sales_of_allocations(
+        &self,
+        company_id: Uuid,
+        allocation_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, Uuid>, RepositoryError> {
+        let state = self.state();
+        let mut found: HashMap<Uuid, Uuid> = state.allocation_sales.clone();
+        for sale in &state.sales {
+            for allocation in sale.allocations().active() {
+                found.insert(allocation.id(), sale.id());
+            }
+        }
+        let company_sales: Vec<Uuid> = state
+            .sales
+            .iter()
+            .filter(|sale| sale.company_id() == company_id)
+            .map(|sale| sale.id())
+            .collect();
+        found.retain(|allocation_id, sale_id| {
+            allocation_ids.contains(allocation_id) && company_sales.contains(sale_id)
+        });
+        Ok(found)
     }
 }

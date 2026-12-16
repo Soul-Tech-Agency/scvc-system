@@ -16,13 +16,16 @@ pub async fn settled_refusal(
     title_ids: &[Uuid],
     refusal: impl Into<UseCaseError>,
 ) -> UseCaseError {
-    let refusal = refusal.into();
+    let mut refusal = refusal.into();
     if !matches!(
         &refusal,
         UseCaseError::Domain(DomainError::Rule {
             code: TITLE_HAS_SETTLEMENTS,
             ..
-        })
+        }) | UseCaseError::Detailed {
+            code: TITLE_HAS_SETTLEMENTS,
+            ..
+        }
     ) {
         return refusal;
     }
@@ -31,10 +34,14 @@ pub async fn settled_refusal(
         .has_live_not_charged(company_id, title_ids)
         .await
     {
-        Ok(true) => UseCaseError::Domain(DomainError::Rule {
-            code: TITLE_HAS_SETTLEMENTS,
-            message: NOT_CHARGED_LIVE.to_string(),
-        }),
+        Ok(true) => {
+            if let UseCaseError::Domain(DomainError::Rule { message, .. })
+            | UseCaseError::Detailed { message, .. } = &mut refusal
+            {
+                *message = NOT_CHARGED_LIVE.to_string();
+            }
+            refusal
+        }
         Ok(false) => refusal,
         Err(error) => error.into(),
     }
@@ -104,7 +111,10 @@ pub mod testing {
     /// The path refused with its `title_has_settlements` and the NC-19 text.
     pub fn assert_refused_for_not_charged<T: std::fmt::Debug>(result: Result<T, UseCaseError>) {
         match result {
-            Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
+            Err(
+                UseCaseError::Domain(DomainError::Rule { code, message })
+                | UseCaseError::Detailed { code, message, .. },
+            ) => {
                 assert_eq!(code, "title_has_settlements");
                 assert_eq!(message, NOT_CHARGED_LIVE);
                 assert_eq!(message, "Estorne o Não cobrado antes.");

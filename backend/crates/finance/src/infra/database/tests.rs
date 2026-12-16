@@ -617,6 +617,8 @@ async fn allocating_a_sale_and_removing_its_fixation_at_once_never_leaves_a_pric
                     buyer_id: None,
                     price_per_sack: None,
                     contract_id: Some(contract.id()),
+                    version: None,
+                    confirm_end_allocations: None,
                 }
             ),
             remove.handle(&owner, RemoveFixationRequest { id: fixation.id() }),
@@ -7228,6 +7230,8 @@ mod barter {
             buyer_id: None,
             price_per_sack: None,
             contract_id: Some(contract.id()),
+            version: None,
+            confirm_end_allocations: None,
         }
     }
 
@@ -7770,10 +7774,11 @@ mod barter {
             .unwrap();
         let delivered = sale(&pg, 600).await;
 
-        UpdateSaleUseCase::new(pg.repositories.clone(), pg.ports())
+        let delivered = UpdateSaleUseCase::new(pg.repositories.clone(), pg.ports())
             .handle(&pg.owner(), priced(&delivered, &barter.contract))
             .await
-            .unwrap();
+            .unwrap()
+            .data;
 
         let balance = pg
             .repositories
@@ -7818,7 +7823,12 @@ mod barter {
         let receivable = pg
             .repositories
             .titles
-            .by_origins(pg.company_id(), &[TitleOrigin::Sale(delivered.id())])
+            .by_origins(
+                pg.company_id(),
+                &[crate::application::usecases::commercial::sale_title_origin(
+                    &delivered,
+                )],
+            )
             .await
             .unwrap()
             .remove(0);

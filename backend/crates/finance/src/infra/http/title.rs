@@ -24,6 +24,7 @@ use crate::application::usecases::title::update::{UpdateTitleRequest, UpdateTitl
 use crate::application::usecases::title::{InstallmentInput, TitleView};
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::calendar::today;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 #[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
 pub struct InstallmentBody {
@@ -171,6 +172,8 @@ pub struct TitleData {
     origin: String,
     #[schema(required = true)]
     origin_id: Option<Uuid>,
+    #[schema(required = true)]
+    origin_sale_id: Option<Uuid>,
     #[schema(required = true, example = "priced")]
     origin_status: Option<String>,
     #[schema(required = true)]
@@ -233,6 +236,10 @@ impl TitleData {
                 .map(|key| key.as_str().to_string()),
             origin: title.origin().kind().as_str().to_string(),
             origin_id: title.origin().id(),
+            origin_sale_id: match title.origin() {
+                TitleOrigin::SaleAllocation(id) => labels.sale_of_allocation(id),
+                _ => None,
+            },
             origin_status: title
                 .origin()
                 .id()
@@ -620,7 +627,7 @@ pub async fn register(
     security(("session" = []), ("integration_key" = [])),
     params(TitleListQuery),
     responses(
-        (status = 200, description = "The company's titles not removed, by the next open due date (settled ones last), then latest first. `status`: `open` (anything left to settle, partial and overdue included), `overdue` (an open installment past its due date), `settled`, or `not_charged` (closed only by \"Não cobrar\", never in `settled`); `not_charged=true` keeps the titles with a live \"Não cobrar\"; `from` and `to` keep the titles with an installment due in the period; `origin` is `manual`, `purchase`, `sale`, `fixation`, `withdrawal`, `freight`, `input_purchase`, `brokerage`, or `monthly_withholding`. `meta.totals` sums what is left to settle in the whole filtered set, and the overdue part of it", body = TitleListBody),
+        (status = 200, description = "The company's titles not removed, by the next open due date (settled ones last), then latest first. `status`: `open` (anything left to settle, partial and overdue included), `overdue` (an open installment past its due date), `settled`, or `not_charged` (closed only by \"Não cobrar\", never in `settled`); `not_charged=true` keeps the titles with a live \"Não cobrar\"; `from` and `to` keep the titles with an installment due in the period; `origin` is `manual`, `purchase`, `sale`, `fixation`, `withdrawal`, `freight`, `input_purchase`, `brokerage`, `monthly_withholding`, or another origin a title answers; `origin=sale` also keeps the receivables of a sale's allocations (`sale_allocation`), one \"Venda\" filter. `origin_id` matches the title's own `origin_id` exactly: a sale's id finds its `sale` receivable (the priced remainder) but not the receivables of its allocations, whose `origin_id` is the allocation's id (filter those by `origin=sale_allocation`, or read them on the sale's `allocations`). Each title carries `origin_sale_id`, the sale of a `sale_allocation` title (`null` for every other origin). `meta.totals` sums what is left to settle in the whole filtered set, and the overdue part of it", body = TitleListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `title:read` (`forbidden`)", body = ErrorBody),

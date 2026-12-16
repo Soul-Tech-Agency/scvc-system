@@ -40,7 +40,7 @@ macro_rules! filtered_titles {
              AND ($2::text IS NULL OR t.kind = $2)
              AND ($3::uuid IS NULL OR t.partner_id = $3)
              AND ($4::uuid IS NULL OR t.category_id = $4)
-             AND ($5::text IS NULL OR t.origin = $5)
+             AND ($5::text IS NULL OR t.origin = $5 OR ($5 = 'sale' AND t.origin = 'sale_allocation'))
              AND ($6::uuid IS NULL OR t.origin_id = $6)
              AND ($11::uuid IS NULL OR t.planting_id = $11)
            GROUP BY t.id
@@ -444,6 +444,12 @@ impl TitleRepository for PgTitleRepository {
             (
                 TitleOriginKind::WaiverShortfallCharge,
                 "SELECT id, status FROM finance.waiver_shortfall_charges WHERE company_id = $1 AND id = ANY($2)",
+            ),
+            (
+                TitleOriginKind::SaleAllocation,
+                "SELECT a.id, s.status FROM finance.sale_allocations a
+                 JOIN finance.sales s ON s.id = a.sale_id AND s.company_id = a.company_id
+                 WHERE a.company_id = $1 AND a.id = ANY($2)",
             ),
         ] {
             let ids = ids_of(kind);

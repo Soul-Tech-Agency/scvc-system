@@ -112,14 +112,15 @@ async fn has_live_commission(
     title: &Title,
 ) -> Result<bool, UseCaseError> {
     let delivery = match title.origin() {
-        TitleOrigin::Sale(id) => Some((id, CommissionOrigin::Sale(id))),
-        TitleOrigin::Purchase(id) => Some((id, CommissionOrigin::Purchase(id))),
+        TitleOrigin::Sale(id) => Some(CommissionOrigin::Sale(id)),
+        TitleOrigin::SaleAllocation(id) => Some(CommissionOrigin::SaleAllocation(id)),
+        TitleOrigin::Purchase(id) => Some(CommissionOrigin::Purchase(id)),
         _ => None,
     };
-    if let Some((id, origin)) = delivery {
+    if let Some(origin) = delivery {
         return Ok(repositories
             .commissions
-            .of_deliveries(company_id, &[id])
+            .of_deliveries(company_id, &[origin])
             .await?
             .iter()
             .any(|commission| commission.origin() == origin && live(commission.status())));

@@ -1,5 +1,6 @@
 use chrono::NaiveDate;
-use shared_kernel::{Actor, PageMeta, UseCaseError};
+use shared_kernel::value_objects::MovementKind;
+use shared_kernel::{Actor, DomainError, PageMeta, UseCaseError};
 use uuid::Uuid;
 
 use super::label_ids;
@@ -7,6 +8,30 @@ use crate::application::repositories::traits::sale_repository::SaleFilter;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, page, parse};
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::value_objects::period::DatePeriod;
+
+fn unallocated_filter(unallocated: Option<&str>) -> Result<Option<bool>, DomainError> {
+    match unallocated.filter(|unallocated| !unallocated.is_empty()) {
+        None => Ok(None),
+        Some("true") => Ok(Some(true)),
+        Some("false") => Ok(Some(false)),
+        Some(_) => Err(DomainError::Invalid {
+            field: "unallocated",
+            message: "Filtro de saldo não alocado inválido: use true ou false.".to_string(),
+        }),
+    }
+}
+
+fn movement_kind_filter(kind: Option<&str>) -> Result<Option<MovementKind>, DomainError> {
+    match kind.filter(|kind| !kind.is_empty()) {
+        None => Ok(None),
+        Some("exit") => Ok(Some(MovementKind::Exit)),
+        Some("transfer") => Ok(Some(MovementKind::Transfer)),
+        Some(_) => Err(DomainError::Invalid {
+            field: "movement_kind",
+            message: "Tipo de venda inválido.".to_string(),
+        }),
+    }
+}
 
 pub struct ListSalesRequest {
     pub page: Option<u32>,
@@ -20,6 +45,8 @@ pub struct ListSalesRequest {
     pub contract_id: Option<Uuid>,
     pub ticket_id: Option<Uuid>,
     pub movement_id: Option<Uuid>,
+    pub unallocated: Option<String>,
+    pub movement_kind: Option<String>,
 }
 
 pub struct ListSalesResponse {
@@ -57,6 +84,8 @@ impl ListSalesUseCase {
             contract_id: request.contract_id,
             ticket_id: request.ticket_id,
             movement_id: request.movement_id,
+            unallocated: unallocated_filter(request.unallocated.as_deref())?,
+            movement_kind: movement_kind_filter(request.movement_kind.as_deref())?,
         };
 
         let sales = self
@@ -98,7 +127,108 @@ mod tests {
             contract_id: None,
             ticket_id: None,
             movement_id: None,
+            unallocated: None,
+            movement_kind: None,
         }
+    }
+
+    #[tokio::test]
+    async fn the_unallocated_filter_keeps_the_sales_with_a_remainder_not_canceled_nor_to_a_producer()
+     {
+        use crate::enterprise::value_objects::contract_kind::ContractKind;
+        use crate::enterprise::value_objects::payment_modality::PaymentModality;
+        use crate::enterprise::value_objects::pricing::Pricing;
+
+        let kit = Kit::new();
+        let contract = kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::Fixed(6_500),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        let waiting = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let mut allocated = kit.sale(kit.buyer, 100, "2026-03-11T15:00:00Z");
+        allocated
+            .price_by_fixed_contract(contract.id(), 6_500, None)
+            .unwrap();
+        kit.store_sale(&allocated);
+        let mut canceled = kit.sale(kit.buyer, 100, "2026-03-12T15:00:00Z");
+        canceled.cancel().unwrap();
+        kit.store_sale(&canceled);
+        let transfer = crate::enterprise::entities::sale::Sale::new(
+            crate::enterprise::entities::sale::SaleDraft {
+                company_id: kit.company_id,
+                movement_id: Uuid::now_v7(),
+                movement_kind: shared_kernel::value_objects::MovementKind::Transfer,
+                ticket_id: None,
+                buyer_id: Some(kit.producer),
+                product_id: kit.soybean.id,
+                quantity: crate::application::usecases::fixtures::sacks(10),
+                occurred_at: crate::application::usecases::fixtures::moment("2026-03-09T15:00:00Z"),
+                harvest_id: Some(kit.harvest.id),
+            },
+        )
+        .unwrap();
+        kit.store_sale(&transfer);
+        let usecase = ListSalesUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let ids = |unallocated: &str| {
+            let usecase = &usecase;
+            let request = ListSalesRequest {
+                unallocated: Some(unallocated.to_string()),
+                ..request()
+            };
+            let owner = kit.owner();
+            async move {
+                usecase
+                    .handle(&owner, request)
+                    .await
+                    .map(|response| response.data.iter().map(Sale::id).collect::<Vec<_>>())
+            }
+        };
+
+        assert_eq!(ids("true").await.unwrap(), [waiting.id()]);
+        assert_eq!(
+            ids("false").await.unwrap(),
+            [canceled.id(), allocated.id(), transfer.id()]
+        );
+        let producers = usecase
+            .handle(
+                &kit.owner(),
+                ListSalesRequest {
+                    movement_kind: Some("transfer".to_string()),
+                    ..request()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            producers.data.iter().map(Sale::id).collect::<Vec<_>>(),
+            [transfer.id()]
+        );
+        assert!(matches!(
+            usecase
+                .handle(
+                    &kit.owner(),
+                    ListSalesRequest {
+                        movement_kind: Some("entry".to_string()),
+                        ..request()
+                    },
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "movement_kind",
+                ..
+            }))
+        ));
+        assert!(matches!(
+            ids("yes").await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "unallocated",
+                ..
+            }))
+        ));
     }
 
     #[tokio::test]
@@ -172,6 +302,7 @@ mod tests {
                 date: sale.sold_on(),
                 quantity: sale.quantity(),
                 gross: None,
+                legacy: None,
             },
         )
         .unwrap()
