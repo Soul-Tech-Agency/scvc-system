@@ -188,6 +188,14 @@ mod tests {
         PreviewKey::new(&[7u8; 32]).unwrap()
     }
 
+    #[test]
+    fn the_key_never_shows_its_bytes_in_debug() {
+        assert_eq!(
+            format!("{:?}", PreviewKey::new(&[7u8; 32]).unwrap()),
+            "PreviewKey(..)"
+        );
+    }
+
     fn claims() -> PreviewClaims {
         PreviewClaims {
             company_id: Uuid::now_v7(),

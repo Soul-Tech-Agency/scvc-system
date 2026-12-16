@@ -177,7 +177,7 @@ finance_intercompany_payment_list          read       -        Listar pagamentos
 finance_intercompany_payment_register      closed     -        Pagar com conta de outra companhia
 finance_intercompany_payment_remove        closed     soft     Estornar pagamento com conta de outra companhia
 finance_offered_account_list               full_read  -        Listar contas oferecidas por outras companhias
-finance_offset_reverse                     closed     soft     -
+finance_offset_reverse                     closed     soft     Estornar compensação ou não cobrado
 finance_partner_contract_attachment_file    closed     -        -
 finance_partner_contract_attachment_preview closed     -        -
 finance_partner_contract_attachment_remove  closed     soft     -

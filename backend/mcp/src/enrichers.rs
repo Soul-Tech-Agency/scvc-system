@@ -50,7 +50,7 @@ pub const ENRICHED: [&str; 18] = [
     crate::attach::DOCUMENT_LINK,
 ];
 
-/// Read by an enricher only, never a tool: a `full_read` that is a `POST`.
+/// A `full_read` POST that is never a tool (read by an enricher, or by none).
 #[cfg(test)]
 pub const PREVIEW_ONLY: [&str; 5] = [
     "finance_service_statement_preview",
