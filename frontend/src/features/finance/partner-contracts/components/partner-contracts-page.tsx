@@ -70,7 +70,7 @@ export const PARTNER_CONTRACTS_TEXTS = {
   noneText:
     "Cadastre aqui a venda que um sócio faz do grão dele, guardado no armazém. O comprador paga direto ao sócio, e nada entra nas contas da empresa.",
   noShareholdersText: "Só um sócio cadastrado nas configurações pode vender por aqui. Nenhum sócio foi informado ainda.",
-  noShareholdersOthers: "Peça a um dono da empresa para informar os sócios em Configurações.",
+  noShareholdersOthers: "Peça a um dono da companhia para informar os sócios em Configurações.",
   informShareholders: "Informar os sócios",
   noOpenTitle: "Nenhum contrato de sócio aberto",
   noOpenText: "Os encerrados aparecem em «Situação: Todos».",

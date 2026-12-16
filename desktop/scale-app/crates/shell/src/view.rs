@@ -157,7 +157,7 @@ fn card(health: &Health<'_>, now: DateTime<Utc>) -> Card {
             return make(
                 Variant::Destructive,
                 "Envio parado: a chave de integração não tem permissão",
-                "Peça ao dono da empresa uma chave com Balanças: Ver e Tickets: Criar, troque em Configurações e o envio volta sozinho.",
+                "Peça ao dono da companhia uma chave com Balanças: Ver e Tickets: Criar, troque em Configurações e o envio volta sozinho.",
                 Some(CardAction::OpenSettings),
             );
         }

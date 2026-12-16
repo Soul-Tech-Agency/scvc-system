@@ -132,11 +132,11 @@ pub fn system(result: &Result<ScaleInfo, TransportError>) -> CheckResult {
             200 => ok("Conectou ao sistema.", info.name.clone()),
             401 => fail(
                 "A chave de integração não foi aceita.".into(),
-                "Peça uma chave nova ao dono da empresa e use Trocar.",
+                "Peça uma chave nova ao dono da companhia e use Trocar.",
             ),
             403 => fail(
                 "A chave de integração não tem a permissão Balanças: Ver.".into(),
-                "Peça ao dono da empresa que marque Balanças: Ver na chave de integração e teste de novo.",
+                "Peça ao dono da companhia que marque Balanças: Ver na chave de integração e teste de novo.",
             ),
             404 => fail(
                 "Esta balança não existe na empresa da chave.".into(),

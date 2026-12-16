@@ -102,7 +102,7 @@ export const PARTNER_FORM_TEXTS = {
   noShareholderTitle: "Nenhum sócio informado",
   noShareholderText: "Só um sócio cadastrado nas configurações pode vender por aqui. Nenhum sócio foi informado ainda.",
   noShareholderOwner: "Informar os sócios",
-  noShareholderOthers: "Peça a um dono da empresa para informar os sócios em Configurações.",
+  noShareholderOthers: "Peça a um dono da companhia para informar os sócios em Configurações.",
   firstProduct: "Escolha o produto primeiro.",
 };
 

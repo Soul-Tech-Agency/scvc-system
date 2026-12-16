@@ -3262,7 +3262,7 @@ fn attach_only(docs: &Docs) -> Actor {
     docs.kit.member(&["title:read", "title:update"])
 }
 
-const NOTE_ALREADY_ATTACHED: &str = "Esta nota já está anexada em outro registro. Nada foi guardado. Peça ao dono da empresa ou a quem registra baixas para ligá-la a esta conta.";
+const NOTE_ALREADY_ATTACHED: &str = "Esta nota já está anexada em outro registro. Nada foi guardado. Peça ao dono da companhia ou a quem registra baixas para ligá-la a esta conta.";
 
 async fn live_links(pool: &PgPool, document_id: Uuid) -> i64 {
     sqlx::query_scalar(
@@ -3386,7 +3386,7 @@ async fn a_link_existing_override_needs_the_link_right(pool: PgPool) {
         assert!(existing.is_none(), "names no document, offers no link");
         assert_eq!(
             message,
-            "O conteúdo deste XML é diferente da nota já cadastrada com esta chave. Nada foi guardado. Se a nota é a mesma, peça ao dono da empresa ou a quem registra baixas para ligá-la a esta conta."
+            "O conteúdo deste XML é diferente da nota já cadastrada com esta chave. Nada foi guardado. Se a nota é a mesma, peça ao dono da companhia ou a quem registra baixas para ligá-la a esta conta."
         );
     }
 

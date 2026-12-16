@@ -245,8 +245,8 @@ This warning does not change with the link right: it names only what the member 
 | What is sent | With the link right | Without the link right |
 |---|---|---|
 | The same content (same signed digest or same bytes) | 200 `linked_existing`: the dialog closes with the toast "Esta nota já estava anexada; vinculamos a mesma nota a esta conta." | the same |
-| No proof: a typed key, or a photo or PDF of the DANFE | the same 200 and toast | 409 `note_already_attached`: "Esta nota já está anexada em outro registro. Nada foi guardado. Peça ao dono da empresa ou a quem registra baixas para ligá-la a esta conta." |
-| A different XML | 409 `conflicting_content`: "O conteúdo deste XML é diferente da nota já cadastrada com esta chave." with **"Vincular a nota existente"** (resend with `link_existing=true`), then the same 200 and toast | 409 `conflicting_content`: "O conteúdo deste XML é diferente da nota já cadastrada com esta chave. Nada foi guardado. Se a nota é a mesma, peça ao dono da empresa ou a quem registra baixas para ligá-la a esta conta." **No button** |
+| No proof: a typed key, or a photo or PDF of the DANFE | the same 200 and toast | 409 `note_already_attached`: "Esta nota já está anexada em outro registro. Nada foi guardado. Peça ao dono da companhia ou a quem registra baixas para ligá-la a esta conta." |
+| A different XML | 409 `conflicting_content`: "O conteúdo deste XML é diferente da nota já cadastrada com esta chave." with **"Vincular a nota existente"** (resend with `link_existing=true`), then the same 200 and toast | 409 `conflicting_content`: "O conteúdo deste XML é diferente da nota já cadastrada com esta chave. Nada foi guardado. Se a nota é a mesma, peça ao dono da companhia ou a quem registra baixas para ligá-la a esta conta." **No button** |
 
 **The two refusals in the right column:**
 

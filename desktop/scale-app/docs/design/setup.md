@@ -64,7 +64,7 @@ Later (editing): the window has the two tabs "Status" and "Configurações" unde
  Resultado do teste (14:32)
   ✔ Banco da balança: Conectou ao banco da balança.
   ✖ Sistema: A chave de integração não foi aceita.
-     O que fazer: peça uma chave nova ao dono da empresa e use "Trocar".
+     O que fazer: peça uma chave nova ao dono da companhia e use "Trocar".
 ```
 
 ## Fields
@@ -122,8 +122,8 @@ Each line: icon (`CircleCheck`, `CircleX`) + the sentence + (on failure) a secon
 | Banco | timeout | "Não foi possível conectar ao banco da balança: sem resposta em 10 segundos." · "Confira se o programa da balança está aberto." |
 | Sistema | ok | "Conectou ao sistema." and "Balança: {nome}." |
 | Sistema | address wrong or unreachable | "Não foi possível conectar ao sistema: o endereço não respondeu." · "Confira o endereço e a internet." |
-| Sistema | 401 | "A chave de integração não foi aceita." · "Peça uma chave nova ao dono da empresa e use Trocar." |
-| Sistema | 403 (the test calls `GET /scales/{id}`, which needs Balanças: Ver) | "A chave de integração não tem a permissão Balanças: Ver." · "Peça ao dono da empresa que marque Balanças: Ver na chave de integração e teste de novo." The 403 of the ticket send keeps its own text. |
+| Sistema | 401 | "A chave de integração não foi aceita." · "Peça uma chave nova ao dono da companhia e use Trocar." |
+| Sistema | 403 (the test calls `GET /scales/{id}`, which needs Balanças: Ver) | "A chave de integração não tem a permissão Balanças: Ver." · "Peça ao dono da companhia que marque Balanças: Ver na chave de integração e teste de novo." The 403 of the ticket send keeps its own text. |
 | Sistema | 404 | "Esta balança não existe na empresa da chave." · "Confira o identificador da balança." |
 | Sistema | other | the system's own message, then "Tente de novo em instantes." |
 

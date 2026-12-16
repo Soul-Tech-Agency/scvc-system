@@ -85,13 +85,13 @@ pub struct CreateDocumentUseCase {
 const CONFLICTING_CONTENT: &str =
     "O conteúdo deste XML é diferente da nota já cadastrada com esta chave.";
 /// AC-60: without the link right there is no offer to link.
-const CONFLICTING_CONTENT_NO_LINK: &str = "O conteúdo deste XML é diferente da nota já cadastrada com esta chave. Nada foi guardado. Se a nota é a mesma, peça ao dono da empresa ou a quem registra baixas para ligá-la a esta conta.";
+const CONFLICTING_CONTENT_NO_LINK: &str = "O conteúdo deste XML é diferente da nota já cadastrada com esta chave. Nada foi guardado. Se a nota é a mesma, peça ao dono da companhia ou a quem registra baixas para ligá-la a esta conta.";
 
 /// AC-60: the key is held, there is no proof of the same content and no link right.
 pub fn note_already_attached() -> UseCaseError {
     conflict(
         "note_already_attached",
-        "Esta nota já está anexada em outro registro. Nada foi guardado. Peça ao dono da empresa ou a quem registra baixas para ligá-la a esta conta.",
+        "Esta nota já está anexada em outro registro. Nada foi guardado. Peça ao dono da companhia ou a quem registra baixas para ligá-la a esta conta.",
     )
 }
 

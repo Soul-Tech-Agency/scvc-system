@@ -148,7 +148,7 @@ The menu button is named "Ações do contrato de sócio {número}". Each item sh
 | Loading, first | the header and the filter bar, then 6 skeleton rows (4 list items on a phone) |
 | Loading, again | the rows at `opacity-60`, `aria-busy` |
 | Empty, the company has none | `Empty`, icon `FileUser`. Title "Nenhum contrato de sócio". Text "Cadastre aqui a venda que um sócio faz do grão dele, guardado no armazém. O comprador paga direto ao sócio, e nada entra nas contas da empresa." Button "Cadastrar contrato de sócio" (only with `partner_contract:create`) |
-| Empty, no sócio in the settings | the same `Empty`, with the text "Só um sócio cadastrado nas configurações pode vender por aqui. Nenhum sócio foi informado ainda." and, for an owner, the button "Informar os sócios" (`/financeiro/configuracoes#socios`); for others, "Peça a um dono da empresa para informar os sócios em Configurações." |
+| Empty, no sócio in the settings | the same `Empty`, with the text "Só um sócio cadastrado nas configurações pode vender por aqui. Nenhum sócio foi informado ainda." and, for an owner, the button "Informar os sócios" (`/financeiro/configuracoes#socios`); for others, "Peça a um dono da companhia para informar os sócios em Configurações." |
 | Empty, default filters | `Empty`, title "Nenhum contrato de sócio aberto", text "Os encerrados aparecem em «Situação: Todos»." |
 | Empty, filtered or a number searched | as `contracts.md` ("Nada encontrado", "Limpar filtros") |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |

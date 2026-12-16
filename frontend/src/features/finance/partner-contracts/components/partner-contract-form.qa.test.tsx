@@ -90,7 +90,7 @@ describe("QA ADR 0019 S2: new partner contract (AC-1, AC-2, AC-3, AC-30, AC-36)"
     serveLookups();
     renderPage(<PartnerContractNewPage />, { membership: CREATE });
     expect(await screen.findByText("Nenhum sócio informado")).toBeInTheDocument();
-    expect(screen.getByText(/Peça a um dono da empresa/)).toBeInTheDocument();
+    expect(screen.getByText(/Peça a um dono da companhia/)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Informar os sócios" })).not.toBeInTheDocument();
   });
 

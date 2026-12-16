@@ -722,7 +722,7 @@ fn connection_checks_name_the_cause() {
     assert_eq!(refused.message, "A chave de integração não foi aceita.");
     assert_eq!(
         refused.todo.as_deref(),
-        Some("Peça uma chave nova ao dono da empresa e use Trocar.")
+        Some("Peça uma chave nova ao dono da companhia e use Trocar.")
     );
     assert_eq!(
         checks::system(&info(403)).message,
@@ -731,7 +731,7 @@ fn connection_checks_name_the_cause() {
     assert_eq!(
         checks::system(&info(403)).todo.as_deref(),
         Some(
-            "Peça ao dono da empresa que marque Balanças: Ver na chave de integração e teste de novo."
+            "Peça ao dono da companhia que marque Balanças: Ver na chave de integração e teste de novo."
         )
     );
     assert_eq!(
@@ -871,7 +871,7 @@ fn status_view_card_and_texts() {
         (
             Variant::Destructive,
             "Envio parado: a chave de integração não tem permissão",
-            "Peça ao dono da empresa uma chave com Balanças: Ver e Tickets: Criar, troque em Configurações e o envio volta sozinho."
+            "Peça ao dono da companhia uma chave com Balanças: Ver e Tickets: Criar, troque em Configurações e o envio volta sozinho."
         )
     );
     assert_eq!(v.card.action, Some(CardAction::OpenSettings));
