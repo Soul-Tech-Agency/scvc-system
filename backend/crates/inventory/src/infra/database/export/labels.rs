@@ -491,7 +491,7 @@ mod tests {
                 .copied()
                 .map(purpose)
                 .collect::<Vec<_>>(),
-            ["Compra", "Venda", "Correção"]
+            ["Compra", "Venda", "Correção", "Dívida de grão não cobrada"]
         );
     }
 }

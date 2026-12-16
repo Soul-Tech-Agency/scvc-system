@@ -558,6 +558,7 @@ mod tests {
                 "harvest_id",
                 "quantity_grams",
                 "occurred_at",
+                "impurity_grams",
             ],
         );
         assert_event(
@@ -578,6 +579,8 @@ mod tests {
                 "movement_id",
                 "negative_balance",
                 "harvest_id",
+                "residue",
+                "residue_skipped",
             ],
         );
         assert_event(
@@ -599,7 +602,12 @@ mod tests {
             },
             "TicketStockReversalRequested",
             false,
-            &["ticket_id", "company_id", "movement_id"],
+            &[
+                "ticket_id",
+                "company_id",
+                "movement_id",
+                "residue_movement_id",
+            ],
         );
         assert_event(
             &TicketStockReversed {
@@ -610,7 +618,12 @@ mod tests {
             },
             "TicketStockReversed",
             false,
-            &["ticket_id", "company_id", "movement_id"],
+            &[
+                "ticket_id",
+                "company_id",
+                "movement_id",
+                "residue_reversal_id",
+            ],
         );
         assert_event(
             &TicketStockReversalRejected {
@@ -672,6 +685,7 @@ mod tests {
                 "missing_product",
                 "missing_producer",
                 "held",
+                "owner_to_confirm",
             ],
         );
         assert_event(
@@ -748,6 +762,13 @@ mod tests {
                 "reverses_id",
                 "occurred_at",
                 "changes",
+                "origin",
+                "grain_debt_action_id",
+                "price_per_sack",
+                "due_on",
+                "residue_of_ticket_id",
+                "reverses_transfer_purpose",
+                "actor_user_id",
             ],
         );
         assert_event(

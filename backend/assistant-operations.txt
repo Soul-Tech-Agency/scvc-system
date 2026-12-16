@@ -365,6 +365,10 @@ party_member_purge                         purge      physical Excluir membro de
 party_member_register                      closed     -        Cadastrar membro
 party_member_remove                        closed     soft     Remover membro
 party_member_update                        closed     -        Atualizar membro
+party_partner_document_list                closed     -        Listar documentos fiscais do parceiro
+party_partner_document_register            closed     -        Cadastrar documento fiscal do parceiro
+party_partner_document_remove              closed     soft     Remover documento fiscal do parceiro
+party_partner_document_update              closed     -        Atualizar documento fiscal do parceiro
 party_partner_get                          read       -        Consultar parceiro
 party_partner_list                         read       -        Listar parceiros
 party_partner_payment_account_get          full_read  -        Consultar conta de pagamento do parceiro

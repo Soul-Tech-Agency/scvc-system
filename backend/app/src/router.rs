@@ -3785,6 +3785,7 @@ mod tests {
         );
         for file in [
             "companhia/parceiros.csv",
+            "companhia/documentos_fiscais.csv",
             "estoque/produtos.csv",
             "estoque/safras.csv",
             "balanca/balancas.csv",
