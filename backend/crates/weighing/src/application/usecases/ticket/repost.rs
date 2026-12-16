@@ -213,7 +213,8 @@ mod tests {
                 &clerk(&world),
                 UpdateTicketRequest {
                     discounts: Some(vec![DiscountChoice {
-                        alias_id: ticket.discounts()[0].alias_id(),
+                        alias_id: Some(ticket.discounts()[0].alias_id()),
+                        kind_id: None,
                         measured_value: None,
                         discount_percentage: Some(decimal("2.125")),
                         weight_kg: decimal("382.5"),

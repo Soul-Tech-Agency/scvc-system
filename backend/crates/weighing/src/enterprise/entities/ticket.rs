@@ -21,7 +21,7 @@ use crate::enterprise::value_objects::discount_values::{
     DiscountPercentage, DiscountWeight, MeasuredValue,
 };
 use crate::enterprise::value_objects::manual_ticket::{
-    ManualTicketData, SourceDocument, TicketOrigin,
+    ManualTicketData, SourceDocument, TicketOrigin, check_manual_discounts,
 };
 use crate::enterprise::value_objects::negative_balance::NegativeBalance;
 use crate::enterprise::value_objects::participant_link::ParticipantLink;
@@ -179,6 +179,7 @@ pub struct Discount {
     measured_value: Option<MeasuredValue>,
     discount_percentage: Option<DiscountPercentage>,
     weight: DiscountWeight,
+    moisture: Option<bool>,
 }
 
 impl Discount {
@@ -197,11 +198,25 @@ impl Discount {
                 .map(DiscountPercentage::new)
                 .transpose()?,
             weight,
+            moisture: None,
         })
+    }
+
+    /// The moisture mark the ticket keeps for this discount: a manual
+    /// ticket's discount takes its kind's mark when written, so a later
+    /// change of the mark never moves it. `None` (scale tickets) reads the
+    /// code's current mark.
+    pub fn with_moisture(mut self, moisture: Option<bool>) -> Self {
+        self.moisture = moisture;
+        self
     }
 
     pub fn name(&self) -> Option<&str> {
         self.name.as_deref()
+    }
+
+    pub fn moisture(&self) -> Option<bool> {
+        self.moisture
     }
 
     pub fn alias_id(&self) -> Uuid {
@@ -744,6 +759,7 @@ impl Ticket {
     }
 
     pub fn new_manual(draft: TicketDraft, manual: ManualTicketData) -> Result<Self, DomainError> {
+        check_manual_discounts(draft.direction, draft.discounts.len())?;
         let mut ticket = Self::new(TicketDraft {
             external_id: manual.code(),
             scale_code: manual.code(),
@@ -1818,6 +1834,7 @@ impl Ticket {
             return Err(rule("ticket_removed_at_scale", REMOVED_AT_SCALE));
         }
         let mut edited = self.edit(changes)?;
+        check_manual_discounts(edited.next.direction, edited.next.discounts.len())?;
         if let (Some(document), TicketOrigin::Manual(manual)) =
             (source_document, &mut edited.next.origin)
             && manual.source_document != document
@@ -2202,6 +2219,89 @@ mod tests {
         assert_eq!(ticket.origin().as_str(), "manual");
         assert_eq!(ticket.manual(), Some(&manual));
         assert_eq!(Ticket::new(draft()).unwrap().origin(), &TicketOrigin::Scale);
+    }
+
+    fn manual_data() -> ManualTicketData {
+        ManualTicketData {
+            number: 1,
+            reason: crate::enterprise::value_objects::manual_ticket::ManualReason::PaperTicket,
+            source_document: None,
+            created_by_user_id: Uuid::now_v7(),
+            via_assistant: false,
+        }
+    }
+
+    #[test]
+    fn an_outbound_manual_ticket_with_discounts_is_refused() {
+        let outbound = TicketDraft {
+            direction: Direction::Outbound,
+            ..draft()
+        };
+
+        assert!(matches!(
+            Ticket::new_manual(outbound, manual_data()),
+            Err(DomainError::Invalid {
+                field: "discounts",
+                ..
+            })
+        ));
+        assert!(
+            Ticket::new(TicketDraft {
+                direction: Direction::Outbound,
+                ..draft()
+            })
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn manual_discounts_above_the_net_weight_are_refused() {
+        let heavy = TicketDraft {
+            discounts: vec![discount("18000.001")],
+            ..draft()
+        };
+
+        assert!(matches!(
+            Ticket::new_manual(heavy, manual_data()),
+            Err(DomainError::Invalid {
+                field: "discounts",
+                ..
+            })
+        ));
+        assert!(
+            Ticket::new_manual(
+                TicketDraft {
+                    discounts: vec![discount("18000")],
+                    ..draft()
+                },
+                manual_data()
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn correcting_a_manual_ticket_with_discounts_to_outbound_is_refused() {
+        let mut ticket = Ticket::new_manual(draft(), manual_data()).unwrap();
+
+        let result = ticket.correct_manual(
+            Uuid::now_v7(),
+            reason(),
+            TicketChanges {
+                direction: Some(Direction::Outbound),
+                ..TicketChanges::default()
+            },
+            None,
+        );
+
+        assert!(matches!(
+            result,
+            Err(DomainError::Invalid {
+                field: "discounts",
+                ..
+            })
+        ));
+        assert_eq!(ticket.direction(), Direction::Inbound);
     }
 
     fn product() -> TicketProduct {

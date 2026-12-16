@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
+use crate::enterprise::value_objects::manual_ticket::manual_discount_kind_name;
 use crate::enterprise::value_objects::normalized_name::NormalizedName;
 use crate::enterprise::value_objects::text::{DISCOUNT_CODE, DISCOUNT_NAME};
 
@@ -43,6 +44,26 @@ impl DiscountAlias {
             normalized_name: NormalizedName::new(name.as_deref().unwrap_or_default()),
             name,
             moisture: false,
+            created_at: Utc::now(),
+        })
+    }
+
+    pub fn new_manual_kind(
+        company_id: Uuid,
+        scale_id: Uuid,
+        name: &str,
+        moisture: bool,
+    ) -> Result<Self, DomainError> {
+        let name = manual_discount_kind_name(name)?;
+        let id = Uuid::now_v7();
+        Ok(Self {
+            id,
+            company_id,
+            scale_id,
+            external_id: id.to_string(),
+            normalized_name: NormalizedName::new(&name),
+            name: Some(name),
+            moisture,
             created_at: Utc::now(),
         })
     }
@@ -97,6 +118,13 @@ impl DiscountAlias {
         self.moisture = moisture;
     }
 
+    pub fn rename_kind(&mut self, name: &str) -> Result<(), DomainError> {
+        let name = manual_discount_kind_name(name)?;
+        self.normalized_name = NormalizedName::new(&name);
+        self.name = Some(name);
+        Ok(())
+    }
+
     #[cfg(test)]
     pub fn rename(&mut self, name: &str) -> Result<(), DomainError> {
         let name = DISCOUNT_NAME.required(name)?;
@@ -118,6 +146,35 @@ mod tests {
         assert_eq!(alias.external_id(), "1");
         assert_eq!(alias.normalized_name().as_str(), "umidade n");
         assert!(!alias.moisture());
+    }
+
+    #[test]
+    fn a_manual_kind_is_coded_by_its_own_id_and_searchable_by_its_name() {
+        let kind =
+            DiscountAlias::new_manual_kind(Uuid::now_v7(), Uuid::now_v7(), " Umidade ", true)
+                .unwrap();
+
+        assert_eq!(kind.external_id(), kind.id().to_string());
+        assert_eq!(kind.name(), Some("Umidade"));
+        assert_eq!(kind.normalized_name().as_str(), "umidade");
+        assert!(kind.moisture());
+    }
+
+    #[test]
+    fn renaming_a_manual_kind_follows_the_name_rules() {
+        let mut kind =
+            DiscountAlias::new_manual_kind(Uuid::now_v7(), Uuid::now_v7(), "Umidade", false)
+                .unwrap();
+
+        kind.rename_kind("Impureza Ñ").unwrap();
+
+        assert_eq!(kind.name(), Some("Impureza Ñ"));
+        assert_eq!(kind.normalized_name().as_str(), "impureza n");
+        assert!(matches!(
+            kind.rename_kind("ab"),
+            Err(DomainError::Invalid { field: "name", .. })
+        ));
+        assert_eq!(kind.name(), Some("Impureza Ñ"));
     }
 
     #[test]

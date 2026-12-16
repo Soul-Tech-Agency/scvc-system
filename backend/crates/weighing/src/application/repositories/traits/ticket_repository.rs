@@ -213,6 +213,7 @@ pub struct ManualChoices {
     pub product_id: Option<Uuid>,
     pub partners: Vec<(PartnerType, Uuid)>,
     pub own_stock: bool,
+    pub discount_kind_ids: Vec<Uuid>,
 }
 
 pub struct ManualSlot<'a> {

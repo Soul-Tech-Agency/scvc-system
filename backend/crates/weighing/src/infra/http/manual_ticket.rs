@@ -4,6 +4,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ErrorBody};
 use shared_kernel::value_objects::PartnerType;
@@ -12,19 +13,29 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::ticket::{TicketBody, TicketOriginData};
+use crate::application::usecases::manual_discount_kind::get::GetManualDiscountKindUseCase;
+use crate::application::usecases::manual_discount_kind::list::ListManualDiscountKindsUseCase;
+use crate::application::usecases::manual_discount_kind::register::RegisterManualDiscountKindUseCase;
+use crate::application::usecases::manual_discount_kind::remove::RemoveManualDiscountKindUseCase;
+use crate::application::usecases::manual_discount_kind::update::UpdateManualDiscountKindUseCase;
 use crate::application::usecases::ticket::check_duplicates::{
     CheckManualDuplicatesRequest, CheckManualDuplicatesUseCase,
 };
 use crate::application::usecases::ticket::register_manual::{
-    RegisterManualTicketRequest, RegisterManualTicketUseCase,
+    ManualDiscountChoice, RegisterManualTicketRequest, RegisterManualTicketUseCase,
 };
 
 pub struct ManualTicketUseCases {
     pub register: RegisterManualTicketUseCase,
     pub check_duplicates: CheckManualDuplicatesUseCase,
+    pub list_kinds: ListManualDiscountKindsUseCase,
+    pub get_kind: GetManualDiscountKindUseCase,
+    pub register_kind: RegisterManualDiscountKindUseCase,
+    pub update_kind: UpdateManualDiscountKindUseCase,
+    pub remove_kind: RemoveManualDiscountKindUseCase,
 }
 
-type ManualTicketState = State<Arc<ManualTicketUseCases>>;
+pub(super) type ManualTicketState = State<Arc<ManualTicketUseCases>>;
 
 #[derive(Debug, Default, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -93,6 +104,22 @@ pub struct RegisterManualTicketBody {
     source_document: Option<String>,
     #[serde(default)]
     weight_confirmed: Option<bool>,
+    #[serde(default)]
+    discounts: Option<Vec<ManualDiscountBody>>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ManualDiscountBody {
+    kind_id: Uuid,
+    #[serde(default)]
+    #[schema(value_type = Option<String>, example = "18.0")]
+    measured_value: Option<Decimal>,
+    #[serde(default)]
+    #[schema(value_type = Option<String>, example = "3.0")]
+    discount_percentage: Option<Decimal>,
+    #[schema(value_type = String, example = "540.5")]
+    weight_kg: Decimal,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -140,16 +167,16 @@ pub struct DuplicateCheckBodyData {
     security(("session" = [])),
     request_body(
         content = RegisterManualTicketBody,
-        description = "A ticket typed by a person, with no scale. The product and partners come from the company's registries. The producer is `partners.producer` or `own_stock: true`, never both and never neither; `broker`, `employee`, and `supplier` are not roles here (400). `first_weighing_at` absent is the second weighing's. `reason`: `scale_down`, `other_scale`, `paper_ticket`, or `other`; `reason_text` only with `other`, 10 to 200 characters, one line. `source_document` is optional, up to 60 characters, with at least one letter or digit. At most 5 trailer plates. From 60.000 kg of gross weight, `weight_confirmed: true` is required; above 100.000 kg it is refused"
+        description = "A ticket typed by a person, with no scale. The product and partners come from the company's registries. The producer is `partners.producer` or `own_stock: true`, never both and never neither; `broker`, `employee`, and `supplier` are not roles here (400). `first_weighing_at` absent is the second weighing's. `reason`: `scale_down`, `other_scale`, `paper_ticket`, or `other`; `reason_text` only with `other`, 10 to 200 characters, one line. `source_document` is optional, up to 60 characters, with at least one letter or digit. At most 5 trailer plates. `discounts`, inbound only: each a `kind_id` from `GET /manual-discount-kinds` (each kind once), the kilograms typed with up to 3 decimals, and optionally the measured value and the percentage; their sum not above the net weight; each discount keeps its kind's moisture mark as it is now. From 60.000 kg of gross weight, `weight_confirmed: true` is required; above 100.000 kg it is refused"
     ),
     responses(
         (status = 201, description = "The manual ticket, numbered `M-{n}` in `scale_code` and `external_id`, with `origin: manual` and its `manual` data; it went to the stock (`requested`) or never goes (`skipped`, final weight 0)", body = TicketBody),
         (status = 400, description = "Malformed request or unknown field (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `manual_ticket:create`, or not a person (an integration key, even with `ticket:create`) (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such product, partner, or harvest in the company (`not_found`)", body = ErrorBody),
+        (status = 404, description = "No such product, partner, harvest, or discount kind of manual tickets in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "A write at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`: a weight, a time after now, the reason or its text, the document, a plate, more than 5 trailer plates, `partners.producer`); the gross weight from 60.000 kg without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`); a product not measured in kilograms (`product_not_in_kilograms`); a date in a harvest with a closing in force (`manual_ticket_harvest_closed`, with `harvest_id`). Nothing is written", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`: a weight, a time after now, the reason or its text, the document, a plate, more than 5 trailer plates, `partners.producer`, `discounts` on an outbound ticket, a kind twice, or above the net weight); the gross weight from 60.000 kg without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`); a product not measured in kilograms (`product_not_in_kilograms`); a date in a harvest with a closing in force (`manual_ticket_harvest_closed`, with `harvest_id`). Nothing is written", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -178,6 +205,17 @@ pub async fn register(
                 reason_text: body.reason_text,
                 source_document: body.source_document,
                 weight_confirmed: body.weight_confirmed.unwrap_or(false),
+                discounts: body
+                    .discounts
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|discount| ManualDiscountChoice {
+                        kind_id: discount.kind_id,
+                        measured_value: discount.measured_value,
+                        discount_percentage: discount.discount_percentage,
+                        weight_kg: discount.weight_kg,
+                    })
+                    .collect(),
             },
         )
         .await?;

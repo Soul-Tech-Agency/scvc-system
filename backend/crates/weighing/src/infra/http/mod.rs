@@ -1,4 +1,5 @@
 mod discount_alias;
+mod manual_discount_kind;
 mod manual_ticket;
 mod participant_alias;
 mod product_alias;
@@ -22,6 +23,7 @@ use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::product_catalog::ProductCatalog;
 use crate::application::ports::scale_program_source::ScaleProgramSource;
 use crate::application::repositories::traits::discount_alias_repository::DiscountAliasRepository;
+use crate::application::repositories::traits::manual_discount_kind_repository::ManualDiscountKindRepository;
 use crate::application::repositories::traits::participant_alias_repository::ParticipantAliasRepository;
 use crate::application::repositories::traits::product_alias_repository::ProductAliasRepository;
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
@@ -29,6 +31,11 @@ use crate::application::repositories::traits::ticket_repository::TicketRepositor
 use crate::application::usecases::discount_alias::get::GetDiscountAliasUseCase;
 use crate::application::usecases::discount_alias::list::ListDiscountAliasesUseCase;
 use crate::application::usecases::discount_alias::update::UpdateDiscountAliasUseCase;
+use crate::application::usecases::manual_discount_kind::get::GetManualDiscountKindUseCase;
+use crate::application::usecases::manual_discount_kind::list::ListManualDiscountKindsUseCase;
+use crate::application::usecases::manual_discount_kind::register::RegisterManualDiscountKindUseCase;
+use crate::application::usecases::manual_discount_kind::remove::RemoveManualDiscountKindUseCase;
+use crate::application::usecases::manual_discount_kind::update::UpdateManualDiscountKindUseCase;
 use crate::application::usecases::participant_alias::get::GetParticipantAliasUseCase;
 use crate::application::usecases::participant_alias::list::ListParticipantAliasesUseCase;
 use crate::application::usecases::participant_alias::update::UpdateParticipantAliasUseCase;
@@ -64,6 +71,7 @@ use crate::application::usecases::ticket::set_scale_removal_reason::SetScaleRemo
 use crate::application::usecases::ticket::update::UpdateTicketUseCase;
 use crate::enterprise::value_objects::awaiting_alert::AwaitingAlertMode;
 use crate::infra::database::discount_alias_repository::PgDiscountAliasRepository;
+use crate::infra::database::manual_discount_kind_repository::PgManualDiscountKindRepository;
 use crate::infra::database::participant_alias_repository::PgParticipantAliasRepository;
 use crate::infra::database::product_alias_repository::PgProductAliasRepository;
 use crate::infra::database::scale_repository::PgScaleRepository;
@@ -298,16 +306,33 @@ pub fn manual_ticket_router(
         memberships,
         closed_harvests,
     );
-    let tickets: Arc<dyn TicketRepository> = Arc::new(PgTicketRepository::new(pool));
+    let tickets: Arc<dyn TicketRepository> = Arc::new(PgTicketRepository::new(pool.clone()));
+    let kinds: Arc<dyn ManualDiscountKindRepository> =
+        Arc::new(PgManualDiscountKindRepository::new(pool));
     let usecases = manual_ticket::ManualTicketUseCases {
         register: RegisterManualTicketUseCase::new(tickets.clone(), sources),
         check_duplicates: CheckManualDuplicatesUseCase::new(tickets),
+        list_kinds: ListManualDiscountKindsUseCase::new(kinds.clone()),
+        get_kind: GetManualDiscountKindUseCase::new(kinds.clone()),
+        register_kind: RegisterManualDiscountKindUseCase::new(kinds.clone()),
+        update_kind: UpdateManualDiscountKindUseCase::new(kinds.clone()),
+        remove_kind: RemoveManualDiscountKindUseCase::new(kinds),
     };
     Router::new()
         .route("/manual-tickets", post(manual_ticket::register))
         .route(
             "/manual-tickets/duplicate-check",
             post(manual_ticket::check_duplicates),
+        )
+        .route(
+            "/manual-discount-kinds",
+            get(manual_discount_kind::list).post(manual_discount_kind::register),
+        )
+        .route(
+            "/manual-discount-kinds/{id}",
+            get(manual_discount_kind::get)
+                .patch(manual_discount_kind::update)
+                .delete(manual_discount_kind::remove),
         )
         .with_state(Arc::new(usecases))
 }
@@ -350,10 +375,21 @@ pub fn manual_ticket_router(
         discount_alias::update,
         manual_ticket::register,
         manual_ticket::check_duplicates,
+        manual_discount_kind::list,
+        manual_discount_kind::get,
+        manual_discount_kind::register,
+        manual_discount_kind::update,
+        manual_discount_kind::remove,
     ),
     components(schemas(
         manual_ticket::ManualPartnersBody,
         manual_ticket::RegisterManualTicketBody,
+        manual_ticket::ManualDiscountBody,
+        manual_discount_kind::RegisterManualDiscountKindBody,
+        manual_discount_kind::UpdateManualDiscountKindBody,
+        manual_discount_kind::ManualDiscountKindData,
+        manual_discount_kind::ManualDiscountKindBody,
+        manual_discount_kind::ManualDiscountKindListBody,
         manual_ticket::DuplicateCheckBody,
         manual_ticket::DuplicateMatchData,
         manual_ticket::DuplicateCheckData,
@@ -1811,7 +1847,7 @@ mod tests {
                 assert!(operation["responses"]["500"].is_object(), "{method} {path}");
             }
         }
-        assert_eq!(ids.len(), 35);
+        assert_eq!(ids.len(), 40);
     }
 
     #[test]

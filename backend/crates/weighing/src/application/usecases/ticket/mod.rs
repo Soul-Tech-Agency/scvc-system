@@ -429,6 +429,22 @@ pub fn ticket_json(ticket: &Ticket) -> Value {
     if let Some(manual) = ticket.manual() {
         value["origin"] = json!(ticket.origin().as_str());
         value["manual"] = manual_json(manual);
+        value["discounts"] = json!(
+            ticket
+                .discounts()
+                .iter()
+                .map(|discount| json!({
+                    "kind_id": discount.alias_id(),
+                    "name": discount.name(),
+                    "moisture": discount.moisture(),
+                    "measured_value": discount.measured_value().map(|value| value.to_string()),
+                    "discount_percentage": discount
+                        .discount_percentage()
+                        .map(|value| value.to_string()),
+                    "weight_kg": discount.weight_kg().to_string(),
+                }))
+                .collect::<Vec<_>>()
+        );
     }
     value
 }
@@ -704,13 +720,42 @@ pub async fn ensure_harvest_open(
         Some(harvest) => Err(UseCaseError::Refused {
             code: MANUAL_TICKET_HARVEST_CLOSED,
             message: format!(
-                "A safra {} está fechada. Reabra a safra para lançar um ticket nela.",
+                "A safra {} está fechada. Um dono precisa reabrir a safra para lançar um ticket nela.",
                 harvest.name
             ),
             reason: None,
             harvest_id: Some(harvest.id),
         }),
         None => Ok(()),
+    }
+}
+
+pub async fn ensure_manual_kinds(
+    sources: &TicketSources,
+    company_id: Uuid,
+    kind_ids: &[Uuid],
+) -> Result<(), UseCaseError> {
+    if kind_ids.is_empty() {
+        return Ok(());
+    }
+    let manual = sources
+        .scales
+        .manual(company_id)
+        .await?
+        .ok_or(UseCaseError::NotFound("manual_discount_kind"))?;
+    let kinds = sources
+        .aliases
+        .discounts
+        .find_many(company_id, kind_ids)
+        .await?;
+    if kind_ids.iter().all(|id| {
+        kinds
+            .iter()
+            .any(|kind| kind.id() == *id && kind.scale_id() == manual.id())
+    }) {
+        Ok(())
+    } else {
+        Err(UseCaseError::NotFound("manual_discount_kind"))
     }
 }
 

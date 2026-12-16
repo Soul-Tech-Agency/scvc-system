@@ -420,6 +420,7 @@ struct DiscountRow {
     measured_value: Option<Decimal>,
     discount_percentage: Option<Decimal>,
     weight_grams: i64,
+    moisture: Option<bool>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -680,9 +681,13 @@ async fn hydrate(
     }
 
     let discounts: Vec<DiscountRow> = sqlx::query_as(
-        "SELECT ticket_id, name, alias_id, measured_value, discount_percentage, weight_grams
-         FROM weighing.ticket_discounts WHERE ticket_id = ANY($1)
-         ORDER BY ticket_id, position",
+        "SELECT d.ticket_id,
+                CASE WHEN d.moisture IS NULL THEN d.name ELSE da.name END AS name,
+                d.alias_id, d.measured_value, d.discount_percentage, d.weight_grams, d.moisture
+         FROM weighing.ticket_discounts d
+         JOIN weighing.discount_aliases da ON da.id = d.alias_id
+         WHERE d.ticket_id = ANY($1)
+         ORDER BY d.ticket_id, d.position",
     )
     .bind(&ids)
     .fetch_all(&mut *conn)
@@ -696,7 +701,8 @@ async fn hydrate(
                 row.discount_percentage,
                 DiscountWeight::from_grams(row.weight_grams).map_err(corrupt)?,
             )
-            .map_err(corrupt)?,
+            .map_err(corrupt)?
+            .with_moisture(row.moisture),
         );
     }
 
@@ -1235,17 +1241,29 @@ async fn write_children(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), 
         sqlx::query(
             "INSERT INTO weighing.ticket_discounts
                (ticket_id, alias_id, position, name, measured_value, discount_percentage,
-                weight_grams)
+                weight_grams, moisture)
              SELECT $1, d.alias_id, d.position, d.name, d.measured_value, d.discount_percentage,
-                    d.weight_grams
+                    d.weight_grams, d.moisture
              FROM UNNEST($2::uuid[], $3::int2[], $4::text[], $5::numeric[], $6::numeric[],
-                         $7::int8[])
-               AS d (alias_id, position, name, measured_value, discount_percentage, weight_grams)",
+                         $7::int8[], $8::boolean[])
+               AS d (alias_id, position, name, measured_value, discount_percentage, weight_grams,
+                     moisture)",
         )
         .bind(ticket.id())
         .bind(discounts.iter().map(Discount::alias_id).collect::<Vec<_>>())
         .bind(positions)
-        .bind(discounts.iter().map(Discount::name).collect::<Vec<_>>())
+        .bind(
+            discounts
+                .iter()
+                .map(|discount| {
+                    discount
+                        .moisture()
+                        .is_none()
+                        .then(|| discount.name())
+                        .flatten()
+                })
+                .collect::<Vec<_>>(),
+        )
         .bind(
             discounts
                 .iter()
@@ -1264,6 +1282,7 @@ async fn write_children(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), 
                 .map(Discount::weight_grams)
                 .collect::<Vec<_>>(),
         )
+        .bind(discounts.iter().map(Discount::moisture).collect::<Vec<_>>())
         .execute(&mut *conn)
         .await?;
     }
@@ -1958,7 +1977,8 @@ impl TicketRepository for PgTicketRepository {
         let mut tx = self.pool.begin().await?;
         let scale = ensure_manual(&mut tx, choices.company_id, choices.user_id).await?;
         let number = manual_tickets::next_number(&mut tx, choices.company_id).await?;
-        let aliases = manual_tickets::resolve_manual(&mut tx, scale.id(), choices).await?;
+        let mut aliases = manual_tickets::resolve_manual(&mut tx, scale.id(), choices).await?;
+        aliases.discounts = manual_tickets::lock_kinds(&mut tx, scale.id(), choices).await?;
         let admission = admit(&ManualSlot {
             scale: &scale,
             number,
@@ -2044,7 +2064,9 @@ impl TicketRepository for PgTicketRepository {
         events: &[EventEnvelope],
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        update_ticket(&mut tx, ticket).await?;
+        update_ticket(&mut tx, ticket)
+            .await
+            .map_err(foreign_key_conflict)?;
         outbox::enqueue(&mut tx, action, events).await?;
         tx.commit().await?;
         Ok(())
@@ -4314,7 +4336,8 @@ mod resend_tests {
                     tractor_plate: Some(None),
                     trailer_plates: Some(vec!["QWE4R56".to_string()]),
                     discounts: Some(vec![DiscountChoice {
-                        alias_id: first.discounts()[0].alias_id(),
+                        alias_id: Some(first.discounts()[0].alias_id()),
+                        kind_id: None,
                         measured_value: Some(decimal("17.5")),
                         discount_percentage: Some(decimal("2.5")),
                         weight_kg: Decimal::from(450),

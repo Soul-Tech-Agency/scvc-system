@@ -1,0 +1,458 @@
+use std::sync::Arc;
+
+use chrono::NaiveDate;
+use rust_decimal::Decimal;
+use shared_kernel::export::ExportEntry;
+use shared_kernel::value_objects::PartnerType;
+use shared_kernel::{Actor, DomainError, UseCaseError};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::application::repositories::traits::discount_alias_repository::DiscountAliasRepository;
+use crate::application::repositories::traits::manual_discount_kind_repository::ManualDiscountKindRepository;
+use crate::application::usecases::fixtures::{member, owner};
+use crate::application::usecases::manual_discount_kind::get::{
+    GetManualDiscountKindRequest, GetManualDiscountKindUseCase,
+};
+use crate::application::usecases::manual_discount_kind::list::{
+    ListManualDiscountKindsRequest, ListManualDiscountKindsUseCase,
+};
+use crate::application::usecases::manual_discount_kind::register::{
+    RegisterManualDiscountKindRequest, RegisterManualDiscountKindUseCase,
+};
+use crate::application::usecases::manual_discount_kind::remove::{
+    RemoveManualDiscountKindRequest, RemoveManualDiscountKindUseCase,
+};
+use crate::application::usecases::manual_discount_kind::update::{
+    UpdateManualDiscountKindRequest, UpdateManualDiscountKindUseCase,
+};
+use crate::application::usecases::ticket::get::{GetTicketRequest, GetTicketUseCase};
+use crate::application::usecases::ticket::register_manual::{
+    ManualDiscountChoice, RegisterManualTicketRequest, RegisterManualTicketUseCase,
+};
+use crate::application::usecases::ticket::update::{
+    DiscountChoice, UpdateTicketRequest, UpdateTicketUseCase,
+};
+use crate::enterprise::entities::ticket::Ticket;
+use crate::infra::database::discount_alias_repository::PgDiscountAliasRepository;
+use crate::infra::database::export::export_company;
+use crate::infra::database::manual_discount_kind_repository::PgManualDiscountKindRepository;
+use crate::infra::database::queries::{find_inbound_totals, find_service_tickets};
+use crate::infra::database::testing::{PgWorld, action};
+
+const MOISTURE_VERSION: i64 = 20261217120000;
+
+fn kinds(pool: &PgPool) -> Arc<PgManualDiscountKindRepository> {
+    Arc::new(PgManualDiscountKindRepository::new(pool.clone()))
+}
+
+async fn kind(pg: &PgWorld, name: &str, moisture: bool) -> Uuid {
+    RegisterManualDiscountKindUseCase::new(kinds(&pg.pool))
+        .handle(
+            &owner(pg.company_id()),
+            RegisterManualDiscountKindRequest {
+                name: name.to_string(),
+                moisture,
+            },
+        )
+        .await
+        .unwrap()
+        .data
+        .id()
+}
+
+async fn change_kind(pg: &PgWorld, id: Uuid, name: Option<&str>, moisture: Option<bool>) {
+    UpdateManualDiscountKindUseCase::new(kinds(&pg.pool))
+        .handle(
+            &owner(pg.company_id()),
+            UpdateManualDiscountKindRequest {
+                id,
+                name: name.map(str::to_string),
+                moisture,
+            },
+        )
+        .await
+        .unwrap();
+}
+
+fn discount(kind_id: Uuid, kg: i64, measured: i64) -> ManualDiscountChoice {
+    ManualDiscountChoice {
+        kind_id,
+        measured_value: Some(Decimal::from(measured)),
+        discount_percentage: None,
+        weight_kg: Decimal::from(kg),
+    }
+}
+
+fn manual(pg: &PgWorld, discounts: Vec<ManualDiscountChoice>) -> RegisterManualTicketRequest {
+    RegisterManualTicketRequest {
+        direction: "inbound".to_string(),
+        product_id: pg.world.soybean,
+        partners: vec![(PartnerType::Producer, pg.world.marco)],
+        own_stock: false,
+        gross_weight_kg: 45_000,
+        tare_weight_kg: 15_000,
+        first_weighing_at: None,
+        second_weighing_at: "2026-10-13T09:20:00-03:00".parse().unwrap(),
+        tractor_plate: None,
+        trailer_plates: Vec::new(),
+        harvest_id: None,
+        reason: Some("paper_ticket".to_string()),
+        reason_text: None,
+        source_document: None,
+        weight_confirmed: false,
+        discounts,
+    }
+}
+
+fn creator(pg: &PgWorld) -> Actor {
+    member(pg.company_id(), &["manual_ticket:create"])
+}
+
+async fn create(
+    pg: &PgWorld,
+    discounts: Vec<ManualDiscountChoice>,
+) -> Result<Ticket, UseCaseError> {
+    RegisterManualTicketUseCase::new(pg.tickets(), pg.sources())
+        .handle(&creator(pg), manual(pg, discounts))
+        .await
+        .map(|response| response.data)
+}
+
+async fn stored_discounts(pool: &PgPool, ticket: Uuid) -> Vec<(Option<String>, Option<bool>)> {
+    sqlx::query_as(
+        "SELECT name, moisture FROM weighing.ticket_discounts WHERE ticket_id = $1
+         ORDER BY position",
+    )
+    .bind(ticket)
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+fn day() -> NaiveDate {
+    NaiveDate::from_ymd_opt(2026, 10, 13).unwrap()
+}
+
+fn file(entries: &[ExportEntry], path: &str) -> String {
+    let entry = entries.iter().find(|entry| entry.path() == path).unwrap();
+    String::from_utf8(entry.bytes().to_vec()).unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_moisture_column_is_null_on_existing_discounts_and_the_scale_readers_answer_the_same(
+    pool: PgPool,
+) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let ticket = pg.import(pg.request()).await;
+    pg.link().await;
+    sqlx::query("UPDATE weighing.discount_aliases SET moisture = true")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let service = find_service_tickets(&pool, pg.company_id(), &[ticket.id()])
+        .await
+        .unwrap();
+    let totals = find_inbound_totals(&pool, pg.company_id(), day(), day())
+        .await
+        .unwrap();
+    sqlx::migrate!()
+        .undo(&pool, MOISTURE_VERSION - 1)
+        .await
+        .unwrap();
+
+    crate::migrate(&pool).await.unwrap();
+
+    let moisture: Vec<Option<bool>> =
+        sqlx::query_scalar("SELECT moisture FROM weighing.ticket_discounts")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(moisture, [None]);
+    assert_eq!(
+        find_service_tickets(&pool, pg.company_id(), &[ticket.id()])
+            .await
+            .unwrap(),
+        service
+    );
+    assert_eq!(service[0].moisture_values.len(), 1);
+    assert_eq!(
+        find_inbound_totals(&pool, pg.company_id(), day(), day())
+            .await
+            .unwrap(),
+        totals
+    );
+    assert!(totals[0].final_kg_with_moisture > 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_scale_discount_is_written_without_a_flag_and_follows_its_code_mark(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let ticket = pg.import(pg.request()).await;
+    pg.link().await;
+
+    assert_eq!(
+        stored_discounts(&pool, ticket.id()).await,
+        [(Some("Umidade".to_string()), None)]
+    );
+    let aliases = PgDiscountAliasRepository::new(pool.clone());
+    let mut code = aliases
+        .find_many(pg.company_id(), &[ticket.discounts()[0].alias_id()])
+        .await
+        .unwrap()
+        .remove(0);
+    code.mark_moisture(true);
+    aliases.save(&code, &action(code.id())).await.unwrap();
+    let service = find_service_tickets(&pool, pg.company_id(), &[ticket.id()])
+        .await
+        .unwrap();
+    assert_eq!(service[0].moisture_values, [Decimal::from(18)]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_manual_discount_keeps_its_flag_and_shows_the_current_kind_name_everywhere(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let umidade = kind(&pg, "Umidad", true).await;
+    let before = create(&pg, vec![discount(umidade, 600, 18)]).await.unwrap();
+
+    assert_eq!(
+        stored_discounts(&pool, before.id()).await,
+        [(None, Some(true))]
+    );
+    change_kind(&pg, umidade, Some("Umidade"), Some(false)).await;
+    let after = create(&pg, vec![discount(umidade, 300, 14)]).await.unwrap();
+
+    let read = GetTicketUseCase::new(pg.tickets(), pg.sources())
+        .handle(
+            &owner(pg.company_id()),
+            GetTicketRequest { id: before.id() },
+        )
+        .await
+        .unwrap()
+        .data;
+    assert_eq!(read.discounts()[0].name(), Some("Umidade"));
+    assert_eq!(read.discounts()[0].moisture(), Some(true));
+    assert_eq!(
+        stored_discounts(&pool, after.id()).await,
+        [(None, Some(false))]
+    );
+    let service = find_service_tickets(&pool, pg.company_id(), &[before.id(), after.id()])
+        .await
+        .unwrap();
+    let values = |id: Uuid| {
+        service
+            .iter()
+            .find(|summary| summary.id == id)
+            .unwrap()
+            .moisture_values
+            .clone()
+    };
+    assert_eq!(values(before.id()), [Decimal::from(18)]);
+    assert!(values(after.id()).is_empty());
+    let totals = find_inbound_totals(&pool, pg.company_id(), day(), day())
+        .await
+        .unwrap();
+    assert_eq!(totals[0].final_kg, 30_000 - 600 + 30_000 - 300);
+    assert_eq!(totals[0].final_kg_with_moisture, 30_000 - 600);
+
+    let files = export_company(&pool, pg.company_id()).await.unwrap();
+    let discounts = file(&files, "balanca/descontos_dos_tickets.csv");
+    assert!(discounts.contains(&format!("{};{umidade};Umidade;18;;600;Sim", before.id())));
+    assert!(discounts.contains(&format!("{};{umidade};Umidade;14;;300;", after.id())));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_correction_keeps_the_flag_of_a_kept_kind_and_writes_no_name(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let umidade = kind(&pg, "Umidade", true).await;
+    let impureza = kind(&pg, "Impureza", false).await;
+    let ticket = create(&pg, vec![discount(umidade, 600, 18)]).await.unwrap();
+    sqlx::query(
+        "UPDATE weighing.ticket_stock SET stock_status = 'rejected',
+                stock_rejection = 'insufficient_stock'
+         WHERE ticket_id = $1",
+    )
+    .bind(ticket.id())
+    .execute(&pool)
+    .await
+    .unwrap();
+    change_kind(&pg, umidade, None, Some(false)).await;
+    change_kind(&pg, impureza, None, Some(true)).await;
+    let choice = |kind_id: Uuid, kg: i64| DiscountChoice {
+        alias_id: None,
+        kind_id: Some(kind_id),
+        measured_value: None,
+        discount_percentage: None,
+        weight_kg: Decimal::from(kg),
+    };
+
+    UpdateTicketUseCase::new(pg.tickets(), pg.sources())
+        .handle(
+            &member(pg.company_id(), &["ticket:update"]),
+            UpdateTicketRequest {
+                discounts: Some(vec![choice(umidade, 500), choice(impureza, 50)]),
+                ..UpdateTicketRequest::new(ticket.id(), "Peso do desconto errado")
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        stored_discounts(&pool, ticket.id()).await,
+        [(None, Some(true)), (None, Some(true))]
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn in_use_counts_removed_tickets_and_blocks_the_removal(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let umidade = kind(&pg, "Umidade", true).await;
+    let unused = kind(&pg, "Impureza", false).await;
+    let ticket = create(&pg, vec![discount(umidade, 600, 18)]).await.unwrap();
+    sqlx::query("UPDATE weighing.tickets SET deleted_at = now() WHERE id = $1")
+        .bind(ticket.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let listed = ListManualDiscountKindsUseCase::new(kinds(&pool))
+        .handle(
+            &member(pg.company_id(), &["ticket:read"]),
+            ListManualDiscountKindsRequest::default(),
+        )
+        .await
+        .unwrap();
+    let in_use: Vec<(Option<&str>, bool)> = listed
+        .data
+        .iter()
+        .map(|view| (view.kind.name(), view.in_use))
+        .collect();
+    assert_eq!(in_use, [(Some("Impureza"), false), (Some("Umidade"), true)]);
+    assert_eq!(listed.meta.total, 2);
+
+    let removal = RemoveManualDiscountKindUseCase::new(kinds(&pool));
+    let remover = owner(pg.company_id());
+    assert!(matches!(
+        removal
+            .handle(&remover, RemoveManualDiscountKindRequest { id: umidade })
+            .await,
+        Err(UseCaseError::Domain(DomainError::Rule {
+            code: "manual_discount_kind_in_use",
+            ..
+        }))
+    ));
+    removal
+        .handle(&remover, RemoveManualDiscountKindRequest { id: unused })
+        .await
+        .unwrap();
+    assert!(matches!(
+        GetManualDiscountKindUseCase::new(kinds(&pool))
+            .handle(
+                &owner(pg.company_id()),
+                GetManualDiscountKindRequest { id: unused }
+            )
+            .await,
+        Err(UseCaseError::NotFound("manual_discount_kind"))
+    ));
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_kinds_hide_the_scale_codes_and_another_company(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let ticket = pg.import(pg.request()).await;
+    let scale_code = ticket.discounts()[0].alias_id();
+    let other = PgWorld::new(pool.clone()).await;
+    let elsewhere = kind(&other, "Umidade", true).await;
+    kind(&pg, "Umidade", true).await;
+
+    for id in [scale_code, elsewhere] {
+        assert!(
+            kinds(&pool)
+                .find(pg.company_id(), id)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(matches!(
+            create(&pg, vec![discount(id, 10, 1)]).await,
+            Err(UseCaseError::NotFound("manual_discount_kind"))
+        ));
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_creates_of_the_same_name_at_once_save_one_and_answer_409_to_the_other(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let register = |name: &'static str| {
+        let pool = pool.clone();
+        let company_id = pg.company_id();
+        tokio::spawn(async move {
+            RegisterManualDiscountKindUseCase::new(kinds(&pool))
+                .handle(
+                    &owner(company_id),
+                    RegisterManualDiscountKindRequest {
+                        name: name.to_string(),
+                        moisture: true,
+                    },
+                )
+                .await
+        })
+    };
+
+    let (first, second) = tokio::join!(register("Umidade"), register("umidade"));
+    let results = [first.unwrap(), second.unwrap()];
+
+    assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
+    assert!(results.iter().any(|result| matches!(
+        result,
+        Err(UseCaseError::Conflict {
+            code: "manual_discount_kind_name_in_use",
+            ..
+        })
+    )));
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM weighing.discount_aliases a
+         JOIN weighing.scales s ON s.id = a.scale_id AND s.kind = 'manual'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(count, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_delete_racing_a_create_never_writes_both_and_never_fails_unexpectedly(pool: PgPool) {
+    let pg = Arc::new(PgWorld::new(pool.clone()).await);
+    for _ in 0..10 {
+        let umidade = kind(&pg, &format!("Umidade {}", Uuid::now_v7()), true).await;
+        let creating = {
+            let pg = pg.clone();
+            tokio::spawn(async move { create(&pg, vec![discount(umidade, 10, 1)]).await })
+        };
+        let deleting = {
+            let pool = pool.clone();
+            let company_id = pg.company_id();
+            tokio::spawn(async move {
+                RemoveManualDiscountKindUseCase::new(kinds(&pool))
+                    .handle(
+                        &owner(company_id),
+                        RemoveManualDiscountKindRequest { id: umidade },
+                    )
+                    .await
+            })
+        };
+        let (created, deleted) = tokio::join!(creating, deleting);
+        match (created.unwrap(), deleted.unwrap()) {
+            (Ok(ticket), Err(UseCaseError::Domain(DomainError::Rule { code, .. }))) => {
+                assert_eq!(code, "manual_discount_kind_in_use");
+                assert_eq!(ticket.discounts()[0].alias_id(), umidade);
+            }
+            (Err(UseCaseError::NotFound("manual_discount_kind")), Ok(_)) => {}
+            (created, deleted) => panic!(
+                "unexpected outcome: create {:?}, delete {:?}",
+                created.err(),
+                deleted.err()
+            ),
+        }
+    }
+}

@@ -6,11 +6,13 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::corrupt;
+use super::discount_alias_repository::DiscountAliasRow;
 use super::participant_alias_repository::ParticipantAliasRow;
 use super::product_alias_repository::ProductAliasRow;
 use crate::application::repositories::traits::ticket_repository::{
     DuplicateMatch, Duplicates, ManualChoices, TicketAliases,
 };
+use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::manual_ticket::{
@@ -138,6 +140,31 @@ pub async fn resolve_manual(
         participants,
         discounts: Vec::new(),
     })
+}
+
+pub async fn lock_kinds(
+    conn: &mut PgConnection,
+    scale_id: Uuid,
+    choices: &ManualChoices,
+) -> Result<Vec<DiscountAlias>, RepositoryError> {
+    if choices.discount_kind_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    sqlx::query_as::<_, DiscountAliasRow>(
+        "SELECT id, company_id, scale_id, external_id, name, moisture, created_at
+         FROM weighing.discount_aliases
+         WHERE company_id = $1 AND scale_id = $2 AND id = ANY($3)
+         ORDER BY id
+         FOR KEY SHARE",
+    )
+    .bind(choices.company_id)
+    .bind(scale_id)
+    .bind(&choices.discount_kind_ids)
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(DiscountAliasRow::into_alias)
+    .collect()
 }
 
 pub async fn insert_manual(

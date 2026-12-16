@@ -5,9 +5,10 @@ use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::PartnerType;
-use shared_kernel::{Actor, DomainError, UseCaseError};
+use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
+use super::register_manual::{ManualDiscountChoice, manual_discounts};
 use super::{
     TicketAliasMap, TicketLabels, TicketSources, ensure_harvest_open, personal_fields,
     stock_requested, ticket_json,
@@ -38,7 +39,8 @@ pub struct ParticipantChoice {
 }
 
 pub struct DiscountChoice {
-    pub alias_id: Uuid,
+    pub alias_id: Option<Uuid>,
+    pub kind_id: Option<Uuid>,
     pub measured_value: Option<Decimal>,
     pub discount_percentage: Option<Decimal>,
     pub weight_kg: Decimal,
@@ -132,7 +134,15 @@ impl UpdateTicketUseCase {
             ));
         self.ticket_repository
             .save(&ticket, &action, &events)
-            .await?;
+            .await
+            .map_err(|error| match error {
+                RepositoryError::Conflict(constraint)
+                    if ticket.manual().is_some() && constraint == DISCOUNT_KIND_FKEY =>
+                {
+                    UseCaseError::NotFound("manual_discount_kind")
+                }
+                error => error.into(),
+            })?;
 
         let labels = TicketLabels::load(&self.sources, actor.company_id(), &[&ticket]).await?;
         Ok(UpdateTicketResponse {
@@ -209,6 +219,10 @@ impl UpdateTicketUseCase {
                 ));
             }
         }
+        let discounts = match &request.discounts {
+            None => None,
+            Some(choices) => Some(self.manual_discounts(ticket, choices).await?),
+        };
         self.check_closed_harvest(company_id, ticket, &current, &request)
             .await?;
         let roles: Vec<(PartnerType, Option<Uuid>)> = request
@@ -232,6 +246,7 @@ impl UpdateTicketUseCase {
                 .filter_map(|(partner_type, id)| id.map(|id| (*partner_type, id)))
                 .collect(),
             own_stock: producer.is_some_and(|link| link.own_stock()),
+            discount_kind_ids: Vec::new(),
         };
         let aliases = if choices.product_id.is_some() || !roles.is_empty() {
             self.ticket_repository.manual_aliases(&choices).await?
@@ -291,7 +306,7 @@ impl UpdateTicketUseCase {
                 trailer_plates,
                 product,
                 participants,
-                discounts: None,
+                discounts,
                 third_party: None,
             },
             source_document,
@@ -441,12 +456,81 @@ impl UpdateTicketUseCase {
         Ok(Participant::new(partner_type, alias.name(), alias.id())?)
     }
 
+    async fn manual_discounts(
+        &self,
+        ticket: &Ticket,
+        choices: &[DiscountChoice],
+    ) -> Result<Vec<Discount>, UseCaseError> {
+        let choices = choices
+            .iter()
+            .map(|choice| {
+                Ok(ManualDiscountChoice {
+                    kind_id: choice
+                        .kind_id
+                        .ok_or_else(|| invalid("discounts", CHOOSE_KIND))?,
+                    measured_value: choice.measured_value,
+                    discount_percentage: choice.discount_percentage,
+                    weight_kg: choice.weight_kg,
+                })
+            })
+            .collect::<Result<Vec<_>, UseCaseError>>()?;
+        let parsed = manual_discounts(&choices)?;
+        let ids = unique(parsed.iter().map(Discount::alias_id));
+        let kinds: HashMap<Uuid, DiscountAlias> = if ids.is_empty() {
+            HashMap::new()
+        } else {
+            self.sources
+                .aliases
+                .discounts
+                .find_many(ticket.company_id(), &ids)
+                .await?
+                .into_iter()
+                .filter(|kind| kind.scale_id() == ticket.scale_id())
+                .map(|kind| (kind.id(), kind))
+                .collect()
+        };
+        parsed
+            .into_iter()
+            .map(|discount| {
+                let kind = kinds
+                    .get(&discount.alias_id())
+                    .ok_or(UseCaseError::NotFound("manual_discount_kind"))?;
+                let moisture = ticket
+                    .discounts()
+                    .iter()
+                    .find(|kept| kept.alias_id() == kind.id())
+                    .and_then(Discount::moisture)
+                    .unwrap_or(kind.moisture());
+                Ok(Discount::new(
+                    kind.name(),
+                    kind.id(),
+                    discount.measured_value(),
+                    discount.discount_percentage(),
+                    DiscountWeight::from_grams(discount.weight_grams())?,
+                )?
+                .with_moisture(Some(moisture)))
+            })
+            .collect()
+    }
+
     async fn discounts(
         &self,
         ticket: &Ticket,
         choices: Vec<DiscountChoice>,
     ) -> Result<Vec<Discount>, UseCaseError> {
-        let ids = unique(choices.iter().map(|choice| choice.alias_id));
+        if choices.iter().any(|choice| choice.kind_id.is_some()) {
+            return Err(invalid("discounts", MANUAL_ONLY));
+        }
+        let choices = choices
+            .into_iter()
+            .map(|choice| {
+                choice
+                    .alias_id
+                    .map(|alias_id| (alias_id, choice))
+                    .ok_or_else(|| invalid("discounts", CHOOSE_CODE))
+            })
+            .collect::<Result<Vec<_>, UseCaseError>>()?;
+        let ids = unique(choices.iter().map(|(alias_id, _)| *alias_id));
         let aliases: HashMap<Uuid, DiscountAlias> = if ids.is_empty() {
             HashMap::new()
         } else {
@@ -463,9 +547,9 @@ impl UpdateTicketUseCase {
         choices
             .into_iter()
             .enumerate()
-            .map(|(index, choice)| {
+            .map(|(index, (alias_id, choice))| {
                 let alias = aliases
-                    .get(&choice.alias_id)
+                    .get(&alias_id)
                     .ok_or(UseCaseError::NotFound("discount_alias"))?;
                 let weight = DiscountWeight::from_kg(choice.weight_kg, weight_field(index))?;
                 let name = ticket
@@ -487,6 +571,9 @@ impl UpdateTicketUseCase {
 
 const REGISTRY_CHOICES: &str = "Escolha o produto e os participantes do cadastro.";
 const MANUAL_ONLY: &str = "Este campo é só do ticket manual.";
+const CHOOSE_KIND: &str = "Escolha o tipo de desconto.";
+const CHOOSE_CODE: &str = "Escolha o código do desconto.";
+const DISCOUNT_KIND_FKEY: &str = "ticket_discounts_alias_id_fkey";
 
 fn invalid(field: &'static str, message: &str) -> UseCaseError {
     UseCaseError::Domain(DomainError::Invalid {
@@ -511,7 +598,12 @@ fn refuse_scale_fields(request: &UpdateTicketRequest) -> Result<(), UseCaseError
     if !request.participants.is_empty() {
         return Err(invalid("participants", REGISTRY_CHOICES));
     }
-    if request.discounts.is_some() {
+    if request
+        .discounts
+        .iter()
+        .flatten()
+        .any(|choice| choice.alias_id.is_some())
+    {
         return Err(invalid("discounts", REGISTRY_CHOICES));
     }
     Ok(())
@@ -832,7 +924,8 @@ mod tests {
                 &world,
                 UpdateTicketRequest {
                     discounts: Some(vec![DiscountChoice {
-                        alias_id: Uuid::now_v7(),
+                        alias_id: Some(Uuid::now_v7()),
+                        kind_id: None,
                         measured_value: None,
                         discount_percentage: None,
                         weight_kg: decimal("10"),
@@ -869,7 +962,8 @@ mod tests {
             (
                 UpdateTicketRequest {
                     discounts: Some(vec![DiscountChoice {
-                        alias_id: umidade,
+                        alias_id: Some(umidade),
+                        kind_id: None,
                         measured_value: Some(decimal("30")),
                         discount_percentage: None,
                         weight_kg: decimal("18000.001"),
@@ -1169,13 +1263,15 @@ mod tests {
             UpdateTicketRequest {
                 discounts: Some(vec![
                     DiscountChoice {
-                        alias_id: umidade,
+                        alias_id: Some(umidade),
+                        kind_id: None,
                         measured_value: Some(decimal("18")),
                         discount_percentage: Some(decimal("3")),
                         weight_kg: decimal("540"),
                     },
                     DiscountChoice {
-                        alias_id: impureza.id(),
+                        alias_id: Some(impureza.id()),
+                        kind_id: None,
                         measured_value: None,
                         discount_percentage: Some(decimal("1.5")),
                         weight_kg: decimal("270"),
@@ -1232,7 +1328,8 @@ mod tests {
     fn discounts_of(ticket: &Ticket, weight_kg: &str) -> UpdateTicketRequest {
         UpdateTicketRequest {
             discounts: Some(vec![DiscountChoice {
-                alias_id: ticket.discounts()[0].alias_id(),
+                alias_id: Some(ticket.discounts()[0].alias_id()),
+                kind_id: None,
                 measured_value: Some(decimal("18")),
                 discount_percentage: Some(decimal("2.5")),
                 weight_kg: decimal(weight_kg),
@@ -1500,7 +1597,8 @@ mod tests {
                     &world,
                     UpdateTicketRequest {
                         discounts: Some(vec![DiscountChoice {
-                            alias_id: alias.id(),
+                            alias_id: Some(alias.id()),
+                            kind_id: None,
                             measured_value: None,
                             discount_percentage: None,
                             weight_kg: decimal("10"),
@@ -1748,6 +1846,7 @@ mod manual_tests {
                         reason_text: None,
                         source_document: Some("000123".to_string()),
                         weight_confirmed: gross >= 60_000,
+                        discounts: Vec::new(),
                     },
                 )
                 .await
@@ -2245,9 +2344,9 @@ mod manual_tests {
         assert_eq!(
             messages,
             [
-                "A safra Soja 2026/27 está fechada. Reabra a safra para lançar um ticket nela.",
-                "A safra Milho 2026 está fechada. Reabra a safra para lançar um ticket nela.",
-                "A safra Soja 2026/27 está fechada. Reabra a safra para lançar um ticket nela.",
+                "A safra Soja 2026/27 está fechada. Um dono precisa reabrir a safra para lançar um ticket nela.",
+                "A safra Milho 2026 está fechada. Um dono precisa reabrir a safra para lançar um ticket nela.",
+                "A safra Soja 2026/27 está fechada. Um dono precisa reabrir a safra para lançar um ticket nela.",
             ]
         );
         assert_eq!(s.world.store.ticket(ticket.id()).unwrap(), ticket);
@@ -2293,7 +2392,7 @@ mod manual_tests {
             .map(|response| response.data);
         assert_eq!(
             closed(refused),
-            "A safra Soja 2026/27 está fechada. Reabra a safra para lançar um ticket nela."
+            "A safra Soja 2026/27 está fechada. Um dono precisa reabrir a safra para lançar um ticket nela."
         );
         assert_eq!(s.world.store.ticket(ticket.id()).unwrap(), ticket);
         assert!(s.world.store.events().is_empty());
@@ -2560,9 +2659,160 @@ mod manual_tests {
         assert!(chosen.is_err());
         assert_eq!(
             closed(chosen),
-            "A safra Soja 2026/27 está fechada. Reabra a safra para lançar um ticket nela."
+            "A safra Soja 2026/27 está fechada. Um dono precisa reabrir a safra para lançar um ticket nela."
         );
         let open = repost(s.sources(), None).await.unwrap();
         assert_eq!(open.stock().status(), StockStatus::Requested);
+    }
+
+    fn kind_choice(kind_id: Uuid, kg: &str) -> DiscountChoice {
+        DiscountChoice {
+            alias_id: None,
+            kind_id: Some(kind_id),
+            measured_value: None,
+            discount_percentage: None,
+            weight_kg: kg.parse().unwrap(),
+        }
+    }
+
+    async fn set_moisture(world: &World, id: Uuid, moisture: bool) {
+        crate::application::usecases::manual_discount_kind::update::UpdateManualDiscountKindUseCase::new(
+            world.store.clone(),
+        )
+        .handle(
+            &owner(world.company_id),
+            crate::application::usecases::manual_discount_kind::update::UpdateManualDiscountKindRequest {
+                id,
+                name: None,
+                moisture: Some(moisture),
+            },
+        )
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_manual_correction_keeps_the_stored_flag_of_a_kept_kind_and_a_new_kind_takes_the_current_mark()
+     {
+        let s = setup();
+        let creator = owner(s.world.company_id);
+        let umidade = crate::application::usecases::manual_discount_kind::test_kind(
+            &s.world.store,
+            &creator,
+            "Umidade",
+            true,
+        )
+        .await
+        .id();
+        let impureza = crate::application::usecases::manual_discount_kind::test_kind(
+            &s.world.store,
+            &creator,
+            "Impureza",
+            false,
+        )
+        .await
+        .id();
+        let ticket = s.manual(45_000).await;
+        s.rejected(&ticket);
+        s.correct(UpdateTicketRequest {
+            discounts: Some(vec![kind_choice(umidade, "100")]),
+            ..UpdateTicketRequest::new(ticket.id(), "Faltou o desconto")
+        })
+        .await
+        .unwrap();
+        set_moisture(&s.world, umidade, false).await;
+        set_moisture(&s.world, impureza, true).await;
+
+        let corrected = s
+            .correct(UpdateTicketRequest {
+                discounts: Some(vec![
+                    kind_choice(umidade, "150"),
+                    kind_choice(impureza, "20"),
+                ]),
+                ..UpdateTicketRequest::new(ticket.id(), "Peso do desconto errado")
+            })
+            .await
+            .unwrap();
+
+        let discounts = corrected.discounts();
+        assert_eq!(discounts[0].alias_id(), umidade);
+        assert_eq!(discounts[0].moisture(), Some(true));
+        assert_eq!(discounts[0].weight_grams(), 150_000);
+        assert_eq!(discounts[1].moisture(), Some(true));
+        assert_eq!(
+            corrected.corrections().last().unwrap().fields(),
+            ["discounts"]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_manual_correction_refuses_alias_ids_unknown_kinds_and_outbound_discounts() {
+        let s = setup();
+        s.world.import(&owner(s.world.company_id)).await;
+        let scale_code = s.world.store.discount_aliases()[0].id();
+        let umidade = crate::application::usecases::manual_discount_kind::test_kind(
+            &s.world.store,
+            &owner(s.world.company_id),
+            "Umidade",
+            true,
+        )
+        .await
+        .id();
+        let ticket = s.manual(45_000).await;
+        s.rejected(&ticket);
+        let before = s.world.store.ticket(ticket.id()).unwrap();
+
+        let alias = s
+            .correct(UpdateTicketRequest {
+                discounts: Some(vec![DiscountChoice {
+                    alias_id: Some(umidade),
+                    kind_id: None,
+                    measured_value: None,
+                    discount_percentage: None,
+                    weight_kg: Decimal::from(10),
+                }]),
+                ..UpdateTicketRequest::new(ticket.id(), "Faltou o desconto")
+            })
+            .await;
+        let scale = s
+            .correct(UpdateTicketRequest {
+                discounts: Some(vec![kind_choice(scale_code, "10")]),
+                ..UpdateTicketRequest::new(ticket.id(), "Faltou o desconto")
+            })
+            .await;
+        let outbound = s
+            .correct(UpdateTicketRequest {
+                direction: Some("outbound".to_string()),
+                discounts: Some(vec![kind_choice(umidade, "10")]),
+                ..UpdateTicketRequest::new(ticket.id(), "Era saída")
+            })
+            .await;
+
+        assert_eq!(invalid_field(alias), "discounts");
+        assert!(matches!(
+            scale,
+            Err(UseCaseError::NotFound("manual_discount_kind"))
+        ));
+        assert_eq!(invalid_field(outbound), "discounts");
+        assert_eq!(s.world.store.ticket(ticket.id()).unwrap(), before);
+    }
+
+    #[tokio::test]
+    async fn a_scale_ticket_correction_refuses_a_kind_id() {
+        let world = World::new();
+        let ticket = world.import(&owner(world.company_id)).await;
+
+        let result = UpdateTicketUseCase::new(world.store.clone(), world.sources())
+            .handle(
+                &member(world.company_id, &["ticket:update"]),
+                UpdateTicketRequest {
+                    discounts: Some(vec![kind_choice(Uuid::now_v7(), "10")]),
+                    ..UpdateTicketRequest::new(ticket.id(), "Desconto errado")
+                },
+            )
+            .await
+            .map(|response| response.data);
+
+        assert_eq!(invalid_field(result), "discounts");
     }
 }

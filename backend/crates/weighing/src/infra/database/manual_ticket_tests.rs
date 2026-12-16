@@ -84,6 +84,7 @@ fn manual(pg: &PgWorld) -> RegisterManualTicketRequest {
         reason_text: None,
         source_document: Some("NF 000.123/A".to_string()),
         weight_confirmed: false,
+        discounts: Vec::new(),
     }
 }
 
@@ -151,7 +152,7 @@ const SNAPSHOT: [&str; 10] = [
     "SELECT to_jsonb(t)::text FROM weighing.tickets t ORDER BY id",
     "SELECT to_jsonb(r)::text FROM weighing.ticket_products r ORDER BY ticket_id",
     "SELECT to_jsonb(r)::text FROM weighing.ticket_participants r ORDER BY ticket_id, partner_type",
-    "SELECT to_jsonb(r)::text FROM weighing.ticket_discounts r ORDER BY ticket_id, alias_id",
+    "SELECT (to_jsonb(r) - 'moisture')::text FROM weighing.ticket_discounts r ORDER BY ticket_id, alias_id",
     "SELECT to_jsonb(r)::text FROM weighing.ticket_stock r ORDER BY ticket_id",
     "SELECT to_jsonb(r)::text FROM weighing.ticket_corrections r ORDER BY ticket_id",
     "SELECT to_jsonb(a)::text FROM weighing.participant_aliases a ORDER BY id",
@@ -410,6 +411,7 @@ async fn companies_number_apart_a_failure_leaves_no_gap_and_a_purged_number_neve
                 product_id: Some(pg.world.soybean),
                 partners: vec![(PartnerType::Producer, pg.world.marco)],
                 own_stock: false,
+                discount_kind_ids: Vec::new(),
             },
             &|_slot| {
                 Err(DomainError::Invalid {

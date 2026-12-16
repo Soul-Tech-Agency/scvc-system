@@ -11,6 +11,9 @@ pub mod company_data_repository;
 pub mod discount_alias_repository;
 pub mod export;
 pub mod field_changes;
+pub mod manual_discount_kind_repository;
+#[cfg(test)]
+mod manual_discount_tests;
 #[cfg(test)]
 mod manual_ticket_tests;
 mod manual_tickets;

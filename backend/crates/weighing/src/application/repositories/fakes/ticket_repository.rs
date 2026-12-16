@@ -417,10 +417,20 @@ impl FakeStore {
                 }
             })
             .collect();
+        drop(stored);
+        let discounts = self
+            .discount_aliases()
+            .into_iter()
+            .filter(|kind| {
+                kind.company_id() == choices.company_id
+                    && kind.scale_id() == scale.id()
+                    && choices.discount_kind_ids.contains(&kind.id())
+            })
+            .collect();
         TicketAliases {
             product,
             participants,
-            discounts: Vec::new(),
+            discounts,
         }
     }
 

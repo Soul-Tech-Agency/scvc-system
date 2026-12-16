@@ -318,6 +318,7 @@ struct DiscountRow {
     measured_value: Option<Decimal>,
     discount_percentage: Option<Decimal>,
     weight_grams: i64,
+    moisture: bool,
 }
 
 async fn discounts(
@@ -325,10 +326,13 @@ async fn discounts(
     company_id: Uuid,
 ) -> Result<ExportEntry, RepositoryError> {
     let rows: Vec<DiscountRow> = sqlx::query_as(
-        "SELECT d.ticket_id, d.alias_id, d.name, d.measured_value, d.discount_percentage,
-                d.weight_grams
+        "SELECT d.ticket_id, d.alias_id,
+                CASE WHEN d.moisture IS NULL THEN d.name ELSE da.name END AS name,
+                d.measured_value, d.discount_percentage, d.weight_grams,
+                coalesce(d.moisture, da.moisture) AS moisture
          FROM weighing.tickets t
          JOIN weighing.ticket_discounts d ON d.ticket_id = t.id
+         JOIN weighing.discount_aliases da ON da.id = d.alias_id
          WHERE t.company_id = $1
          ORDER BY t.second_weighing_at, t.id, d.position",
     )
@@ -343,6 +347,7 @@ async fn discounts(
         "Medido",
         "Percentual",
         "Peso descontado (kg)",
+        "Umidade",
     ]);
     for row in rows {
         csv.row([
@@ -356,6 +361,11 @@ async fn discounts(
                 .map(CsvField::decimal)
                 .unwrap_or_default(),
             CsvField::quantity(row.weight_grams, GRAMS),
+            if row.moisture {
+                CsvField::text("Sim")
+            } else {
+                CsvField::default()
+            },
         ]);
     }
     csv.finish(DISCOUNTS).map_err(corrupt)
@@ -1624,10 +1634,10 @@ mod tests {
             file(&files, "balanca/descontos_dos_tickets.csv"),
             csv(&[
                 "Id do ticket;Id do código do desconto;Desconto;Medido;Percentual;\
-                 Peso descontado (kg)"
+                 Peso descontado (kg);Umidade"
                     .to_string(),
-                format!("{};{};Umidade;18;3,125;540,5", s.posted, s.moisture),
-                format!("{};{};;;;0", s.posted, s.nameless_discount),
+                format!("{};{};Umidade;18;3,125;540,5;", s.posted, s.moisture),
+                format!("{};{};;;;0;", s.posted, s.nameless_discount),
             ])
         );
     }
@@ -1971,9 +1981,9 @@ mod tests {
             file(&files, "balanca/descontos_dos_tickets.csv"),
             csv(&[
                 "Id do ticket;Id do código do desconto;Desconto;Medido;Percentual;\
-                 Peso descontado (kg)"
+                 Peso descontado (kg);Umidade"
                     .to_string(),
-                format!("{ticket};{moisture};'-Umidade;18;3,125;540"),
+                format!("{ticket};{moisture};'-Umidade;18;3,125;540;"),
             ])
         );
         let corrections = file(&files, "balanca/correcoes_dos_tickets.csv");
@@ -2074,11 +2084,11 @@ mod tests {
             file(&files, "balanca/descontos_dos_tickets.csv"),
             csv(&[
                 "Id do ticket;Id do código do desconto;Desconto;Medido;Percentual;\
-                 Peso descontado (kg)"
+                 Peso descontado (kg);Umidade"
                     .to_string(),
-                format!("{ticket};{moisture};Umidade;999999,999;100;2147483645,999"),
-                format!("{ticket};{shrinkage};Quebra;0,001;0,001;0"),
-                format!("{ticket};{impurity};Impureza;0;0;0"),
+                format!("{ticket};{moisture};Umidade;999999,999;100;2147483645,999;"),
+                format!("{ticket};{shrinkage};Quebra;0,001;0,001;0;"),
+                format!("{ticket};{impurity};Impureza;0;0;0;"),
             ])
         );
     }

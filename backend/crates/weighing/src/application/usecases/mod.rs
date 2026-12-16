@@ -2,6 +2,7 @@ pub mod company_data;
 pub mod discount_alias;
 #[cfg(test)]
 pub(crate) mod fixtures;
+pub mod manual_discount_kind;
 pub mod participant_alias;
 pub mod product_alias;
 pub mod scale;

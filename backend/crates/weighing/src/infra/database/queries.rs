@@ -74,7 +74,7 @@ pub async fn find_inbound_totals(
                 round(coalesce(sum(t.final_weight_grams) FILTER (WHERE EXISTS (
                   SELECT 1 FROM weighing.ticket_discounts d
                   JOIN weighing.discount_aliases da ON da.id = d.alias_id
-                  WHERE d.ticket_id = t.id AND da.moisture AND d.weight_grams > 0
+                  WHERE d.ticket_id = t.id AND coalesce(d.moisture, da.moisture) AND d.weight_grams > 0
                 )), 0) / 1000.0)::bigint AS final_kg_with_moisture
          FROM weighing.tickets t
          JOIN weighing.ticket_products p ON p.ticket_id = t.id
@@ -169,7 +169,8 @@ macro_rules! service_ticket_select {
                   SELECT array_agg(d.measured_value ORDER BY d.position)
                   FROM weighing.ticket_discounts d
                   JOIN weighing.discount_aliases da ON da.id = d.alias_id AND da.company_id = $1
-                  WHERE d.ticket_id = t.id AND da.moisture AND d.measured_value IS NOT NULL
+                  WHERE d.ticket_id = t.id AND coalesce(d.moisture, da.moisture)
+                    AND d.measured_value IS NOT NULL
                 ), '{}') AS moisture_values,
                 t.second_weighing_at
          FROM weighing.tickets t

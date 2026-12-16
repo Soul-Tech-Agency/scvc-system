@@ -37,6 +37,7 @@ use crate::application::usecases::ticket::update::{
 use crate::application::usecases::ticket::{
     TicketLabels, sees_balance_quantity, sees_title_amounts,
 };
+use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
 use crate::enterprise::entities::scale::Scale;
@@ -236,7 +237,10 @@ impl ParticipantChoicesBody {
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DiscountChoiceBody {
-    alias_id: Uuid,
+    #[serde(default)]
+    alias_id: Option<Uuid>,
+    #[serde(default)]
+    kind_id: Option<Uuid>,
     #[serde(default)]
     #[schema(value_type = Option<String>, example = "18.0")]
     measured_value: Option<Decimal>,
@@ -334,6 +338,7 @@ pub struct TicketDiscountData {
     discount_percentage: Option<String>,
     #[schema(example = "540.5")]
     weight_kg: String,
+    moisture: bool,
 }
 
 macro_rules! data_enum {
@@ -1167,17 +1172,21 @@ impl TicketData {
             discounts: ticket
                 .discounts()
                 .iter()
-                .map(|discount| TicketDiscountData {
-                    name: discount.name().map(str::to_string),
-                    alias_id: discount.alias_id(),
-                    external_id: aliases
-                        .discount(discount.alias_id())
-                        .map(|alias| alias.external_id().to_string()),
-                    measured_value: discount.measured_value().map(|value| value.to_string()),
-                    discount_percentage: discount
-                        .discount_percentage()
-                        .map(|value| value.to_string()),
-                    weight_kg: discount.weight_kg().to_string(),
+                .map(|discount| {
+                    let alias = aliases.discount(discount.alias_id());
+                    TicketDiscountData {
+                        name: discount.name().map(str::to_string),
+                        alias_id: discount.alias_id(),
+                        external_id: alias.and_then(|alias| code(alias.external_id())),
+                        measured_value: discount.measured_value().map(|value| value.to_string()),
+                        discount_percentage: discount
+                            .discount_percentage()
+                            .map(|value| value.to_string()),
+                        weight_kg: discount.weight_kg().to_string(),
+                        moisture: discount
+                            .moisture()
+                            .unwrap_or_else(|| alias.is_some_and(DiscountAlias::moisture)),
+                    }
                 })
                 .collect(),
             third_party: ticket.third_party(),
@@ -1611,16 +1620,16 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The ticket's id")),
     request_body(
         content = UpdateTicketBody,
-        description = "A correction: `reason` (3 to 500 characters) and only the fields that change. `product`, each role in `participants`, and each discount take an alias id of the ticket's scale (`null` removes the product or the participant); `discounts` is the whole new list, each `weight_kg` with up to 3 decimal places, as a number or a string. `tractor_plate` `null` clears it; `trailer_plates` is the whole new list. A manual ticket takes registry ids instead: `product_id`, `partners` (each role a partner id or `null`; the producer or `own_stock: true`, never both), `source_document` (`null` clears it), at most 5 trailer plates, and `weight_confirmed: true` when the gross weight changes to 60.000 kg or more (above 100.000 kg it is refused); on a manual ticket `scale_code`, `third_party`, `product`, `participants`, and `discounts` are `invalid`, and on a scale ticket the manual fields are `invalid`. Any other field answers 400"
+        description = "A correction: `reason` (3 to 500 characters) and only the fields that change. `product`, each role in `participants`, and each discount take an alias id of the ticket's scale (`null` removes the product or the participant); `discounts` is the whole new list, each `weight_kg` with up to 3 decimal places, as a number or a string. `tractor_plate` `null` clears it; `trailer_plates` is the whole new list. A manual ticket takes registry ids instead: `product_id`, `partners` (each role a partner id or `null`; the producer or `own_stock: true`, never both), `source_document` (`null` clears it), at most 5 trailer plates, `discounts` with `kind_id` (a discount kind of manual tickets; inbound only, each kind once; a kind already on the ticket keeps its stored moisture flag, a new one takes the kind's current mark), and `weight_confirmed: true` when the gross weight changes to 60.000 kg or more (above 100.000 kg it is refused); on a manual ticket `scale_code`, `third_party`, `product`, `participants`, and a discount's `alias_id` are `invalid`, and on a scale ticket the manual fields and a discount's `kind_id` are `invalid`. Any other field answers 400"
     ),
     responses(
         (status = 200, description = "The corrected ticket, with the new correction. After a change to a field that moves the stock, a ticket marked `third_party` is `skipped`; a `skipped` or `awaiting_links` one goes through the stock check again (it may become `requested`); a `rejected` or `reverted` one keeps its status", body = TicketBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `ticket:update`, or not a user: an integration key never corrects a ticket (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such ticket in the company, or it was removed; or an alias that is not of the ticket's scale, or of another role; for a manual ticket, a product or partner not in the company (`not_found`)", body = ErrorBody),
+        (status = 404, description = "No such ticket in the company, or it was removed; or an alias that is not of the ticket's scale, or of another role; for a manual ticket, a product, partner, or discount kind not in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The ticket was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`), or a discount weight that is negative or has more than 3 decimal places (`invalid` on `discounts.<index>.weight_kg`); nothing changes (`ticket_unchanged`); a field that moves the stock (the weights, the discounts...) on a ticket in the stock (`ticket_in_stock`); a manual ticket's gross weight changed to 60.000 kg or more without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`), or a product not measured in kilograms (`product_not_in_kilograms`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`)", body = ErrorBody),
+        (status = 422, description = "Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight, or discounts on an outbound manual ticket (`invalid`, with `field`), or a discount weight that is negative or has more than 3 decimal places (`invalid` on `discounts.<index>.weight_kg`); nothing changes (`ticket_unchanged`); a field that moves the stock (the weights, the discounts...) on a ticket in the stock (`ticket_in_stock`); a manual ticket's gross weight changed to 60.000 kg or more without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`), or a product not measured in kilograms (`product_not_in_kilograms`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -1652,6 +1661,7 @@ pub async fn update(
                         .into_iter()
                         .map(|discount| DiscountChoice {
                             alias_id: discount.alias_id,
+                            kind_id: discount.kind_id,
                             measured_value: discount.measured_value,
                             discount_percentage: discount.discount_percentage,
                             weight_kg: discount.weight_kg,

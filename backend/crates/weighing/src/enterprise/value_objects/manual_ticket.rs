@@ -4,6 +4,7 @@ use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 use uuid::Uuid;
 
+use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::plate::Plate;
 
 pub const MANUAL_REASON_OTHER_MIN_CHARS: usize = 10;
@@ -14,6 +15,8 @@ pub const MANUAL_MAX_TRAILER_PLATES: usize = 5;
 const MANUAL_MAX_TRAILER_PLATE_ENTRIES: usize = 20;
 pub const MANUAL_OWN_STOCK_CODE: &str = "own_stock";
 pub const WEIGHT_CONFIRMATION_REQUIRED: &str = "weight_confirmation_required";
+pub const MANUAL_DISCOUNT_KIND_NAME_MIN_CHARS: usize = 3;
+pub const MANUAL_DISCOUNT_KIND_NAME_MAX_CHARS: usize = 60;
 const SOURCE_DOCUMENT_MAX_CHARS: usize = 60;
 const NUMBER_PREFIX: &str = "M-";
 
@@ -263,6 +266,34 @@ pub fn manual_trailer_plates(inputs: &[String]) -> Result<Vec<Plate>, DomainErro
 
 fn too_many_plates() -> DomainError {
     invalid("trailer_plates", "Informe no máximo 5 placas da carreta.")
+}
+
+pub fn check_manual_discounts(direction: Direction, count: usize) -> Result<(), DomainError> {
+    if direction == Direction::Outbound && count > 0 {
+        return Err(invalid("discounts", "Ticket de saída não tem desconto."));
+    }
+    Ok(())
+}
+
+pub fn manual_discount_kind_name(input: &str) -> Result<String, DomainError> {
+    let name = input.trim();
+    if name.is_empty() {
+        return Err(invalid("name", "Informe o nome do tipo de desconto."));
+    }
+    if name.chars().any(char::is_control) {
+        return Err(invalid(
+            "name",
+            "O nome não pode ter quebra de linha nem caracteres de controle.",
+        ));
+    }
+    let length = name.chars().count();
+    if length < MANUAL_DISCOUNT_KIND_NAME_MIN_CHARS {
+        return Err(invalid("name", "Use pelo menos 3 caracteres."));
+    }
+    if length > MANUAL_DISCOUNT_KIND_NAME_MAX_CHARS {
+        return Err(invalid("name", "Use no máximo 60 caracteres."));
+    }
+    Ok(name.to_string())
 }
 
 #[cfg(test)]
@@ -517,5 +548,55 @@ mod tests {
         assert_eq!(manual_number("M-"), None);
         assert_eq!(manual_number("12a"), None);
         assert_eq!(manual_number("0"), None);
+    }
+
+    #[test]
+    fn an_outbound_ticket_takes_no_discount() {
+        assert_eq!(
+            field_of(check_manual_discounts(Direction::Outbound, 1).unwrap_err()),
+            ("discounts", "Ticket de saída não tem desconto.".to_string())
+        );
+        assert!(check_manual_discounts(Direction::Outbound, 0).is_ok());
+        assert!(check_manual_discounts(Direction::Inbound, 3).is_ok());
+    }
+
+    #[test]
+    fn a_discount_kind_name_is_trimmed_and_counted_in_characters() {
+        let shortest = "a".repeat(MANUAL_DISCOUNT_KIND_NAME_MIN_CHARS);
+        let longest = "é".repeat(MANUAL_DISCOUNT_KIND_NAME_MAX_CHARS);
+        assert_eq!(
+            manual_discount_kind_name(&format!("  {shortest}  ")).unwrap(),
+            shortest
+        );
+        assert_eq!(manual_discount_kind_name(&longest).unwrap(), longest);
+        assert_eq!(
+            field_of(
+                manual_discount_kind_name(&"a".repeat(MANUAL_DISCOUNT_KIND_NAME_MIN_CHARS - 1))
+                    .unwrap_err()
+            ),
+            ("name", "Use pelo menos 3 caracteres.".to_string())
+        );
+        assert_eq!(
+            field_of(
+                manual_discount_kind_name(&"é".repeat(MANUAL_DISCOUNT_KIND_NAME_MAX_CHARS + 1))
+                    .unwrap_err()
+            ),
+            ("name", "Use no máximo 60 caracteres.".to_string())
+        );
+    }
+
+    #[test]
+    fn a_blank_name_or_one_with_a_control_character_is_refused() {
+        assert_eq!(
+            field_of(manual_discount_kind_name("   ").unwrap_err()),
+            ("name", "Informe o nome do tipo de desconto.".to_string())
+        );
+        assert_eq!(
+            field_of(manual_discount_kind_name("Umi\ndade").unwrap_err()),
+            (
+                "name",
+                "O nome não pode ter quebra de linha nem caracteres de controle.".to_string()
+            )
+        );
     }
 }

@@ -1,6 +1,8 @@
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Utc};
+use rust_decimal::Decimal;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{Actor, DomainError, UseCaseError};
@@ -8,25 +10,31 @@ use uuid::Uuid;
 
 use super::awaiting_alert::{Clock, system_clock};
 use super::{
-    TicketAliasMap, TicketLabels, TicketSources, ensure_harvest_open, personal_fields,
-    stock_requested, ticket_json,
+    TicketAliasMap, TicketLabels, TicketSources, ensure_harvest_open, ensure_manual_kinds,
+    personal_fields, stock_requested, ticket_json,
 };
 use crate::application::repositories::traits::ticket_repository::{
     Admission, ManualChoices, ManualSlot, TicketRepository,
 };
 use crate::application::usecases::{rule, unique};
-use crate::enterprise::entities::ticket::{Participant, Ticket, TicketDraft, TicketProduct};
+use crate::enterprise::entities::ticket::{
+    Discount, Participant, Ticket, TicketDraft, TicketProduct,
+};
 use crate::enterprise::value_objects::direction::Direction;
+use crate::enterprise::value_objects::discount_values::{DiscountWeight, weight_field};
 use crate::enterprise::value_objects::manual_ticket::{
     MANUAL_OWN_STOCK_CODE, ManualReason, ManualTicketData, SourceDocument,
-    WEIGHT_CONFIRMATION_MESSAGE, WEIGHT_CONFIRMATION_REQUIRED, check_manual_gross,
-    check_not_future, manual_code, manual_trailer_plates, needs_weight_confirmation,
+    WEIGHT_CONFIRMATION_MESSAGE, WEIGHT_CONFIRMATION_REQUIRED, check_manual_discounts,
+    check_manual_gross, check_not_future, manual_code, manual_trailer_plates,
+    needs_weight_confirmation,
 };
 use crate::enterprise::value_objects::plate::Plate;
 use crate::enterprise::value_objects::ticket_import::{
-    CodeDraft, ImportDraft, ParticipantDraft, TicketImport,
+    CodeDraft, DiscountDraft, ImportDraft, ParticipantDraft, TicketImport,
 };
-use crate::enterprise::value_objects::weights::{check_weighings, check_weights, moment};
+use crate::enterprise::value_objects::weights::{
+    check_discount_total, check_weighings, check_weights, moment, repeated_discount,
+};
 
 pub const MANUAL_TICKET_PERMISSION: &str = "manual_ticket:create";
 const NOT_IN_KILOGRAMS: &str = "O ticket só aceita produto medido em quilos.";
@@ -48,6 +56,14 @@ pub struct RegisterManualTicketRequest {
     pub reason_text: Option<String>,
     pub source_document: Option<String>,
     pub weight_confirmed: bool,
+    pub discounts: Vec<ManualDiscountChoice>,
+}
+
+pub struct ManualDiscountChoice {
+    pub kind_id: Uuid,
+    pub measured_value: Option<Decimal>,
+    pub discount_percentage: Option<Decimal>,
+    pub weight_kg: Decimal,
 }
 
 pub struct RegisterManualTicketResponse {
@@ -75,6 +91,7 @@ struct ManualDraft {
     harvest_id: Option<Uuid>,
     reason: ManualReason,
     source_document: Option<SourceDocument>,
+    discounts: Vec<Discount>,
 }
 
 fn invalid(field: &'static str, message: &str) -> DomainError {
@@ -95,6 +112,8 @@ fn shape(request: &RegisterManualTicketRequest) -> Result<ManualDraft, DomainErr
     let trailer_plates = manual_trailer_plates(&request.trailer_plates)?;
     let reason = ManualReason::parse(request.reason.as_deref(), request.reason_text.as_deref())?;
     let source_document = SourceDocument::parse(request.source_document.as_deref())?;
+    check_manual_discounts(direction, request.discounts.len())?;
+    let discounts = manual_discounts(&request.discounts)?;
     let producer = request
         .partners
         .iter()
@@ -120,7 +139,28 @@ fn shape(request: &RegisterManualTicketRequest) -> Result<ManualDraft, DomainErr
         harvest_id: request.harvest_id,
         reason,
         source_document,
+        discounts,
     })
+}
+
+pub fn manual_discounts(choices: &[ManualDiscountChoice]) -> Result<Vec<Discount>, DomainError> {
+    let mut kinds = HashSet::new();
+    choices
+        .iter()
+        .enumerate()
+        .map(|(index, choice)| {
+            if !kinds.insert(choice.kind_id) {
+                return Err(repeated_discount());
+            }
+            Discount::new(
+                None,
+                choice.kind_id,
+                choice.measured_value,
+                choice.discount_percentage,
+                DiscountWeight::from_kg(choice.weight_kg, weight_field(index))?,
+            )
+        })
+        .collect()
 }
 
 fn check_weights_and_times(draft: &ManualDraft, now: DateTime<Utc>) -> Result<(), DomainError> {
@@ -128,7 +168,13 @@ fn check_weights_and_times(draft: &ManualDraft, now: DateTime<Utc>) -> Result<()
     check_manual_gross(draft.gross_weight_kg)?;
     check_not_future("second_weighing_at", draft.second_weighing_at, now)?;
     check_not_future("first_weighing_at", draft.first_weighing_at, now)?;
-    check_weighings(draft.first_weighing_at, draft.second_weighing_at)
+    check_weighings(draft.first_weighing_at, draft.second_weighing_at)?;
+    check_discount_total(
+        draft.gross_weight_kg - draft.tare_weight_kg,
+        draft.discounts.iter().fold(0_i64, |total, discount| {
+            total.saturating_add(discount.weight_grams())
+        }),
+    )
 }
 
 fn alias_code(partner_type: PartnerType, partner_id: Option<Uuid>) -> (PartnerType, String) {
@@ -177,7 +223,17 @@ fn fingerprint(draft: &ManualDraft, scale_id: Uuid, code: &str) -> Result<String
             name: String::new(),
         }),
         participants,
-        discounts: Vec::new(),
+        discounts: draft
+            .discounts
+            .iter()
+            .map(|discount| DiscountDraft {
+                external_id: discount.alias_id().to_string(),
+                name: String::new(),
+                measured_value: discount.measured_value(),
+                discount_percentage: discount.discount_percentage(),
+                weight_kg: discount.weight_kg(),
+            })
+            .collect(),
         third_party: false,
     })?;
     Ok(import.fingerprint())
@@ -200,6 +256,7 @@ fn keep(failure: &Mutex<Option<DomainError>>, error: &DomainError) {
 
 const PRODUCT_UNLINKED: &str = "manual_product_unlinked";
 const PARTNER_UNLINKED: &str = "manual_partner_unlinked";
+const KIND_MISSING: &str = "manual_discount_kind_missing";
 
 fn unlinked(code: &'static str) -> DomainError {
     DomainError::Rule {
@@ -218,6 +275,9 @@ fn admission_error(error: DomainError) -> UseCaseError {
             code: PARTNER_UNLINKED,
             ..
         } => UseCaseError::NotFound("partner"),
+        DomainError::Rule {
+            code: KIND_MISSING, ..
+        } => UseCaseError::NotFound("manual_discount_kind"),
         error => error.into(),
     }
 }
@@ -251,6 +311,27 @@ fn admit(
             Participant::new(partner_type, None, alias.id())
         })
         .collect::<Result<Vec<_>, _>>()?;
+    let discounts = draft
+        .discounts
+        .iter()
+        .map(|discount| {
+            aliases
+                .discounts
+                .iter()
+                .find(|kind| kind.id() == discount.alias_id())
+                .ok_or_else(|| unlinked(KIND_MISSING))
+                .and_then(|kind| {
+                    Ok(Discount::new(
+                        kind.name(),
+                        kind.id(),
+                        discount.measured_value(),
+                        discount.discount_percentage(),
+                        DiscountWeight::from_grams(discount.weight_grams())?,
+                    )?
+                    .with_moisture(Some(kind.moisture())))
+                })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     let code = manual_code(slot.number);
     let mut ticket = Ticket::new_manual(
         TicketDraft {
@@ -267,7 +348,7 @@ fn admit(
             trailer_plates: draft.trailer_plates.clone(),
             product: Some(TicketProduct::new(None, product.id())?),
             participants,
-            discounts: Vec::new(),
+            discounts,
             third_party: false,
             sent_fingerprint: fingerprint(draft, slot.scale.id(), &code)?,
         },
@@ -344,6 +425,7 @@ impl RegisterManualTicketUseCase {
             product_id: Some(draft.product_id),
             partners: draft.partners.clone(),
             own_stock: draft.own_stock,
+            discount_kind_ids: draft.discounts.iter().map(Discount::alias_id).collect(),
         };
         let failure: Mutex<Option<DomainError>> = Mutex::new(None);
         let admission = |slot: &ManualSlot<'_>| {
@@ -401,7 +483,16 @@ impl RegisterManualTicketUseCase {
         {
             return Err(UseCaseError::NotFound("harvest"));
         }
-        Ok(())
+        ensure_manual_kinds(
+            &self.sources,
+            company_id,
+            &draft
+                .discounts
+                .iter()
+                .map(Discount::alias_id)
+                .collect::<Vec<_>>(),
+        )
+        .await
     }
 
     async fn check_closed_harvest(
@@ -478,6 +569,7 @@ mod tests {
             reason_text: None,
             source_document: Some("000.123".to_string()),
             weight_confirmed: false,
+            discounts: Vec::new(),
         }
     }
 
@@ -767,7 +859,7 @@ mod tests {
             assert!(matches!(
                 error,
                 UseCaseError::Refused { code: "manual_ticket_harvest_closed", ref message, harvest_id, .. }
-                    if message == "A safra Soja 2026/27 está fechada. Reabra a safra para lançar um ticket nela."
+                    if message == "A safra Soja 2026/27 está fechada. Um dono precisa reabrir a safra para lançar um ticket nela."
                         && harvest_id == Some(world.harvest)
             ));
         }
@@ -1281,5 +1373,237 @@ mod tests {
         assert!(world.store.published::<TicketStockRequested>().is_empty());
         assert!(world.store.alerts().is_empty());
         assert!(world.store.scale_events().is_empty());
+    }
+
+    fn discount(kind_id: Uuid, kg: &str) -> ManualDiscountChoice {
+        ManualDiscountChoice {
+            kind_id,
+            measured_value: Some(Decimal::from(18)),
+            discount_percentage: Some(Decimal::new(3125, 3)),
+            weight_kg: kg.parse().unwrap(),
+        }
+    }
+
+    async fn kind(world: &World, name: &str, moisture: bool) -> Uuid {
+        crate::application::usecases::manual_discount_kind::test_kind(
+            &world.store,
+            &owner(world.company_id),
+            name,
+            moisture,
+        )
+        .await
+        .id()
+    }
+
+    #[tokio::test]
+    async fn discounts_keep_their_kind_and_its_moisture_mark_and_lower_the_stock_weight() {
+        let world = World::new();
+        let umidade = kind(&world, "Umidade", true).await;
+        let impureza = kind(&world, "Impureza", false).await;
+
+        let ticket = create(
+            &world,
+            RegisterManualTicketRequest {
+                discounts: vec![discount(umidade, "540.5"), discount(impureza, "100")],
+                ..manual(&world)
+            },
+        )
+        .await;
+
+        let discounts = ticket.discounts();
+        assert_eq!(discounts[0].alias_id(), umidade);
+        assert_eq!(discounts[0].moisture(), Some(true));
+        assert_eq!(discounts[0].weight_grams(), 540_500);
+        assert_eq!(discounts[0].measured_value(), Some(Decimal::from(18)));
+        assert_eq!(discounts[1].moisture(), Some(false));
+        assert_eq!(discounts[0].name(), Some("Umidade"));
+        assert_eq!(ticket.final_weight_grams(), 30_000_000 - 640_500);
+        let requested = world.store.published::<TicketStockRequested>();
+        assert_eq!(requested[0].quantity_grams, 30_000_000 - 640_500);
+        let after = world.store.actions().last().unwrap().after.clone().unwrap();
+        assert_eq!(after["discounts"][0]["kind_id"], json!(umidade));
+        assert_eq!(after["discounts"][0]["moisture"], true);
+    }
+
+    #[tokio::test]
+    async fn a_later_moisture_mark_never_changes_a_saved_discount() {
+        let world = World::new();
+        let umidade = kind(&world, "Umidade", false).await;
+        let before = create(
+            &world,
+            RegisterManualTicketRequest {
+                discounts: vec![discount(umidade, "10")],
+                ..manual(&world)
+            },
+        )
+        .await;
+
+        crate::application::usecases::manual_discount_kind::update::UpdateManualDiscountKindUseCase::new(
+            world.store.clone(),
+        )
+        .handle(
+            &owner(world.company_id),
+            crate::application::usecases::manual_discount_kind::update::UpdateManualDiscountKindRequest {
+                id: umidade,
+                name: None,
+                moisture: Some(true),
+            },
+        )
+        .await
+        .unwrap();
+        let after = create(
+            &world,
+            RegisterManualTicketRequest {
+                discounts: vec![discount(umidade, "10")],
+                ..manual(&world)
+            },
+        )
+        .await;
+
+        assert_eq!(
+            world.store.ticket(before.id()).unwrap().discounts()[0].moisture(),
+            Some(false)
+        );
+        assert_eq!(after.discounts()[0].moisture(), Some(true));
+    }
+
+    #[tokio::test]
+    async fn a_scale_discount_code_or_a_kind_of_another_company_is_not_found() {
+        let world = World::new();
+        world.import(&owner(world.company_id)).await;
+        let scale_code = world.store.discount_aliases()[0].id();
+        kind(&world, "Umidade", true).await;
+        let elsewhere = crate::application::usecases::manual_discount_kind::test_kind(
+            &world.store,
+            &owner(Uuid::now_v7()),
+            "Umidade",
+            true,
+        )
+        .await
+        .id();
+        let tickets = world.store.tickets().len();
+
+        for kind_id in [scale_code, elsewhere, Uuid::now_v7()] {
+            assert!(matches!(
+                usecase(&world)
+                    .handle(
+                        &creator(&world),
+                        RegisterManualTicketRequest {
+                            discounts: vec![discount(kind_id, "10")],
+                            ..manual(&world)
+                        },
+                    )
+                    .await,
+                Err(UseCaseError::NotFound("manual_discount_kind"))
+            ));
+        }
+        assert_eq!(world.store.tickets().len(), tickets);
+    }
+
+    #[tokio::test]
+    async fn an_outbound_ticket_a_repeated_kind_or_discounts_above_the_net_weight_are_invalid() {
+        let world = World::new();
+        let umidade = kind(&world, "Umidade", true).await;
+
+        let outbound = usecase(&world)
+            .handle(
+                &creator(&world),
+                RegisterManualTicketRequest {
+                    direction: "outbound".to_string(),
+                    partners: vec![
+                        (PartnerType::Producer, world.marco),
+                        (PartnerType::Customer, world.joao),
+                    ],
+                    discounts: vec![discount(umidade, "10")],
+                    ..manual(&world)
+                },
+            )
+            .await;
+        let repeated = usecase(&world)
+            .handle(
+                &creator(&world),
+                RegisterManualTicketRequest {
+                    discounts: vec![discount(umidade, "10"), discount(umidade, "20")],
+                    ..manual(&world)
+                },
+            )
+            .await;
+        let heavy = usecase(&world)
+            .handle(
+                &creator(&world),
+                RegisterManualTicketRequest {
+                    discounts: vec![discount(umidade, "30000.001")],
+                    ..manual(&world)
+                },
+            )
+            .await;
+
+        assert_eq!(invalid_field(outbound), "discounts");
+        assert_eq!(invalid_field(repeated), "discounts");
+        assert_eq!(invalid_field(heavy), "discounts");
+        assert!(world.store.tickets().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_kind_used_by_a_ticket_is_in_use_and_cannot_be_removed() {
+        use crate::application::usecases::manual_discount_kind::get::{
+            GetManualDiscountKindRequest, GetManualDiscountKindUseCase,
+        };
+        use crate::application::usecases::manual_discount_kind::remove::{
+            RemoveManualDiscountKindRequest, RemoveManualDiscountKindUseCase,
+        };
+        let world = World::new();
+        let umidade = kind(&world, "Umidade", true).await;
+        let in_use = GetManualDiscountKindUseCase::new(world.store.clone());
+        let read = GetManualDiscountKindRequest { id: umidade };
+        assert!(
+            !in_use
+                .handle(&owner(world.company_id), read)
+                .await
+                .unwrap()
+                .data
+                .in_use
+        );
+        let ticket = create(
+            &world,
+            RegisterManualTicketRequest {
+                gross_weight_kg: 15_000,
+                discounts: vec![discount(umidade, "0")],
+                ..manual(&world)
+            },
+        )
+        .await;
+        world
+            .store
+            .update_ticket(ticket.id(), |ticket| ticket.remove().unwrap());
+
+        assert!(
+            in_use
+                .handle(
+                    &owner(world.company_id),
+                    GetManualDiscountKindRequest { id: umidade }
+                )
+                .await
+                .unwrap()
+                .data
+                .in_use
+        );
+        let removed = RemoveManualDiscountKindUseCase::new(world.store.clone())
+            .handle(
+                &owner(world.company_id),
+                RemoveManualDiscountKindRequest { id: umidade },
+            )
+            .await;
+        match removed {
+            Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
+                assert_eq!(code, "manual_discount_kind_in_use");
+                assert_eq!(
+                    message,
+                    "Este tipo de desconto está em tickets e não pode ser removido."
+                );
+            }
+            other => panic!("expected in use, got {:?}", other.err()),
+        }
+        assert_eq!(world.store.discount_aliases().len(), 1);
     }
 }

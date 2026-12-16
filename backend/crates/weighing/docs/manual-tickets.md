@@ -1,6 +1,6 @@
 # weighing: manual tickets
 
-A ticket a person types with no scale ("Ticket manual", #132). The business rules are in Manual ticket in `docs/tickets.md`; the storage model is ADR 0049 (`docs/adr/0049-manual-tickets-storage-model.md` at the repository root). Built: slices S1a (create, duplicate check, responses, list, search, export, audit) and S1b (correction, purges, the B2/B3 exclusions). Not built yet: the discount kinds (S2, Pending Q-16 (manual)). The closed-harvest lock on a correction or a person's repost is built (Q-20 (manual) (a), user 2026-12-16).
+A ticket a person types with no scale ("Ticket manual", #132). The business rules are in Manual ticket in `docs/tickets.md`; the storage model is ADR 0049 (`docs/adr/0049-manual-tickets-storage-model.md` at the repository root). Built: slices S1a (create, duplicate check, responses, list, search, export, audit), S1b (correction, purges, the B2/B3 exclusions), and S2 (discount kinds and discounts on inbound manual tickets, ADR 0049 rev 12 D6). The closed-harvest lock on a correction or a person's repost is built (Q-20 (manual) (a), user 2026-12-16).
 
 ## Terms
 
@@ -12,6 +12,8 @@ A ticket a person types with no scale ("Ticket manual", #132). The business rule
 | Motivo do ticket manual | `ManualReason` |
 | Lançado manualmente por | `created_by_user_id` |
 | Criar ticket manual (the permission) | `manual_ticket:create` |
+| Tipo de desconto do ticket manual | `ManualDiscountKind` (a `DiscountAlias` of the manual scale) |
+| Em uso (o tipo está em algum ticket) | `in_use` |
 | Possível duplicado (S4, not built) | — |
 
 ## The model
@@ -25,9 +27,31 @@ A ticket a person types with no scale ("Ticket manual", #132). The business rule
 
 - `GET /tickets?scale_redo_target=true` and a person's redo pairing never take a manual ticket (the pairing requires the same scale: 404).
 - Every `ScaleRepository` method except `manual` filters `kind = 'scale'`; `register` relies on the column's default. A path that takes a `scale_id` from outside answers 404 for the manual scale's id. `RegisterTicketUseCase` also checks `Scale::kind()`.
-- Raw SQL on `weighing.scales` outside `ScaleRepository`: the company-purge count, the cap lock and `notice_cap`, `auto_reversals_between`, `awaiting_alerts`, and the export's `balancas.csv` filter `kind = 'scale'`. Safe without a filter: `presence_first_accepted_at` (reached only after `find_by_id`), the header of a held alert (written only by the import), the import's alias upserts (keyed by a checked `scale_id`), and the export's "has scales" `EXISTS` (a company with only manual tickets gets its files). **A new raw query on `weighing.scales` either filters `kind = 'scale'` or says here why it is safe.**
+- Raw SQL on `weighing.scales` outside `ScaleRepository`: the company-purge count, the cap lock and `notice_cap`, `auto_reversals_between`, `awaiting_alerts`, and the export's `balancas.csv` filter `kind = 'scale'`. Safe without a filter: `presence_first_accepted_at` (reached only after `find_by_id`), the header of a held alert (written only by the import), the import's alias upserts (keyed by a checked `scale_id`), and the export's "has scales" `EXISTS` (a company with only manual tickets gets its files). The kinds' repository reads and holds only `kind = 'manual'` rows. **A new raw query on `weighing.scales` either filters `kind = 'scale'` or says here why it is safe.**
 - The alias routes (`/participant-aliases`, `/product-aliases`, `/discount-aliases`) list and count only aliases of physical scales, and their `GET` and `PATCH` load the alias with `find_scale_alias`: a manual alias is 404 there. The repositories' `find_by_id` and `find_many` stay unfiltered, so a ticket reads its own manual aliases.
 - A future query over tickets includes manual tickets by default, the safe default for money; a future query that lists scales or aliases filters `kind = 'scale'` unless it wants manual ones.
+
+## Discount kinds and discounts (S2)
+
+**Kinds** (`ManualDiscountKind`, usecases in `application/usecases/manual_discount_kind/`): a kind is a `weighing.discount_aliases` row of the company's manual scale, with `external_id` = its own id as text, a `name` (trimmed, 3 to 60 characters, `MANUAL_DISCOUNT_KIND_NAME_MIN_CHARS`/`_MAX_CHARS`, one line: "Informe o nome do tipo de desconto.", "Use pelo menos 3 caracteres.", "Use no máximo 60 caracteres.", "O nome não pode ter quebra de linha nem caracteres de controle.", on `name`) and `moisture`. No new table.
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| list / get | owner, or `manual_ticket:create`, `ticket:read` or `discount_alias:read` (Q-16 (manual) (a)) | `GET /manual-discount-kinds` is paginated like every list (`page`, `per_page`, `meta`), ordered by `normalized_name, id`, filters `search` (part of the name, normalized) and `moisture`; `GET /manual-discount-kinds/{id}`. Each kind answers `in_use`: whether any ticket's discount uses it, removed tickets included. A scale's discount code or another company's kind is 404 |
+| register | owner or `discount_alias:update`, users only (a key gets 403) | `POST /manual-discount-kinds` `{ name, moisture? }`, 201. Creates the manual scale when missing |
+| update | the same | `PATCH /manual-discount-kinds/{id}` `{ name?, moisture? }`; nothing changed writes nothing. A kind in use may still be renamed and re-marked (user 2026-12-16, 14 (a): no "deactivate") |
+| remove | the same | `DELETE /manual-discount-kinds/{id}`, a hard delete answering the kind, only when no ticket uses it: 422 `manual_discount_kind_in_use` "Este tipo de desconto está em tickets e não pode ser removido." |
+
+- **Unique name per company**, compared by `normalized_name` (case and accents ignored): 409 `manual_discount_kind_name_in_use` "Já existe um tipo de desconto com este nome.". Every create, rename and delete holds the manual scale row `FOR NO KEY UPDATE` first, so kinds' writers run one at a time without blocking the tickets' aliases.
+- **The delete race:** the create of a manual ticket reads its kinds `FOR KEY SHARE` in its transaction, so a delete waits for it and then fails on `ticket_discounts_alias_id_fkey` (422 `manual_discount_kind_in_use`); a kind deleted first makes the create 404. A correction that meets a kind deleted after its check fails on the same key at save, answered 404.
+- **Audit:** `weighing.manual_discount_kind.register`, `.update`, `.remove`, entity `manual_discount_kind`, with the kind (`id`, `company_id`, `name`, `moisture`, `created_at`; never the hidden scale) before and after; no personal fields or subjects.
+
+**Discounts on a manual ticket:** `discounts` is a list of `{ kind_id, weight_kg, measured_value?, discount_percentage? }` with the rules of `Discount` (kilograms typed with up to 3 decimals, never computed; each kind once; their sum not above the net weight, checked with the weights). **Inbound only:** discounts on an outbound ticket, at creation or as the result of a correction (a direction changed to outbound with discounts kept), are 422 `invalid` on `discounts` "Ticket de saída não tem desconto.". A kind not of the company's manual scale is 404.
+
+- **Name: always the kind's current one (D-19, user 2026-12-16).** `ticket_discounts.name` is `NULL` on a manual discount; the repository reads the kind's name for it (a discount with a stored flag is a manual one), so a renamed kind shows its new name on every ticket, posted ones included, in the answers, the audit's ticket JSON and the export.
+- **Moisture: as it was when saved (D-2, user 2026-12-16).** `ticket_discounts.moisture` holds the kind's mark when the discount was written: the create takes the current mark; a correction that sends `discounts` keeps the stored flag of a kind already on the ticket and gives a new kind the current mark. Changing a kind's mark never moves a saved discount. A scale discount stores `NULL` and keeps following its code's current mark. `find_inbound_totals` and `find_service_tickets`/`search_service_tickets` read `coalesce(d.moisture, da.moisture)`.
+- **Correction:** `PATCH /tickets/{id}` of a manual ticket takes `discounts[].kind_id`; a discount with `alias_id` is `invalid` ("Escolha o produto e os participantes do cadastro."), one with neither is `invalid` ("Escolha o tipo de desconto."). On a scale ticket a `kind_id` is `invalid` ("Este campo é só do ticket manual."), one with neither is `invalid` ("Escolha o código do desconto.").
+- **Answers:** each ticket discount carries `moisture` (the stored flag, or the code's current mark for a scale discount); a manual discount's `external_id` is `null`. The audit's ticket JSON of a manual ticket lists its discounts as `kind_id`, `moisture`, `measured_value`, `discount_percentage`, `weight_kg`. `descontos_dos_tickets.csv` ends with "Umidade" ("Sim" or empty, from the same `coalesce`).
 
 ## Number
 
@@ -42,7 +66,7 @@ Owner or `manual_ticket:create` (owner-granted, people only): a user is required
 3. Weights and times: tare above 0, gross not below tare, **gross at most 100.000 kg** (`MANUAL_GROSS_MAX_KG`, "O peso bruto não pode passar de 100.000 kg."), second and first weighing not after now ("A data da pesagem não pode ser depois de agora."), the first absent is the second, the first not after the second.
 4. **The 60 t confirmation** (`MANUAL_GROSS_CONFIRM_FROM_KG`): from 60.000 kg inclusive without `weight_confirmed: true`, 422 `weight_confirmation_required` on `gross_weight_kg`, "Confirme o peso bruto: é de 60.000 kg ou mais.". Not stored.
 5. The registries: the product (404; not in kilograms: 422 `product_not_in_kilograms`, "O ticket só aceita produto medido em quilos."), each partner (404), the harvest (404).
-6. **Closed harvest**, through the `ClosedHarvests` port: the chosen harvest, or without one the harvest of the product's crop holding the second weighing's date in Brasília, with a closing in force: 422 `manual_ticket_harvest_closed` "A safra {safra} está fechada. Reabra a safra para lançar um ticket nela.", with `harvest_id`. A harvest closed between the check and the commit lets the ticket in (ADR 0032 D8).
+6. **Closed harvest**, through the `ClosedHarvests` port: the chosen harvest, or without one the harvest of the product's crop holding the second weighing's date in Brasília, with a closing in force: 422 `manual_ticket_harvest_closed` "A safra {safra} está fechada. Um dono precisa reabrir a safra para lançar um ticket nela.", with `harvest_id`. A harvest closed between the check and the commit lets the ticket in (ADR 0032 D8).
 7. Write, in one transaction: the manual scale if missing, the number, the aliases, the ticket and its rows, `manual_tickets`, `ticket_stock` through `register`'s check (`Requested` with `TicketStockRequested`, or `Skipped` for a final weight of 0; never `AwaitingLinks`, no alert), and one `ActionPerformed` `weighing.ticket.register_manual`. Answer 201 with the ticket.
 
 **Reason** (`ManualReason`): `scale_down` ("Balança fora do ar"), `other_scale` ("Pesado em outra balança"), `paper_ticket` ("Ticket antigo em papel"), `other` ("Outro") with a text. Absent: "Escolha o motivo.". The text only with `other` and required with it, under the "Não cobrar" rule: trimmed, then counted in characters, from `MANUAL_REASON_OTHER_MIN_CHARS` (10, "Use pelo menos 10 caracteres.") to `MANUAL_REASON_OTHER_MAX_CHARS` (200, "Use no máximo 200 caracteres."); blank: "Explique o motivo."; a control character or line break: "O motivo não pode ter quebra de linha nem caracteres de controle.". With another reason, `invalid` on `reason_text`.
@@ -100,6 +124,7 @@ Owner or `manual_ticket:create`, users only. Body `{ tractor_plate, direction, s
 |---|---|
 | `weighing.scales.kind` | `scale` (default) or `manual`; `scales_kind_check`; unique `scales_manual_key (company_id) WHERE kind = 'manual'` |
 | `weighing.manual_ticket_counters` | `company_id` (primary key), `last_number` (`> 0`) |
+| `weighing.ticket_discounts.moisture` | `BOOLEAN`, nullable, no default (S2's migration `20261217120000`, additive): the kind's mark when a manual discount was saved; `NULL` on every scale discount |
 | `weighing.manual_tickets` | `ticket_id` (primary key, references the ticket, `ON DELETE CASCADE`), `company_id`, `number` (unique per company), `reason` (`CHECK` of the four codes), `reason_text` (present exactly with `other`, `manual_tickets_reason_text_check`; at most 200, `manual_tickets_reason_text_length_check`), `source_document` (at most 200, `manual_tickets_source_document_length_check`) and `source_document_key` (not empty, present exactly with the document), `created_by_user_id`, `via_assistant` |
 
 Pre-deploy read-only checks for the Maestro (both expected 0): `SELECT count(*) FROM weighing.scales WHERE btrim(name) = '';` and `SET statement_timeout = '30s'; SELECT count(*) FROM weighing.tickets WHERE scale_code ~* '^M-[0-9]+$';`.
