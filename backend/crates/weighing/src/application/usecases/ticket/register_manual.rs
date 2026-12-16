@@ -30,7 +30,7 @@ use crate::enterprise::value_objects::weights::{check_weighings, check_weights, 
 
 pub const MANUAL_TICKET_PERMISSION: &str = "manual_ticket:create";
 const NOT_IN_KILOGRAMS: &str = "O ticket só aceita produto medido em quilos.";
-const PRODUCER_OR_OWN_STOCK: &str = "Escolha o produtor ou o estoque próprio.";
+const PRODUCER_OR_OWN_STOCK: &str = "Escolha o produtor ou o estoque da companhia.";
 
 pub struct RegisterManualTicketRequest {
     pub direction: String,
@@ -1055,7 +1055,7 @@ mod tests {
                     own_stock: true,
                     ..manual(&world)
                 },
-                "Escolha o produtor ou o estoque próprio.",
+                "Escolha o produtor ou o estoque da companhia.",
             ),
             (
                 RegisterManualTicketRequest {
@@ -1102,6 +1102,13 @@ mod tests {
                     ..manual(&world)
                 },
                 "Informe o número do documento com letras ou números.",
+            ),
+            (
+                RegisterManualTicketRequest {
+                    source_document: Some("1".repeat(61)),
+                    ..manual(&world)
+                },
+                "Use no máximo 60 caracteres.",
             ),
             (
                 RegisterManualTicketRequest {

@@ -562,7 +562,7 @@ fn manual_producer(
         (None, true) => Ok(Some(ParticipantLink::OwnStock)),
         _ => Err(invalid(
             "partners.producer",
-            "Escolha o produtor ou o estoque próprio.",
+            "Escolha o produtor ou o estoque da companhia.",
         )),
     }
 }
@@ -1943,7 +1943,7 @@ mod manual_tests {
             (
                 UpdateTicketRequest {
                     own_stock: Some(true),
-                    ..UpdateTicketRequest::new(ticket.id(), "Estoque próprio")
+                    ..UpdateTicketRequest::new(ticket.id(), "Estoque da companhia")
                 },
                 "own_stock",
             ),
@@ -2070,7 +2070,7 @@ mod manual_tests {
         let own = s
             .correct(UpdateTicketRequest {
                 own_stock: Some(true),
-                ..UpdateTicketRequest::new(ticket.id(), "Estoque próprio")
+                ..UpdateTicketRequest::new(ticket.id(), "Estoque da companhia")
             })
             .await
             .unwrap();
@@ -2127,6 +2127,33 @@ mod manual_tests {
             s.correct(driver_choice(s.world.joao)).await,
             Err(UseCaseError::NotFound("partner"))
         ));
+    }
+
+    #[tokio::test]
+    async fn a_correction_refuses_a_source_document_above_60_characters_and_keeps_the_ticket() {
+        let s = setup();
+        let ticket = s.manual(45_000).await;
+        s.world.store.forget_writes();
+
+        let refused = s
+            .correct(UpdateTicketRequest {
+                source_document: Some(Some("1".repeat(61))),
+                ..UpdateTicketRequest::new(ticket.id(), "Documento errado")
+            })
+            .await;
+        let accepted = s
+            .correct(UpdateTicketRequest {
+                source_document: Some(Some("1".repeat(60))),
+                ..UpdateTicketRequest::new(ticket.id(), "Documento errado")
+            })
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Domain(DomainError::Invalid { field: "source_document", message }))
+                if message == "Use no máximo 60 caracteres."
+        ));
+        assert!(accepted.is_ok());
     }
 
     #[tokio::test]

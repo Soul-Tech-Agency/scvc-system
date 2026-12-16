@@ -232,7 +232,7 @@ pub(super) async fn journey_in(
                 "9002",
                 "outbound",
                 25000,
-                ("0", "Estoque próprio"),
+                ("0", "Estoque da companhia"),
                 Some(("20", "Maria Compradora")),
             )),
         )
