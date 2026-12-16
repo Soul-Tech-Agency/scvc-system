@@ -179,3 +179,4 @@ Production: build/first-round = main 3c31c945 (PR #14 merged 2026-12-14: scale B
 | #126 encontro screens agent/fe-offset 9ee15a00 | built (62 tests); CR running; frontend-qa after load drops | proposed texts need user approval; shared: sidebar entry, schema.ts, documents "Contrato" type |
 | #140 N1-I agent/int-n1 3ca09f8c | full verification green (12279 tests, gate OK, audit 0); CR + Security on integration commits running; ADR 0042 questions (preview not exposed as MCP tool; AUTH_CODE_SECRET for HKDF) with Architect | after int-1216; then frontend integration with fe-waive |
 | #132 S1-I agent/int-s1 (on int-n1) | starting | merge s1a + qa-s1a; shared: owner-granted + key prefix, auth text, router args, search_ids adapters, rate limit, assistant ops, openapi |
+| #140 N1-M (assistant preview as MCP tool) | specified ADR 0042 A15.1 | Owns: mcp, ½ d, QA [Security] + CR; after N1 ships |

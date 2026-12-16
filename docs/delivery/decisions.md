@@ -1150,3 +1150,7 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 ## 2026-12-16 (America/Sao_Paulo), production revision confirmed
 
 - **User:** Easypanel runs 3c31c945 (build/first-round). It contains 79928e63 (serde_json 1.0.157, serde 1.0.230, pin-project-lite 0.2.19); cargo audit on that revision: 0 vulnerabilities. No redeploy and no hotfix needed; open sign-up stays.
+
+## 2026-12-16 (America/Sao_Paulo), #140 assistant preview delivery (Architect, for the user to know)
+
+- ADR 0042 amendment A15 (agent/arch-alloc 95f44ac6): the user's Z-4 rule (the assistant may build the Não cobrar preview) is unchanged, but its delivery moves from N1 to a new slice N1-M (MCP catalog allow-list for POST reads). In N1 the assistant cannot reach the preview; the screen flow is unaffected. The preview key is HKDF-SHA256 of AUTH_CODE_SECRET, label "not-charged-preview" (A15.2); rotating the secret invalidates open previews (15 min, 409 preview_stale). To be told to the user.
