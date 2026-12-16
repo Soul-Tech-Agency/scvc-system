@@ -138,7 +138,7 @@ Phone (360 px): the pairs stack and each "Copiar" is a full-width 44 px button u
 | Nº | the number | right | `installments[].number` |
 | Vencimento | date; in `text-destructive` when overdue | right, `tabular-nums` | `due_on` |
 | Valor | `Money` | right | `amount` |
-| Recebido/Pago (the column's text, both kinds) | `Money`: the money only | right | `settled_money` (not `settled`, which also holds the Não cobrado) |
+| Recebido/Pago (the column's text when the conta has a live Não cobrado; without one the column keeps "Recebido" or "Pago" as today) | `Money`: the money only | right | `settled_money` (not `settled`, which also holds the Não cobrado) |
 | Não cobrado (a payable: Perdoado) | #140: drawn only when the conta's `not_charged_amount` is above 0; `Money`, "R$ 0,00" when none | right | `not_charged` |
 | Em aberto | `Money` | right | `open` |
 | Situação | the situation badge of the parcela and the mark Vencida; a parcela closed only by Não cobrado shows "Não cobrado" ("Perdoado pelo credor") | left | `status` (`open`, `partial`, `settled`), `overdue`, with `settled_money` and `not_charged` to choose the word |
