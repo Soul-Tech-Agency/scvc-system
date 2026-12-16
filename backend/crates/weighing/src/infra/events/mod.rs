@@ -203,13 +203,17 @@ mod tests {
 
             async fn reverting(&self) -> (Ticket, Uuid) {
                 let (ticket, movement_id) = self.posted().await;
-                RevertTicketUseCase::new(self.pg.tickets(), self.pg.sources())
-                    .handle(
-                        &member(self.pg.company_id(), &["ticket:update"]),
-                        RevertTicketRequest { id: ticket.id() },
-                    )
-                    .await
-                    .unwrap();
+                RevertTicketUseCase::new(
+                    self.pg.tickets(),
+                    self.pg.sources(),
+                    crate::application::usecases::fixtures::no_encontros(),
+                )
+                .handle(
+                    &member(self.pg.company_id(), &["ticket:update"]),
+                    RevertTicketRequest { id: ticket.id() },
+                )
+                .await
+                .unwrap();
                 (ticket, movement_id)
             }
         }
@@ -264,13 +268,17 @@ mod tests {
             assert_eq!(applied[0]["after"]["negative_balance"], true);
             assert!(applied[0]["after"].get("negative_balance_kg").is_none());
 
-            RevertTicketUseCase::new(delivery.pg.tickets(), delivery.pg.sources())
-                .handle(
-                    &member(delivery.pg.company_id(), &["ticket:update"]),
-                    RevertTicketRequest { id: ticket.id() },
-                )
-                .await
-                .unwrap();
+            RevertTicketUseCase::new(
+                delivery.pg.tickets(),
+                delivery.pg.sources(),
+                crate::application::usecases::fixtures::no_encontros(),
+            )
+            .handle(
+                &member(delivery.pg.company_id(), &["ticket:update"]),
+                RevertTicketRequest { id: ticket.id() },
+            )
+            .await
+            .unwrap();
             assert!(
                 delivery
                     .pg
@@ -465,10 +473,14 @@ mod tests {
             let (ticket, first_movement) = delivery.posted().await;
             let ticket_id = ticket.id();
             let revert = || async {
-                RevertTicketUseCase::new(delivery.pg.tickets(), delivery.pg.sources())
-                    .handle(&clerk, RevertTicketRequest { id: ticket_id })
-                    .await
-                    .unwrap();
+                RevertTicketUseCase::new(
+                    delivery.pg.tickets(),
+                    delivery.pg.sources(),
+                    crate::application::usecases::fixtures::no_encontros(),
+                )
+                .handle(&clerk, RevertTicketRequest { id: ticket_id })
+                .await
+                .unwrap();
             };
 
             revert().await;

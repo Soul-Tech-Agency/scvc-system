@@ -7,9 +7,10 @@ use uuid::Uuid;
 
 use super::redo::{pair_manually, save_removal_with_redos};
 use super::{
-    TicketAliasMap, TicketLabels, TicketSources, chosen_reason, scale_removal_action,
-    set_chosen_reason, stock_json,
+    TicketAliasMap, TicketLabels, TicketSources, chosen_reason, ensure_no_live_encontro,
+    scale_removal_action, set_chosen_reason, stock_json,
 };
+use crate::application::ports::encontro_directory::EncontroDirectory;
 use crate::application::repositories::traits::ticket_repository::{Recorded, TicketRepository};
 use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::value_objects::scale_review::ScaleRemovalStatus;
@@ -30,13 +31,19 @@ pub struct RevertScaleRemovalResponse {
 pub struct RevertScaleRemovalUseCase {
     ticket_repository: Arc<dyn TicketRepository>,
     sources: TicketSources,
+    encontros: Arc<dyn EncontroDirectory>,
 }
 
 impl RevertScaleRemovalUseCase {
-    pub fn new(ticket_repository: Arc<dyn TicketRepository>, sources: TicketSources) -> Self {
+    pub fn new(
+        ticket_repository: Arc<dyn TicketRepository>,
+        sources: TicketSources,
+        encontros: Arc<dyn EncontroDirectory>,
+    ) -> Self {
         Self {
             ticket_repository,
             sources,
+            encontros,
         }
     }
 
@@ -70,6 +77,12 @@ impl RevertScaleRemovalUseCase {
         .await?;
         let stock_before = stock_json(&ticket);
         let reversal = ticket.revert_scale_removal(user_id, now)?;
+        ensure_no_live_encontro(
+            self.encontros.as_ref(),
+            actor.company_id(),
+            reversal.movement_id,
+        )
+        .await?;
         let mut records: Vec<Recorded> = reason_set
             .into_iter()
             .map(Recorded::action)
@@ -123,7 +136,11 @@ mod tests {
     use crate::enterprise::value_objects::stock_status::StockStatus;
 
     fn usecase(world: &World) -> RevertScaleRemovalUseCase {
-        RevertScaleRemovalUseCase::new(world.store.clone(), world.sources())
+        RevertScaleRemovalUseCase::new(
+            world.store.clone(),
+            world.sources(),
+            crate::application::usecases::fixtures::no_encontros(),
+        )
     }
 
     fn revert(id: Uuid, reason: Option<&str>) -> RevertScaleRemovalRequest {
@@ -159,6 +176,34 @@ mod tests {
             Err(other) => panic!("expected a rule, got {other:?}"),
             Ok(_) => panic!("expected a rule, got Ok"),
         }
+    }
+
+    #[tokio::test]
+    async fn estornar_on_a_ticket_whose_operation_has_a_live_encontro_writes_nothing() {
+        let (world, ticket) = deleted_in(StockStatus::Posted).await;
+        let encontros =
+            crate::application::ports::fakes::encontro_directory::FakeEncontroDirectory::default();
+        encontros.add(world.company_id, ticket.stock().movement_id().unwrap());
+
+        let refused = RevertScaleRemovalUseCase::new(
+            world.store.clone(),
+            world.sources(),
+            std::sync::Arc::new(encontros),
+        )
+        .handle(
+            &member(world.company_id, &["ticket:update"]),
+            revert(ticket.id(), Some("duplicate")),
+        )
+        .await;
+
+        assert_eq!(rule(refused), "operation_has_encontro");
+        assert_eq!(world.store.ticket(ticket.id()).unwrap(), ticket);
+        assert_eq!(
+            removal_status(&world, ticket.id()),
+            ScaleRemovalStatus::InReview
+        );
+        assert!(world.store.actions().is_empty());
+        assert!(world.store.events().is_empty());
     }
 
     #[tokio::test]

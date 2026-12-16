@@ -240,10 +240,14 @@ mod tests {
         let movement_id = ticket.stock().movement_id().unwrap();
         world.store.forget_writes();
 
-        RevertTicketUseCase::new(world.store.clone(), world.sources())
-            .handle(&clerk(&world), RevertTicketRequest { id: ticket.id() })
-            .await
-            .unwrap();
+        RevertTicketUseCase::new(
+            world.store.clone(),
+            world.sources(),
+            crate::application::usecases::fixtures::no_encontros(),
+        )
+        .handle(&clerk(&world), RevertTicketRequest { id: ticket.id() })
+        .await
+        .unwrap();
         let reversal = world.store.published::<TicketStockReversalRequested>();
         world.store.update_ticket(ticket.id(), |ticket| {
             assert!(ticket.record_reversed());

@@ -9,6 +9,8 @@ use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{Actor, Caller};
 use uuid::Uuid;
 
+use crate::application::ports::encontro_directory::EncontroDirectory;
+use crate::application::ports::fakes::encontro_directory::FakeEncontroDirectory;
 use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
 use crate::application::ports::fakes::membership_directory::FakeMembershipDirectory;
 use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
@@ -29,6 +31,10 @@ use crate::enterprise::value_objects::participant_link::ParticipantLink;
 use crate::enterprise::value_objects::presence::PresenceReport;
 use crate::enterprise::value_objects::scale_review::ReviewGates;
 use crate::enterprise::value_objects::stock_status::StockStatus;
+
+pub fn no_encontros() -> Arc<dyn EncontroDirectory> {
+    Arc::new(FakeEncontroDirectory::default())
+}
 
 pub fn owner(company_id: Uuid) -> Actor {
     Actor::user(

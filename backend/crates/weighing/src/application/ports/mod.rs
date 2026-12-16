@@ -1,4 +1,5 @@
 pub mod closed_harvests;
+pub mod encontro_directory;
 #[cfg(test)]
 pub(crate) mod fakes;
 pub mod harvest_catalog;

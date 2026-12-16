@@ -39,6 +39,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::unique;
+use crate::application::ports::encontro_directory::EncontroDirectory;
 use crate::application::ports::harvest_catalog::HarvestCatalog;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
@@ -678,6 +679,29 @@ pub fn set_chosen_reason(
                 aliases,
             )
         }))
+}
+
+pub const OPERATION_HAS_ENCONTRO: &str = "operation_has_encontro";
+
+pub async fn ensure_no_live_encontro(
+    encontros: &dyn EncontroDirectory,
+    company_id: Uuid,
+    movement_id: Option<Uuid>,
+) -> Result<(), UseCaseError> {
+    let Some(movement_id) = movement_id else {
+        return Ok(());
+    };
+    if encontros
+        .with_live_encontro(company_id, &[movement_id])
+        .await?
+        .contains(&movement_id)
+    {
+        return Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
+            code: OPERATION_HAS_ENCONTRO,
+            message: "Estorne o encontro de contas antes.".to_string(),
+        }));
+    }
+    Ok(())
 }
 
 pub fn sees_title_amounts(actor: &Actor) -> bool {
@@ -1589,13 +1613,17 @@ mod tests {
             .unwrap();
         let posted = World::new().linked();
         let ticket = posted.ticket_in(StockStatus::Posted).await;
-        revert::RevertTicketUseCase::new(posted.store.clone(), posted.sources())
-            .handle(
-                &clerk(&posted),
-                revert::RevertTicketRequest { id: ticket.id() },
-            )
-            .await
-            .unwrap();
+        revert::RevertTicketUseCase::new(
+            posted.store.clone(),
+            posted.sources(),
+            crate::application::usecases::fixtures::no_encontros(),
+        )
+        .handle(
+            &clerk(&posted),
+            revert::RevertTicketRequest { id: ticket.id() },
+        )
+        .await
+        .unwrap();
 
         let stock_keys: BTreeSet<&str> = [
             "alerted_at",

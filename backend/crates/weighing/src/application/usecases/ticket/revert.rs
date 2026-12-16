@@ -4,7 +4,8 @@ use shared_kernel::events::{ActionPerformed, EventEnvelope, TicketStockReversalR
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{TicketLabels, TicketSources, stock_json};
+use super::{TicketLabels, TicketSources, ensure_no_live_encontro, stock_json};
+use crate::application::ports::encontro_directory::EncontroDirectory;
 use crate::application::repositories::traits::ticket_repository::TicketRepository;
 use crate::enterprise::entities::ticket::Ticket;
 
@@ -20,13 +21,19 @@ pub struct RevertTicketResponse {
 pub struct RevertTicketUseCase {
     ticket_repository: Arc<dyn TicketRepository>,
     sources: TicketSources,
+    encontros: Arc<dyn EncontroDirectory>,
 }
 
 impl RevertTicketUseCase {
-    pub fn new(ticket_repository: Arc<dyn TicketRepository>, sources: TicketSources) -> Self {
+    pub fn new(
+        ticket_repository: Arc<dyn TicketRepository>,
+        sources: TicketSources,
+        encontros: Arc<dyn EncontroDirectory>,
+    ) -> Self {
         Self {
             ticket_repository,
             sources,
+            encontros,
         }
     }
 
@@ -45,6 +52,12 @@ impl RevertTicketUseCase {
         ticket.ensure_not_held_by_scale_removal()?;
         let before = stock_json(&ticket);
         let movement_id = ticket.revert()?;
+        ensure_no_live_encontro(
+            self.encontros.as_ref(),
+            actor.company_id(),
+            Some(movement_id),
+        )
+        .await?;
         let event = EventEnvelope::new(
             actor,
             &TicketStockReversalRequested {
@@ -77,7 +90,11 @@ mod tests {
     use crate::enterprise::value_objects::stock_status::StockStatus;
 
     fn usecase(world: &World) -> RevertTicketUseCase {
-        RevertTicketUseCase::new(world.store.clone(), world.sources())
+        RevertTicketUseCase::new(
+            world.store.clone(),
+            world.sources(),
+            crate::application::usecases::fixtures::no_encontros(),
+        )
     }
 
     #[tokio::test]
@@ -106,6 +123,60 @@ mod tests {
             }]
         );
         assert_eq!(world.store.actions()[0].action, "weighing.ticket.revert");
+    }
+
+    #[tokio::test]
+    async fn a_ticket_whose_operation_has_a_live_encontro_is_not_reverted() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Posted).await;
+        let encontros =
+            crate::application::ports::fakes::encontro_directory::FakeEncontroDirectory::default();
+        encontros.add(world.company_id, ticket.stock().movement_id().unwrap());
+        encontros.add(uuid::Uuid::now_v7(), uuid::Uuid::now_v7());
+
+        let refused = RevertTicketUseCase::new(
+            world.store.clone(),
+            world.sources(),
+            std::sync::Arc::new(encontros),
+        )
+        .handle(
+            &owner(world.company_id),
+            RevertTicketRequest { id: ticket.id() },
+        )
+        .await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Domain(DomainError::Rule { code: "operation_has_encontro", ref message }))
+                if message == "Estorne o encontro de contas antes."
+        ));
+        assert_eq!(world.store.ticket(ticket.id()).unwrap(), ticket);
+        assert!(world.store.actions().is_empty());
+        assert!(world.store.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_encontro_of_another_company_never_blocks_the_revert() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Posted).await;
+        let encontros =
+            crate::application::ports::fakes::encontro_directory::FakeEncontroDirectory::default();
+        encontros.add(uuid::Uuid::now_v7(), ticket.stock().movement_id().unwrap());
+
+        let reverted = RevertTicketUseCase::new(
+            world.store.clone(),
+            world.sources(),
+            std::sync::Arc::new(encontros),
+        )
+        .handle(
+            &owner(world.company_id),
+            RevertTicketRequest { id: ticket.id() },
+        )
+        .await
+        .unwrap()
+        .data;
+
+        assert_eq!(reverted.stock().status(), StockStatus::ReversalRequested);
     }
 
     #[tokio::test]

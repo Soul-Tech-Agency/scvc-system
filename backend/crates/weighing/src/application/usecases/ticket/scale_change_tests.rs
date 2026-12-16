@@ -39,6 +39,7 @@ struct Bench {
     world: World,
     harvests: Arc<FakeHarvestCatalog>,
     links: Arc<FakeTicketLinkDirectory>,
+    encontros: Arc<crate::application::ports::fakes::encontro_directory::FakeEncontroDirectory>,
 }
 
 impl Bench {
@@ -58,6 +59,7 @@ impl Bench {
         Self {
             harvests: Arc::new(world.harvests()),
             links: Arc::new(FakeTicketLinkDirectory::default()),
+            encontros: Arc::default(),
             world,
         }
     }
@@ -144,10 +146,15 @@ impl Bench {
         ticket: &Ticket,
         decision: ScaleChangeDecision,
     ) -> Result<Ticket, UseCaseError> {
-        DecideScaleChangeUseCase::new(self.world.store.clone(), self.sources(), decision)
-            .handle(actor, DecideScaleChangeRequest { id: ticket.id() })
-            .await
-            .map(|response| response.data)
+        DecideScaleChangeUseCase::new(
+            self.world.store.clone(),
+            self.sources(),
+            decision,
+            self.encontros.clone(),
+        )
+        .handle(actor, DecideScaleChangeRequest { id: ticket.id() })
+        .await
+        .map(|response| response.data)
     }
 
     fn actions(&self) -> Vec<String> {
@@ -1800,4 +1807,29 @@ async fn the_list_carries_the_open_pairs_of_its_page_and_get_keeps_the_rejected_
     assert_eq!(got.redos.len(), 1);
     assert_eq!(got.redos[0].redo.status(), RedoStatus::Rejected);
     assert_eq!(got.redos[0].redo.resolved_by_user_id(), person.user_id());
+}
+
+#[tokio::test]
+async fn applying_a_change_on_a_ticket_whose_operation_has_a_live_encontro_writes_nothing() {
+    let bench = Bench::switched_off();
+    let ticket = bench.weight_change_held().await;
+    bench.resolve().await;
+    let held = bench.stored(&ticket);
+    bench.world.store.forget_writes();
+    bench
+        .encontros
+        .add(bench.world.company_id, held.stock().movement_id().unwrap());
+
+    let refused = bench
+        .decide(
+            &owner(bench.world.company_id),
+            &held,
+            ScaleChangeDecision::Apply,
+        )
+        .await;
+
+    assert_eq!(rule(refused), "operation_has_encontro");
+    assert_eq!(bench.stored(&held), held);
+    assert!(bench.world.store.actions().is_empty());
+    assert!(bench.world.store.events().is_empty());
 }

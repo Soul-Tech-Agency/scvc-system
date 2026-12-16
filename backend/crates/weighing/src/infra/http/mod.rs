@@ -16,6 +16,7 @@ use utoipa::openapi::{Ref, RefOr};
 use utoipa::{Modify, OpenApi};
 
 use crate::application::ports::closed_harvests::ClosedHarvests;
+use crate::application::ports::encontro_directory::EncontroDirectory;
 use crate::application::ports::harvest_catalog::HarvestCatalog;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
@@ -116,6 +117,7 @@ where
     T::deserialize(deserializer).map(Some)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn router(
     pool: PgPool,
     partners: Arc<dyn PartnerDirectory>,
@@ -124,6 +126,7 @@ pub fn router(
     memberships: Arc<dyn MembershipDirectory>,
     alert_mode: AwaitingAlertMode,
     scale_program: Arc<dyn ScaleProgramSource>,
+    encontros: Arc<dyn EncontroDirectory>,
 ) -> Router {
     let sources = ticket_sources(
         &pool,
@@ -158,19 +161,29 @@ pub fn router(
         remove_ticket: RemoveTicketUseCase::new(tickets.clone(), sources.clone()),
         purge_ticket: PurgeTicketUseCase::new(tickets.clone(), sources.clone()),
         repost_ticket: RepostTicketUseCase::new(tickets.clone(), sources.clone()),
-        revert_ticket: RevertTicketUseCase::new(tickets.clone(), sources.clone()),
+        revert_ticket: RevertTicketUseCase::new(
+            tickets.clone(),
+            sources.clone(),
+            encontros.clone(),
+        ),
         report_presence: ReportScalePresenceUseCase::new(tickets.clone(), sources.clone()),
         keep_scale_removal: KeepScaleRemovalUseCase::new(tickets.clone(), sources.clone()),
-        revert_scale_removal: RevertScaleRemovalUseCase::new(tickets.clone(), sources.clone()),
+        revert_scale_removal: RevertScaleRemovalUseCase::new(
+            tickets.clone(),
+            sources.clone(),
+            encontros.clone(),
+        ),
         apply_scale_change: DecideScaleChangeUseCase::new(
             tickets.clone(),
             sources.clone(),
             ScaleChangeDecision::Apply,
+            encontros.clone(),
         ),
         decline_scale_change: DecideScaleChangeUseCase::new(
             tickets.clone(),
             sources.clone(),
             ScaleChangeDecision::Decline,
+            encontros,
         ),
         reject_scale_redo: RejectScaleRedoUseCase::new(tickets.clone(), sources.clone()),
         set_scale_removal_reason: SetScaleRemovalReasonUseCase::new(tickets.clone(), sources),
@@ -497,6 +510,7 @@ mod tests {
                 Arc::new(FakeScaleProgramSource::answering(
                     ScaleProgramManifest::NotConfigured,
                 )),
+                crate::application::usecases::fixtures::no_encontros(),
             )
             .merge(manual_ticket_router(
                 pool.clone(),
@@ -531,6 +545,7 @@ mod tests {
                 Arc::new(FakeScaleProgramSource::answering(
                     ScaleProgramManifest::NotConfigured,
                 )),
+                crate::application::usecases::fixtures::no_encontros(),
             ),
             user_id: Uuid::now_v7(),
             world,
@@ -739,6 +754,7 @@ mod tests {
             Arc::new(world.memberships()),
             AwaitingAlertMode::Hourly,
             source,
+            crate::application::usecases::fixtures::no_encontros(),
         );
         let mut request = Request::builder()
             .method(Method::GET)

@@ -6,9 +6,10 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    TicketAliasMap, TicketLabels, TicketSources, apply_scale_change, scale_change_action,
-    stock_json,
+    TicketAliasMap, TicketLabels, TicketSources, apply_scale_change, ensure_no_live_encontro,
+    scale_change_action, stock_json,
 };
+use crate::application::ports::encontro_directory::EncontroDirectory;
 use crate::application::repositories::traits::ticket_repository::{Recorded, TicketRepository};
 use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::value_objects::scale_review::ScaleChangeStatus;
@@ -33,6 +34,7 @@ pub struct DecideScaleChangeUseCase {
     ticket_repository: Arc<dyn TicketRepository>,
     sources: TicketSources,
     decision: ScaleChangeDecision,
+    encontros: Arc<dyn EncontroDirectory>,
 }
 
 impl DecideScaleChangeUseCase {
@@ -40,11 +42,13 @@ impl DecideScaleChangeUseCase {
         ticket_repository: Arc<dyn TicketRepository>,
         sources: TicketSources,
         decision: ScaleChangeDecision,
+        encontros: Arc<dyn EncontroDirectory>,
     ) -> Self {
         Self {
             ticket_repository,
             sources,
             decision,
+            encontros,
         }
     }
 
@@ -73,6 +77,12 @@ impl DecideScaleChangeUseCase {
             }
             ScaleChangeDecision::Apply => {
                 if let Some(movement_id) = ticket.apply_scale_change_in_review(user_id, now)? {
+                    ensure_no_live_encontro(
+                        self.encontros.as_ref(),
+                        actor.company_id(),
+                        Some(movement_id),
+                    )
+                    .await?;
                     records.push(Recorded {
                         action: ActionPerformed::new(
                             actor,

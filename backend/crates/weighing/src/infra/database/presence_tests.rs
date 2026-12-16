@@ -416,19 +416,23 @@ async fn a_review_decision_is_saved_with_the_ticket_and_the_stock_event(pool: Pg
     send(&pg, false, 60).await.unwrap();
     let person = member(pg.company_id(), &["ticket:update"]);
 
-    let reverted = RevertScaleRemovalUseCase::new(pg.tickets(), pg.sources())
-        .handle(
-            &person,
-            RevertScaleRemovalRequest {
-                id: ticket.id(),
-                reason: Some("duplicate".to_string()),
-                note: None,
-                redo_ticket_id: None,
-            },
-        )
-        .await
-        .unwrap()
-        .data;
+    let reverted = RevertScaleRemovalUseCase::new(
+        pg.tickets(),
+        pg.sources(),
+        crate::application::usecases::fixtures::no_encontros(),
+    )
+    .handle(
+        &person,
+        RevertScaleRemovalRequest {
+            id: ticket.id(),
+            reason: Some("duplicate".to_string()),
+            note: None,
+            redo_ticket_id: None,
+        },
+    )
+    .await
+    .unwrap()
+    .data;
 
     let stored = pg.stored(ticket.id()).await;
     let removal = stored.pending_scale_removal().unwrap();

@@ -6,6 +6,7 @@ use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
 pub use application::ports::closed_harvests::{ClosedHarvests, HarvestRef};
+pub use application::ports::encontro_directory::EncontroDirectory;
 pub use application::ports::harvest_catalog::HarvestCatalog;
 pub use application::ports::membership_directory::MembershipDirectory;
 pub use application::ports::partner_directory::PartnerDirectory;
