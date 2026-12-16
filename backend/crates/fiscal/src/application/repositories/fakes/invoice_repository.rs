@@ -380,7 +380,13 @@ impl InvoiceRepository for FakeInvoiceRepository {
         let mut notes: Vec<Invoice> = self
             .all()
             .into_iter()
-            .filter(|invoice| invoice.company_id() == company_id)
+            .filter(|invoice| {
+                invoice.company_id() == company_id
+                    && matches!(
+                        invoice.status(),
+                        Some(IssueStatus::Authorized | IssueStatus::Canceled)
+                    )
+            })
             .collect();
         notes.sort_by_key(|invoice| (invoice.created_at(), invoice.id()));
         let mut found = HashMap::new();

@@ -185,8 +185,13 @@ pub enum PrepareMode {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypedVehicle {
     pub plate: String,
-    pub uf: VehicleUf,
+    pub uf: String,
 }
+
+const MAX_VEHICLES: usize = 20;
+const MAX_PLATE_LENGTH: usize = 20;
+pub const TOO_MANY_VEHICLES: &str = "Informe no máximo 20 placas.";
+pub const PLATE_TOO_LONG: &str = "Uma placa informada passa de 20 caracteres.";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VehicleSource {
@@ -201,15 +206,28 @@ pub struct VehicleInput {
 }
 
 pub fn typed_vehicles(input: Vec<VehicleInput>) -> Result<Vec<TypedVehicle>, UseCaseError> {
+    if input.len() > MAX_VEHICLES {
+        return Err(vehicles_invalid(TOO_MANY_VEHICLES));
+    }
     input
         .into_iter()
         .map(|vehicle| {
+            if vehicle.plate.chars().count() > MAX_PLATE_LENGTH {
+                return Err(vehicles_invalid(PLATE_TOO_LONG));
+            }
             Ok(TypedVehicle {
-                uf: VehicleUf::new(&vehicle.plate, &vehicle.uf)?,
                 plate: vehicle.plate,
+                uf: vehicle.uf,
             })
         })
         .collect()
+}
+
+fn vehicles_invalid(message: &str) -> UseCaseError {
+    UseCaseError::Domain(DomainError::Invalid {
+        field: "vehicles",
+        message: message.to_string(),
+    })
 }
 
 pub fn note_vehicles(vehicles: &[NfeVehicle]) -> Result<Vec<NoteVehicle>, UseCaseError> {
@@ -240,14 +258,16 @@ async fn ticket_vehicles(
     let Some(found) = deps.tickets.vehicles(company_id, ticket_id).await? else {
         return Ok(Vec::new());
     };
-    let uf_of = |plate: &str| {
+    let uf_of = |plate: &str| -> Result<Option<VehicleUf>, UseCaseError> {
         let key = plate_key(plate);
         typed
             .iter()
             .find(|vehicle| plate_key(&vehicle.plate) == key)
-            .map(|vehicle| vehicle.uf.clone())
+            .map(|vehicle| VehicleUf::new(plate, &vehicle.uf))
+            .transpose()
+            .map_err(UseCaseError::from)
     };
-    Ok(found
+    found
         .tractor_plate
         .into_iter()
         .map(|plate| (VehicleRole::Tractor, plate))
@@ -257,12 +277,14 @@ async fn ticket_vehicles(
                 .into_iter()
                 .map(|plate| (VehicleRole::Trailer, plate)),
         )
-        .map(|(role, plate)| NfeVehicle {
-            role,
-            uf: uf_of(&plate),
-            plate,
+        .map(|(role, plate)| {
+            Ok(NfeVehicle {
+                role,
+                uf: uf_of(&plate)?,
+                plate,
+            })
         })
-        .collect())
+        .collect()
 }
 
 pub struct PrepareInput {

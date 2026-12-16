@@ -863,7 +863,9 @@ impl InvoiceRepository for PgInvoiceRepository {
             "SELECT DISTINCT ON (v.plate_key) v.plate_key, v.uf
              FROM fiscal.invoice_vehicles v
              JOIN fiscal.invoices i ON i.id = v.invoice_id
+             JOIN fiscal.issued_invoices s ON s.invoice_id = v.invoice_id
              WHERE i.company_id = $1 AND i.deleted_at IS NULL AND v.plate_key = ANY($2)
+               AND s.status IN ('authorized', 'canceled')
              ORDER BY v.plate_key, i.created_at DESC, i.id DESC, v.position",
         )
         .bind(company_id)
@@ -1643,6 +1645,28 @@ mod tests {
         )
     }
 
+    async fn settle(setup: &Setup, invoice: &Invoice, number: i64, result: IssueStatus) {
+        setup
+            .repository
+            .register_issued(invoice, number, &action(invoice.id()))
+            .await
+            .unwrap();
+        let mut answered = invoice.clone();
+        answered
+            .record_answer(answer(SefazStep::Transmission, result, "1"))
+            .unwrap();
+        setup
+            .repository
+            .save(
+                &answered,
+                Some(IssueStatus::Processing),
+                &[],
+                &action(invoice.id()),
+            )
+            .await
+            .unwrap();
+    }
+
     #[sqlx::test(migrations = false)]
     async fn a_notes_plates_are_kept_in_order_and_the_last_uf_of_a_plate_is_found(pool: PgPool) {
         let setup = setup(&pool).await;
@@ -1654,30 +1678,24 @@ mod tests {
                 (VehicleRole::Trailer, "XYZ9K87", "PR"),
             ],
         );
-        setup
-            .repository
-            .register_issued(&first, 1, &action(first.id()))
-            .await
-            .unwrap();
+        settle(&setup, &first, 1, IssueStatus::Authorized).await;
         tokio::time::sleep(std::time::Duration::from_millis(5)).await;
         let second = with_plates(
             issued(&setup, 2, Uuid::now_v7()),
             &[(VehicleRole::Tractor, "abc1d23", "SP")],
         );
-        setup
-            .repository
-            .register_issued(&second, 2, &action(second.id()))
-            .await
-            .unwrap();
+        settle(&setup, &second, 2, IssueStatus::Authorized).await;
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        let rejected = with_plates(
+            issued(&setup, 3, Uuid::now_v7()),
+            &[(VehicleRole::Tractor, "ABC1D23", "RS")],
+        );
+        settle(&setup, &rejected, 3, IssueStatus::Rejected).await;
         let foreign = with_plates(
             issued(&other, 1, Uuid::now_v7()),
             &[(VehicleRole::Trailer, "XYZ9K87", "RJ")],
         );
-        other
-            .repository
-            .register_issued(&foreign, 1, &action(foreign.id()))
-            .await
-            .unwrap();
+        settle(&other, &foreign, 1, IssueStatus::Authorized).await;
 
         let found = setup
             .repository

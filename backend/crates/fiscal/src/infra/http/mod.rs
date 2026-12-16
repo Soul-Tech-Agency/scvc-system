@@ -1918,9 +1918,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn the_issue_and_its_preview_take_vehicles_and_refuse_a_uf_that_is_not_a_state(
-        pool: PgPool,
-    ) {
+    async fn the_issue_and_its_preview_take_vehicles_and_refuse_more_than_twenty(pool: PgPool) {
         let gateway = Arc::new(FakeNfeGateway::authorizing());
         let api = api_with(&pool, gateway.clone()).await;
         ready_to_issue(&api).await;
@@ -1941,7 +1939,9 @@ mod tests {
                 "/invoices/issue",
                 Some(json!({
                     "sale_id": api.sale_id,
-                    "vehicles": [{ "plate": "ABC1D23", "uf": "XX" }],
+                    "vehicles": (0..21)
+                        .map(|index| json!({ "plate": format!("ABC{index:04}"), "uf": "SP" }))
+                        .collect::<Vec<_>>(),
                 })),
             )
             .await;

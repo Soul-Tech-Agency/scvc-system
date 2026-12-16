@@ -1,3 +1,4 @@
+use chrono::Utc;
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
@@ -15,8 +16,8 @@ use crate::application::usecases::invoice::preview::{
     InvoicePreview, PreviewInvoiceRequest, PreviewInvoiceUseCase,
 };
 use crate::application::usecases::invoice::retry::{RetryInvoiceRequest, RetryInvoiceUseCase};
-use crate::enterprise::entities::invoice::{Invoice, IssuedDraft};
-use crate::enterprise::value_objects::invoice::IssueStatus;
+use crate::enterprise::entities::invoice::{Invoice, IssuedDraft, SefazAnswer};
+use crate::enterprise::value_objects::invoice::{IssueStatus, SefazStep};
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
 use crate::enterprise::value_objects::vehicle::{NoteVehicle, VehicleRole, VehicleUf};
 
@@ -283,8 +284,8 @@ async fn a_sale_without_a_ticket_carries_no_plates_and_needs_no_uf() {
     );
 }
 
-fn earlier_note(company_id: Uuid, created_ufs: &[(&str, &str)]) -> Invoice {
-    Invoice::issued(IssuedDraft {
+fn earlier_note(company_id: Uuid, created_ufs: &[(&str, &str)], result: IssueStatus) -> Invoice {
+    let mut note = Invoice::issued(IssuedDraft {
         company_id,
         number: 1,
         series: 1,
@@ -308,7 +309,17 @@ fn earlier_note(company_id: Uuid, created_ufs: &[(&str, &str)]) -> Invoice {
                 uf: uf(state),
             })
             .collect(),
-    )
+    );
+    note.record_answer(SefazAnswer {
+        step: SefazStep::Transmission,
+        result,
+        code: "100".to_string(),
+        message: "Autorizado o uso da NF-e".to_string(),
+        reference: Some("141260000000001".to_string()),
+        answered_at: Utc::now(),
+    })
+    .unwrap();
+    note
 }
 
 #[tokio::test]
@@ -321,13 +332,16 @@ async fn the_preview_lists_the_plates_with_the_last_uf_used_on_a_note_and_refuse
         terms: FreightTerms::Cif,
         carrier_id: buyer_id,
     });
-    let older = earlier_note(company_id, &[("ABC1D23", "PR")]);
+    let older = earlier_note(company_id, &[("ABC1D23", "PR")], IssueStatus::Authorized);
     std::thread::sleep(std::time::Duration::from_millis(2));
-    let newer = earlier_note(company_id, &[("abc-1d23", "SP")]);
-    let foreign = earlier_note(Uuid::now_v7(), &[(TRAILER, "RJ")]);
+    let newer = earlier_note(company_id, &[("abc-1d23", "SP")], IssueStatus::Authorized);
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    let rejected = earlier_note(company_id, &[("ABC1D23", "RS")], IssueStatus::Rejected);
+    let denied = earlier_note(company_id, &[(TRAILER, "GO")], IssueStatus::Denied);
+    let foreign = earlier_note(Uuid::now_v7(), &[(TRAILER, "RJ")], IssueStatus::Authorized);
     let world = world((company_id, sale_id, buyer_id, product_id), |_| Options {
         sale: Some(with_ticket),
-        invoices: FakeInvoiceRepository::with(vec![older, newer, foreign]),
+        invoices: FakeInvoiceRepository::with(vec![older, newer, rejected, denied, foreign]),
         tickets: FakeTicketDirectory::default().with_vehicles(
             company_id,
             ticket_id,
@@ -418,4 +432,53 @@ async fn a_retry_sends_the_plates_with_the_ufs_of_the_first_issue() {
         .map(|vehicle| vehicle.uf)
         .collect();
     assert_eq!(previewed, [Some(uf("SP")), Some(uf("PR"))]);
+}
+
+#[tokio::test]
+async fn a_uf_typed_for_a_plate_not_on_the_ticket_is_ignored_even_when_invalid() {
+    let world = ticketed(
+        FakeNfeGateway::authorizing(),
+        FakeInvoiceRepository::default(),
+    );
+
+    let issued = issue(
+        &world,
+        vec![
+            typed(TRACTOR, "SP"),
+            typed(TRAILER, "PR"),
+            typed("NOP0Q00", "XX"),
+        ],
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(issued.issue().unwrap().vehicles.len(), 2);
+}
+
+#[tokio::test]
+async fn more_than_twenty_vehicles_or_a_plate_over_twenty_characters_is_refused_without_echoing_it()
+{
+    let world = ticketed(
+        FakeNfeGateway::authorizing(),
+        FakeInvoiceRepository::default(),
+    );
+    let long_plate = "A".repeat(21);
+    let cases = [
+        (0..21)
+            .map(|index| typed(&format!("ABC{index:04}"), "SP"))
+            .collect::<Vec<_>>(),
+        vec![typed(&long_plate, "SP")],
+    ];
+
+    for vehicles in cases {
+        match issue(&world, vehicles).await {
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "vehicles",
+                message,
+            })) => assert!(!message.contains(&long_plate), "{message}"),
+            other => panic!("expected invalid vehicles, got {:?}", other.err()),
+        }
+    }
+    assert!(world.invoices.all().is_empty());
+    assert_eq!(signs(&world), 0);
 }
