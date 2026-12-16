@@ -60,7 +60,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Desfazer o lançamento (estorno) | `revert` |
 | Responsável pela balança | `responsible_user_id` |
 | Importação retroativa | old tickets sent through the same import |
-| Estoque próprio (a própria companhia como produtor na balança) | `own_stock` |
+| Estoque da companhia (a própria companhia como produtor na balança; user 2026-12-16: replaces 'Estoque próprio' everywhere, tickets and prints included) | `own_stock` |
 | Safra do ticket | `harvest_id` (an `inventory` harvest) |
 | Pesagem avulsa (de terceiros) | `third_party` |
 | Corrigir o ticket | `update` a `Ticket` (see `docs/corrections.md`) |

@@ -562,7 +562,7 @@ fn manual_producer(
         (None, true) => Ok(Some(ParticipantLink::OwnStock)),
         _ => Err(invalid(
             "partners.producer",
-            "Escolha o produtor ou o estoque próprio.",
+            "Escolha o produtor ou o estoque da companhia.",
         )),
     }
 }
@@ -1943,7 +1943,7 @@ mod manual_tests {
             (
                 UpdateTicketRequest {
                     own_stock: Some(true),
-                    ..UpdateTicketRequest::new(ticket.id(), "Estoque próprio")
+                    ..UpdateTicketRequest::new(ticket.id(), "Estoque da companhia")
                 },
                 "own_stock",
             ),
@@ -2070,7 +2070,7 @@ mod manual_tests {
         let own = s
             .correct(UpdateTicketRequest {
                 own_stock: Some(true),
-                ..UpdateTicketRequest::new(ticket.id(), "Estoque próprio")
+                ..UpdateTicketRequest::new(ticket.id(), "Estoque da companhia")
             })
             .await
             .unwrap();
