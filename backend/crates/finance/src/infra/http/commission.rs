@@ -87,7 +87,13 @@ impl CommissionData {
             status: commission.status().as_str().to_string(),
             due_on: brokerage.due_on(),
             title_id: title.map(|title| title.id()),
-            title_status: title.map(|title| title.status().as_str().to_string()),
+            title_status: title.map(|title| {
+                crate::enterprise::entities::title::title_status(
+                    title,
+                    labels.not_charged_share(title.id(), None),
+                )
+                .to_string()
+            }),
         }
     }
 }

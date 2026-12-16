@@ -32,6 +32,7 @@ pub struct ListTitlesRequest {
     pub mismatch: Option<bool>,
     pub payroll: Option<bool>,
     pub q: Option<String>,
+    pub not_charged: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,6 +84,7 @@ impl ListTitlesUseCase {
             mismatch: request.mismatch == Some(true),
             payroll: request.payroll,
             q: request.q.filter(|q| !q.trim().is_empty()),
+            not_charged: request.not_charged == Some(true),
         };
 
         let titles = self
@@ -141,6 +143,7 @@ mod tests {
             mismatch: None,
             payroll: None,
             q: None,
+            not_charged: None,
         }
     }
 

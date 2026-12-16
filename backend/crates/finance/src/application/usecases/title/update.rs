@@ -110,7 +110,14 @@ impl UpdateTitleUseCase {
                     "A data desta conta vem do contrato. Mude a data de pagamento do corretor no contrato.",
                 ));
             }
-            title.replace_installments(drafts)?;
+            let replaced = title.replace_installments(drafts);
+            crate::application::usecases::not_charged::origin_guard::checked(
+                &self.repositories,
+                actor.company_id(),
+                &[title.id()],
+                replaced,
+            )
+            .await?;
         }
 
         if title != stored {
@@ -145,7 +152,14 @@ impl UpdateTitleUseCase {
             &self.repositories,
             &self.ports,
             actor.company_id(),
-            label_ids(std::iter::once(&title), &settlements),
+            if actor.has("title:read") {
+                super::with_not_charged_history(
+                    label_ids(std::iter::once(&title), &settlements),
+                    &title,
+                )
+            } else {
+                label_ids(std::iter::once(&title), &settlements)
+            },
         )
         .await?;
         Ok(UpdateTitleResponse {

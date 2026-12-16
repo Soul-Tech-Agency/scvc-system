@@ -37,7 +37,7 @@ A company whose categories already exist gets a system category added later (suc
 | get / list | owner or `category:read` | ordered by `kind, name, id`; filter: `kind` |
 | update | owner or `category:update` | only the name |
 | remove | owner or `category:delete` | not a system category (`system_category`), and only while no title or transaction not removed uses it (`category_in_use`) |
-| report | owner or `finance_report:read` | `CategoryReportUseCase`, `GET /finance/reports/categories?from=&to=`: for each category, `due` (its titles' installments due in the period) and `done` (what was settled in the period on its titles, `amount + interest - discount`, plus its manual transactions in the period) |
+| report | owner or `finance_report:read` | `CategoryReportUseCase`, `GET /finance/reports/categories?from=&to=`: for each category, `due` (its titles' installments due in the period) and `done` (what was settled in the period on its titles, `amount + interest - discount`, plus its manual transactions in the period; never a "Não cobrar"), and `not_charged` ("Não cobrado": the live `not_charged`, `creditor_forgave` and `intercompany_not_charged` settled in the period on its titles, #140) |
 
 ## Errors
 

@@ -85,9 +85,20 @@ impl UpdateSaleUseCase {
                 .is_some_and(|id| Some(id) != stored.contract_id());
         if repricing && stored.is_priced_by_fixations() {
             let titles = fixation_titles(&self.repositories, actor.company_id(), &stored).await?;
-            let released =
-                release_fixation_items(&stored, &titles).ok_or_else(title_has_settlements)?;
-            changes.titles.extend(released);
+            match release_fixation_items(&stored, &titles) {
+                Ok(released) => changes.titles.extend(released),
+                Err(blocking) => {
+                    return Err(
+                        crate::application::usecases::not_charged::origin_guard::settled_refusal(
+                            &self.repositories,
+                            actor.company_id(),
+                            &[blocking],
+                            title_has_settlements(),
+                        )
+                        .await,
+                    );
+                }
+            }
         }
         let mut books = Vec::new();
         if repricing && stored.contract_id().is_some() {
@@ -715,6 +726,36 @@ mod tests {
 
             assert_eq!(kit.commissions()[0].status(), CommissionStatus::Canceled);
             assert!(kit.broker_payable(brokerage.id()).is_none());
+        }
+
+        #[tokio::test]
+        async fn a_pending_sale_whose_commission_was_forgiven_keeps_its_contract_with_the_not_charged_text()
+         {
+            use crate::application::usecases::not_charged::origin_guard::testing::{
+                assert_refused_for_not_charged, not_charge,
+            };
+
+            let kit = Kit::new();
+            let contract = sale_contract(&kit, Pricing::ToBeFixed);
+            let brokerage =
+                kit.brokerage(&contract, CommissionRate::PerSack(10), Some("2026-06-30"));
+            let sale = sale_of_grams(&kit, 30_000_000, "2026-03-10T15:00:00Z");
+            allocate(&kit, &sale, &contract).await;
+            not_charge(&kit, &kit.broker_payable(brokerage.id()).unwrap(), 5_000).await;
+            let commits = kit.store.commits();
+
+            let result = update(
+                &kit,
+                UpdateSaleRequest {
+                    price_per_sack: Some(13_000),
+                    ..request(sale.id())
+                },
+            )
+            .await;
+
+            assert_refused_for_not_charged(result);
+            assert_eq!(kit.store.commits(), commits);
+            assert_eq!(kit.commissions()[0].status(), CommissionStatus::Earned);
         }
 
         #[tokio::test]

@@ -93,6 +93,10 @@ pub struct CategoryReportLineData {
     due: i64,
     #[schema(example = 95_000)]
     done: i64,
+    /// "Não cobrado": the live "Não cobrar" (receivables) and "Perdoado pelo credor" (payables)
+    /// settled in the period on its titles; never inside `done` (#140)
+    #[schema(example = 0)]
+    not_charged: i64,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -304,7 +308,7 @@ pub async fn remove(
     security(("session" = []), ("integration_key" = [])),
     params(CategoryReportQuery),
     responses(
-        (status = 200, description = "Every category not removed, by kind, then name: `due`, the installments of its titles due in the period; `done`, what was settled in the period on its titles (amount + interest − discount) plus its manual transactions in the period", body = CategoryReportBody),
+        (status = 200, description = "Every category not removed, by kind, then name: `due`, the installments of its titles due in the period; `done`, what was settled in the period on its titles (amount + interest − discount) plus its manual transactions in the period, never a \"Não cobrar\"; `not_charged`, the live \"Não cobrado\" and \"Perdoado pelo credor\" settled in the period on its titles", body = CategoryReportBody),
         (status = 400, description = "Malformed query or a missing date (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `finance_report:read` (`forbidden`)", body = ErrorBody),
@@ -340,6 +344,7 @@ pub async fn report(
                     .map(|key| key.as_str().to_string()),
                 due: line.due,
                 done: line.done,
+                not_charged: line.not_charged,
             })
             .collect(),
     }))

@@ -302,7 +302,7 @@ impl CategoryRepository for PgCategoryRepository {
         from: NaiveDate,
         to: NaiveDate,
     ) -> Result<Vec<CategoryTotals>, RepositoryError> {
-        let rows: Vec<(Uuid, i64, i64)> = sqlx::query_as(
+        let rows: Vec<(Uuid, i64, i64, i64)> = sqlx::query_as(
             "SELECT c.id,
                     COALESCE((
                       SELECT SUM(i.amount) FROM finance.titles t
@@ -312,12 +312,30 @@ impl CategoryRepository for PgCategoryRepository {
                     (COALESCE((
                       SELECT SUM(s.amount + s.interest - s.discount) FROM finance.titles t
                       JOIN finance.settlements s ON s.title_id = t.id
+                      LEFT JOIN finance.offsets o
+                        ON o.id = s.offset_id AND o.company_id = s.company_id
                       WHERE t.category_id = c.id AND t.deleted_at IS NULL
-                        AND s.deleted_at IS NULL AND s.settled_on BETWEEN $2 AND $3), 0)
+                        AND t.company_id = $1 AND s.company_id = $1
+                        AND s.deleted_at IS NULL AND s.settled_on BETWEEN $2 AND $3
+                        AND o.purpose IS DISTINCT FROM 'not_charged'
+                        AND o.purpose IS DISTINCT FROM 'creditor_forgave'
+                        AND o.purpose IS DISTINCT FROM 'intercompany_not_charged'), 0)
                      + COALESCE((
                       SELECT SUM(x.amount) FROM finance.transactions x
                       WHERE x.category_id = c.id AND x.deleted_at IS NULL
-                        AND x.occurred_on BETWEEN $2 AND $3), 0))::bigint AS done
+                        AND x.occurred_on BETWEEN $2 AND $3), 0))::bigint AS done,
+                    COALESCE((
+                      SELECT SUM(s.amount) FROM finance.titles t
+                      JOIN finance.settlements s ON s.title_id = t.id
+                      JOIN finance.offsets o
+                        ON o.id = s.offset_id AND o.company_id = s.company_id
+                      WHERE t.category_id = c.id AND t.deleted_at IS NULL
+                        AND t.company_id = $1 AND s.company_id = $1
+                        AND s.deleted_at IS NULL AND o.deleted_at IS NULL
+                        AND s.settled_on BETWEEN $2 AND $3
+                        AND o.purpose IN ('not_charged', 'creditor_forgave',
+                                          'intercompany_not_charged')), 0)::bigint
+                      AS not_charged
              FROM finance.categories c
              WHERE c.company_id = $1 AND c.deleted_at IS NULL
                AND c.system_key IS DISTINCT FROM 'intercompany_receivable'
@@ -331,10 +349,11 @@ impl CategoryRepository for PgCategoryRepository {
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(category_id, due, done)| CategoryTotals {
+            .map(|(category_id, due, done, not_charged)| CategoryTotals {
                 category_id,
                 due,
                 done,
+                not_charged,
             })
             .collect())
     }

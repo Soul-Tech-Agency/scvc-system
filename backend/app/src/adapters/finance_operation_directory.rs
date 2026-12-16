@@ -159,6 +159,7 @@ mod tests {
     fn summary(freight: Option<finance::SaleSummaryFreight>) -> finance::SaleSummary {
         finance::SaleSummary {
             id: Uuid::now_v7(),
+            version: 0,
             buyer_id: Some(Uuid::now_v7()),
             product_id: Uuid::now_v7(),
             quantity: 30_000_000,

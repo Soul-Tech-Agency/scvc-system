@@ -255,10 +255,12 @@ pub async fn title_of(
         .next())
 }
 
+/// The fixation receivables a sale's items release, or the id of the first title that refuses
+/// (a settled one it would remove, or one it can't shrink).
 pub fn release_fixation_items(
     sale: &Sale,
     titles: &HashMap<Uuid, Title>,
-) -> Option<Vec<Stored<Title>>> {
+) -> Result<Vec<Stored<Title>>, Uuid> {
     let mut values: BTreeMap<Uuid, i64> = BTreeMap::new();
     for item in sale.fixation_items() {
         if let (Some(fixation_id), Some(value)) = (item.fixation_id(), item.value()) {
@@ -273,16 +275,16 @@ pub fn release_fixation_items(
         let mut title = title.clone();
         if value >= title.amount() {
             if title.has_settlements() {
-                return None;
+                return Err(title.id());
             }
             title.remove();
         } else if title.shrink(value).is_err() {
-            return None;
+            return Err(title.id());
         }
         released.push(title);
     }
     released.sort_by_key(Title::id);
-    Some(released.into_iter().map(Stored::Changed).collect())
+    Ok(released.into_iter().map(Stored::Changed).collect())
 }
 
 pub async fn fixation_titles(
@@ -320,11 +322,11 @@ pub async fn undo_sale(
     if sale.is_priced_by_fixations() {
         let titles = fixation_titles(repositories, company_id, &sale).await?;
         match release_fixation_items(&sale, &titles) {
-            Some(released) => {
+            Ok(released) => {
                 changes.titles.extend(released);
                 sale.undo(false);
             }
-            None => sale.undo(true),
+            Err(_) => sale.undo(true),
         }
     } else {
         let mut title = title_of(repositories, company_id, TitleOrigin::Sale(sale.id())).await?;

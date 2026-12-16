@@ -9,7 +9,8 @@ use uuid::Uuid;
 
 use super::common::FinanceState;
 use crate::application::usecases::expense_report::{
-    ExpenseAmounts, ExpenseReportRequest, ExpenseReportResponse, ExpenseReportUseCase, Suppliers,
+    ExpenseAmounts, ExpenseReportRequest, ExpenseReportResponse, ExpenseReportUseCase,
+    ForgivenAmounts, ForgivenBlock, Suppliers,
 };
 use crate::enterprise::value_objects::expense_periods::DateRange;
 
@@ -68,6 +69,48 @@ pub struct ExpenseOutsideData {
     withheld_taxes: Option<ExpenseOutsideLineData>,
 }
 
+/// Cents of "Perdoado pelo credor" (#140 A14.4)
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ForgivenAmountsData {
+    #[schema(example = 120_000)]
+    forgiven: i64,
+    previous_forgiven: i64,
+    year_before_forgiven: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ForgivenCategoryData {
+    category_id: Uuid,
+    category_name: String,
+    removed: bool,
+    forgiven: i64,
+    previous_forgiven: i64,
+    year_before_forgiven: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ForgivenOutsideData {
+    #[schema(required = true)]
+    grain_purchase: Option<ForgivenAmountsData>,
+    #[schema(required = true)]
+    withheld_taxes: Option<ForgivenAmountsData>,
+}
+
+/// "Perdoado pelo credor" (#140 A14.4): the live `creditor_forgave` settlements, never in `paid`,
+/// `offset_paid` or the report's `total`
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ForgivenData {
+    /// Σ `categories` plus `personnel` when it is not `null`; never `outside`
+    total: ForgivenAmountsData,
+    /// Visible categories with any non-zero figure, removed ones included, by `forgiven`
+    /// descending, then name
+    categories: Vec<ForgivenCategoryData>,
+    /// `null` without `payroll_summary:read` or `payroll:read`, as the report's `personnel`
+    #[schema(required = true)]
+    personnel: Option<ForgivenAmountsData>,
+    outside: ForgivenOutsideData,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct TopSupplierData {
     payee_id: Uuid,
@@ -111,6 +154,9 @@ pub struct ExpenseReportData {
     #[schema(required = true)]
     personnel: Option<ExpenseAmountsData>,
     outside: ExpenseOutsideData,
+    /// `null` when every figure the caller may see is zero
+    #[schema(required = true)]
+    forgiven: Option<ForgivenData>,
     #[schema(required = true)]
     suppliers: Option<ExpenseSuppliersData>,
 }
@@ -128,7 +174,7 @@ pub struct ExpenseReportBody {
     security(("session" = []), ("integration_key" = [])),
     params(ExpenseReportQuery),
     responses(
-        (status = 200, description = "The company's expenses in the period (ADR 0020), in cents: `paid` (settlements by `settled_on`, amount + interest − discount, barter offsets included and also in `offset_paid`, plus manual outgoing lançamentos), `due` (installments by `due_on`), and `paid` in the previous period and a year before (`previous`, `year_before`; cut to the same days when the period includes today, then `compared_until` is today in Brasília). `categories` are the expense categories with any amount, removed ones included, by `paid` descending then name, without payroll and without the outside categories. `personnel` is every payroll amount, `null` without `payroll_summary:read` or `payroll:read` (then `total` leaves it out). `outside` (grain purchases, withheld taxes) is never in `total`, and each is `null` at zero. `suppliers` (top 10 payees by `paid`, then no payee, which holds every manual lançamento, then the others) is `null` without `title:read`; payroll payees are never there", body = ExpenseReportBody),
+        (status = 200, description = "The company's expenses in the period (ADR 0020), in cents: `paid` (settlements by `settled_on`, amount + interest − discount, barter offsets included and also in `offset_paid`, never a \"Perdoado pelo credor\", plus manual outgoing lançamentos), and `forgiven` (\"Perdoado pelo credor\": the live `creditor_forgave` by `settled_on`, per visible category, `personnel` with the same gate, `outside` never in its `total`, with the same comparisons; `null` when every figure the caller may see is zero), `due` (installments by `due_on`), and `paid` in the previous period and a year before (`previous`, `year_before`; cut to the same days when the period includes today, then `compared_until` is today in Brasília). `categories` are the expense categories with any amount, removed ones included, by `paid` descending then name, without payroll and without the outside categories. `personnel` is every payroll amount, `null` without `payroll_summary:read` or `payroll:read` (then `total` leaves it out). `outside` (grain purchases, withheld taxes) is never in `total`, and each is `null` at zero. `suppliers` (top 10 payees by `paid`, then no payee, which holds every manual lançamento, then the others) is `null` without `title:read`; payroll payees are never there", body = ExpenseReportBody),
         (status = 400, description = "Malformed query or a missing date (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `finance_report:read` (`forbidden`)", body = ErrorBody),
@@ -182,7 +228,39 @@ fn data(response: ExpenseReportResponse) -> ExpenseReportData {
             grain_purchase: response.outside.grain_purchase.map(outside),
             withheld_taxes: response.outside.withheld_taxes.map(outside),
         },
+        forgiven: response.forgiven.map(forgiven),
         suppliers: response.suppliers.map(suppliers),
+    }
+}
+
+fn forgiven_amounts(amounts: ForgivenAmounts) -> ForgivenAmountsData {
+    ForgivenAmountsData {
+        forgiven: amounts.forgiven,
+        previous_forgiven: amounts.previous_forgiven,
+        year_before_forgiven: amounts.year_before_forgiven,
+    }
+}
+
+fn forgiven(block: ForgivenBlock) -> ForgivenData {
+    ForgivenData {
+        total: forgiven_amounts(block.total),
+        categories: block
+            .categories
+            .into_iter()
+            .map(|line| ForgivenCategoryData {
+                category_id: line.category_id,
+                category_name: line.category_name,
+                removed: line.removed,
+                forgiven: line.amounts.forgiven,
+                previous_forgiven: line.amounts.previous_forgiven,
+                year_before_forgiven: line.amounts.year_before_forgiven,
+            })
+            .collect(),
+        personnel: block.personnel.map(forgiven_amounts),
+        outside: ForgivenOutsideData {
+            grain_purchase: block.outside.grain_purchase.map(forgiven_amounts),
+            withheld_taxes: block.outside.withheld_taxes.map(forgiven_amounts),
+        },
     }
 }
 

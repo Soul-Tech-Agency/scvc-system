@@ -50,8 +50,16 @@ impl ReverseServiceStatementUseCase {
             .await?
             .into_iter()
             .find(|title| !title.is_removed());
-        if title.as_ref().is_some_and(Title::has_settlements) {
-            return Err(title_has_settlements().into());
+        if let Some(settled) = title.as_ref().filter(|title| title.has_settlements()) {
+            return Err(
+                crate::application::usecases::not_charged::origin_guard::settled_refusal(
+                    &self.repositories,
+                    company_id,
+                    &[settled.id()],
+                    title_has_settlements(),
+                )
+                .await,
+            );
         }
         let title_id = title.as_ref().map(Title::id);
         let mut changes = Changes::audited(audited(
@@ -82,6 +90,7 @@ impl ReverseServiceStatementUseCase {
                 statement,
                 partner_id: contract.partner_id(),
                 title: None,
+                title_not_charged: 0,
             },
         })
     }
