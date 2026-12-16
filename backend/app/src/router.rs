@@ -350,6 +350,21 @@ fn api_routes(
             finance::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
+            finance::not_charged_router(
+                pool.clone(),
+                partners.clone(),
+                products.clone(),
+                harvests.clone(),
+                Arc::new(WeighingTicketDirectory::new(pool.clone())),
+                Arc::new(InventoryStockDirectory::new(pool.clone())),
+                Arc::new(PartyMemberDirectory::new(pool.clone())),
+                Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+                gateways.file_storage.clone(),
+                config.not_charged_preview_key.clone(),
+            ),
+            finance::COMPANY_KINDS,
+        ))
+        .merge(company_kind::serving(
             finance::documents_router(
                 pool.clone(),
                 partners.clone(),
@@ -630,6 +645,7 @@ mod tests {
                 code_secret: auth::CodeSecret::new(&[7; 32]).unwrap(),
                 log_codes: false,
             },
+            not_charged_preview_key: finance::NotChargedPreviewKey::new(&[9; 32]).unwrap(),
             notification: notification::Settings {
                 app_name: "Safra".to_string(),
                 app_url: None,

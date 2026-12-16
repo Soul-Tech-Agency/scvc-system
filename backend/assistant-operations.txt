@@ -177,6 +177,7 @@ finance_intercompany_payment_list          read       -        Listar pagamentos
 finance_intercompany_payment_register      closed     -        Pagar com conta de outra companhia
 finance_intercompany_payment_remove        closed     soft     Estornar pagamento com conta de outra companhia
 finance_offered_account_list               full_read  -        Listar contas oferecidas por outras companhias
+finance_offset_reverse                     closed     soft     -
 finance_partner_contract_attachment_file    closed     -        -
 finance_partner_contract_attachment_preview closed     -        -
 finance_partner_contract_attachment_remove  closed     soft     -
@@ -250,6 +251,8 @@ finance_sharing_link_remove                closed     soft     -
 finance_title_get                          read       -        Consultar título
 finance_title_documents                    read       -        Listar documentos do título
 finance_title_list                         read       -        Listar títulos
+finance_title_not_charged_preview          full_read  -        Prévia de não cobrar
+finance_title_not_charged_register         closed     -        -
 finance_title_purge                        purge      physical Excluir título de vez
 finance_title_register                     write_pt   -        Cadastrar título
 finance_title_remove                       write      soft     Remover título

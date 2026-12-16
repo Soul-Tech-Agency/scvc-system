@@ -52,8 +52,9 @@ pub const ENRICHED: [&str; 18] = [
 
 /// Read by an enricher only, never a tool: a `full_read` that is a `POST`.
 #[cfg(test)]
-pub const PREVIEW_ONLY: [&str; 4] = [
+pub const PREVIEW_ONLY: [&str; 5] = [
     "finance_service_statement_preview",
+    "finance_title_not_charged_preview",
     "fiscal_invoice_issue_preview",
     "fiscal_invoice_retry_preview",
     "inventory_movement_batch_preview",

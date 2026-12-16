@@ -2854,6 +2854,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/offsets/{id}/reverse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_offset_reverse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/participant-aliases": {
         parameters: {
             query?: never;
@@ -5544,6 +5560,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/titles/{id}/not-charged": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_title_not_charged_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/titles/{id}/not-charged/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_title_not_charged_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/titles/{id}/purge": {
         parameters: {
             query?: never;
@@ -6615,6 +6663,13 @@ export interface components {
             due: number;
             /** @example expense */
             kind: string;
+            /**
+             * Format: int64
+             * @description "Não cobrado": the live "Não cobrar" (receivables) and "Perdoado pelo credor" (payables)
+             *     settled in the period on its titles; never inside `done` (#140)
+             * @example 0
+             */
+            not_charged: number;
             system_key: string | null;
         };
         CertificateData: {
@@ -7475,6 +7530,7 @@ export interface components {
              * @example 10
              */
             commission_per_sack: number | null;
+            complete: boolean;
             /** Format: int64 */
             covered: number;
             /** Format: date-time */
@@ -7517,6 +7573,7 @@ export interface components {
             notes: string | null;
             /** @example 004/2026 */
             number: string | null;
+            over_delivered: boolean;
             /** Format: uuid */
             partner_id: string;
             /** @example João da Silva */
@@ -8464,6 +8521,7 @@ export interface components {
             categories: components["schemas"]["ExpenseCategoryData"][];
             /** Format: date */
             compared_until: string | null;
+            forgiven: components["schemas"]["ForgivenData"] | null;
             outside: components["schemas"]["ExpenseOutsideData"];
             period: components["schemas"]["ExpenseRangeData"];
             personnel: components["schemas"]["ExpenseAmountsData"] | null;
@@ -8576,6 +8634,49 @@ export interface components {
             statement_id: string;
             /** Format: uuid */
             ticket_id: string;
+        };
+        /** @description Cents of "Perdoado pelo credor" (#140 A14.4) */
+        ForgivenAmountsData: {
+            /**
+             * Format: int64
+             * @example 120000
+             */
+            forgiven: number;
+            /** Format: int64 */
+            previous_forgiven: number;
+            /** Format: int64 */
+            year_before_forgiven: number;
+        };
+        ForgivenCategoryData: {
+            /** Format: uuid */
+            category_id: string;
+            category_name: string;
+            /** Format: int64 */
+            forgiven: number;
+            /** Format: int64 */
+            previous_forgiven: number;
+            removed: boolean;
+            /** Format: int64 */
+            year_before_forgiven: number;
+        };
+        /**
+         * @description "Perdoado pelo credor" (#140 A14.4): the live `creditor_forgave` settlements, never in `paid`,
+         *     `offset_paid` or the report's `total`
+         */
+        ForgivenData: {
+            /**
+             * @description Visible categories with any non-zero figure, removed ones included, by `forgiven`
+             *     descending, then name
+             */
+            categories: components["schemas"]["ForgivenCategoryData"][];
+            outside: components["schemas"]["ForgivenOutsideData"];
+            personnel: components["schemas"]["ForgivenAmountsData"] | null;
+            /** @description Σ `categories` plus `personnel` when it is not `null`; never `outside` */
+            total: components["schemas"]["ForgivenAmountsData"];
+        };
+        ForgivenOutsideData: {
+            grain_purchase: components["schemas"]["ForgivenAmountsData"] | null;
+            withheld_taxes: components["schemas"]["ForgivenAmountsData"] | null;
         };
         FreightBody: {
             data: components["schemas"]["FreightData"];
@@ -9110,13 +9211,26 @@ export interface components {
             amount: number;
             /** Format: date */
             due_on: string;
+            /**
+             * Format: int64
+             * @description The live "Não cobrar" part of `settled` (display, #140)
+             */
+            not_charged: number;
             /** Format: int32 */
             number: number;
             /** Format: int64 */
             open: number;
             overdue: boolean;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Every live settlement, "Não cobrar" included (the stored truth; `open` = `amount` − `settled`)
+             */
             settled: number;
+            /**
+             * Format: int64
+             * @description The money part of `settled` (display)
+             */
+            settled_money: number;
             /** @example open */
             status: string;
         };
@@ -9833,6 +9947,86 @@ export interface components {
             /** Format: int64 */
             previous_paid: number;
         };
+        /** @description One title, one request: no list, no batch, no channel (`deny_unknown_fields`). */
+        NotChargedBody: {
+            /**
+             * Format: int64
+             * @description Cents, above 0 and at most what is open
+             * @example 120000
+             */
+            amount: number;
+            /**
+             * @description Trimmed (Unicode spaces too); 10 to 200 characters; no control character
+             * @example Combinado com o dono: este serviço não será cobrado.
+             */
+            reason: string;
+            /**
+             * Format: date
+             * @description Today (Brasília) or earlier, not before the title's issue date
+             * @example 2026-12-14
+             */
+            settled_on: string;
+            /**
+             * Format: int64
+             * @description The title's version the screen read
+             * @example 7
+             */
+            version: number;
+        };
+        NotChargedCommissionData: {
+            /** Format: int64 */
+            broker_debit_proposed: number | null;
+            commissions: unknown[];
+            payable: unknown;
+            /** @description Always false until slice N1d: a title with a live commission is refused */
+            present: boolean;
+        };
+        /**
+         * @description A "Não cobrar" on the title, live or reversed (#140 A2.6): "Não cobrado: {valor} · {motivo} ·
+         *     {quem}, {data}"; the reason is answered to whoever reads the title
+         */
+        NotChargedData: {
+            /**
+             * Format: int64
+             * @description What it closed on this title
+             * @example 120000
+             */
+            amount: number;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * @description `null` when the member is no longer found
+             * @example João
+             */
+            created_by_name: string | null;
+            /**
+             * Format: uuid
+             * @description The pair, for `intercompany_not_charged` (not built yet: always `null`)
+             */
+            intercompany_settlement_id: string | null;
+            /** Format: uuid */
+            offset_id: string;
+            /**
+             * @description `not_charged`, `creditor_forgave`, or `intercompany_not_charged`
+             * @example not_charged
+             */
+            purpose: string;
+            /** @example Combinado com o dono: este serviço não será cobrado. */
+            reason: string | null;
+            reversed: components["schemas"]["NotChargedReversalData"] | null;
+            /** Format: date */
+            settled_on: string;
+        };
+        NotChargedInstallmentData: {
+            /** Format: int64 */
+            closes: number;
+            /** Format: date */
+            due_on: string;
+            /** Format: int32 */
+            number: number;
+            /** Format: int64 */
+            open_amount: number;
+        };
         /** @enum {string} */
         NotChargedKind: "title" | "grain_debt";
         NotChargedLine: {
@@ -9845,6 +10039,53 @@ export interface components {
             /** Format: int64 */
             quantity_grams: number | null;
             reason: string;
+        };
+        NotChargedPreviewBody: {
+            data: components["schemas"]["NotChargedPreviewData"];
+        };
+        NotChargedPreviewData: {
+            /** Format: int64 */
+            amount: number;
+            commission: components["schemas"]["NotChargedCommissionData"];
+            installments: components["schemas"]["NotChargedInstallmentData"][];
+            /** Format: int64 */
+            open_after: number;
+            /** @description 15 minutes; `null` on an assistant connection */
+            preview_token: string | null;
+            /** @example not_charged */
+            purpose: string;
+            reason: string;
+            /** Format: date */
+            settled_on: string;
+            title: components["schemas"]["NotChargedPreviewTitleData"];
+        };
+        NotChargedPreviewTitleData: {
+            /** Format: int64 */
+            amount: number;
+            description: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            issued_on: string;
+            /** @example receivable */
+            kind: string;
+            /** Format: int64 */
+            open_amount: number;
+            /** @example manual */
+            origin: string;
+            partner_name: string | null;
+        };
+        /** @description Who reversed a "Não cobrar", when, and why */
+        NotChargedReversalData: {
+            /** Format: date-time */
+            at: string;
+            /** @example Maria */
+            by_name: string | null;
+            /** @example Lançado na conta errada. */
+            reason: string | null;
+        };
+        NotChargedTitleBody: {
+            data: components["schemas"]["TitleDetailData"];
         };
         NotVisitedData: {
             area: components["schemas"]["RefData"];
@@ -12327,6 +12568,27 @@ export interface components {
             /** Format: uuid */
             used_in_harvest_id?: string | null;
         };
+        RegisterNotChargedBody: {
+            /**
+             * Format: int64
+             * @example 120000
+             */
+            amount: number;
+            /** @description The token of the preview just shown */
+            preview_token: string;
+            /** @example Combinado com o dono: este serviço não será cobrado. */
+            reason: string;
+            /**
+             * Format: date
+             * @example 2026-12-14
+             */
+            settled_on: string;
+            /**
+             * Format: int64
+             * @example 7
+             */
+            version: number;
+        };
         RegisterObservationBody: {
             action?: components["schemas"]["ActionBody"] | null;
             /** Format: date */
@@ -13139,6 +13401,19 @@ export interface components {
              */
             reason?: string | null;
         };
+        ReverseOffsetBody: {
+            /**
+             * @description The reason of the reversal, 10 to 200 characters
+             * @example Lançado na conta errada.
+             */
+            reason: string;
+            /**
+             * Format: int64
+             * @description The title's version
+             * @example 8
+             */
+            version: number;
+        };
         ReverseRunBody: {
             /** Format: int32 */
             base_number: number;
@@ -13465,10 +13740,46 @@ export interface components {
             /** Format: date */
             today: string;
         };
+        SaleAllocationData: components["schemas"]["TitleSummaryData"] & {
+            commission: components["schemas"]["DeliveryCommissionData"] | null;
+            /** Format: uuid */
+            contract_id: string;
+            /** @example 007/2026 */
+            contract_number: string | null;
+            /** @example Cerealista Boa Safra */
+            contract_partner_name: string | null;
+            /**
+             * Format: int64
+             * @example 13000
+             */
+            contract_price_per_sack: number | null;
+            /** @example fixed */
+            contract_pricing: string | null;
+            /** @example open */
+            contract_status: string | null;
+            /** Format: uuid */
+            id: string;
+            over_contract: boolean;
+            /**
+             * Format: int32
+             * @example 1
+             */
+            position: number;
+            /**
+             * Format: int64
+             * @example 19819800
+             */
+            quantity: number;
+            /** Format: int64 */
+            unpriced_quantity: number;
+            /** Format: int64 */
+            value: number | null;
+        };
         SaleBody: {
             data: components["schemas"]["SaleData"];
         };
         SaleData: components["schemas"]["ContractSummaryData"] & components["schemas"]["TitleSummaryData"] & {
+            allocations: components["schemas"]["SaleAllocationData"][];
             /** Format: uuid */
             buyer_id: string | null;
             /** @example Cerealista Boa Safra */
@@ -13503,6 +13814,8 @@ export interface components {
             ticket_id: string | null;
             /** @example 000123 */
             ticket_scale_code: string | null;
+            /** Format: int64 */
+            unallocated_quantity: number;
             /** Format: int64 */
             unpriced_quantity: number;
             /** Format: int64 */
@@ -14065,7 +14378,23 @@ export interface components {
             kind: string;
             /** Format: int64 */
             net: number;
+            /**
+             * @description A "Não cobrar" (`not_charged`, `creditor_forgave`, `intercompany_not_charged`): the screen's
+             *     "Baixas" lists only the others (#140)
+             */
+            not_charged: boolean;
             offset: components["schemas"]["SettlementOffsetData"] | null;
+            /**
+             * Format: uuid
+             * @description Kind `offset`: its offset's id, `null` otherwise
+             */
+            offset_id: string | null;
+            /**
+             * @description Kind `offset`: its offset's purpose (`barter`, `encontro`, `not_charged`, `creditor_forgave`,
+             *     `intercompany_not_charged`), `null` otherwise
+             * @example not_charged
+             */
+            offset_purpose: string | null;
             /** Format: date */
             settled_on: string;
             /** Format: uuid */
@@ -15097,6 +15426,11 @@ export interface components {
             kind: string;
             /** Format: date */
             next_due_on: string | null;
+            /**
+             * Format: int64
+             * @description The live "Não cobrado" / "Perdoado pelo credor" (#140)
+             */
+            not_charged_amount: number;
             /** Format: int64 */
             open_amount: number;
             /** @example manual */
@@ -15114,14 +15448,29 @@ export interface components {
             planting_id: string | null;
             /** @example Talhão A · Soja 2025/26 */
             planting_name: string | null;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description What was settled with money (payments, inter-company, barter): every live settlement but
+             *     the "Não cobrar" ones
+             */
             settled_amount: number;
-            /** @example partial */
+            /**
+             * @description `open`, `partial`, `settled`, or `not_charged` (closed only by "Não cobrar", #140 W-8 (a))
+             * @example partial
+             */
             status: string;
             /** Format: int64 */
             version: number;
         };
         TitleDetailData: components["schemas"]["TitleData"] & {
+            /**
+             * @description Only in `GET /titles/{id}`: whether the caller may "Não cobrar" this title now (an owner, an
+             *     open title of an allowed origin, no broker's commission); the screen hides the action
+             *     otherwise, the server still checks
+             */
+            can_not_charge?: boolean | null;
+            /** @description Every "Não cobrar" on the title, live and reversed, oldest first (#140) */
+            not_charged: components["schemas"]["NotChargedData"][];
             settlements: components["schemas"]["TitleSettlementData"][];
         };
         TitleDocumentGroupsData: {
@@ -22696,6 +23045,8 @@ export interface operations {
                 broker_id?: string;
                 /** @example false */
                 signed?: string;
+                /** @example false */
+                complete?: string;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -22706,7 +23057,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's contracts not removed, latest first (`created_at`, then `id`); `status` is `open` or `closed`; `number` finds the contract with that whole number, compared trimmed and without case; `broker_id` keeps the contracts whose current brokerage has that broker; `partner_id` finds a contract by its principal or by any additional buyer. Each one comes with its figures, its brokerage, and its `additional_buyers_count`, without `buyers` (see `finance_contract_get`) */
+            /** @description The company's contracts not removed, latest first (`created_at`, then `id`); `status` is `open` or `closed`; `number` finds the contract with that whole number, compared trimmed and without case; `broker_id` keeps the contracts whose current brokerage has that broker; `partner_id` finds a contract by its principal or by any additional buyer; `complete` (`true` or `false`) keeps the contracts whose `delivered` reaches their `quantity` ("Contrato completo") or not, before the page is cut. Each one comes with its figures (`complete` when `delivered` reaches `quantity`, `over_delivered` when it passes it, both derived, never stored), its brokerage, and its `additional_buyers_count`, without `buyers` (see `finance_contract_get`) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -22742,7 +23093,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid page, kind, modality, or status (`invalid`, with `field`) */
+            /** @description Invalid page, kind, modality, status, `signed`, or `complete` (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -23068,7 +23419,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description It has purchases, sales, or fixations (`contract_in_use`), or a broker's payable of it has a payment (`title_has_settlements`) */
+            /** @description It has purchases, sales, or fixations (`contract_in_use`), or a broker's payable of it has a payment (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -23163,7 +23514,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The terms after an allocation or fixation (`contract_in_use`), the harvest while linked (`contract_linked`), a quantity below what is used (`contract_quantity_below_used`), a harvest of another crop (`harvest_crop_mismatch`), other `quality_items` on a closed contract (`contract_closed`), a `fixed` commission below what its payable already paid (`commission_below_paid`), the date of a `fixed` commission whose payable has a payment (`title_has_settlements`), or invalid data (`invalid`, with `field`): a `number` empty, `null` once the contract has one, past 30 characters, or with a control character, `quality_items` on a purchase contract or with an invalid item, a new broker without `broker_id` or `rate`, or a commission of 0 or less, or a percentage above 100 or with more than 2 decimal places (`rate`), `additional_buyer_ids` as in `finance_contract_register`, or `pricing` `to_be_fixed` on a contract with additional buyers; a barter part with additional buyers (`barter_several_buyers`); removing a buyer that a sale of the contract not canceled names (`contract_buyer_in_use`) */
+            /** @description The terms after an allocation or fixation (`contract_in_use`), the harvest while linked (`contract_linked`), a quantity below what is used (`contract_quantity_below_used`), a harvest of another crop (`harvest_crop_mismatch`), other `quality_items` on a closed contract (`contract_closed`), a `fixed` commission below what its payable already paid (`commission_below_paid`, with "Estorne o Não cobrado antes." when only a live Não cobrado puts it below), the date of a `fixed` commission whose payable has a payment (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), or invalid data (`invalid`, with `field`): a `number` empty, `null` once the contract has one, past 30 characters, or with a control character, `quality_items` on a purchase contract or with an invalid item, a new broker without `broker_id` or `rate`, or a commission of 0 or less, or a percentage above 100 or with more than 2 decimal places (`rate`), `additional_buyer_ids` as in `finance_contract_register`, or `pricing` `to_be_fixed` on a contract with additional buyers; a barter part with additional buyers (`barter_several_buyers`); removing a buyer that a sale of the contract not canceled names (`contract_buyer_in_use`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -29363,7 +29714,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Every category not removed, by kind, then name: `due`, the installments of its titles due in the period; `done`, what was settled in the period on its titles (amount + interest − discount) plus its manual transactions in the period */
+            /** @description Every category not removed, by kind, then name: `due`, the installments of its titles due in the period; `done`, what was settled in the period on its titles (amount + interest − discount) plus its manual transactions in the period, never a "Não cobrar"; `not_charged`, the live "Não cobrado" and "Perdoado pelo credor" settled in the period on its titles */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -29437,6 +29788,8 @@ export interface operations {
                 broker_id?: string;
                 /** @example false */
                 signed?: string;
+                /** @example false */
+                complete?: string;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -29492,7 +29845,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid kind, modality, status or signed (`invalid`, with `field`) */
+            /** @description Invalid kind, modality, status, signed or complete (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -29530,7 +29883,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's expenses in the period (ADR 0020), in cents: `paid` (settlements by `settled_on`, amount + interest − discount, barter offsets included and also in `offset_paid`, plus manual outgoing lançamentos), `due` (installments by `due_on`), and `paid` in the previous period and a year before (`previous`, `year_before`; cut to the same days when the period includes today, then `compared_until` is today in Brasília). `categories` are the expense categories with any amount, removed ones included, by `paid` descending then name, without payroll and without the outside categories. `personnel` is every payroll amount, `null` without `payroll_summary:read` or `payroll:read` (then `total` leaves it out). `outside` (grain purchases, withheld taxes) is never in `total`, and each is `null` at zero. `suppliers` (top 10 payees by `paid`, then no payee, which holds every manual lançamento, then the others) is `null` without `title:read`; payroll payees are never there */
+            /** @description The company's expenses in the period (ADR 0020), in cents: `paid` (settlements by `settled_on`, amount + interest − discount, barter offsets included and also in `offset_paid`, never a "Perdoado pelo credor", plus manual outgoing lançamentos), and `forgiven` ("Perdoado pelo credor": the live `creditor_forgave` by `settled_on`, per visible category, `personnel` with the same gate, `outside` never in its `total`, with the same comparisons; `null` when every figure the caller may see is zero), `due` (installments by `due_on`), and `paid` in the previous period and a year before (`previous`, `year_before`; cut to the same days when the period includes today, then `compared_until` is today in Brasília). `categories` are the expense categories with any amount, removed ones included, by `paid` descending then name, without payroll and without the outside categories. `personnel` is every payroll amount, `null` without `payroll_summary:read` or `payroll:read` (then `total` leaves it out). `outside` (grain purchases, withheld taxes) is never in `total`, and each is `null` at zero. `suppliers` (top 10 payees by `paid`, then no payee, which holds every manual lançamento, then the others) is `null` without `title:read`; payroll payees are never there */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -30575,7 +30928,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A sale item uses it (`fixation_in_use`), or its receivable has settlements (`title_has_settlements`) */
+            /** @description A sale item uses it (`fixation_in_use`), its receivable has settlements (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), or its receivable has a settlement, live or reversed, of a non-barter offset (`title_has_offset_history`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -30901,7 +31254,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Its payable has settlements (`title_has_settlements`) */
+            /** @description Its payable has settlements (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -30996,7 +31349,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Who pays would change (`freight_payer_fixed`), its payable has settlements (`title_has_settlements`), or invalid data (`invalid`, with `field`) */
+            /** @description Who pays would change (`freight_payer_fixed`), its payable has settlements (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -38159,6 +38512,100 @@ export interface operations {
             };
             /** @description Missing `shared_account:use` (`forbidden`); an owner has it */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_offset_reverse: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The offset's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReverseOffsetBody"];
+            };
+        };
+        responses: {
+            /** @description A "Não cobrar" (`not_charged` or `creditor_forgave`) reversed whole: its rows are kept, marked reversed with who and why, and the installments open again. The title as `finance_title_get` answers it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotChargedTitleBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not an owner of the active company, an integration key, or an assistant connection (`forbidden`); checked before the body is validated */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such "Não cobrar" in the company, or it was already reversed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The title changed since `version` or at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invalid` on `reason` (10 to 200 characters, no control or invisible character); `offset_is_intercompany` (an `intercompany_not_charged` offset: reverse it through the pair between the companies) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -49373,7 +49820,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not pending for a price, or canceled or reverted (`purchase_not_pending`), a payable with settlements (`title_has_settlements`), a change that would lower a month's withheld-tax payable below what was paid on it (`withholding_month_settled`), installments that don't add up to the new net value (`installments_total_mismatch`), the tax rules of `finance_purchase_register`, or the price rules of `finance_purchase_register` */
+            /** @description Not pending for a price, or canceled or reverted (`purchase_not_pending`), a payable with settlements (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), a change that would lower a month's withheld-tax payable below what was paid on it (`withholding_month_settled`), installments that don't add up to the new net value (`installments_total_mismatch`), the tax rules of `finance_purchase_register`, or the price rules of `finance_purchase_register` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -49823,7 +50270,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's sales (they follow the stock's exits from the company's own stock and its sale transfers), latest first (`sold_on`, `created_at`, then `id`); `from` and `to` are dates on `sold_on` */
+            /** @description The company's sales (they follow the stock's exits from the company's own stock and its sale transfers), latest first (`sold_on`, `created_at`, then `id`); `from` and `to` are dates on `sold_on`; `contract_id` keeps the sales with an active allocation to that contract. Each one carries its `allocations` and `unallocated_quantity`, as in `finance_sale_get` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -49895,7 +50342,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The sale, with its priced items and its receivable, and its broker's `commission` (`id`, `value`, `status`), `null` without one and for a caller without `commission:read` */
+            /** @description The sale, with its priced items and its receivable, and its broker's `commission` (`id`, `value`, `status`), `null` without one and for a caller without `commission:read`. `allocations` lists its active shares by contract, in `position` order (contract number, buyer, pricing, `contract_price_per_sack` (the `fixed` price, `null` a fixar), `contract_status` (`open` or `closed`), `over_contract` (the contract's `delivered` passes its quantity, "Acima do contrato"), quantity, `position`, value, unpriced quantity, receivable, and commission, `null` without `commission:read`), and `unallocated_quantity` what no contract takes; the flat `contract_*` fields are filled only when one allocation takes the whole quantity */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -50026,7 +50473,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not pending (`sale_not_pending`), a contract the sale's buyer is not a buyer of (the principal or an additional buyer), or of another product or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), a fixation receivable already settled (`title_has_settlements`), or invalid data (`invalid`, with `field`) */
+            /** @description Not pending (`sale_not_pending`), a contract the sale's buyer is not a buyer of (the principal or an additional buyer), or of another product or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), a fixation receivable already settled (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -50116,7 +50563,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not pending (`sale_not_pending`), or a fixation receivable already settled (`title_has_settlements`) */
+            /** @description Not pending (`sale_not_pending`), or a fixation receivable already settled (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -53238,7 +53685,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Already reversed (`statement_reversed`, "Esta medição já foi estornada."), or the receivable has a settlement (`title_has_settlements`) */
+            /** @description Already reversed (`statement_reversed`, "Esta medição já foi estornada."), or the receivable has a settlement (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -58299,6 +58746,8 @@ export interface operations {
                  * @example energia
                  */
                 q?: string;
+                /** @description `true`: only the titles with a live "Não cobrado" or "Perdoado pelo credor" (#140) */
+                not_charged?: boolean;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -58309,7 +58758,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's titles not removed, by the next open due date (settled ones last), then latest first. `status`: `open` (anything left to settle, partial and overdue included), `overdue` (an open installment past its due date), or `settled`; `from` and `to` keep the titles with an installment due in the period; `origin` is `manual`, `purchase`, `sale`, `fixation`, `withdrawal`, `freight`, `input_purchase`, `brokerage`, or `monthly_withholding`. `meta.totals` sums what is left to settle in the whole filtered set, and the overdue part of it */
+            /** @description The company's titles not removed, by the next open due date (settled ones last), then latest first. `status`: `open` (anything left to settle, partial and overdue included), `overdue` (an open installment past its due date), `settled`, or `not_charged` (closed only by "Não cobrar", never in `settled`); `not_charged=true` keeps the titles with a live "Não cobrar"; `from` and `to` keep the titles with an installment due in the period; `origin` is `manual`, `purchase`, `sale`, `fixation`, `withdrawal`, `freight`, `input_purchase`, `brokerage`, or `monthly_withholding`. `meta.totals` sums what is left to settle in the whole filtered set, and the overdue part of it */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -58598,7 +59047,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A title generated by an operation (`title_generated`), or one with settlements (`title_has_settlements`) */
+            /** @description A title generated by an operation (`title_generated`), or one with settlements (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -58693,7 +59142,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Installments with a settlement (`title_has_settlements`), a generated title's total (`title_total_fixed`), the category of an inter-company title (`title_category_fixed`), a category of the other kind (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as other installments for a broker's payable (`installments`) or a plantio on a title that isn't a manual payable (`planting_id`), or a partner change on a title that isn't a manual payable (`partner_id`) */
+            /** @description Installments with a settlement (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), a generated title's total (`title_total_fixed`), the category of an inter-company title (`title_category_fixed`), a category of the other kind (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as other installments for a broker's payable (`installments`) or a plantio on a title that isn't a manual payable (`planting_id`), or a partner change on a title that isn't a manual payable (`partner_id`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -58786,6 +59235,194 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    finance_title_not_charged_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The title's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterNotChargedBody"];
+            };
+        };
+        responses: {
+            /** @description One title, one request. One offset (`not_charged` on a receivable, `creditor_forgave` on a payable) and its settlements over the open installments, oldest due date first; no account and no transaction. The title as `finance_title_get` answers it */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotChargedTitleBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not an owner of the active company, an integration key, or an assistant connection (`forbidden`); checked before the body is validated */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such title in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The title changed since `version` or at the same time (`conflict`), or since the preview, or the body differs from it, or the token expired (`preview_stale`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description As the preview */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_title_not_charged_preview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The title's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotChargedBody"];
+            };
+        };
+        responses: {
+            /** @description Writes nothing. The title, the amount not charged, what stays open, the installments it closes (oldest due date first), the reason as it will be stored, and the `preview_token` to send on the register (`null` on an assistant connection) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotChargedPreviewBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not an owner of the active company, or an integration key (`forbidden`); checked before the body is validated */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such title in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The title changed since `version` (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invalid` on `reason`, `settled_on` (after today, or before the title's issue date) or `amount`; `not_charged_origin_excluded` (an employee's pay, a month's withheld tax or a payroll title); `offset_title_intercompany`; `not_charged_commission_pending` (a title with a live broker's commission); `settlement_exceeds_installment` (above what is open) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     finance_title_purge: {
         parameters: {
             query?: never;
@@ -58855,7 +59492,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A generated title (`title_generated`), one with settlements (`title_has_settlements`), or one with a shareholder mark (`title_has_shareholder_mark`) */
+            /** @description A generated title (`title_generated`), one with settlements (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), one with a shareholder mark (`title_has_shareholder_mark`), or one with a settlement, live or reversed, of a non-barter offset (`title_has_offset_history`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -59990,7 +60627,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Its receivable has settlements (`title_has_settlements`), it was canceled or undone (`withdrawal_undone`), or invalid data (`invalid`, with `field`) */
+            /** @description Its receivable has settlements (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), it was canceled or undone (`withdrawal_undone`), or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -60080,7 +60717,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Its receivable has settlements (`title_has_settlements`), or it was already canceled or undone (`withdrawal_undone`) */
+            /** @description Its receivable has settlements (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), or it was already canceled or undone (`withdrawal_undone`) */
             422: {
                 headers: {
                     [name: string]: unknown;

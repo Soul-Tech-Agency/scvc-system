@@ -137,6 +137,7 @@ dependencies = [
  "finance",
  "fiscal",
  "futures-util",
+ "hkdf",
  "hyper",
  "hyper-util",
  "inventory",
