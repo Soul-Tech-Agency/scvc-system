@@ -420,5 +420,7 @@ mod tests {
         assert_eq!(sacks_value(i64::MAX, i64::MAX), None);
         assert_eq!(sacks_value(60_000, 6_000), Some(6_000));
         assert_eq!(sacks_value(29_999, 2), Some(1));
+        assert_eq!(sacks_value(30_000, 1), Some(1));
+        assert_eq!(sacks_value(90_000, 1), Some(2));
     }
 }

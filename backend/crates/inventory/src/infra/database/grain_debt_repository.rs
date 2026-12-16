@@ -327,6 +327,7 @@ mod tests {
         price_per_sack: Option<i64>,
         reason: Option<String>,
         reference_price_per_sack: Option<i64>,
+        reference_board_price_id: Option<Uuid>,
         created_at: DateTime<Utc>,
     }
 
@@ -341,6 +342,7 @@ mod tests {
             price_per_sack: (kind == "charge").then_some(6_000),
             reason: (kind == "waive").then(|| "Acordo com o produtor".to_string()),
             reference_price_per_sack: None,
+            reference_board_price_id: None,
             created_at: Utc::now(),
         }
     }
@@ -357,8 +359,8 @@ mod tests {
             "INSERT INTO inventory.grain_debt_actions
                (id, company_id, kind, owner_id, product_id, harvest_id, from_harvest_id, quantity,
                 price_per_sack, reference_price_per_sack, reason, movement_id, created_by,
-                created_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, 6000000, $8, $9, $10, $11, $12, $13)",
+                created_at, reference_board_price_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, 6000000, $8, $9, $10, $11, $12, $13, $14)",
         )
         .bind(id)
         .bind(row.company_id)
@@ -373,6 +375,7 @@ mod tests {
         .bind(movement_id)
         .bind(Uuid::now_v7())
         .bind(row.created_at)
+        .bind(row.reference_board_price_id)
         .execute(pool)
         .await?;
         Ok(id)
@@ -567,6 +570,7 @@ mod tests {
             Row {
                 created_at: now - Duration::hours(2),
                 reference_price_per_sack: Some(12_000),
+                reference_board_price_id: Some(Uuid::now_v7()),
                 ..row(&stock, "waive", bruno)
             },
         )
@@ -748,6 +752,48 @@ mod tests {
             check_violation(insert(&pool, shareholder_charge).await),
             "grain_debt_actions_kind_check"
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_reference_board_price_is_recorded_as_a_pair(pool: PgPool) {
+        let stock = stock(&pool).await;
+        let owner = Uuid::now_v7();
+
+        let price_only = insert(
+            &pool,
+            Row {
+                reference_price_per_sack: Some(12_000),
+                ..row(&stock, "charge", owner)
+            },
+        )
+        .await;
+        let id_only = insert(
+            &pool,
+            Row {
+                reference_board_price_id: Some(Uuid::now_v7()),
+                ..row(&stock, "waive", owner)
+            },
+        )
+        .await;
+        let both = insert(
+            &pool,
+            Row {
+                reference_price_per_sack: Some(12_000),
+                reference_board_price_id: Some(Uuid::now_v7()),
+                ..row(&stock, "charge", owner)
+            },
+        )
+        .await;
+
+        assert_eq!(
+            check_violation(price_only),
+            "grain_debt_actions_reference_pair_check"
+        );
+        assert_eq!(
+            check_violation(id_only),
+            "grain_debt_actions_reference_pair_check"
+        );
+        assert!(both.is_ok());
     }
 
     #[sqlx::test(migrations = false)]

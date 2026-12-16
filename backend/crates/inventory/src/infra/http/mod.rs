@@ -1649,4 +1649,74 @@ mod tests {
             ]
         );
     }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_history_shows_a_charge_money_and_board_price_only_to_who_may_read_them(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let soybean = api
+            .created("/products", json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" }))
+            .await;
+        let product_id: Uuid = soybean["id"].as_str().unwrap().parse().unwrap();
+        let movement_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO inventory.movements
+               (id, company_id, kind, origin, origin_id, transfer_purpose, occurred_at, created_at)
+             VALUES ($1, $2, 'transfer', 'grain_debt', $3, 'sale', now(), now())",
+        )
+        .bind(movement_id)
+        .bind(api.company_id)
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO inventory.grain_debt_actions
+               (id, company_id, kind, owner_id, product_id, quantity, price_per_sack,
+                reference_board_price_id, reference_price_per_sack, movement_id, created_by,
+                created_at)
+             VALUES ($1, $2, 'charge', $3, $4, 6000000, 6000, $5, 6500, $6, $7, now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(api.company_id)
+        .bind(api.joao)
+        .bind(product_id)
+        .bind(Uuid::now_v7())
+        .bind(movement_id)
+        .bind(api.user_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let mut seen = Vec::new();
+        for granted in [
+            None,
+            Some(&["stock_balance:read", "board_price:read"][..]),
+            Some(&["stock_balance:read"][..]),
+        ] {
+            let (status, body) = api
+                .call(granted, Method::GET, "/grain-debts/history", None)
+                .await;
+            assert_eq!(status, StatusCode::OK);
+            let entry = &body["data"][0];
+            assert_eq!(entry["action"], "charged");
+            seen.push(json!([
+                entry["price_per_sack"],
+                entry["value"],
+                entry["title_id"],
+                entry["reference_price_per_sack"],
+                entry["reference_value"],
+            ]));
+        }
+
+        assert_eq!(
+            seen,
+            [
+                json!([6_000, 600_000, null, 6_500, null]),
+                json!([null, null, null, 6_500, null]),
+                json!([null, null, null, null, null]),
+            ]
+        );
+    }
 }
