@@ -16,6 +16,7 @@ use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
 use crate::enterprise::value_objects::vehicle::VehicleUf;
 
 pub const ACTIVE_SALE_CONFLICT: &str = "issued_invoices_active_sale_key";
+pub const RULE_CHANGED_CONFLICT: &str = "fiscal.tax_rules.revision";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InvoiceFilter {

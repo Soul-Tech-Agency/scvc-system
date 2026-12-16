@@ -130,7 +130,7 @@ impl RetryInvoiceUseCase {
                 number,
                 environment,
                 additional_info: additional_info.clone(),
-                stored_rule: None,
+                stored_version: None,
                 vehicles: VehicleSource::Stored(stored_vehicles(&invoice)),
                 now,
             },
@@ -154,7 +154,19 @@ impl RetryInvoiceUseCase {
 
         let previous = invoice.status();
         let before = invoice_json(&invoice);
-        invoice.retry(prepared.rule.id(), today(now), now, additional_info)?;
+        let version_id = prepared
+            .rule
+            .version()
+            .map(|version| version.id())
+            .ok_or(UseCaseError::NotFound("tax_rule_version"))?;
+        invoice.retry(
+            prepared.rule.id(),
+            version_id,
+            prepared.rule.revision(),
+            today(now),
+            now,
+            additional_info,
+        )?;
         let action = changed_action(actor, "fiscal.invoice.retry", before, &invoice);
         deps.invoices
             .save(&invoice, previous, &[], &action)

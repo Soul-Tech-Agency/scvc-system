@@ -195,6 +195,7 @@ mod tests {
         .execute(pool)
         .await
         .unwrap();
+        crate::infra::database::testing::version_rules(pool).await;
         id
     }
 
@@ -223,8 +224,9 @@ mod tests {
         .unwrap();
         sqlx::query(
             "INSERT INTO fiscal.issued_invoices
-               (invoice_id, sale_id, status, environment, tax_rule_id, processing_since)
-             VALUES ($1, $2, $3, 'production', $4, $5)",
+               (invoice_id, sale_id, status, environment, tax_rule_id, processing_since,
+                tax_rule_version_id)
+             VALUES ($1, $2, $3, 'production', $4, $5, $4)",
         )
         .bind(id)
         .bind(sale_id)

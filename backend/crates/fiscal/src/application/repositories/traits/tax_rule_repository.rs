@@ -1,12 +1,17 @@
 use async_trait::async_trait;
+use chrono::NaiveDate;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
-use crate::enterprise::entities::tax_rule::{TaxRule, TaxRuleScope};
+use crate::enterprise::entities::tax_rule::{TaxRule, TaxRuleScope, TaxRuleVersion};
 use crate::enterprise::value_objects::destination::Destination;
 use crate::enterprise::value_objects::fiscal_operation::FiscalOperation;
 use crate::enterprise::value_objects::ncm::Ncm;
+
+pub const VERSION_IN_USE_CONFLICT: &str = "tax_rule_version_in_use";
+pub const LAST_VERSION_CONFLICT: &str = "tax_rule_last_version";
+pub const VERSION_DATE_CONFLICT: &str = "tax_rule_versions_date_key";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TaxRuleFilter {
@@ -16,25 +21,48 @@ pub struct TaxRuleFilter {
     pub ncm: Option<Ncm>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum VersionChange<'a> {
+    Register(&'a TaxRuleVersion),
+    Update(&'a TaxRuleVersion),
+    Remove(&'a TaxRuleVersion),
+}
+
 #[async_trait]
 pub trait TaxRuleRepository: Send + Sync {
     async fn find_by_id(
         &self,
         company_id: Uuid,
         id: Uuid,
+        on: NaiveDate,
+    ) -> Result<Option<TaxRule>, RepositoryError>;
+
+    async fn find_any(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+        on: NaiveDate,
     ) -> Result<Option<TaxRule>, RepositoryError>;
 
     async fn find_many(
         &self,
         company_id: Uuid,
         ids: &[Uuid],
+        on: NaiveDate,
     ) -> Result<Vec<TaxRule>, RepositoryError>;
+
+    async fn find_with_version(
+        &self,
+        company_id: Uuid,
+        version_id: Uuid,
+    ) -> Result<Option<TaxRule>, RepositoryError>;
 
     async fn list(
         &self,
         company_id: Uuid,
         filter: &TaxRuleFilter,
         page: &PageRequest,
+        on: NaiveDate,
     ) -> Result<Page<TaxRule>, RepositoryError>;
 
     async fn of_scope(
@@ -43,7 +71,21 @@ pub trait TaxRuleRepository: Send + Sync {
         operation: FiscalOperation,
         profile_id: Uuid,
         destination: Destination,
+        on: NaiveDate,
     ) -> Result<Vec<TaxRule>, RepositoryError>;
+
+    async fn versions(
+        &self,
+        company_id: Uuid,
+        rule_id: Uuid,
+    ) -> Result<Vec<TaxRuleVersion>, RepositoryError>;
+
+    async fn version(
+        &self,
+        company_id: Uuid,
+        rule_id: Uuid,
+        version_id: Uuid,
+    ) -> Result<Option<TaxRuleVersion>, RepositoryError>;
 
     async fn name_taken(
         &self,
@@ -65,5 +107,16 @@ pub trait TaxRuleRepository: Send + Sync {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;
 
-    async fn save(&self, rule: &TaxRule, action: &ActionPerformed) -> Result<(), RepositoryError>;
+    async fn save(
+        &self,
+        rule: &TaxRule,
+        version: Option<&TaxRuleVersion>,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError>;
+
+    async fn change_version(
+        &self,
+        change: VersionChange<'_>,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError>;
 }

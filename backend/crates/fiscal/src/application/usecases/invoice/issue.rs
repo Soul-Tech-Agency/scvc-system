@@ -10,7 +10,9 @@ use super::issuing::{
     priced_sale, read_fingerprint, ready_profile, registered_action, sale_conflict,
     same_as_preview, sign_and_send_detached, today, typed_vehicles,
 };
-use crate::application::repositories::traits::invoice_repository::ACTIVE_SALE_CONFLICT;
+use crate::application::repositories::traits::invoice_repository::{
+    ACTIVE_SALE_CONFLICT, RULE_CHANGED_CONFLICT,
+};
 use crate::enterprise::entities::invoice::{Invoice, IssuedDraft};
 use crate::enterprise::value_objects::text::ADDITIONAL_INFO;
 
@@ -63,7 +65,7 @@ impl IssueInvoiceUseCase {
                 profile,
                 sale,
                 additional_info: user_info.clone(),
-                stored_rule: None,
+                stored_version: None,
                 vehicles: VehicleSource::Typed(typed),
                 now,
             },
@@ -84,6 +86,11 @@ impl IssueInvoiceUseCase {
             },
         )?;
 
+        let rule_version_id = prepared
+            .rule
+            .version()
+            .map(|version| version.id())
+            .ok_or(UseCaseError::NotFound("tax_rule_version"))?;
         let mut attempt = 1;
         loop {
             let number = prepared
@@ -105,7 +112,8 @@ impl IssueInvoiceUseCase {
                 tax_rule_id: prepared.rule.id(),
                 additional_info: user_info.clone(),
             })?
-            .with_vehicles(vehicles.clone());
+            .with_vehicles(vehicles.clone())
+            .with_rule_version(rule_version_id, prepared.rule.revision());
             let action = registered_action(actor, "fiscal.invoice.issue", &invoice);
             match deps
                 .invoices
@@ -125,7 +133,9 @@ impl IssueInvoiceUseCase {
                     return Ok(IssueInvoiceResponse { data });
                 }
                 Err(RepositoryError::Conflict(name))
-                    if name != ACTIVE_SALE_CONFLICT && attempt < ATTEMPTS =>
+                    if name != ACTIVE_SALE_CONFLICT
+                        && name != RULE_CHANGED_CONFLICT
+                        && attempt < ATTEMPTS =>
                 {
                     attempt += 1;
                     prepared.profile = ready_profile(deps, company_id, now).await?;

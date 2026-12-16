@@ -201,7 +201,7 @@ pub async fn load_labels(
     } else {
         sources
             .tax_rules
-            .find_many(company_id, &rule_ids)
+            .find_many(company_id, &rule_ids, today_brasilia())
             .await?
             .into_iter()
             .map(|rule| (rule.id(), rule.name().to_string()))

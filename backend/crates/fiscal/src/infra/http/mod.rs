@@ -23,6 +23,7 @@ use crate::application::gateways::certificate_cipher::CertificateCipher;
 use crate::application::gateways::certificate_reader::CertificateReader;
 use crate::application::gateways::nfe_gateway::NfeGateway;
 use crate::application::gateways::note_reader::NoteReader;
+use crate::application::ports::tax_rule_history::{TaxRuleHistory, UnwiredTaxRuleHistory};
 use crate::application::usecases::import::ImportDeps;
 use crate::application::usecases::import::confirm::ConfirmImportUseCase;
 use crate::application::usecases::import::content::ImportFileContentUseCase;
@@ -66,6 +67,10 @@ use crate::application::usecases::tax_rule::list::ListTaxRulesUseCase;
 use crate::application::usecases::tax_rule::register::RegisterTaxRuleUseCase;
 use crate::application::usecases::tax_rule::remove::RemoveTaxRuleUseCase;
 use crate::application::usecases::tax_rule::update::UpdateTaxRuleUseCase;
+use crate::application::usecases::tax_rule::versions::{
+    ListTaxRuleVersionsUseCase, RegisterTaxRuleVersionUseCase, RemoveTaxRuleVersionUseCase,
+    TaxRuleHistoryUseCase, UpdateTaxRuleVersionUseCase,
+};
 use crate::enterprise::value_objects::import::UPLOAD_BODY_LIMIT;
 use crate::infra::database::customer_tax_profile_repository::PgCustomerTaxProfileRepository;
 use crate::infra::database::fiscal_profile_repository::PgFiscalProfileRepository;
@@ -105,6 +110,11 @@ struct UseCases {
     list_tax_rules: ListTaxRulesUseCase,
     update_tax_rule: UpdateTaxRuleUseCase,
     remove_tax_rule: RemoveTaxRuleUseCase,
+    list_tax_rule_versions: ListTaxRuleVersionsUseCase,
+    register_tax_rule_version: RegisterTaxRuleVersionUseCase,
+    update_tax_rule_version: UpdateTaxRuleVersionUseCase,
+    remove_tax_rule_version: RemoveTaxRuleVersionUseCase,
+    tax_rule_history: TaxRuleHistoryUseCase,
     attach_invoice: AttachInvoiceUseCase,
     issue_invoice: IssueInvoiceUseCase,
     retry_invoice: RetryInvoiceUseCase,
@@ -207,12 +217,31 @@ pub fn router(
     file_storage: Arc<dyn FileStorage>,
     retention_purge: bool,
 ) -> Router {
+    router_with_history(
+        pool,
+        ports,
+        gateways,
+        file_storage,
+        retention_purge,
+        Arc::new(UnwiredTaxRuleHistory),
+    )
+}
+
+pub fn router_with_history(
+    pool: PgPool,
+    ports: FiscalPorts,
+    gateways: FiscalGateways,
+    file_storage: Arc<dyn FileStorage>,
+    retention_purge: bool,
+    history: Arc<dyn TaxRuleHistory>,
+) -> Router {
     router_with(
         pool,
         ports,
         gateways.engines(),
         file_storage,
         retention_purge,
+        history,
     )
 }
 
@@ -222,6 +251,7 @@ fn router_with(
     engines: Engines,
     file_storage: Arc<dyn FileStorage>,
     retention_purge: bool,
+    history: Arc<dyn TaxRuleHistory>,
 ) -> Router {
     let deps = Arc::new(issuing_deps(&pool, &ports, &engines));
     let imports = import_router(Arc::new(import_deps(
@@ -282,6 +312,11 @@ fn router_with(
         list_tax_rules: ListTaxRulesUseCase::new(tax_rules.clone(), tax_profiles.clone()),
         update_tax_rule: UpdateTaxRuleUseCase::new(tax_rules.clone(), tax_profiles),
         remove_tax_rule: RemoveTaxRuleUseCase::new(tax_rules.clone()),
+        list_tax_rule_versions: ListTaxRuleVersionsUseCase::new(tax_rules.clone()),
+        register_tax_rule_version: RegisterTaxRuleVersionUseCase::new(tax_rules.clone()),
+        update_tax_rule_version: UpdateTaxRuleVersionUseCase::new(tax_rules.clone()),
+        remove_tax_rule_version: RemoveTaxRuleVersionUseCase::new(tax_rules.clone()),
+        tax_rule_history: TaxRuleHistoryUseCase::new(tax_rules.clone(), history),
         attach_invoice: AttachInvoiceUseCase::new(
             invoices.clone(),
             ports.finance.clone(),
@@ -363,6 +398,15 @@ fn router_with(
                 .delete(tax_rule::remove),
         )
         .route(
+            "/tax-rules/{id}/versions",
+            get(tax_rule::versions).post(tax_rule::register_version),
+        )
+        .route(
+            "/tax-rules/{id}/versions/{version_id}",
+            axum::routing::patch(tax_rule::update_version).delete(tax_rule::remove_version),
+        )
+        .route("/tax-rules/{id}/history", get(tax_rule::history))
+        .route(
             "/invoices",
             post(invoice::attach)
                 .layer(DefaultBodyLimit::max(UPLOAD_LIMIT))
@@ -420,6 +464,11 @@ fn router_with(
         tax_rule::get,
         tax_rule::update,
         tax_rule::remove,
+        tax_rule::versions,
+        tax_rule::register_version,
+        tax_rule::update_version,
+        tax_rule::remove_version,
+        tax_rule::history,
         invoice::attach,
         invoice::issue,
         invoice::issue_preview,
@@ -461,6 +510,13 @@ fn router_with(
         tax_rule::TaxRuleData,
         tax_rule::TaxRuleBody,
         tax_rule::TaxRuleListBody,
+        tax_rule::TaxRuleVersionData,
+        tax_rule::RegisterTaxRuleVersionBody,
+        tax_rule::UpdateTaxRuleVersionBody,
+        tax_rule::TaxRuleVersionBody,
+        tax_rule::TaxRuleVersionListBody,
+        tax_rule::TaxRuleChangeData,
+        tax_rule::TaxRuleHistoryBody,
         invoice::AttachInvoiceForm,
         invoice::IssueInvoiceBody,
         invoice::RetryInvoiceBody,
@@ -619,6 +675,7 @@ mod tests {
                 engines,
                 Arc::new(shared_kernel::storage::InMemoryFileStorage::default()),
                 false,
+                Arc::new(UnwiredTaxRuleHistory),
             ),
             company_id,
             user_id: Uuid::now_v7(),

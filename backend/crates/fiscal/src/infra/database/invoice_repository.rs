@@ -17,7 +17,7 @@ use crate::application::repositories::traits::import_repository::{
 };
 use crate::application::repositories::traits::invoice_repository::{
     ACTIVE_SALE_CONFLICT, FileContent, FileInfo, InvoiceFilter, InvoiceRepository, NewFile,
-    ReceivedDetails, StoredFile,
+    RULE_CHANGED_CONFLICT, ReceivedDetails, StoredFile,
 };
 use crate::enterprise::entities::invoice::{
     Cancellation, Invoice, InvoiceRecord, IssueData, SefazAnswer, UnansweredCancellation,
@@ -39,7 +39,8 @@ macro_rules! select_invoices {
         "SELECT i.id, i.company_id, i.direction, i.kind, i.access_key, i.number, i.series,
                 i.issuer_document, i.issuer_name, i.recipient_document, i.issued_on, i.total,
                 i.created_at, i.deleted_at, o.operation, o.operation_id, s.status, s.environment,
-                s.tax_rule_id, s.processing_since, s.additional_info, c.reason, c.protocol,
+                s.tax_rule_id, s.tax_rule_version_id, s.processing_since, s.additional_info,
+                c.reason, c.protocol,
                 c.canceled_at, s.unanswered_cancel_reason, s.unanswered_cancel_sent_at,
                 s.unanswered_cancel_failed_queries, s.unanswered_cancel_queried_at
          FROM fiscal.invoices i
@@ -84,6 +85,7 @@ struct InvoiceRow {
     status: Option<String>,
     environment: Option<String>,
     tax_rule_id: Option<Uuid>,
+    tax_rule_version_id: Option<Uuid>,
     processing_since: Option<DateTime<Utc>>,
     additional_info: Option<String>,
     reason: Option<String>,
@@ -160,32 +162,38 @@ impl InvoiceRow {
             self.status,
             self.environment,
             self.tax_rule_id,
+            self.tax_rule_version_id,
             self.processing_since,
         ) {
-            (Some(status), Some(environment), Some(tax_rule_id), Some(processing_since)) => {
-                Some(IssueData {
-                    status: status.parse::<IssueStatus>().map_err(corrupt)?,
-                    environment: environment.parse::<NfeEnvironment>().map_err(corrupt)?,
-                    tax_rule_id,
-                    processing_since,
-                    answers,
-                    cancellation,
-                    additional_info: self.additional_info,
-                    unanswered_cancellation: match (
-                        self.unanswered_cancel_reason,
-                        self.unanswered_cancel_sent_at,
-                    ) {
-                        (Some(reason), Some(sent_at)) => Some(UnansweredCancellation {
-                            reason,
-                            sent_at,
-                            failed_queries: self.unanswered_cancel_failed_queries.unwrap_or(0),
-                            queried_at: self.unanswered_cancel_queried_at,
-                        }),
-                        _ => None,
-                    },
-                    vehicles,
-                })
-            }
+            (
+                Some(status),
+                Some(environment),
+                Some(tax_rule_id),
+                Some(tax_rule_version_id),
+                Some(processing_since),
+            ) => Some(IssueData {
+                status: status.parse::<IssueStatus>().map_err(corrupt)?,
+                environment: environment.parse::<NfeEnvironment>().map_err(corrupt)?,
+                tax_rule_id,
+                tax_rule_version_id,
+                processing_since,
+                answers,
+                cancellation,
+                additional_info: self.additional_info,
+                unanswered_cancellation: match (
+                    self.unanswered_cancel_reason,
+                    self.unanswered_cancel_sent_at,
+                ) {
+                    (Some(reason), Some(sent_at)) => Some(UnansweredCancellation {
+                        reason,
+                        sent_at,
+                        failed_queries: self.unanswered_cancel_failed_queries.unwrap_or(0),
+                        queried_at: self.unanswered_cancel_queried_at,
+                    }),
+                    _ => None,
+                },
+                vehicles,
+            }),
             _ => None,
         };
         Invoice::restore(InvoiceRecord {
@@ -293,6 +301,9 @@ impl PgInvoiceRepository {
             && stored.and_then(|(_, stored)| stored) != marked_at
         {
             return Err(conflict(TABLE));
+        }
+        if previous == Some(IssueStatus::Rejected) {
+            check_rule_revision(&mut tx, invoice).await?;
         }
         sqlx::query(
             "UPDATE fiscal.invoices SET
@@ -461,6 +472,26 @@ fn sale_of(invoice: &Invoice) -> Result<Uuid, RepositoryError> {
     }
 }
 
+async fn check_rule_revision(
+    conn: &mut PgConnection,
+    invoice: &Invoice,
+) -> Result<(), RepositoryError> {
+    let (Some(expected), Some(issue)) = (invoice.rule_revision(), invoice.issue()) else {
+        return Ok(());
+    };
+    let revision: Option<i64> = sqlx::query_scalar(
+        "SELECT revision FROM fiscal.tax_rules WHERE id = $1 AND company_id = $2 FOR SHARE",
+    )
+    .bind(issue.tax_rule_id)
+    .bind(invoice.company_id())
+    .fetch_optional(&mut *conn)
+    .await?;
+    if revision != Some(expected) {
+        return Err(conflict(RULE_CHANGED_CONFLICT));
+    }
+    Ok(())
+}
+
 async fn write_issue(conn: &mut PgConnection, invoice: &Invoice) -> Result<(), RepositoryError> {
     let Some(issue) = invoice.issue() else {
         return Ok(());
@@ -469,11 +500,13 @@ async fn write_issue(conn: &mut PgConnection, invoice: &Invoice) -> Result<(), R
         "INSERT INTO fiscal.issued_invoices
            (invoice_id, sale_id, status, environment, tax_rule_id, processing_since,
             additional_info, unanswered_cancel_reason, unanswered_cancel_sent_at,
-            unanswered_cancel_failed_queries, unanswered_cancel_queried_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+            unanswered_cancel_failed_queries, unanswered_cancel_queried_at,
+            tax_rule_version_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
          ON CONFLICT (invoice_id) DO UPDATE SET
            status = EXCLUDED.status, environment = EXCLUDED.environment,
-           tax_rule_id = EXCLUDED.tax_rule_id, processing_since = EXCLUDED.processing_since,
+           tax_rule_id = EXCLUDED.tax_rule_id, tax_rule_version_id = EXCLUDED.tax_rule_version_id,
+           processing_since = EXCLUDED.processing_since,
            additional_info = EXCLUDED.additional_info,
            unanswered_cancel_reason = EXCLUDED.unanswered_cancel_reason,
            unanswered_cancel_sent_at = EXCLUDED.unanswered_cancel_sent_at,
@@ -511,6 +544,7 @@ async fn write_issue(conn: &mut PgConnection, invoice: &Invoice) -> Result<(), R
             .as_ref()
             .and_then(|mark| mark.queried_at),
     )
+    .bind(issue.tax_rule_version_id)
     .execute(&mut *conn)
     .await?;
     if !issue.answers.is_empty() {
@@ -998,6 +1032,7 @@ impl InvoiceRepository for PgInvoiceRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        check_rule_revision(&mut tx, invoice).await?;
         let (statement, counter) = match invoice.issue().map(|issue| issue.environment) {
             Some(NfeEnvironment::Production) => (
                 "UPDATE fiscal.profiles SET next_production_number = next_production_number + 1
@@ -1310,7 +1345,14 @@ mod tests {
             .unwrap();
         let mut second = invoice.clone();
         second
-            .retry(setup.rule_id, date("2026-10-16"), Utc::now(), None)
+            .retry(
+                setup.rule_id,
+                setup.rule_id,
+                0,
+                date("2026-10-16"),
+                Utc::now(),
+                None,
+            )
             .unwrap();
 
         let mut first = pool.begin().await.unwrap();
@@ -3042,7 +3084,14 @@ mod tests {
             .await
             .unwrap();
         rejected
-            .retry(setup.rule_id, date("2026-10-16"), Utc::now(), None)
+            .retry(
+                setup.rule_id,
+                setup.rule_id,
+                0,
+                date("2026-10-16"),
+                Utc::now(),
+                None,
+            )
             .unwrap();
 
         let revived = setup

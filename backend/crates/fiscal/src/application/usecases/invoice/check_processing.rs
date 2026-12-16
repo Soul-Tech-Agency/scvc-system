@@ -196,7 +196,7 @@ impl CheckProcessingInvoicesUseCase {
                         number,
                         environment: issue.environment,
                         additional_info: issue.additional_info.clone(),
-                        stored_rule: Some(issue.tax_rule_id),
+                        stored_version: Some(issue.tax_rule_version_id),
                         vehicles: VehicleSource::Stored(issue.vehicles.clone()),
                         now,
                     },

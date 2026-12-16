@@ -9,6 +9,7 @@ use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use super::corrupt;
+use crate::enterprise::entities::certificate::brasilia_date;
 use crate::enterprise::value_objects::destination::Destination;
 use crate::enterprise::value_objects::fiscal_operation::FiscalOperation;
 use crate::enterprise::value_objects::invoice::{
@@ -23,6 +24,7 @@ const PROFILE: &str = "fiscal/perfil_fiscal.csv";
 const TAX_PROFILES: &str = "fiscal/perfis_fiscais_de_clientes.csv";
 const PARTNER_TAX_PROFILES: &str = "fiscal/perfis_fiscais_dos_parceiros.csv";
 const TAX_RULES: &str = "fiscal/regras_fiscais.csv";
+const TAX_RULE_VERSIONS: &str = "fiscal/vigencias_das_regras_fiscais.csv";
 const PRODUCT_TAXES: &str = "fiscal/dados_fiscais_dos_produtos.csv";
 const INVOICES: &str = "fiscal/notas.csv";
 const ANSWERS: &str = "fiscal/respostas_da_sefaz.csv";
@@ -82,6 +84,7 @@ async fn tables(
         tax_profiles(&mut tx, company_id).await?,
         partner_tax_profiles(&mut tx, company_id).await?,
         tax_rules(&mut tx, company_id).await?,
+        tax_rule_versions(&mut tx, company_id).await?,
         product_taxes(&mut tx, company_id).await?,
         invoices(&mut tx, company_id).await?,
         answers(&mut tx, company_id).await?,
@@ -266,9 +269,9 @@ struct TaxRuleRow {
     profile_id: Uuid,
     destination: String,
     ncm: Option<String>,
-    nature: String,
-    cfop: String,
-    taxes: String,
+    nature: Option<String>,
+    cfop: Option<String>,
+    taxes: Option<String>,
     additional_info: Option<String>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
@@ -279,13 +282,23 @@ async fn tax_rules(
     company_id: Uuid,
 ) -> Result<ExportEntry, RepositoryError> {
     let rows: Vec<TaxRuleRow> = sqlx::query_as(
-        "SELECT id, name, operation, profile_id, destination, ncm, nature, cfop,
-                taxes::text AS taxes, additional_info, created_at, deleted_at
-         FROM fiscal.tax_rules
-         WHERE company_id = $1
-         ORDER BY created_at, id",
+        "SELECT r.id, r.name, r.operation, r.profile_id, r.destination, r.ncm,
+                v.nature, v.cfop, v.taxes::text AS taxes, v.additional_info, r.created_at,
+                r.deleted_at
+         FROM fiscal.tax_rules r
+         LEFT JOIN LATERAL (
+           SELECT w.nature, w.cfop, w.taxes, w.additional_info
+           FROM fiscal.tax_rule_versions w
+           WHERE w.rule_id = r.id AND w.deleted_at IS NULL
+             AND (w.valid_from IS NULL OR w.valid_from <= $2)
+           ORDER BY w.valid_from DESC NULLS LAST
+           LIMIT 1
+         ) v ON TRUE
+         WHERE r.company_id = $1
+         ORDER BY r.created_at, r.id",
     )
     .bind(company_id)
+    .bind(brasilia_date(Utc::now()))
     .fetch_all(&mut *conn)
     .await?;
 
@@ -313,6 +326,61 @@ async fn tax_rules(
             CsvField::uuid(row.profile_id),
             CsvField::text(labels::destination(destination)),
             row.ncm.map(CsvField::text).unwrap_or_default(),
+            row.nature.map(CsvField::text).unwrap_or_default(),
+            row.cfop.map(CsvField::text).unwrap_or_default(),
+            row.taxes.map(CsvField::text).unwrap_or_default(),
+            row.additional_info.map(CsvField::text).unwrap_or_default(),
+            CsvField::date_time(row.created_at),
+            row.deleted_at.map(CsvField::date_time).unwrap_or_default(),
+        ]);
+    }
+    csv.finish(TAX_RULES).map_err(corrupt)
+}
+
+#[derive(sqlx::FromRow)]
+struct TaxRuleVersionRow {
+    id: Uuid,
+    rule_id: Uuid,
+    valid_from: Option<NaiveDate>,
+    nature: String,
+    cfop: String,
+    taxes: String,
+    additional_info: Option<String>,
+    created_at: DateTime<Utc>,
+    deleted_at: Option<DateTime<Utc>>,
+}
+
+async fn tax_rule_versions(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let rows: Vec<TaxRuleVersionRow> = sqlx::query_as(
+        "SELECT id, rule_id, valid_from, nature, cfop, taxes::text AS taxes, additional_info,
+                created_at, deleted_at
+         FROM fiscal.tax_rule_versions
+         WHERE company_id = $1
+         ORDER BY rule_id, valid_from NULLS FIRST, id",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Id da regra",
+        "Vale a partir de",
+        "Natureza da operação",
+        "CFOP",
+        "Impostos",
+        "Informações complementares",
+        "Criada em",
+        "Removida em",
+    ]);
+    for row in rows {
+        csv.row([
+            CsvField::uuid(row.id),
+            CsvField::uuid(row.rule_id),
+            row.valid_from.map(CsvField::date).unwrap_or_default(),
             CsvField::text(row.nature),
             CsvField::text(row.cfop),
             CsvField::text(row.taxes),
@@ -321,7 +389,7 @@ async fn tax_rules(
             row.deleted_at.map(CsvField::date_time).unwrap_or_default(),
         ]);
     }
-    csv.finish(TAX_RULES).map_err(corrupt)
+    csv.finish(TAX_RULE_VERSIONS).map_err(corrupt)
 }
 
 async fn product_taxes(
@@ -922,6 +990,7 @@ mod tests {
             .execute(self.pool)
             .await
             .unwrap();
+            crate::infra::database::testing::version_rules(self.pool).await;
             id
         }
 
@@ -968,8 +1037,8 @@ mod tests {
             sqlx::query(
                 "INSERT INTO fiscal.issued_invoices
                    (invoice_id, sale_id, status, environment, tax_rule_id, processing_since,
-                    additional_info)
-                 VALUES ($1, $2, $3, 'homologation', $4, $5, $6)",
+                    additional_info, tax_rule_version_id)
+                 VALUES ($1, $2, $3, 'homologation', $4, $5, $6, $4)",
             )
             .bind(id)
             .bind(sale_id)
@@ -1909,6 +1978,7 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
+        crate::infra::database::testing::version_rules(&pool).await;
         let mut answers = Vec::new();
         for (index, status) in ["processing", "rejected", "denied", "authorized"]
             .into_iter()

@@ -81,6 +81,10 @@ impl CompanyFiscalRepository for PgCompanyFiscalRepository {
             .bind(company_id)
             .execute(&mut *tx)
             .await?;
+        sqlx::query("DELETE FROM fiscal.tax_rule_versions WHERE company_id = $1")
+            .bind(company_id)
+            .execute(&mut *tx)
+            .await?;
         sqlx::query(
             "WITH partners AS (DELETE FROM fiscal.partner_tax_profiles WHERE company_id = $1)
              DELETE FROM fiscal.tax_rules WHERE company_id = $1",

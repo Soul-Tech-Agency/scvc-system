@@ -4,7 +4,7 @@ use std::sync::Arc;
 use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError};
 use uuid::Uuid;
 
-use super::profile_names;
+use super::{profile_names, today};
 use crate::application::repositories::traits::customer_tax_profile_repository::CustomerTaxProfileRepository;
 use crate::application::repositories::traits::tax_rule_repository::{
     TaxRuleFilter, TaxRuleRepository,
@@ -71,7 +71,7 @@ impl ListTaxRulesUseCase {
 
         let rules = self
             .tax_rule_repository
-            .list(actor.company_id(), &filter, &page)
+            .list(actor.company_id(), &filter, &page, today())
             .await?;
         let profile_names = profile_names(
             self.tax_profile_repository.as_ref(),
@@ -188,7 +188,7 @@ mod tests {
         assert_eq!(all.meta.total, 4);
         assert_eq!(all.profile_names.len(), 2);
         assert_eq!(narrowed.data.len(), 1);
-        assert_eq!(narrowed.data[0].cfop().as_str(), "5102");
+        assert_eq!(narrowed.data[0].version().unwrap().cfop().as_str(), "5102");
     }
 
     #[tokio::test]

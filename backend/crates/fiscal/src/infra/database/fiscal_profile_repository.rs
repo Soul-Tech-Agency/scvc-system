@@ -351,14 +351,18 @@ mod tests {
                 created_at)
              VALUES ('{rule}', '{company_id}', 'Venda', 'sale', '{tax_profile}', 'in_state',
                      'Venda', '5101', '{{}}', now());
+             INSERT INTO fiscal.tax_rule_versions
+               (id, company_id, rule_id, nature, cfop, taxes, created_at)
+             VALUES ('{rule}', '{company_id}', '{rule}', 'Venda', '5101', '{{}}', now());
              INSERT INTO fiscal.invoices
                (id, company_id, direction, kind, number, series, issuer_document, issuer_name,
                 issued_on, total, created_at, environment)
              VALUES ('{note}', '{company_id}', 'issued', 'nfe', '1', '1', '11222333000181', 'X',
                      CURRENT_DATE, 0, now(), 'homologation');
              INSERT INTO fiscal.issued_invoices
-               (invoice_id, sale_id, status, environment, tax_rule_id, processing_since)
-             VALUES ('{note}', '{}', 'authorized', 'homologation', '{rule}', now());",
+               (invoice_id, sale_id, status, environment, tax_rule_id, processing_since,
+                tax_rule_version_id)
+             VALUES ('{note}', '{}', 'authorized', 'homologation', '{rule}', now(), '{rule}');",
             Uuid::now_v7()
         )))
         .execute(&pool)

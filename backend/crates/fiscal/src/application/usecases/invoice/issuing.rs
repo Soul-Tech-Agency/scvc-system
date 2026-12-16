@@ -24,7 +24,7 @@ use crate::application::ports::ticket_directory::TicketDirectory;
 use crate::application::repositories::traits::customer_tax_profile_repository::CustomerTaxProfileRepository;
 use crate::application::repositories::traits::fiscal_profile_repository::FiscalProfileRepository;
 use crate::application::repositories::traits::invoice_repository::{
-    ACTIVE_SALE_CONFLICT, InvoiceRepository, NewFile,
+    ACTIVE_SALE_CONFLICT, InvoiceRepository, NewFile, RULE_CHANGED_CONFLICT,
 };
 use crate::application::repositories::traits::partner_tax_profile_repository::PartnerTaxProfileRepository;
 use crate::application::repositories::traits::product_tax_repository::ProductTaxRepository;
@@ -36,7 +36,7 @@ use crate::application::usecases::tax_profile::ensure_defaults;
 use crate::enterprise::entities::certificate::brasilia_date;
 use crate::enterprise::entities::fiscal_profile::{FiscalProfile, incomplete};
 use crate::enterprise::entities::invoice::{Invoice, SefazAnswer};
-use crate::enterprise::entities::tax_rule::{TaxRule, missing_rule};
+use crate::enterprise::entities::tax_rule::{RULE_CHANGED, TaxRule, missing_rule};
 use crate::enterprise::value_objects::destination::Destination;
 use crate::enterprise::value_objects::fiscal_operation::FiscalOperation;
 use crate::enterprise::value_objects::invoice::{
@@ -109,6 +109,12 @@ pub fn sale_conflict(error: RepositoryError) -> UseCaseError {
     match error {
         RepositoryError::Conflict(name) if name == ACTIVE_SALE_CONFLICT => {
             rule("sale_already_invoiced", ALREADY_INVOICED)
+        }
+        RepositoryError::Conflict(name) if name == RULE_CHANGED_CONFLICT => {
+            UseCaseError::Conflict {
+                code: "conflict",
+                message: RULE_CHANGED.to_string(),
+            }
         }
         other => other.into(),
     }
@@ -304,7 +310,7 @@ pub struct PrepareInput {
     pub number: i64,
     pub environment: NfeEnvironment,
     pub additional_info: Option<String>,
-    pub stored_rule: Option<Uuid>,
+    pub stored_version: Option<Uuid>,
     pub vehicles: VehicleSource,
     pub now: DateTime<Utc>,
 }
@@ -322,7 +328,7 @@ pub async fn prepare(
         number,
         environment,
         additional_info,
-        stored_rule,
+        stored_version,
         vehicles,
         now,
     } = input;
@@ -382,13 +388,12 @@ pub async fn prepare(
         .ok_or(UseCaseError::NotFound("product"))?;
 
     let destination = Destination::between(profile.address().state(), buyer_address.state());
-    let chosen = match stored_rule {
-        Some(rule_id) => deps
+    let on = today(now);
+    let chosen = match stored_version {
+        Some(version_id) => deps
             .tax_rules
-            .find_many(company_id, &[rule_id])
+            .find_with_version(company_id, version_id)
             .await?
-            .into_iter()
-            .next()
             .ok_or(UseCaseError::NotFound("tax_rule"))?,
         None => {
             if mode == PrepareMode::Issue {
@@ -425,6 +430,7 @@ pub async fn prepare(
                     FiscalOperation::Sale,
                     tax_profile.id(),
                     destination,
+                    on,
                 )
                 .await?;
             TaxRule::choose(&rules, tax.ncm()).cloned().ok_or_else(|| {
@@ -432,6 +438,11 @@ pub async fn prepare(
             })?
         }
     };
+
+    let version = chosen
+        .version()
+        .cloned()
+        .ok_or(UseCaseError::NotFound("tax_rule_version"))?;
 
     let transport = match &sale.freight {
         None => NfeTransport {
@@ -476,7 +487,7 @@ pub async fn prepare(
         NfeEnvironment::Homologation => HOMOLOGATION_RECIPIENT.to_string(),
         NfeEnvironment::Production => buyer.name.clone(),
     };
-    let additional_info = [chosen.additional_info(), additional_info.as_deref()]
+    let additional_info = [version.additional_info(), additional_info.as_deref()]
         .into_iter()
         .flatten()
         .collect::<Vec<_>>()
@@ -486,7 +497,7 @@ pub async fn prepare(
         series: profile.series(),
         number,
         issued_at: now,
-        nature: chosen.nature().to_string(),
+        nature: version.nature().to_string(),
         destination,
         emitter: NfeEmitter {
             document: issuer_document.clone(),
@@ -513,11 +524,11 @@ pub async fn prepare(
                 description: product.name.clone(),
                 ncm: tax.ncm().as_str().to_string(),
                 unit: tax.unit().as_str().to_string(),
-                cfop: chosen.cfop().as_str().to_string(),
+                cfop: version.cfop().as_str().to_string(),
                 quantity_grams: item.quantity,
                 unit_price: price_per_kilogram(item.price_per_sack),
                 value: item.value,
-                taxes: chosen.taxes().clone(),
+                taxes: version.taxes().clone(),
             })
             .collect(),
         transport,

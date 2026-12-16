@@ -94,6 +94,7 @@ pub struct IssueData {
     pub status: IssueStatus,
     pub environment: NfeEnvironment,
     pub tax_rule_id: Uuid,
+    pub tax_rule_version_id: Uuid,
     pub processing_since: DateTime<Utc>,
     pub answers: Vec<SefazAnswer>,
     pub cancellation: Option<Cancellation>,
@@ -149,6 +150,7 @@ pub struct Invoice {
     issue: Option<IssueData>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    rule_revision: Option<i64>,
 }
 
 pub struct InvoiceRecord {
@@ -229,6 +231,7 @@ impl Invoice {
             issue: None,
             created_at: Utc::now(),
             deleted_at: None,
+            rule_revision: None,
         })
     }
 
@@ -251,6 +254,7 @@ impl Invoice {
                 status: IssueStatus::Processing,
                 environment: draft.environment,
                 tax_rule_id: draft.tax_rule_id,
+                tax_rule_version_id: draft.tax_rule_id,
                 processing_since: Utc::now(),
                 answers: Vec::new(),
                 cancellation: None,
@@ -260,6 +264,7 @@ impl Invoice {
             }),
             created_at: Utc::now(),
             deleted_at: None,
+            rule_revision: None,
         })
     }
 
@@ -295,6 +300,7 @@ impl Invoice {
             issue: record.issue,
             created_at: record.created_at,
             deleted_at: record.deleted_at,
+            rule_revision: None,
         })
     }
 
@@ -468,9 +474,23 @@ impl Invoice {
         Ok(())
     }
 
+    pub fn with_rule_version(mut self, version_id: Uuid, revision: i64) -> Self {
+        if let Some(issue) = self.issue.as_mut() {
+            issue.tax_rule_version_id = version_id;
+        }
+        self.rule_revision = Some(revision);
+        self
+    }
+
+    pub fn rule_revision(&self) -> Option<i64> {
+        self.rule_revision
+    }
+
     pub fn retry(
         &mut self,
         tax_rule_id: Uuid,
+        tax_rule_version_id: Uuid,
+        rule_revision: i64,
         issued_on: NaiveDate,
         now: DateTime<Utc>,
         additional_info: Option<String>,
@@ -484,10 +504,12 @@ impl Invoice {
         }
         issue.status = IssueStatus::Processing;
         issue.tax_rule_id = tax_rule_id;
+        issue.tax_rule_version_id = tax_rule_version_id;
         issue.processing_since = now;
         issue.additional_info = additional_info;
         self.access_key = None;
         self.issued_on = issued_on;
+        self.rule_revision = Some(rule_revision);
         Ok(())
     }
 
@@ -823,10 +845,13 @@ mod tests {
             .record_answer(answer(SefazStep::Transmission, IssueStatus::Rejected, None))
             .unwrap();
         let rule_id = Uuid::now_v7();
+        let version_id = Uuid::now_v7();
 
         invoice
             .retry(
                 rule_id,
+                version_id,
+                3,
                 "2026-10-16".parse().unwrap(),
                 Utc::now(),
                 Some("Pedido 9".to_string()),
@@ -836,6 +861,8 @@ mod tests {
         assert_eq!(invoice.status(), Some(IssueStatus::Processing));
         assert_eq!(invoice.number(), "42");
         assert_eq!(invoice.issue().unwrap().tax_rule_id, rule_id);
+        assert_eq!(invoice.issue().unwrap().tax_rule_version_id, version_id);
+        assert_eq!(invoice.rule_revision(), Some(3));
         assert_eq!(invoice.issue().unwrap().vehicles, vehicles);
         assert!(invoice.access_key().is_none());
     }
@@ -850,6 +877,8 @@ mod tests {
         assert!(matches!(
             invoice.retry(
                 Uuid::now_v7(),
+                Uuid::now_v7(),
+                0,
                 "2026-10-16".parse().unwrap(),
                 Utc::now(),
                 None

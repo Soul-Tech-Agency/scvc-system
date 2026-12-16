@@ -1,16 +1,18 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::partner_tax_profile_repository::lock_profile;
 use super::{conflict, corrupt};
 use crate::application::repositories::traits::tax_rule_repository::{
-    TaxRuleFilter, TaxRuleRepository,
+    LAST_VERSION_CONFLICT, TaxRuleFilter, TaxRuleRepository, VERSION_IN_USE_CONFLICT, VersionChange,
 };
-use crate::enterprise::entities::tax_rule::{TaxRule, TaxRuleData, TaxRuleRecord, TaxRuleScope};
+use crate::enterprise::entities::tax_rule::{
+    TaxRule, TaxRuleRecord, TaxRuleScope, TaxRuleVersion, TaxRuleVersionRecord, VersionData,
+};
 use crate::enterprise::value_objects::cfop::Cfop;
 use crate::enterprise::value_objects::destination::Destination;
 use crate::enterprise::value_objects::fiscal_operation::FiscalOperation;
@@ -18,31 +20,148 @@ use crate::enterprise::value_objects::ncm::Ncm;
 
 macro_rules! select_rules {
     () => {
-        "SELECT id, company_id, name, operation, profile_id, destination, ncm, nature, cfop,
-                taxes, additional_info, created_at, deleted_at
-         FROM fiscal.tax_rules"
+        "SELECT r.id AS rule_id, r.company_id AS rule_company_id, r.name AS rule_name,
+                r.operation AS rule_operation, r.profile_id AS rule_profile_id,
+                r.destination AS rule_destination, r.ncm AS rule_ncm,
+                r.revision AS rule_revision, r.created_at AS rule_created_at,
+                r.deleted_at AS rule_deleted_at,
+                v.id AS version_id, v.company_id AS version_company_id,
+                v.valid_from AS version_valid_from, v.nature AS version_nature,
+                v.cfop AS version_cfop, v.taxes AS version_taxes,
+                v.additional_info AS version_additional_info,
+                v.created_at AS version_created_at,
+                (SELECT min(n.valid_from) FROM fiscal.tax_rule_versions n
+                 WHERE n.rule_id = r.id AND n.deleted_at IS NULL AND n.valid_from > $ON)
+                  AS next_change_on
+         FROM fiscal.tax_rules r
+         LEFT JOIN LATERAL (
+           SELECT * FROM fiscal.tax_rule_versions w
+           WHERE w.rule_id = r.id AND w.deleted_at IS NULL
+             AND (w.valid_from IS NULL OR w.valid_from <= $ON)
+           ORDER BY w.valid_from DESC NULLS LAST
+           LIMIT 1
+         ) v ON TRUE"
     };
 }
 
 macro_rules! filter_rules {
     () => {
-        " WHERE company_id = $1 AND deleted_at IS NULL
-            AND ($2::text IS NULL OR operation = $2)
-            AND ($3::uuid IS NULL OR profile_id = $3)
-            AND ($4::text IS NULL OR destination = $4)
-            AND ($5::text IS NULL OR ncm = $5)"
+        " WHERE r.company_id = $1 AND r.deleted_at IS NULL
+            AND ($2::text IS NULL OR r.operation = $2)
+            AND ($3::uuid IS NULL OR r.profile_id = $3)
+            AND ($4::text IS NULL OR r.destination = $4)
+            AND ($5::text IS NULL OR r.ncm = $5)"
     };
+}
+
+macro_rules! select_versions {
+    () => {
+        "SELECT id, company_id, rule_id, valid_from, nature, cfop, taxes, additional_info,
+                created_at, deleted_at
+         FROM fiscal.tax_rule_versions"
+    };
+}
+
+fn at(query: &str, on_parameter: &str) -> String {
+    query.replace("$ON", on_parameter)
 }
 
 #[derive(sqlx::FromRow)]
 struct TaxRuleRow {
+    rule_id: Uuid,
+    rule_company_id: Uuid,
+    rule_name: String,
+    rule_operation: String,
+    rule_profile_id: Uuid,
+    rule_destination: String,
+    rule_ncm: Option<String>,
+    rule_revision: i64,
+    rule_created_at: DateTime<Utc>,
+    rule_deleted_at: Option<DateTime<Utc>>,
+    version_id: Option<Uuid>,
+    version_company_id: Option<Uuid>,
+    version_valid_from: Option<NaiveDate>,
+    version_nature: Option<String>,
+    version_cfop: Option<String>,
+    version_taxes: Option<serde_json::Value>,
+    version_additional_info: Option<String>,
+    version_created_at: Option<DateTime<Utc>>,
+    next_change_on: Option<NaiveDate>,
+}
+
+impl TaxRuleRow {
+    fn into_rule(self) -> Result<TaxRule, RepositoryError> {
+        let version = match (
+            self.version_id,
+            self.version_company_id,
+            self.version_nature,
+            self.version_cfop,
+            self.version_taxes,
+            self.version_created_at,
+        ) {
+            (
+                Some(id),
+                Some(company_id),
+                Some(nature),
+                Some(cfop),
+                Some(taxes),
+                Some(created_at),
+            ) => Some(
+                TaxRuleVersion::restore(TaxRuleVersionRecord {
+                    id,
+                    company_id,
+                    rule_id: self.rule_id,
+                    data: VersionData {
+                        valid_from: self.version_valid_from,
+                        nature,
+                        cfop: Cfop::new(&cfop).map_err(corrupt)?,
+                        taxes,
+                        additional_info: self.version_additional_info,
+                    },
+                    created_at,
+                    deleted_at: None,
+                })
+                .map_err(corrupt)?,
+            ),
+            _ => None,
+        };
+        TaxRule::restore(TaxRuleRecord {
+            id: self.rule_id,
+            company_id: self.rule_company_id,
+            name: self.rule_name,
+            scope: TaxRuleScope {
+                operation: self
+                    .rule_operation
+                    .parse::<FiscalOperation>()
+                    .map_err(corrupt)?,
+                profile_id: self.rule_profile_id,
+                destination: self
+                    .rule_destination
+                    .parse::<Destination>()
+                    .map_err(corrupt)?,
+                ncm: self
+                    .rule_ncm
+                    .as_deref()
+                    .map(Ncm::new)
+                    .transpose()
+                    .map_err(corrupt)?,
+            },
+            revision: self.rule_revision,
+            version,
+            next_change_on: self.next_change_on,
+            created_at: self.rule_created_at,
+            deleted_at: self.rule_deleted_at,
+        })
+        .map_err(corrupt)
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct VersionRow {
     id: Uuid,
     company_id: Uuid,
-    name: String,
-    operation: String,
-    profile_id: Uuid,
-    destination: String,
-    ncm: Option<String>,
+    rule_id: Uuid,
+    valid_from: Option<NaiveDate>,
     nature: String,
     cfop: String,
     taxes: serde_json::Value,
@@ -51,24 +170,14 @@ struct TaxRuleRow {
     deleted_at: Option<DateTime<Utc>>,
 }
 
-impl TaxRuleRow {
-    fn into_rule(self) -> Result<TaxRule, RepositoryError> {
-        TaxRule::restore(TaxRuleRecord {
+impl VersionRow {
+    fn into_version(self) -> Result<TaxRuleVersion, RepositoryError> {
+        TaxRuleVersion::restore(TaxRuleVersionRecord {
             id: self.id,
             company_id: self.company_id,
-            data: TaxRuleData {
-                name: self.name,
-                scope: TaxRuleScope {
-                    operation: self.operation.parse::<FiscalOperation>().map_err(corrupt)?,
-                    profile_id: self.profile_id,
-                    destination: self.destination.parse::<Destination>().map_err(corrupt)?,
-                    ncm: self
-                        .ncm
-                        .as_deref()
-                        .map(Ncm::new)
-                        .transpose()
-                        .map_err(corrupt)?,
-                },
+            rule_id: self.rule_id,
+            data: VersionData {
+                valid_from: self.valid_from,
                 nature: self.nature,
                 cfop: Cfop::new(&self.cfop).map_err(corrupt)?,
                 taxes: self.taxes,
@@ -91,41 +200,216 @@ impl PgTaxRuleRepository {
     }
 }
 
+async fn lock_rule(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    rule_id: Uuid,
+) -> Result<(), RepositoryError> {
+    let locked: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM fiscal.tax_rules WHERE id = $1 AND company_id = $2 FOR UPDATE",
+    )
+    .bind(rule_id)
+    .bind(company_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    if locked.is_none() {
+        return Err(conflict("fiscal.tax_rules"));
+    }
+    Ok(())
+}
+
+async fn refuse_used(conn: &mut PgConnection, version_id: Uuid) -> Result<(), RepositoryError> {
+    let used: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+           SELECT 1 FROM fiscal.issued_invoices WHERE tax_rule_version_id = $1)",
+    )
+    .bind(version_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    if used {
+        return Err(conflict(VERSION_IN_USE_CONFLICT));
+    }
+    Ok(())
+}
+
+async fn bump(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    rule_id: Uuid,
+) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "UPDATE fiscal.tax_rules SET revision = revision + 1 WHERE id = $1 AND company_id = $2",
+    )
+    .bind(rule_id)
+    .bind(company_id)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+async fn insert_version(
+    conn: &mut PgConnection,
+    version: &TaxRuleVersion,
+) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "INSERT INTO fiscal.tax_rule_versions
+           (id, company_id, rule_id, valid_from, nature, cfop, taxes, additional_info,
+            created_at, deleted_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+    )
+    .bind(version.id())
+    .bind(version.company_id())
+    .bind(version.rule_id())
+    .bind(version.valid_from())
+    .bind(version.nature())
+    .bind(version.cfop().as_str())
+    .bind(version.taxes())
+    .bind(version.additional_info())
+    .bind(version.created_at())
+    .bind(version.deleted_at())
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+async fn update_version(
+    conn: &mut PgConnection,
+    version: &TaxRuleVersion,
+) -> Result<(), RepositoryError> {
+    let updated = sqlx::query(
+        "UPDATE fiscal.tax_rule_versions SET
+           valid_from = $4, nature = $5, cfop = $6, taxes = $7, additional_info = $8,
+           deleted_at = $9
+         WHERE id = $1 AND rule_id = $2 AND company_id = $3",
+    )
+    .bind(version.id())
+    .bind(version.rule_id())
+    .bind(version.company_id())
+    .bind(version.valid_from())
+    .bind(version.nature())
+    .bind(version.cfop().as_str())
+    .bind(version.taxes())
+    .bind(version.additional_info())
+    .bind(version.deleted_at())
+    .execute(&mut *conn)
+    .await?;
+    if updated.rows_affected() != 1 {
+        return Err(conflict("fiscal.tax_rule_versions"));
+    }
+    Ok(())
+}
+
+impl PgTaxRuleRepository {
+    async fn rules(
+        &self,
+        query: &str,
+        company_id: Uuid,
+        id: Uuid,
+        on: NaiveDate,
+    ) -> Result<Option<TaxRule>, RepositoryError> {
+        sqlx::query_as::<_, TaxRuleRow>(sqlx::AssertSqlSafe(query.to_string()))
+            .bind(company_id)
+            .bind(id)
+            .bind(on)
+            .fetch_optional(&self.pool)
+            .await?
+            .map(TaxRuleRow::into_rule)
+            .transpose()
+    }
+}
+
 #[async_trait]
 impl TaxRuleRepository for PgTaxRuleRepository {
     async fn find_by_id(
         &self,
         company_id: Uuid,
         id: Uuid,
+        on: NaiveDate,
     ) -> Result<Option<TaxRule>, RepositoryError> {
-        sqlx::query_as::<_, TaxRuleRow>(concat!(
-            select_rules!(),
-            " WHERE company_id = $1 AND id = $2 AND deleted_at IS NULL"
-        ))
-        .bind(company_id)
-        .bind(id)
-        .fetch_optional(&self.pool)
-        .await?
-        .map(TaxRuleRow::into_rule)
-        .transpose()
+        let query = at(
+            concat!(
+                select_rules!(),
+                " WHERE r.company_id = $1 AND r.id = $2 AND r.deleted_at IS NULL"
+            ),
+            "$3",
+        );
+        self.rules(&query, company_id, id, on).await
+    }
+
+    async fn find_any(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+        on: NaiveDate,
+    ) -> Result<Option<TaxRule>, RepositoryError> {
+        let query = at(
+            concat!(select_rules!(), " WHERE r.company_id = $1 AND r.id = $2"),
+            "$3",
+        );
+        self.rules(&query, company_id, id, on).await
     }
 
     async fn find_many(
         &self,
         company_id: Uuid,
         ids: &[Uuid],
+        on: NaiveDate,
     ) -> Result<Vec<TaxRule>, RepositoryError> {
-        sqlx::query_as::<_, TaxRuleRow>(concat!(
-            select_rules!(),
-            " WHERE company_id = $1 AND id = ANY($2)"
+        let query = at(
+            concat!(
+                select_rules!(),
+                " WHERE r.company_id = $1 AND r.id = ANY($2)"
+            ),
+            "$3",
+        );
+        sqlx::query_as::<_, TaxRuleRow>(sqlx::AssertSqlSafe(query))
+            .bind(company_id)
+            .bind(ids)
+            .bind(on)
+            .fetch_all(&self.pool)
+            .await?
+            .into_iter()
+            .map(TaxRuleRow::into_rule)
+            .collect()
+    }
+
+    async fn find_with_version(
+        &self,
+        company_id: Uuid,
+        version_id: Uuid,
+    ) -> Result<Option<TaxRule>, RepositoryError> {
+        let Some(version) = sqlx::query_as::<_, VersionRow>(concat!(
+            select_versions!(),
+            " WHERE company_id = $1 AND id = $2"
         ))
         .bind(company_id)
-        .bind(ids)
-        .fetch_all(&self.pool)
+        .bind(version_id)
+        .fetch_optional(&self.pool)
         .await?
-        .into_iter()
-        .map(TaxRuleRow::into_rule)
-        .collect()
+        .map(VersionRow::into_version)
+        .transpose()?
+        else {
+            return Ok(None);
+        };
+        let Some(rule) = self
+            .find_any(company_id, version.rule_id(), Utc::now().date_naive())
+            .await?
+        else {
+            return Ok(None);
+        };
+        TaxRule::restore(TaxRuleRecord {
+            id: rule.id(),
+            company_id: rule.company_id(),
+            name: rule.name().to_string(),
+            scope: rule.scope().clone(),
+            revision: rule.revision(),
+            version: Some(version),
+            next_change_on: None,
+            created_at: rule.created_at(),
+            deleted_at: rule.deleted_at(),
+        })
+        .map(Some)
+        .map_err(corrupt)
     }
 
     async fn list(
@@ -133,29 +417,35 @@ impl TaxRuleRepository for PgTaxRuleRepository {
         company_id: Uuid,
         filter: &TaxRuleFilter,
         page: &PageRequest,
+        on: NaiveDate,
     ) -> Result<Page<TaxRule>, RepositoryError> {
         let operation = filter.operation.map(|operation| operation.as_str());
         let destination = filter.destination.map(|destination| destination.as_str());
         let ncm = filter.ncm.as_ref().map(Ncm::as_str);
-        let items = sqlx::query_as::<_, TaxRuleRow>(concat!(
-            select_rules!(),
-            filter_rules!(),
-            " ORDER BY created_at DESC, id DESC LIMIT $6 OFFSET $7"
-        ))
-        .bind(company_id)
-        .bind(operation)
-        .bind(filter.profile_id)
-        .bind(destination)
-        .bind(ncm)
-        .bind(page.limit())
-        .bind(page.offset())
-        .fetch_all(&self.pool)
-        .await?
-        .into_iter()
-        .map(TaxRuleRow::into_rule)
-        .collect::<Result<_, _>>()?;
+        let query = at(
+            concat!(
+                select_rules!(),
+                filter_rules!(),
+                " ORDER BY r.created_at DESC, r.id DESC LIMIT $6 OFFSET $7"
+            ),
+            "$8",
+        );
+        let items = sqlx::query_as::<_, TaxRuleRow>(sqlx::AssertSqlSafe(query))
+            .bind(company_id)
+            .bind(operation)
+            .bind(filter.profile_id)
+            .bind(destination)
+            .bind(ncm)
+            .bind(page.limit())
+            .bind(page.offset())
+            .bind(on)
+            .fetch_all(&self.pool)
+            .await?
+            .into_iter()
+            .map(TaxRuleRow::into_rule)
+            .collect::<Result<_, _>>()?;
         let total: i64 = sqlx::query_scalar(concat!(
-            "SELECT count(*) FROM fiscal.tax_rules",
+            "SELECT count(*) FROM fiscal.tax_rules r",
             filter_rules!()
         ))
         .bind(company_id)
@@ -174,22 +464,66 @@ impl TaxRuleRepository for PgTaxRuleRepository {
         operation: FiscalOperation,
         profile_id: Uuid,
         destination: Destination,
+        on: NaiveDate,
     ) -> Result<Vec<TaxRule>, RepositoryError> {
-        sqlx::query_as::<_, TaxRuleRow>(concat!(
-            select_rules!(),
-            " WHERE company_id = $1 AND operation = $2 AND profile_id = $3 AND destination = $4
-                AND deleted_at IS NULL
-              ORDER BY ncm NULLS LAST, id"
+        let query = at(
+            concat!(
+                select_rules!(),
+                " WHERE r.company_id = $1 AND r.operation = $2 AND r.profile_id = $3
+                    AND r.destination = $4 AND r.deleted_at IS NULL AND v.id IS NOT NULL
+                  ORDER BY r.ncm NULLS LAST, r.id"
+            ),
+            "$5",
+        );
+        sqlx::query_as::<_, TaxRuleRow>(sqlx::AssertSqlSafe(query))
+            .bind(company_id)
+            .bind(operation.as_str())
+            .bind(profile_id)
+            .bind(destination.as_str())
+            .bind(on)
+            .fetch_all(&self.pool)
+            .await?
+            .into_iter()
+            .map(TaxRuleRow::into_rule)
+            .collect()
+    }
+
+    async fn versions(
+        &self,
+        company_id: Uuid,
+        rule_id: Uuid,
+    ) -> Result<Vec<TaxRuleVersion>, RepositoryError> {
+        sqlx::query_as::<_, VersionRow>(concat!(
+            select_versions!(),
+            " WHERE company_id = $1 AND rule_id = $2 AND deleted_at IS NULL
+              ORDER BY valid_from NULLS FIRST, id"
         ))
         .bind(company_id)
-        .bind(operation.as_str())
-        .bind(profile_id)
-        .bind(destination.as_str())
+        .bind(rule_id)
         .fetch_all(&self.pool)
         .await?
         .into_iter()
-        .map(TaxRuleRow::into_rule)
+        .map(VersionRow::into_version)
         .collect()
+    }
+
+    async fn version(
+        &self,
+        company_id: Uuid,
+        rule_id: Uuid,
+        version_id: Uuid,
+    ) -> Result<Option<TaxRuleVersion>, RepositoryError> {
+        sqlx::query_as::<_, VersionRow>(concat!(
+            select_versions!(),
+            " WHERE company_id = $1 AND rule_id = $2 AND id = $3 AND deleted_at IS NULL"
+        ))
+        .bind(company_id)
+        .bind(rule_id)
+        .bind(version_id)
+        .fetch_optional(&self.pool)
+        .await?
+        .map(VersionRow::into_version)
+        .transpose()
     }
 
     async fn name_taken(
@@ -243,9 +577,9 @@ impl TaxRuleRepository for PgTaxRuleRepository {
         lock_profile(&mut tx, rule.company_id(), rule.scope().profile_id).await?;
         sqlx::query(
             "INSERT INTO fiscal.tax_rules
-               (id, company_id, name, operation, profile_id, destination, ncm, nature, cfop, taxes,
-                additional_info, created_at, deleted_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+               (id, company_id, name, operation, profile_id, destination, ncm, created_at,
+                deleted_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
         )
         .bind(rule.id())
         .bind(rule.company_id())
@@ -254,28 +588,37 @@ impl TaxRuleRepository for PgTaxRuleRepository {
         .bind(rule.scope().profile_id)
         .bind(rule.scope().destination.as_str())
         .bind(rule.scope().ncm.as_ref().map(Ncm::as_str))
-        .bind(rule.nature())
-        .bind(rule.cfop().as_str())
-        .bind(rule.taxes())
-        .bind(rule.additional_info())
         .bind(rule.created_at())
         .bind(rule.deleted_at())
         .execute(&mut *tx)
         .await?;
+        if let Some(version) = rule.version() {
+            insert_version(&mut tx, version).await?;
+        }
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(())
     }
 
-    async fn save(&self, rule: &TaxRule, action: &ActionPerformed) -> Result<(), RepositoryError> {
+    async fn save(
+        &self,
+        rule: &TaxRule,
+        version: Option<&TaxRuleVersion>,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        lock_rule(&mut tx, rule.company_id(), rule.id()).await?;
         if !rule.is_removed() {
             lock_profile(&mut tx, rule.company_id(), rule.scope().profile_id).await?;
         }
+        if let Some(version) = version {
+            refuse_used(&mut tx, version.id()).await?;
+            update_version(&mut tx, version).await?;
+        }
         let updated = sqlx::query(
             "UPDATE fiscal.tax_rules SET
-               name = $3, operation = $4, profile_id = $5, destination = $6, ncm = $7, nature = $8,
-               cfop = $9, taxes = $10, additional_info = $11, deleted_at = $12
+               name = $3, operation = $4, profile_id = $5, destination = $6, ncm = $7,
+               deleted_at = $8, revision = revision + 1
              WHERE id = $1 AND company_id = $2",
         )
         .bind(rule.id())
@@ -285,10 +628,6 @@ impl TaxRuleRepository for PgTaxRuleRepository {
         .bind(rule.scope().profile_id)
         .bind(rule.scope().destination.as_str())
         .bind(rule.scope().ncm.as_ref().map(Ncm::as_str))
-        .bind(rule.nature())
-        .bind(rule.cfop().as_str())
-        .bind(rule.taxes())
-        .bind(rule.additional_info())
         .bind(rule.deleted_at())
         .execute(&mut *tx)
         .await?;
@@ -299,15 +638,63 @@ impl TaxRuleRepository for PgTaxRuleRepository {
         tx.commit().await?;
         Ok(())
     }
+
+    async fn change_version(
+        &self,
+        change: VersionChange<'_>,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let target = match change {
+            VersionChange::Register(version)
+            | VersionChange::Update(version)
+            | VersionChange::Remove(version) => version,
+        };
+        lock_rule(&mut tx, target.company_id(), target.rule_id()).await?;
+        match change {
+            VersionChange::Register(version) => insert_version(&mut tx, version).await?,
+            VersionChange::Update(version) => {
+                refuse_used(&mut tx, version.id()).await?;
+                update_version(&mut tx, version).await?;
+            }
+            VersionChange::Remove(version) => {
+                refuse_used(&mut tx, version.id()).await?;
+                let others: i64 = sqlx::query_scalar(
+                    "SELECT count(*) FROM fiscal.tax_rule_versions
+                     WHERE rule_id = $1 AND company_id = $2 AND deleted_at IS NULL AND id <> $3",
+                )
+                .bind(version.rule_id())
+                .bind(version.company_id())
+                .bind(version.id())
+                .fetch_one(&mut *tx)
+                .await?;
+                if others == 0 {
+                    return Err(conflict(LAST_VERSION_CONFLICT));
+                }
+                update_version(&mut tx, version).await?;
+            }
+        }
+        bump(&mut tx, target.company_id(), target.rule_id()).await?;
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
     use crate::application::repositories::traits::customer_tax_profile_repository::CustomerTaxProfileRepository;
     use crate::application::usecases::fixtures::{rule_data, tax_profile, tax_rule};
+    use crate::enterprise::entities::tax_rule::TaxRuleData;
     use crate::infra::database::customer_tax_profile_repository::PgCustomerTaxProfileRepository;
     use crate::infra::database::testing::{action, migrate};
+
+    fn day(text: &str) -> NaiveDate {
+        text.parse().unwrap()
+    }
 
     async fn profile(pool: &PgPool, company_id: Uuid) -> Uuid {
         let profile = tax_profile(company_id, "Produtor");
@@ -316,6 +703,57 @@ mod tests {
             .await
             .unwrap();
         profile.id()
+    }
+
+    fn version_from(rule: &TaxRule, valid_from: Option<&str>, cfop: &str) -> TaxRuleVersion {
+        TaxRuleVersion::new(
+            rule.company_id(),
+            rule.id(),
+            VersionData {
+                valid_from: valid_from.map(day),
+                nature: "Venda de produção do estabelecimento".to_string(),
+                cfop: Cfop::new(cfop).unwrap(),
+                taxes: json!({ "accountant": cfop }),
+                additional_info: None,
+            },
+        )
+        .unwrap()
+    }
+
+    async fn read(repository: &PgTaxRuleRepository, rule: &TaxRule, on: &str) -> TaxRule {
+        repository
+            .of_scope(
+                rule.company_id(),
+                FiscalOperation::Sale,
+                rule.scope().profile_id,
+                Destination::InState,
+                day(on),
+            )
+            .await
+            .unwrap()
+            .remove(0)
+    }
+
+    async fn revision(repository: &PgTaxRuleRepository, rule: &TaxRule) -> i64 {
+        repository
+            .find_by_id(rule.company_id(), rule.id(), day("2026-12-17"))
+            .await
+            .unwrap()
+            .unwrap()
+            .revision()
+    }
+
+    async fn registered(pool: &PgPool) -> (PgTaxRuleRepository, TaxRule) {
+        migrate(pool).await;
+        let repository = PgTaxRuleRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let profile_id = profile(pool, company_id).await;
+        let rule = tax_rule(company_id, profile_id, Destination::InState, None, "5101");
+        repository
+            .register(&rule, &action(rule.id()))
+            .await
+            .unwrap();
+        (repository, rule)
     }
 
     #[sqlx::test(migrations = false)]
@@ -348,24 +786,13 @@ mod tests {
             repository.register(&twin, &action(twin.id())).await,
             Err(RepositoryError::Conflict(constraint)) if constraint == "tax_rules_scope_key"
         ));
-        assert!(
-            repository
-                .scope_taken(company_id, general.scope(), None)
-                .await
-                .unwrap()
-        );
-        assert!(
-            !repository
-                .scope_taken(company_id, general.scope(), Some(general.id()))
-                .await
-                .unwrap()
-        );
         let chosen = repository
             .of_scope(
                 company_id,
                 FiscalOperation::Sale,
                 profile_id,
                 Destination::InState,
+                day("2026-12-17"),
             )
             .await
             .unwrap();
@@ -379,66 +806,215 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn keeps_the_taxes_as_given_and_frees_the_scope_once_removed(pool: PgPool) {
-        migrate(&pool).await;
-        let repository = PgTaxRuleRepository::new(pool.clone());
-        let company_id = Uuid::now_v7();
-        let profile_id = profile(&pool, company_id).await;
-        let mut rule = tax_rule(
-            company_id,
-            profile_id,
-            Destination::OutOfState,
-            None,
-            "6101",
-        );
-        repository
-            .register(&rule, &action(rule.id()))
-            .await
-            .unwrap();
+    async fn a_new_rule_keeps_its_content_in_its_first_version_under_the_rule_s_id(pool: PgPool) {
+        let (repository, rule) = registered(&pool).await;
 
         let found = repository
-            .find_by_id(company_id, rule.id())
+            .find_by_id(rule.company_id(), rule.id(), day("2026-12-17"))
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(found.data(), rule.data());
-        let page = PageRequest::new(None, None).unwrap();
-        let filtered = repository
-            .list(
-                company_id,
-                &TaxRuleFilter {
-                    destination: Some(Destination::OutOfState),
-                    ..TaxRuleFilter::default()
-                },
-                &page,
-            )
-            .await
-            .unwrap();
-        assert_eq!(filtered.total, 1);
-
-        rule.remove();
-        repository.save(&rule, &action(rule.id())).await.unwrap();
+        assert_eq!(found.version(), rule.version());
+        assert_eq!(found.version().unwrap().id(), rule.id());
+        let legacy: (Option<String>, Option<String>) =
+            sqlx::query_as("SELECT nature, cfop FROM fiscal.tax_rules WHERE id = $1")
+                .bind(rule.id())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(legacy, (None, None));
         assert!(
             repository
-                .find_by_id(company_id, rule.id())
+                .find_by_id(Uuid::now_v7(), rule.id(), day("2026-12-17"))
                 .await
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn each_day_reads_the_latest_version_started_on_or_before_it(pool: PgPool) {
+        let (repository, rule) = registered(&pool).await;
+        let cbs = version_from(&rule, Some("2027-01-01"), "5102");
+        let later = version_from(&rule, Some("2027-03-01"), "5103");
+        for version in [&cbs, &later] {
+            repository
+                .change_version(VersionChange::Register(version), &action(rule.id()))
+                .await
+                .unwrap();
+        }
+        let before = read(&repository, &rule, "2026-12-31").await;
+        assert_eq!(before.version().unwrap().cfop().as_str(), "5101");
+        assert_eq!(before.next_change_on(), Some(day("2027-01-01")));
+        assert_eq!(
+            read(&repository, &rule, "2027-01-01")
+                .await
+                .version()
+                .unwrap()
+                .id(),
+            cbs.id()
+        );
+        let after = read(&repository, &rule, "2027-05-10").await;
+        assert_eq!(after.version().unwrap().id(), later.id());
+        assert_eq!(after.next_change_on(), None);
         assert_eq!(
             repository
-                .find_many(company_id, &[rule.id()])
+                .versions(rule.company_id(), rule.id())
                 .await
                 .unwrap()
                 .len(),
-            1
+            3
         );
-        let again = tax_rule(
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_rule_whose_versions_all_start_later_is_not_chosen_yet(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgTaxRuleRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let profile_id = profile(&pool, company_id).await;
+        let future = TaxRule::starting(
             company_id,
-            profile_id,
-            Destination::OutOfState,
+            rule_data(profile_id, Destination::InState, None, "5101"),
+            Some(day("2027-01-01")),
+        )
+        .unwrap();
+        repository
+            .register(&future, &action(future.id()))
+            .await
+            .unwrap();
+
+        let none = repository
+            .of_scope(
+                company_id,
+                FiscalOperation::Sale,
+                profile_id,
+                Destination::InState,
+                day("2026-12-31"),
+            )
+            .await
+            .unwrap();
+        let found = repository
+            .find_by_id(company_id, future.id(), day("2026-12-31"))
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert!(none.is_empty());
+        assert!(found.version().is_none());
+        assert_eq!(found.next_change_on(), Some(day("2027-01-01")));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn every_change_bumps_the_revision_and_dates_are_one_per_rule(pool: PgPool) {
+        let (repository, rule) = registered(&pool).await;
+        let mut version = version_from(&rule, Some("2027-01-01"), "5102");
+
+        repository
+            .change_version(VersionChange::Register(&version), &action(rule.id()))
+            .await
+            .unwrap();
+        assert_eq!(revision(&repository, &rule).await, 1);
+        let twin = version_from(&rule, Some("2027-01-01"), "5103");
+        assert!(matches!(
+            repository
+                .change_version(VersionChange::Register(&twin), &action(rule.id()))
+                .await,
+            Err(RepositoryError::Conflict(name)) if name == "tax_rule_versions_date_key"
+        ));
+        version
+            .change(VersionData {
+                cfop: Cfop::new("5104").unwrap(),
+                ..version.data()
+            })
+            .unwrap();
+        repository
+            .change_version(VersionChange::Update(&version), &action(rule.id()))
+            .await
+            .unwrap();
+        assert_eq!(revision(&repository, &rule).await, 2);
+        version.remove();
+        repository
+            .change_version(VersionChange::Remove(&version), &action(rule.id()))
+            .await
+            .unwrap();
+        assert_eq!(revision(&repository, &rule).await, 3);
+        let mut only = rule.version().unwrap().clone();
+        only.remove();
+        assert!(matches!(
+            repository
+                .change_version(VersionChange::Remove(&only), &action(rule.id()))
+                .await,
+            Err(RepositoryError::Conflict(name)) if name == LAST_VERSION_CONFLICT
+        ));
+        assert_eq!(revision(&repository, &rule).await, 3);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_version_of_another_rule_or_company_is_not_found(pool: PgPool) {
+        let (repository, rule) = registered(&pool).await;
+        let version_id = rule.version().unwrap().id();
+
+        assert!(
+            repository
+                .version(rule.company_id(), rule.id(), version_id)
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            repository
+                .version(Uuid::now_v7(), rule.id(), version_id)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            repository
+                .version(rule.company_id(), Uuid::now_v7(), version_id)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            repository
+                .find_with_version(Uuid::now_v7(), version_id)
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn removing_a_rule_frees_its_scope_and_keeps_it_readable_among_the_removed(pool: PgPool) {
+        let (repository, mut rule) = registered(&pool).await;
+
+        rule.remove();
+        repository
+            .save(&rule, None, &action(rule.id()))
+            .await
+            .unwrap();
+
+        assert!(
+            repository
+                .find_by_id(rule.company_id(), rule.id(), day("2026-12-17"))
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let removed = repository
+            .find_any(rule.company_id(), rule.id(), day("2026-12-17"))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(removed.is_removed());
+        assert_eq!(removed.version().unwrap().id(), rule.id());
+        let again = tax_rule(
+            rule.company_id(),
+            rule.scope().profile_id,
+            Destination::InState,
             None,
-            "6101",
+            "5101",
         );
         repository
             .register(&again, &action(again.id()))
