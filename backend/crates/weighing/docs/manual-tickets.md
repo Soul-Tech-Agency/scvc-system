@@ -1,6 +1,6 @@
 # weighing: manual tickets
 
-A ticket a person types with no scale ("Ticket manual", #132). The business rules are in Manual ticket in `docs/tickets.md`; the storage model is ADR 0049 (`docs/adr/0049-manual-tickets-storage-model.md` at the repository root). Built: slices S1a (create, duplicate check, responses, list, search, export, audit) and S1b (correction, purges, the B2/B3 exclusions). Not built yet: the discount kinds (S2, Pending Q-16 (manual)) . The closed-harvest lock on a correction or a person's repost is built (Q-20 (manual) (a), user 2026-12-16).
+A ticket a person types with no scale ("Ticket manual", #132). The business rules are in Manual ticket in `docs/tickets.md`; the storage model is ADR 0049 (`docs/adr/0049-manual-tickets-storage-model.md` at the repository root). Built: slices S1a (create, duplicate check, responses, list, search, export, audit) and S1b (correction, purges, the B2/B3 exclusions). Not built yet: the discount kinds (S2, Pending Q-16 (manual)). The closed-harvest lock on a correction or a person's repost is built (Q-20 (manual) (a), user 2026-12-16).
 
 ## Terms
 

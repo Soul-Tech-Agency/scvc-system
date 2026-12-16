@@ -11,7 +11,6 @@ use super::{
     TicketAliasMap, TicketLabels, TicketSources, ensure_harvest_open, personal_fields,
     stock_requested, ticket_json,
 };
-use crate::application::ports::closed_harvests::ClosedHarvests;
 use crate::application::repositories::traits::ticket_repository::{
     Admission, ManualChoices, ManualSlot, TicketRepository,
 };
@@ -59,7 +58,6 @@ pub struct RegisterManualTicketResponse {
 pub struct RegisterManualTicketUseCase {
     ticket_repository: Arc<dyn TicketRepository>,
     sources: TicketSources,
-    closed_harvests: Arc<dyn ClosedHarvests>,
     clock: Clock,
 }
 
@@ -306,15 +304,10 @@ fn admit(
 }
 
 impl RegisterManualTicketUseCase {
-    pub fn new(
-        ticket_repository: Arc<dyn TicketRepository>,
-        sources: TicketSources,
-        closed_harvests: Arc<dyn ClosedHarvests>,
-    ) -> Self {
+    pub fn new(ticket_repository: Arc<dyn TicketRepository>, sources: TicketSources) -> Self {
         Self {
             ticket_repository,
             sources,
-            closed_harvests,
             clock: system_clock(),
         }
     }
@@ -417,7 +410,7 @@ impl RegisterManualTicketUseCase {
         draft: &ManualDraft,
     ) -> Result<(), UseCaseError> {
         ensure_harvest_open(
-            self.closed_harvests.as_ref(),
+            self.sources.closed_harvests.as_ref(),
             company_id,
             draft.product_id,
             draft.harvest_id,
@@ -451,8 +444,14 @@ mod tests {
     }
 
     fn usecase_with(world: &World, closed: FakeClosedHarvests) -> RegisterManualTicketUseCase {
-        RegisterManualTicketUseCase::new(world.store.clone(), world.sources(), Arc::new(closed))
-            .with_clock(Arc::new(now))
+        RegisterManualTicketUseCase::new(
+            world.store.clone(),
+            TicketSources {
+                closed_harvests: Arc::new(closed),
+                ..world.sources()
+            },
+        )
+        .with_clock(Arc::new(now))
     }
 
     fn usecase(world: &World) -> RegisterManualTicketUseCase {
@@ -995,16 +994,12 @@ mod tests {
         create(&world, manual(&world)).await;
 
         let theirs = other.store.clone();
-        let ticket = RegisterManualTicketUseCase::new(
-            theirs.clone(),
-            other.sources(),
-            Arc::new(FakeClosedHarvests::default()),
-        )
-        .with_clock(Arc::new(now))
-        .handle(&creator(&other), manual(&other))
-        .await
-        .unwrap()
-        .data;
+        let ticket = RegisterManualTicketUseCase::new(theirs.clone(), other.sources())
+            .with_clock(Arc::new(now))
+            .handle(&creator(&other), manual(&other))
+            .await
+            .unwrap()
+            .data;
 
         assert_eq!(ticket.scale_code(), "M-1");
         assert!(

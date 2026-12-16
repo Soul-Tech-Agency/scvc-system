@@ -296,11 +296,11 @@ pub fn manual_ticket_router(
         products,
         harvests,
         memberships,
-        closed_harvests.clone(),
+        closed_harvests,
     );
     let tickets: Arc<dyn TicketRepository> = Arc::new(PgTicketRepository::new(pool));
     let usecases = manual_ticket::ManualTicketUseCases {
-        register: RegisterManualTicketUseCase::new(tickets.clone(), sources, closed_harvests),
+        register: RegisterManualTicketUseCase::new(tickets.clone(), sources),
         check_duplicates: CheckManualDuplicatesUseCase::new(tickets),
     };
     Router::new()

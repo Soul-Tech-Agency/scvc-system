@@ -1729,34 +1729,30 @@ mod manual_tests {
         }
 
         async fn manual(&self, gross: i32) -> Ticket {
-            RegisterManualTicketUseCase::new(
-                self.world.store.clone(),
-                self.sources(),
-                Arc::new(FakeClosedHarvests::default()),
-            )
-            .handle(
-                &owner(self.world.company_id),
-                RegisterManualTicketRequest {
-                    direction: "inbound".to_string(),
-                    product_id: self.world.soybean,
-                    partners: vec![(PartnerType::Producer, self.world.marco)],
-                    own_stock: false,
-                    gross_weight_kg: gross,
-                    tare_weight_kg: 15_000,
-                    first_weighing_at: None,
-                    second_weighing_at: "2026-10-13T09:20:00-03:00".parse().unwrap(),
-                    tractor_plate: Some("ABC1D23".to_string()),
-                    trailer_plates: Vec::new(),
-                    harvest_id: None,
-                    reason: Some("paper_ticket".to_string()),
-                    reason_text: None,
-                    source_document: Some("000123".to_string()),
-                    weight_confirmed: gross >= 60_000,
-                },
-            )
-            .await
-            .unwrap()
-            .data
+            RegisterManualTicketUseCase::new(self.world.store.clone(), self.sources())
+                .handle(
+                    &owner(self.world.company_id),
+                    RegisterManualTicketRequest {
+                        direction: "inbound".to_string(),
+                        product_id: self.world.soybean,
+                        partners: vec![(PartnerType::Producer, self.world.marco)],
+                        own_stock: false,
+                        gross_weight_kg: gross,
+                        tare_weight_kg: 15_000,
+                        first_weighing_at: None,
+                        second_weighing_at: "2026-10-13T09:20:00-03:00".parse().unwrap(),
+                        tractor_plate: Some("ABC1D23".to_string()),
+                        trailer_plates: Vec::new(),
+                        harvest_id: None,
+                        reason: Some("paper_ticket".to_string()),
+                        reason_text: None,
+                        source_document: Some("000123".to_string()),
+                        weight_confirmed: gross >= 60_000,
+                    },
+                )
+                .await
+                .unwrap()
+                .data
         }
 
         fn rejected(&self, ticket: &Ticket) {

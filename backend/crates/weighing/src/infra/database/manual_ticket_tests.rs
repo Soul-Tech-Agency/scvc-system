@@ -8,7 +8,6 @@ use shared_kernel::{Actor, DomainError, PageRequest, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::application::ports::fakes::closed_harvests::FakeClosedHarvests;
 use crate::application::repositories::traits::company_data_repository::CompanyDataRepository;
 use crate::application::repositories::traits::participant_alias_repository::{
     ParticipantAliasFilter, ParticipantAliasRepository,
@@ -96,11 +95,7 @@ fn skipped(pg: &PgWorld) -> RegisterManualTicketRequest {
 }
 
 fn usecase(pg: &PgWorld) -> RegisterManualTicketUseCase {
-    RegisterManualTicketUseCase::new(
-        pg.tickets(),
-        pg.sources(),
-        Arc::new(FakeClosedHarvests::default()),
-    )
+    RegisterManualTicketUseCase::new(pg.tickets(), pg.sources())
 }
 
 fn creator(pg: &PgWorld) -> Actor {
