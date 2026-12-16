@@ -314,6 +314,56 @@ async fn a_payable_forgiveness_round_trips_with_its_purpose(pool: PgPool) {
     assert_eq!(reopened.open_amount(), 10_000);
 }
 
+#[sqlx::test(migrations = false)]
+async fn forgiven_payables_counts_the_live_forgiveness_of_the_category_only(pool: PgPool) {
+    use crate::application::repositories::traits::settlement_repository::ForgivenPayables;
+
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let (repositories, title) = seeded_kind(&pool, &kit, TitleKind::Payable, &[7_000, 3_000]).await;
+    let forgiven = |company_id: Uuid, category_id: Uuid| {
+        let repositories = repositories.clone();
+        async move {
+            repositories
+                .settlements
+                .forgiven_payables(company_id, category_id)
+                .await
+                .unwrap()
+        }
+    };
+    let none = ForgivenPayables::default();
+    assert_eq!(forgiven(kit.company_id, title.category_id()).await, none);
+    let preview_token = token(&repositories, &kit, &owner, input(&title, 8_000, REASON)).await;
+    let saved = register(
+        &repositories,
+        &kit,
+        &owner,
+        input(&title, 8_000, REASON),
+        preview_token,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        forgiven(kit.company_id, title.category_id()).await,
+        ForgivenPayables {
+            count: 1,
+            amount: 8_000
+        }
+    );
+    assert_eq!(forgiven(kit.company_id, kit.income().id()).await, none);
+    assert_eq!(forgiven(Uuid::now_v7(), title.category_id()).await, none);
+
+    let offset_id: Uuid = sqlx::query_scalar("SELECT id FROM finance.offsets")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    reverse(&repositories, &kit, &owner, offset_id, saved.version())
+        .await
+        .unwrap();
+    assert_eq!(forgiven(kit.company_id, title.category_id()).await, none);
+}
+
 async fn reverse(
     repositories: &Repositories,
     kit: &Kit,

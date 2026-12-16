@@ -8555,3 +8555,57 @@ async fn unmarking_over_http_needs_a_reason_and_leaves_the_mark_live(pool: PgPoo
     );
     assert_eq!(twice, (StatusCode::NOT_FOUND, "not_found".to_string()));
 }
+
+#[sqlx::test(migrations = false)]
+async fn the_updates_answer_warnings_and_the_category_detail_its_forgiven_payables(pool: PgPool) {
+    let api = api(&pool).await;
+    let energy = api.category("Energia").await;
+    let fuel = api.category("Combustível").await;
+    let title = api
+        .created(
+            "/titles",
+            json!({
+                "kind": "payable", "partner_id": api.supplier, "description": "Energia",
+                "category_id": energy, "installments": [{ "due_on": "2026-03-10", "amount": 30_000 }]
+            }),
+        )
+        .await;
+
+    let moved = api
+        .ok(
+            Method::PATCH,
+            &format!("/titles/{}", id(&title)),
+            Some(json!({ "category_id": fuel })),
+        )
+        .await;
+    let detail = api
+        .ok(Method::GET, &format!("/categories/{energy}"), None)
+        .await;
+    let (status, hidden) = api
+        .call(
+            Some(&["category:read"]),
+            Method::GET,
+            &format!("/categories/{energy}"),
+            None,
+        )
+        .await;
+    let toggled = api
+        .ok(
+            Method::PATCH,
+            &format!("/categories/{energy}"),
+            Some(json!({ "is_payroll": true })),
+        )
+        .await;
+
+    assert_eq!(moved["data"]["category_id"], json!(fuel));
+    assert_eq!(moved["data"]["warnings"], json!([]));
+    assert_eq!(
+        detail["data"]["forgiven_payables"],
+        json!({ "count": 0, "amount": 0 })
+    );
+    assert_eq!(status, StatusCode::OK);
+    assert!(hidden["data"]["forgiven_payables"].is_null());
+    assert!(hidden["data"].get("forgiven_payables").is_some());
+    assert_eq!(toggled["data"]["is_payroll"], true);
+    assert_eq!(toggled["data"]["warnings"], json!([]));
+}

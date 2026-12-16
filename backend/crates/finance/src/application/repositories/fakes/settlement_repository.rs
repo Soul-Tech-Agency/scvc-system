@@ -4,11 +4,12 @@ use uuid::Uuid;
 
 use super::{FakeFinance, State, paginate};
 use crate::application::repositories::traits::settlement_repository::{
-    NotChargedOfTitles, NotChargedShare, SettlementFilter, SettlementRepository,
+    ForgivenPayables, NotChargedOfTitles, NotChargedShare, SettlementFilter, SettlementRepository,
 };
 use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::settlement::{Settlement, SettlementKind};
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
+use crate::enterprise::value_objects::title_kind::TitleKind;
 
 #[async_trait]
 impl SettlementRepository for FakeFinance {
@@ -221,6 +222,45 @@ impl SettlementRepository for FakeFinance {
             .filter(|settlement| live_not_charged(&state, company_id, &[title_id], settlement))
             .map(Settlement::amount)
             .sum())
+    }
+
+    async fn forgiven_payables(
+        &self,
+        company_id: Uuid,
+        category_id: Uuid,
+    ) -> Result<ForgivenPayables, RepositoryError> {
+        let state = self.state();
+        let mut found = ForgivenPayables::default();
+        for title in state.titles.iter().filter(|title| {
+            title.company_id() == company_id
+                && title.category_id() == category_id
+                && title.kind() == TitleKind::Payable
+                && !title.is_removed()
+        }) {
+            let forgiven: i64 = state
+                .settlements
+                .iter()
+                .filter(|settlement| {
+                    settlement.company_id() == company_id
+                        && settlement.title_id() == title.id()
+                        && !settlement.is_removed()
+                        && settlement.offset_id().is_some_and(|offset_id| {
+                            state.offsets.iter().any(|offset| {
+                                offset.id() == offset_id
+                                    && offset.company_id() == company_id
+                                    && !offset.is_removed()
+                                    && offset.purpose() == OffsetPurpose::CreditorForgave
+                            })
+                        })
+                })
+                .map(Settlement::amount)
+                .sum();
+            if forgiven > 0 {
+                found.count += 1;
+                found.amount += forgiven;
+            }
+        }
+        Ok(found)
     }
 
     async fn offset(&self, company_id: Uuid, id: Uuid) -> Result<Option<Offset>, RepositoryError> {
