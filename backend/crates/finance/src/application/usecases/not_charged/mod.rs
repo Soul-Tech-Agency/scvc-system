@@ -164,8 +164,9 @@ pub async fn can_not_charge(
         .is_none())
 }
 
-/// A2.1 and A12.7: the refusal of a title "Não cobrar" never closes (inter-company, payroll or
-/// withheld tax, a live commission), or `None`.
+/// A2.1 and A12.7: the refusal of a title "Não cobrar" never closes (inter-company, payroll, a
+/// withheld tax by origin or by its system category, user 2026-12-16; a live commission), or
+/// `None`.
 async fn excluded(
     repositories: &Repositories,
     company_id: Uuid,
@@ -174,12 +175,18 @@ async fn excluded(
     if title.origin().is_intercompany() {
         return Ok(Some(rule("offset_title_intercompany", TITLE_INTERCOMPANY)));
     }
-    let payroll = repositories
+    let category = repositories
         .categories
         .find(company_id, title.category_id())
-        .await?
-        .is_some_and(|category| category.is_payroll());
-    if payroll
+        .await?;
+    let payroll_or_tax = category.is_some_and(|category| {
+        category.is_payroll()
+            || category.system_key()
+                == Some(
+                    crate::enterprise::value_objects::system_category::SystemCategory::WithheldTax,
+                )
+    });
+    if payroll_or_tax
         || matches!(
             title.origin(),
             TitleOrigin::EmployeePayment(_) | TitleOrigin::MonthlyWithholding(_)

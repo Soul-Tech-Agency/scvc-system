@@ -182,3 +182,101 @@ async fn the_list_loads_only_the_amounts() {
     assert!(listed.labels.not_charged_of(title.id()).is_empty());
     assert_eq!(listed.labels.not_charged_share(title.id(), None), 400);
 }
+
+fn payable_in(
+    kit: &Kit,
+    category: &crate::enterprise::entities::category::Category,
+    origin: crate::enterprise::value_objects::title_origin::TitleOrigin,
+) -> Title {
+    use crate::enterprise::entities::title::{InstallmentDraft, TitleDraft};
+
+    let title = Title::new(TitleDraft {
+        company_id: kit.company_id,
+        kind: TitleKind::Payable,
+        partner_id: Some(kit.supplier),
+        description: "Guia",
+        category_id: category.id(),
+        origin,
+        installments: vec![InstallmentDraft {
+            due_on: today() + chrono::Duration::days(10),
+            amount: 1_000,
+        }],
+    })
+    .unwrap();
+    kit.store_title(&title);
+    title
+}
+
+async fn refusal_code(kit: &Kit, title: &Title) -> &'static str {
+    use super::NotChargedInput;
+    use super::preview::PreviewNotChargedUseCase;
+    use super::token::PreviewKey;
+
+    match PreviewNotChargedUseCase::new(
+        kit.repositories.clone(),
+        kit.ports.clone(),
+        PreviewKey::new(&[5u8; 32]).unwrap(),
+    )
+    .handle(
+        &kit.owner(),
+        NotChargedInput {
+            title_id: title.id(),
+            amount: 1_000,
+            settled_on: today(),
+            reason: "Combinado com o dono: não será cobrado.".to_string(),
+            version: title.version(),
+        },
+    )
+    .await
+    {
+        Err(shared_kernel::UseCaseError::Domain(shared_kernel::DomainError::Rule {
+            code, ..
+        })) => code,
+        other => panic!("expected a refusal, got {:?}", other.map(|_| ())),
+    }
+}
+
+async fn can(kit: &Kit, title: &Title) -> bool {
+    use crate::application::usecases::title::get::{GetTitleRequest, GetTitleUseCase};
+
+    GetTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .handle(&kit.owner(), GetTitleRequest { id: title.id() })
+        .await
+        .unwrap()
+        .can_not_charge
+}
+
+#[tokio::test]
+async fn a_manual_payable_in_the_withheld_taxes_category_is_never_forgiven() {
+    use crate::enterprise::value_objects::system_category::SystemCategory;
+    use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+    let kit = Kit::new();
+    let taxes = kit.category("Impostos retidos");
+    assert_eq!(taxes.system_key(), Some(SystemCategory::WithheldTax));
+    let title = payable_in(&kit, &taxes, TitleOrigin::Manual);
+
+    assert_eq!(
+        refusal_code(&kit, &title).await,
+        "not_charged_origin_excluded"
+    );
+    assert!(!can(&kit, &title).await);
+}
+
+#[tokio::test]
+async fn a_monthly_withholding_guide_is_still_never_forgiven() {
+    use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+    let kit = Kit::new();
+    let title = payable_in(
+        &kit,
+        &kit.expense(),
+        TitleOrigin::MonthlyWithholding(uuid::Uuid::now_v7()),
+    );
+
+    assert_eq!(
+        refusal_code(&kit, &title).await,
+        "not_charged_origin_excluded"
+    );
+    assert!(!can(&kit, &title).await);
+}
