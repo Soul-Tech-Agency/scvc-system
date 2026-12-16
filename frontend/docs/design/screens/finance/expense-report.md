@@ -166,7 +166,7 @@ The bars of `CategoryBars` **are the chart** (AC-3): plain HTML and CSS, not Rec
 - **A row is drawn only when its field is not `null`** (the API sends `null` when it is zero in all three periods). With both `null`, the whole block is absent (a farm, AC-7). The rows go by the category's system key, so a renamed system category stays here (ADR 0020 Decision 6).
 - These rows are never in the total, the shares or the bars.
 
-### Perdoado pelo credor, the summary line (#140, ADR 0042 amendment A14) (proposed)
+### Perdoado pelo credor, the summary line (#140, ADR 0042 amendment A14)
 
 Right **after** "Fora dos gastos" and its sentence, inside the summary, an `h3` **"Perdoado pelo credor"** with the `CircleSlash` icon (`aria-hidden`). It is a **separate block**: the debts the creditor forgave in the period are not paid, so they are not in "Pago", not in the total, not in the bars and not in the shares. The reader who sees the total must also see, right below, that forgiven debts exist and are apart.
 
@@ -211,7 +211,7 @@ Por categoria, na tabela abaixo.
   - The name opens a small `DropdownMenu` "Ver o que compõe {categoria}" with these two items, each shown only with its permission; without both, the name is plain text. "Pessoal" links to `/financeiro/pagamentos-a-funcionarios` only with `employee_payment:read`, and never to a category list (ADR 0020 Decision 3).
 - **The explanation under the table** (fixed, as `category-report.md`): "Pago: o que saiu no período, com juros, multa e desconto, mais os lançamentos manuais. Venceu: as parcelas com data no período, pagas ou não."
 
-### Perdoado pelo credor, por categoria (#140, A14) (proposed)
+### Perdoado pelo credor, por categoria (#140, A14)
 
 `ForgivenTable`, `h2` **"Perdoado pelo credor, por categoria"**, **after "Gastos por categoria" and before "Maiores fornecedores"** (the order of the API's answer: `outside`, then `forgiven`, then `suppliers`). Drawn only when `forgiven` is not `null`. Under the heading, the same help line: "Contas a pagar que o credor perdoou. Não entram em Pago nem no total." (repeated so the detail read alone is not misleading, as the "Comparado até o mesmo dia" sentence is), and, when `compared_until` is not `null`, that sentence again.
 
@@ -243,7 +243,7 @@ Compras de grão e impostos retidos perdoados não entram no total acima, como n
 
 - **No "% do total" and no "Venceu" column.** A share of what? The block has no total of payments to be a share of, and the API has no `due` for it (a forgiven parcela stays inside the category table's "Venceu", the expense itself does not change). The screen computes no share.
 - **Rows:** the API's order, which is by `forgiven` descending, then name; "Pessoal" is the row after the categories (it is not ranked among them, so the order stays the API's and the personnel row is the last before the total); the total row closes the first `tbody`.
-- **Fora do total (approved by the user 2026-12-16 after the example with values; the withheld-taxes row shows only when not zero)** (heading `h3` "Fora do total", `text-muted-foreground` caption): the rows `outside.grain_purchase` ("Compras de grão") and `outside.withheld_taxes` ("Impostos retidos repassados"), each drawn only when not `null`, with the same three figure columns, in a second `tbody` after the total row so a reader never adds them to it; the sentence under it, "Compras de grão e impostos retidos perdoados não entram no total acima, como nos gastos." (proposed). With both `null`, the sub-block is absent.
+- **Fora do total (approved by the user 2026-12-16 after the example with values; the withheld-taxes row shows only when not zero)** (heading `h3` "Fora do total", `text-muted-foreground` caption): the rows `outside.grain_purchase` ("Compras de grão") and `outside.withheld_taxes` ("Impostos retidos repassados"), each drawn only when not `null`, with the same three figure columns, in a second `tbody` after the total row so a reader never adds them to it; the sentence under it, "Compras de grão e impostos retidos perdoados não entram no total acima, como nos gastos." With both `null`, the sub-block is absent.
 - **A removed category** still shows (the API sends it with `removed: true`).
 - **No links in the first version.** The "Gastos por categoria" drill-down goes to the extrato by payment date, and a forgiven debt has no payment there; the contas list can filter `nao-cobrado=sim` by category, but its period is the **due date**, not the date of the perdão, so the sum would not match the row. See Questions.
 - **"Maiores fornecedores" is unchanged:** no supplier shows a forgiven amount (the block has none).
@@ -316,7 +316,7 @@ There is no write and no audit (AC-19).
 
 AC-1 (menu, permission, 403), AC-2 (one company; the page never names the other), AC-3 (the summary, the comparisons, top 5, the chart, "—" for a zero base), AC-4 and AC-5 (the two columns and their explanation), AC-6 (which categories are listed; removed by name), AC-7 (Fora dos gastos), AC-8 to AC-10 (Pessoal as one line, the missing permission, Funrural in its category), AC-11 and AC-12 (suppliers and their permission), AC-13 and AC-14 (the period, the URL, the comparisons), AC-15 (the same figures as "Resumo por categoria"; the total equals the sum), AC-16 (links to what is behind each line), AC-17 (empty), AC-19 (reading only). AC-18 (the assistant) has no screen.
 
-**#140** (`docs/product/features/waive-charges.md`, AC-28: the waivers in a period appear apart, in no sum; the report's block is ADR 0042 amendment A14): the two "Perdoado pelo credor" parts above. The texts marked (proposed) wait for the user; the heading "Perdoado pelo credor" and the help line are approved.
+**#140** (`docs/product/features/waive-charges.md`, AC-28: the waivers in a period appear apart, in no sum; the report's block is ADR 0042 amendment A14): the two "Perdoado pelo credor" parts above. All its texts are approved by the user (2026-12-16, list T-58 to T-65 and the earlier ones).
 
 ## Questions (#140)
 
