@@ -154,6 +154,8 @@ function ReviewsList() {
   const check = useCheckEncontroReview();
   const [checking, setChecking] = useState<EncontroReviewItem | null>(null);
   const nextFocus = useRef<string | null>(null);
+  const opener = useRef<string | null>(null);
+  const succeeded = useRef(false);
 
   if (isForbidden(reviews.error)) return <ForbiddenState />;
 
@@ -165,6 +167,8 @@ function ReviewsList() {
     const index = list.findIndex((each) => itemKey(each) === itemKey(item));
     const next = list.slice(index + 1).find((each) => !each.checked) ?? list.slice(0, index).find((each) => !each.checked);
     nextFocus.current = next ? itemKey(next) : null;
+    opener.current = itemKey(item);
+    succeeded.current = false;
     setChecking(item);
   };
 
@@ -262,11 +266,12 @@ function ReviewsList() {
             operation_kind: checking.operation.kind,
             operation_id: checking.operation.id,
           });
+          succeeded.current = true;
           notify.success(TEXTS.checked);
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          const key = nextFocus.current;
+          const key = succeeded.current ? nextFocus.current : opener.current;
           const button = key ? document.querySelector<HTMLElement>(`[data-review-check="${key}"]`) : null;
           if (button) button.focus();
           else focusPageHeading();

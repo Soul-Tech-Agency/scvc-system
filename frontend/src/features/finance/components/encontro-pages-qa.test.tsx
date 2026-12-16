@@ -272,7 +272,7 @@ describe("Para conferir: more", () => {
     expect(screen.queryByRole("button", { name: /Marcar como conferido/ })).not.toBeInTheDocument();
   });
 
-  it.fails("asks before checking, cancels without writing and returns the focus to the button that opened it (Cancelar must not move the focus to another item or the heading)", async () => {
+  it("asks before checking, cancels without writing and returns the focus to the button that opened it (Cancelar must not move the focus to another item or the heading)", async () => {
     const served = serveEncontros({ reviews: () => [aReviewItem()] });
     renderPage(<EncontroReviewsPage />);
     const button = await screen.findByRole("button", { name: "Marcar como conferido: Compra de grão de 14/09/2026" });

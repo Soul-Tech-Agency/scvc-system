@@ -335,7 +335,7 @@ describe("encontro dialog: the receivable side", () => {
     });
   });
 
-  it.fails("asks which conta a receber on a payable and which conta a pagar on a receivable (encontro-dialog.md section 2, Fields)", async () => {
+  it("asks which conta a receber on a payable and which conta a pagar on a receivable (encontro-dialog.md section 2, Fields)", async () => {
     serveEncontros();
     const payable = renderPayable();
     let dialog = await openDialog();
@@ -495,7 +495,7 @@ describe("encontro dialog: focus and keyboard", () => {
     await waitFor(() => expect(trigger).toHaveFocus());
   });
 
-  it.fails("starts with the focus inside the candidates group once they are loaded (encontro-dialog.md section 8)", async () => {
+  it("starts with the focus inside the candidates group once they are loaded (encontro-dialog.md section 8)", async () => {
     serveEncontros();
     renderPayable();
     const dialog = await openDialog();

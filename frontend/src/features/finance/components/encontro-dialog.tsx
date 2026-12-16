@@ -164,12 +164,14 @@ function CandidateRow({ candidate, locked }: { candidate: EncontroCandidate; loc
 }
 
 function CandidatesField({
+  id: groupId,
   form,
   kind,
   candidates,
   isOwner,
   onChoose,
 }: {
+  id: string;
   form: UseFormReturn<EncontroFormInput, unknown, EncontroFormValues>;
   kind: TitleKind;
   candidates: readonly EncontroCandidate[];
@@ -184,7 +186,7 @@ function CandidatesField({
       name="candidate"
       render={({ field, fieldState }) => (
         <FieldSet data-invalid={fieldState.error ? true : undefined} className="min-w-0 gap-2">
-          <FieldLegend variant="label">{TEXTS.candidates[kind]}</FieldLegend>
+          <FieldLegend variant="label">{TEXTS.candidates[kind === "payable" ? "receivable" : "payable"]}</FieldLegend>
           <div
             tabIndex={0}
             role="group"
@@ -192,6 +194,7 @@ function CandidatesField({
             className="max-h-72 overflow-y-auto rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <RadioGroup
+              id={groupId}
               ref={field.ref}
               name={field.name}
               value={field.value}
@@ -340,6 +343,7 @@ function EncontroFlow({
   const queryClient = useQueryClient();
   const isOwner = useIsOwner();
   const formId = useId();
+  const groupId = useId();
   const ring = useKeyRing();
   const [today] = useState(() => todayInBrasilia());
   const [stage, setStage] = useState<Stage>("fill");
@@ -390,6 +394,15 @@ function EncontroFlow({
   useEffect(() => {
     onBusy(busy);
   }, [busy, onBusy]);
+
+  useEffect(() => {
+    const group = document.getElementById(groupId);
+    const target =
+      group?.querySelector<HTMLElement>("[role='radio'][data-state='checked']:not([disabled])") ??
+      group?.querySelector<HTMLElement>("[role='radio']:not([disabled])") ??
+      null;
+    target?.focus();
+  }, [groupId]);
 
   useEffect(() => {
     if (stage === "review" && !problem) backButton.current?.focus();
@@ -715,6 +728,7 @@ function EncontroFlow({
               />
             ) : null}
             <CandidatesField
+              id={groupId}
               form={form}
               kind={kind}
               candidates={candidates}
