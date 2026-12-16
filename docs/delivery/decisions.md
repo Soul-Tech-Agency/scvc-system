@@ -1275,3 +1275,8 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 - Approved: "Nenhuma dívida em aberto."
 - Changed by the user: "Dívida de {dono} cobrada em parte. Ficam {x} sc em aberto." (sc for grain; the product's own unit otherwise).
 - Changed by the user: "O valor da cobrança fica abaixo de R$ 0,01. Aumente a quantidade ou o preço."
+
+## 2026-12-16 (America/Sao_Paulo, night), texts approved
+
+- Grain debt: "O total de {produto} no sistema está negativo (−{x} sc). Falta registrar entradas (estoque anterior ao sistema ou grão vindo da fazenda): confira antes de decidir sobre as dívidas."; "O histórico das entregas que cobriram dívidas começa na data da liberação desta tela."; "Só o dono da companhia pode não cobrar."
+- NF-e plates: F-12 "Corrigir o ticket"; F-13 "Peça a quem corrige tickets para ajustar a placa."; F-14 "Informe no máximo 20 placas."; F-15 "Uma placa informada passa de 20 caracteres."
