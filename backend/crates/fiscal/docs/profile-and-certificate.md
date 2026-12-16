@@ -23,6 +23,15 @@ The company as the issuer of notes. One per company.
 - A new profile starts in `Homologation`: its notes go to SEFAZ's test environment and have no fiscal value. Only the owner switches to `Production`, and only with a complete profile and a valid certificate.
 - In `Homologation`, the recipient's name goes as `NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL`, as SEFAZ requires.
 
+## Numbering per environment
+
+> Decided, not built (user, 2026-12-16, Q-5 (nfe); backlog #17 slice 0, a prerequisite of production issuing; `docs/product/features/nfe-number-voiding.md` AC-18 to AC-23 at the repository root). Today one `next_number` serves both environments.
+
+- Homologation and production number independently at SEFAZ: the profile keeps one next number per environment of its series, and an issue takes the number of the environment the note is built for. Nothing is voided for the numbers used by tests.
+- An issued note's number is unique per company, environment, series, and number.
+- Each counter is set by the owner until the first note of its environment; then `next_number_locked` applies to that counter. The switch to production shows the production next number before confirming.
+- The schema change (a counter per environment; the issued notes' unique number per environment, replacing the current unique index) goes to the Architect and the DBA; replacing the index needs the user's explicit approval (`backend/docs/production-data.md`).
+
 ## Value objects
 
 - `NfeEnvironment`: `Homologation` or `Production`. Stored as `homologation` / `production`.

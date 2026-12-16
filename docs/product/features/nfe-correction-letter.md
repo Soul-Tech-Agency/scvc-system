@@ -1,8 +1,8 @@
 # Correction letter (CC-e) for an issued NF-e
 
-**Status:** specified (slice 1 ready once Q-1 (nfe), Q-6 (nfe), and Q-12 (nfe) are answered; slice 2 waits for Q-2 (nfe)) · **Backlog:** #16 · **Modules:** `fiscal`; `app` (the 5-minute check, the assistant's class); `mcp` (the enricher); `data_export` (reads `fiscal`'s export page, no change of its own); frontend · **Company kinds:** `Farm`, `GrainMerchant`
+**Status:** ready, slices 1 and 2 (user answers 2026-12-16: Q-1, Q-2, Q-6 (nfe) as recommended; every text approved, Q-12 (nfe)) · **Backlog:** #16 · **Modules:** `fiscal`; `app` (the 5-minute check, the assistant's class); `mcp` (the enricher); `data_export` (reads `fiscal`'s export page, no change of its own); frontend · **Company kinds:** `Farm`, `GrainMerchant`
 
-Rules today: [fiscal, Issuing a note for a sale](../../../backend/crates/fiscal/docs/issuing.md#issuing-a-note-for-a-sale) (cancel, the lost answer of #94, the SEFAZ task), [fiscal, invoices](../../../backend/crates/fiscal/docs/invoices.md) (`IssueStatus`, files, audit personal fields), [fiscal, integration](../../../backend/crates/fiscal/docs/integration.md) (data export), [mcp-assistant](mcp-assistant.md) AC-36, AC-36a, AC-38a, Q-17; [ADR 0004](../../adr/0004-mcp-full-access.md) (`fiscal_invoice_correct`, still `PENDING`). The CC-e's own rules below are proposals until the user answers; once answered, they go to a new section of `fiscal/docs/issuing.md`.
+Rules today: [fiscal, Issuing a note for a sale](../../../backend/crates/fiscal/docs/issuing.md#issuing-a-note-for-a-sale) (cancel, the lost answer of #94, the SEFAZ task), [fiscal, invoices](../../../backend/crates/fiscal/docs/invoices.md) (`IssueStatus`, files, audit personal fields), [fiscal, integration](../../../backend/crates/fiscal/docs/integration.md) (data export), [mcp-assistant](mcp-assistant.md) AC-36, AC-36a, AC-38a, Q-17; [ADR 0004](../../adr/0004-mcp-full-access.md) (`fiscal_invoice_correct`, still `PENDING`). The CC-e's own rules below are decided (2026-12-16); the developer moves them into a new section of `fiscal/docs/issuing.md` as they are built.
 
 **No accountant dependency.** A CC-e carries no CFOP, CST, or rate: only a free text and the note's key. It can be built and tested in homologation now.
 
@@ -46,10 +46,10 @@ All point to [fiscal, issuing](../../../backend/crates/fiscal/docs/issuing.md) a
 
 ### Slice 1: send, keep, and audit a letter
 
-- **AC-1** Given an `Authorized` note and a member with the permission of Q-1 (nfe) (proposed: owner or `invoice:update`, as cancel), when he sends "Carta de correção" with a text of 15 to 1,000 characters, then the system takes the note's next sequence number, signs the event with the company's certificate, sends it to SEFAZ in the **note's own environment** (as cancel does), and saves the answer; on cStat 135 or 136 the letter is `Registered` with its protocol, date, and the event's XML.
+- **AC-1** Given an `Authorized` note and a member who is an owner or has `invoice:update`, as cancel (Q-1 (nfe)), when he sends "Carta de correção" with a text of 15 to 1,000 characters, then the system takes the note's next sequence number, signs the event with the company's certificate, sends it to SEFAZ in the **note's own environment** (as cancel does), and saves the answer; on cStat 135 or 136 the letter is `Registered` with its protocol, date, and the event's XML.
 - **AC-2** Given a note `Processing`, `Rejected`, `Denied`, or `Canceled`, when someone sends a letter, then 422 `invoice_not_correctable`: "Só uma nota autorizada pela SEFAZ pode receber carta de correção." and nothing is sent.
 - **AC-3** Given a note marked with a cancellation sent without an answer (#94), when someone sends a letter, then 422 `invoice_not_correctable` with the same text, and nothing is sent until the mark is resolved.
-- **AC-4** Given a text under 15 or over 1,000 characters after trimming, or with a control character (a line break included; PO proposal, the field is one line in the XML), then 422 `invalid` on `text`: "A correção precisa ter de 15 a 1.000 caracteres, em uma só linha."
+- **AC-4** Given a text under 15 or over 1,000 characters after trimming, or with a control character (a line break included: the field is one line in the XML; text approved 2026-12-16), then 422 `invalid` on `text`: "A correção precisa ter de 15 a 1.000 caracteres, em uma só linha."
 - **AC-5** Given the dialog opens on a note with a letter in force, then the text field comes filled with that letter's text and the dialog says: "Esta carta substitui as anteriores. Mantenha no texto todas as correções que ainda valem." With no letter in force, the field is empty.
 - **AC-6** The dialog always shows, before sending: "A carta de correção não pode corrigir valores, quantidades, preços, impostos e suas bases, quem é o emitente ou o destinatário, nem a data de emissão ou de saída. Para isso, cancele a nota." and the environment line of AC-36a ("Ambiente: produção. A nota tem valor fiscal." / "Ambiente de homologação: ...").
 - **AC-7** Given a note with 20 letters sent (any state but `Rejected` counted per Architect's reading of SEFAZ's sequence rule), when someone sends another, then 422 `correction_limit_reached`: "Esta nota já tem 20 cartas de correção, o limite da SEFAZ. Para outra mudança, cancele a nota, se ainda estiver no prazo." and nothing is sent.
@@ -71,9 +71,9 @@ All point to [fiscal, issuing](../../../backend/crates/fiscal/docs/issuing.md) a
 - **AC-17** `fiscal_invoice_correct` (named in ADR 0004, Decision 6) moves from `PENDING` to `write_s`: always through a preview, one letter per confirmation, never in a batch (Q-D).
 - **AC-18** Its preview shows: "Empresa: {nome}"; the note (number, series, access key, recipient's name, date, total); the letter in force, if any, and the new text in full; the AC-6 warning; "Esta carta substitui as anteriores."; the environment line; and "Ao confirmar, a carta de correção é enviada à SEFAZ e não pode ser desfeita." A preview runs AC-2 to AC-4, AC-7, AC-9, AC-11 and stops at the first that fails, sending nothing.
 - **AC-19** Given another letter registered, or the note cancelled, between the preview and the confirmation, then nothing is sent and 409 `correction_preview_changed`: "A nota mudou depois da prévia. Gere uma nova prévia." (the preview binds the note's status and the sequence number it expects).
-- **AC-20** In **production**, a letter through the assistant always needs the member's own confirmation, even with "sempre permitir", as AC-36a does for issue, retry, and cancel (Q-6 (nfe), recommended yes). In homologation, AC-36a's rule for homologation applies.
+- **AC-20** In **production**, a letter through the assistant always needs the member's own confirmation, even with "sempre permitir", as AC-36a does for issue, retry, and cancel (Q-6 (nfe)). In homologation, AC-36a's rule for homologation applies.
 
-### Slice 2: the printable letter (only if Q-2 (nfe) is (a))
+### Slice 2: the printable letter (Q-2 (nfe) (a))
 
 - **AC-21** Given a registered letter, then "Imprimir carta" gives a one-page PDF with the note's key, number, series, date, issuer and recipient, the sequence, protocol and date of the letter, its full text, and the legal condition of use, rendered like the DANFE (`krilla`, the gateway's stroke font). Layout by `ux-ui-designer`.
 
@@ -81,7 +81,7 @@ All point to [fiscal, issuing](../../../backend/crates/fiscal/docs/issuing.md) a
 
 | Action | Who | Source |
 |---|---|---|
-| send a letter, its preview | owner or `invoice:update` (proposed, Q-1 (nfe)) | as cancel, the other event on an authorized note |
+| send a letter, its preview | owner or `invoice:update` (Q-1 (nfe)) | as cancel, the other event on an authorized note |
 | see letters, download the XML or the PDF | owner or `invoice:read` | as the note's files |
 | the 5-minute resolution | `System` | as `check_processing` |
 
@@ -94,4 +94,4 @@ All point to [fiscal, issuing](../../../backend/crates/fiscal/docs/issuing.md) a
 
 ## Open questions
 
-For the user: Q-1 (nfe), Q-2 (nfe), Q-6 (nfe), Q-12 (nfe) (texts), in the report of 2026-12-16. Technical, for the Architect (not the user): where the letters' XML live (`fiscal.invoice_files` has one row per kind and note, so a table of their own), the query that finds a lost letter, the export page's weight, and whether a letter publishes `FiscalNoteChanged`.
+None for the user (answered 2026-12-16). For the accountant, not blocking: A-10 (nfe). Technical, for the Architect (not the user): where the letters' XML live (`fiscal.invoice_files` has one row per kind and note, so a table of their own), the query that finds a lost letter, the export page's weight, and whether a letter publishes `FiscalNoteChanged`.

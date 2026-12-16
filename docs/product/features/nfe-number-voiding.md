@@ -1,8 +1,8 @@
 # Voiding unused NF-e numbers (inutilização)
 
-**Status:** specified (slice 1 ready once Q-3 (nfe), Q-4 (nfe), Q-6 (nfe), and Q-12 (nfe) are answered; the numbers used by homologation tests wait for Q-5 (nfe) and the accountant's A-8 (nfe); slice 2 after slice 1) · **Backlog:** #17 · **Modules:** `fiscal`; `app` (the 5-minute check, the assistant's class); `mcp` (the enricher); frontend · **Company kinds:** `Farm`, `GrainMerchant`
+**Status:** ready (user answers 2026-12-16: Q-3, Q-4, Q-6 (nfe) as recommended; Q-5 (nfe) corrected by the user to one counter per environment, slice 0; texts approved). Slice 0 is **a prerequisite of production issuing**; slice 1 after it; slice 2 after slice 1 · **Backlog:** #17 · **Modules:** `fiscal`; `app` (the 5-minute check, the assistant's class); `mcp` (the enricher); frontend · **Company kinds:** `Farm`, `GrainMerchant`
 
-Rules today: [fiscal, Issuing a note for a sale](../../../backend/crates/fiscal/docs/issuing.md#issuing-a-note-for-a-sale) (the numbering, a rejected note keeps its number, a denied one too), [fiscal, invoices](../../../backend/crates/fiscal/docs/invoices.md) (`IssueStatus`, unique `(company_id, series, number)` for issued notes), [fiscal, FiscalProfile](../../../backend/crates/fiscal/docs/profile-and-certificate.md#fiscalprofile) (one `series`, one `next_number`, shared by homologation and production), [mcp-assistant](mcp-assistant.md) AC-36a, AC-38a. The rules below are proposals until the user answers; then they go to `fiscal/docs/issuing.md`.
+Rules today: [fiscal, Issuing a note for a sale](../../../backend/crates/fiscal/docs/issuing.md#issuing-a-note-for-a-sale) (the numbering, a rejected note keeps its number, a denied one too), [fiscal, invoices](../../../backend/crates/fiscal/docs/invoices.md) (`IssueStatus`, unique `(company_id, series, number)` for issued notes), [fiscal, FiscalProfile](../../../backend/crates/fiscal/docs/profile-and-certificate.md#fiscalprofile) (one `series`, one `next_number`, today shared by homologation and production), [mcp-assistant](mcp-assistant.md) AC-36a, AC-38a. The rules below are decided (2026-12-16); the developer moves them into `fiscal/docs/issuing.md` and `profile-and-certificate.md` as they are built.
 
 **No accountant dependency** for the voiding itself: it carries no CFOP or tax, only the series, the range, and a reason.
 
@@ -11,8 +11,9 @@ Rules today: [fiscal, Issuing a note for a sale](../../../backend/crates/fiscal/
 Every NF-e number of a series must end authorized, denied, or voided at SEFAZ. A number the system took and never got authorized is a gap the accountant has to explain, and the law asks the issuer to void it (inutilização). Gaps appear here when:
 
 - a note is **rejected** and never sent again: the clerk fixes the sale and issues a **new** note (the partial unique index blocks only `Processing` and `Authorized` notes), or the sale is cancelled; the rejected note keeps a number SEFAZ never authorized;
-- the `next_number` was set by hand in the profile before the first note, skipping numbers;
-- the profile's numbering is shared by homologation and production: the numbers used by tests in homologation never exist in production (Q-5 (nfe), A-8 (nfe)).
+- the `next_number` was set by hand in the profile before the first note, skipping numbers.
+
+The numbers used by tests in homologation are **not** gaps: at SEFAZ, homologation and production number independently (user, 2026-12-16, Q-5 (nfe)). Today the system has one counter for both, so production would start after the test numbers; slice 0 gives each environment its own counter, and nothing is voided for the tests.
 
 Who has it: the office clerk who issues notes, and the owner, who answers to the accountant.
 
@@ -51,12 +52,25 @@ A voiding request (`NumberVoiding`, name for the Architect) has its own state. A
 
 All point to [fiscal, issuing](../../../backend/crates/fiscal/docs/issuing.md) and [invoices](../../../backend/crates/fiscal/docs/invoices.md) unless noted.
 
+### Slice 0: one next-number counter per environment (a prerequisite of production issuing)
+
+Decided by the user 2026-12-16 (Q-5 (nfe)): at SEFAZ, homologation and production number independently; nothing is voided for the tests.
+
+- **AC-18** The fiscal profile keeps **one next number per environment** of its series: homologation and production. An issue takes the number from the counter of the environment the note is built for; a retry and the 5-minute check keep the note's own number, as today.
+- **AC-19** Given a note number 1 of series 1 in homologation, then a note number 1 of series 1 in production can exist: an issued note's number is unique per company, **environment**, series, and number.
+- **AC-20** Each counter can be set by the owner until the first note of **its** environment is issued; after that it is controlled by the system (`next_number_locked`, per environment). So the owner sets the production counter before the first production note, from the accountant's answer (A-8 (nfe): the series and last number the company uses today elsewhere), whatever the tests used.
+- **AC-21** The switch to production (owner only, as today) shows the production next number before confirming, so a company that already issues elsewhere doesn't start over at 1 by mistake.
+- **AC-22** At release, the current `next_number` becomes the homologation counter (every note issued so far was built for the environment stored on it; the read-only check of production data confirms no production note exists yet), and the production counter starts at 1. If the check finds production notes, the release stops and the Maestro brings it to the user.
+- **AC-23** The voiding (slice 1), the list of slice 2, and the checks of AC-3 and AC-4 use the counter and notes of their own environment. The profile's audit (`fiscal.profile.update`) shows both counters before and after; `perfil_fiscal.csv` in the data export carries both ("Próximo número (homologação)", "Próximo número (produção)").
+
+**For the Architect and the DBA (schema):** today the profile has one `next_number` column (`fiscal.profiles`), and `fiscal.invoices` has the unique `(company_id, series, number)` for issued notes, while the environment lives in `fiscal.issued_invoices`. Slice 0 needs a counter per environment (an added column or table: additive) and the unique number per environment (the current unique index replaced: a constraint change, which needs the user's **explicit approval** under `backend/docs/production-data.md`; the user approved the tax rules' index swap of #143, not this one). The Maestro asks for it with the DBA's migration plan.
+
 ### Slice 1: void a range or a rejected note's number
 
-- **AC-1** Given a member with the permission of Q-3 (nfe) (proposed: owner or `invoice:update`), when he asks "Inutilizar números" with a first and a last number of the profile's current series and a reason of 15 to 255 characters, then the system saves the request `Sending`, signs it with the company's certificate, sends it to SEFAZ in the **profile's current environment**, and saves the answer; on cStat 102 it is `Registered` with the protocol, date, and XML.
+- **AC-1** Given a member who is an owner or has `invoice:update` (Q-3 (nfe)), when he asks "Inutilizar números" with a first and a last number of the profile's current series and a reason of 15 to 255 characters, then the system saves the request `Sending`, signs it with the company's certificate, sends it to SEFAZ in the **profile's current environment**, and saves the answer; on cStat 102 it is `Registered` with the protocol, date, and XML.
 - **AC-2** Given a `Rejected` note, then its page offers "Inutilizar este número", a range of one number with the same flow; on success the note becomes `Voided` ("Inutilizada").
-- **AC-3** Given a range holding a note of the **same environment** in `Processing`, `Authorized`, `Denied`, or `Canceled`, then 422 `numbers_in_use`: "O número {n} já é de uma nota {situação}. Só números sem nota autorizada, denegada ou em processamento podem ser inutilizados." and nothing is sent. (A note of the other environment doesn't hold the number in this one: see Q-5 (nfe).)
-- **AC-4** Given a range at or above the profile's `next_number`, then 422 `numbers_not_skipped`: "Só é possível inutilizar números que o sistema já passou. O próximo número da série é {n}." (Q-4 (nfe), option (a); with option (b), `next_number` jumps past the range instead.)
+- **AC-3** Given a range holding a note of the **same environment** in `Processing`, `Authorized`, `Denied`, or `Canceled`, then 422 `numbers_in_use`: "O número {n} já é de uma nota {situação}. Só números sem nota autorizada, denegada ou em processamento podem ser inutilizados." and nothing is sent. A note of the other environment doesn't hold the number in this one (slice 0).
+- **AC-4** Given a range at or above the next number of the environment (slice 0), then 422 `numbers_not_skipped`: "Só é possível inutilizar números que o sistema já passou. O próximo número da série é {n}." (Q-4 (nfe) (a).)
 - **AC-5** Given a range overlapping a voiding already `Registered` or `Sending` in the same series and environment, then 422 `numbers_already_voided`: "Os números {de} a {até} já foram inutilizados ou estão sendo inutilizados." and nothing is sent.
 - **AC-6** Given a first number above the last, a number below 1 or above 999,999,999, a reason under 15 or over 255 characters after trimming, or with a control character, then 422 `invalid` on the field.
 - **AC-7** Given SEFAZ refuses it, then the request is `Rejected` with SEFAZ's code and message, the answer is 422 `voiding_rejected` with SEFAZ's message, and the notes in the range stay as they were.
@@ -73,20 +87,21 @@ All point to [fiscal, issuing](../../../backend/crates/fiscal/docs/issuing.md) a
 
 - **AC-13** A new operation (`fiscal_number_void`, name for the Architect) is `write_s`: always previewed, one per confirmation, never batched; its preview shows "Empresa: {nome}" and everything of AC-9, and runs AC-3 to AC-6 first.
 - **AC-14** Given a note of the range authorized, or another voiding registered, between the preview and the confirmation, then nothing is sent and 409 `voiding_preview_changed`: "Os números mudaram depois da prévia. Gere uma nova prévia."
-- **AC-15** In production, always the member's own confirmation, as AC-36a (Q-6 (nfe), recommended yes).
+- **AC-15** In production, always the member's own confirmation, even with "sempre permitir", as AC-36a (Q-6 (nfe)).
 
 ### Slice 2: the numbers waiting to be voided
 
-- **AC-16** The tab "Inutilizações" lists "Números a inutilizar" of the current series and environment: each number below `next_number` with no note of that environment, or with a `Rejected` note whose sale already has an authorized note or is cancelled, and not in a registered voiding; each with "Inutilizar" (AC-1 prefilled). A rejected note whose sale has no other note is shown apart ("Nota rejeitada ainda pode ser reenviada").
+- **AC-16** The tab "Inutilizações" lists "Números a inutilizar" of the current series and environment: each number below that environment's next number with no note of that environment, or with a `Rejected` note whose sale already has an authorized note or is cancelled, and not in a registered voiding; each with "Inutilizar" (AC-1 prefilled). A rejected note whose sale has no other note is shown apart ("Nota rejeitada ainda pode ser reenviada").
 - **AC-17** Whether the owners get a reminder before the legal deadline waits for A-9 (nfe); not built until then.
 
 ## Permissions
 
 | Action | Who |
 |---|---|
-| void, its preview | owner or `invoice:update` (proposed, Q-3 (nfe)) |
+| void, its preview | owner or `invoice:update` (Q-3 (nfe)) |
 | see voidings, download the XML, the list of slice 2 | owner or `invoice:read` |
 | the 5-minute resolution | `System` |
+| set a counter (slice 0), switch to production | owner only, as the profile today |
 
 ## Out of scope
 
@@ -96,4 +111,4 @@ All point to [fiscal, issuing](../../../backend/crates/fiscal/docs/issuing.md) a
 
 ## Open questions
 
-For the user: Q-3, Q-4, Q-5, Q-6, Q-12 (nfe). For the accountant: A-8 and A-9 (nfe). Technical, for the Architect: the lost answer (AC-8), the new status value (`voided`, an added value in a `CHECK`), the tables, and the export's page weight.
+For the user: the explicit approval of slice 0's unique index change (asked by the Maestro with the DBA's plan). For the accountant: A-8 (nfe) (the series and last number used today, for the production counter) and A-9 (nfe) (the deadline, AC-17). Technical, for the Architect: slice 0's schema, the lost answer (AC-8), the new status value (`voided`, an added value in a `CHECK`), the tables, and the export's page weight.

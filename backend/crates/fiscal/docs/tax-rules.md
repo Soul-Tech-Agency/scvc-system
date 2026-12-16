@@ -58,6 +58,7 @@ The taxes of one kind of operation, for one kind of customer, in or out of the s
 
 - One rule per scope (`operation`, `profile_id`, `destination`, `ncm`) among the rules not removed; another one is `RepositoryError::Conflict`.
 - Tax values are always data from the accountant: never invent a CFOP, a CST, or a rate in code, and never create a rule with values on the company's behalf.
+- **Decided, not built (user, 2026-12-16; backlog #142 and #143, `docs/product/features/accountant-tax-rules.md` at the repository root):** `taxes` gets its fields from the NF-e layout for the regime normal (ICMS CSTs 00, 20, 40, 41, 50, 51, 90 only; PIS, COFINS, IBS and CBS with their CST, classification, and rates); the installments' payment means is a default of the fiscal profile; `tax_rule:create`, `tax_rule:update`, and `tax_rule:delete` become owner-granted, and a new `fiscal_profile:read` lets a member see the profile. Rules get **versions by "vale a partir de"**: a note takes, per scope, the version with the latest date on or before its issue date; a version used by a note never changes; the unique index becomes one per scope and date (approved by the user 2026-12-16). #143 is a prerequisite of production issuing (CBS 2027). The Architect writes the exact shape here.
 
 ## Value objects
 
