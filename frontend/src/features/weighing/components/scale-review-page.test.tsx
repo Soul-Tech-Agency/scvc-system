@@ -1,0 +1,292 @@
+import { configure, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { errorBody } from "@/test/factories";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+import { resetNavigation, router } from "@/test/navigation";
+import { restrictedTo } from "@/test/render";
+import { notify } from "@/lib/notify";
+
+import type { Ticket } from "../api/tickets";
+import { TICKET_ID, aScale, aScaleRemoval, aTicket } from "../test/factories";
+import { renderPage, serveScales, serveTickets, type Served } from "../test/helpers";
+import { ScaleReviewPage } from "./scale-review-page";
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+
+vi.setConfig({ testTimeout: 30_000 });
+configure({ asyncUtilTimeout: 8_000 });
+
+const SECOND_ID = "01960000-0000-7000-8000-000000000e02";
+
+function serveSummary(summary = { removals: 2, changes: 0, reasons_pending: 1, can_decide: true }) {
+  server.use(http.get("/scale-reviews/summary", ({ response }) => response(200).json({ data: summary })));
+}
+
+function linkedTicket(overrides: Partial<Ticket> = {}): Ticket {
+  return aTicket({
+    product: { ...aTicket().product!, product_name: "Soja", name: "SOJA" },
+    scale_removal: aScaleRemoval({
+      reasons: ["linked", "daily_cap", "brand_new_code"],
+      links: [
+        { kind: "nfe", reference: "1234", record_id: "n1", detail: { number: "1234", series: "1", status: "authorized" } },
+        {
+          kind: "sale",
+          reference: null,
+          record_id: "s1",
+          detail: { contract_id: "c1", fixation_ids: [], title_id: "t1", title_amount_cents: 150000, title_settled_cents: 50000 },
+        },
+        { kind: "freight", reference: null, record_id: "f1", detail: null },
+      ],
+    }),
+    ...overrides,
+  });
+}
+
+function serveQueue(rows: (query: URLSearchParams) => Ticket[]): Served {
+  serveScales([aScale()]);
+  return serveTickets(rows);
+}
+
+describe("ScaleReviewPage", () => {
+  beforeEach(() => {
+    resetNavigation();
+    vi.restoreAllMocks();
+  });
+
+  it("lists the deletions in review with the reasons, the chips, the money of the links, and the decisions", async () => {
+    serveSummary();
+    const served = serveQueue(() => [linkedTicket()]);
+    renderPage(<ScaleReviewPage />);
+
+    expect(screen.getByRole("heading", { level: 1, name: "Balança: para revisar" })).toBeInTheDocument();
+    const item = await screen.findByRole("region", { name: "Ticket 48213" });
+    expect(served.queries.at(-1)?.get("scale_review")).toBe("removal");
+    expect(served.queries.at(-1)?.get("per_page")).toBe("20");
+    expect(within(item).getByText("Excluído na balança · para revisar")).toBeInTheDocument();
+    expect(within(item).getByText("Tem lançamentos ligados:")).toBeInTheDocument();
+    expect(within(item).getByText("Limite diário de estornos automáticos atingido.")).toBeInTheDocument();
+    expect(within(item).getByText("Motivo: brand_new_code")).toBeInTheDocument();
+    expect(within(item).getByRole("link", { name: "NF-e 1234" })).toHaveAttribute("href", "/fiscal/notas/n1");
+    expect(within(item).getByRole("link", { name: /^Venda com contrato · R\$\s1\.500,00, baixado R\$\s500,00$/ })).toBeInTheDocument();
+    expect(within(item).getByRole("link", { name: /^Venda com título/ })).toBeInTheDocument();
+    expect(within(item).getByRole("link", { name: "Frete" })).toHaveAttribute("href", "/financeiro/fretes/f1");
+    expect(within(item).getByText(/Excluído na balança em .* por Operador Teste · detectado em/)).toBeInTheDocument();
+    expect(within(item).getByText("Motivo pendente")).toBeInTheDocument();
+    expect(within(item).getByRole("button", { name: "Estornar do estoque: ticket 48213" })).toBeInTheDocument();
+    expect(within(item).getByRole("button", { name: "Manter no sistema: ticket 48213" })).toBeInTheDocument();
+    expect(await screen.findByRole("tab", { name: "Exclusões, 2 para revisar" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("button", { name: "Sem motivo (1)" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("shows links without money when the API leaves the values out", async () => {
+    serveSummary();
+    serveQueue(() => [
+      linkedTicket({
+        scale_removal: aScaleRemoval({
+          links: [{ kind: "sale", reference: null, record_id: "s1", detail: { contract_id: "c1", fixation_ids: [], title_id: null } }],
+        }),
+      }),
+    ]);
+    renderPage(<ScaleReviewPage />, { membership: restrictedTo("ticket:read") });
+
+    const item = await screen.findByRole("region", { name: "Ticket 48213" });
+    expect(within(item).getByText("Venda com contrato")).toBeInTheDocument();
+    expect(within(item).queryByRole("link", { name: /Venda/ })).not.toBeInTheDocument();
+    expect(within(item).queryByText(/R\$/)).not.toBeInTheDocument();
+    expect(screen.getByText("Você pode ver estes tickets, mas não pode decidir. Peça a quem corrige tickets.")).toBeInTheDocument();
+    expect(within(item).queryByRole("button", { name: /Estornar|Manter|Informar motivo/ })).not.toBeInTheDocument();
+  });
+
+  it("asks for the reason before reverting and then confirms the reversal", async () => {
+    serveSummary();
+    let removed = false;
+    serveQueue(() => (removed ? [] : [linkedTicket()]));
+    const bodies: unknown[] = [];
+    server.use(
+      http.post("/tickets/{id}/scale-removal/revert", async ({ request, response }) => {
+        bodies.push(await request.json());
+        removed = true;
+        return response(200).json({
+          data: aTicket({ scale_removal: aScaleRemoval({ status: "reverting", reason: "other", reason_note: "Pesagem de teste repetida" }) }),
+        });
+      }),
+    );
+    server.use(
+      http.get("/scale-reviews/summary", ({ response }) =>
+        response(200).json({ data: { removals: removed ? 1 : 2, changes: 0, reasons_pending: 1, can_decide: true } }),
+      ),
+    );
+    const success = vi.spyOn(notify, "success");
+    renderPage(<ScaleReviewPage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Estornar do estoque: ticket 48213" }));
+    const dialog = await screen.findByRole("dialog", { name: "Estornar o ticket 48213 do estoque?" });
+    expect(within(dialog).getByText(/A NF-e 1234 continua emitida/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: "Abrir a NF-e" })).toHaveAttribute("href", "/fiscal/notas/n1");
+    expect(within(dialog).getByText(/o financeiro não cria nem cancela cobrança/)).toBeInTheDocument();
+    expect(within(dialog).getByText("O frete continua; ajuste-o no registro de cada um.")).toBeInTheDocument();
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar do estoque" }));
+    expect(await within(dialog).findByText("Informe o motivo da exclusão para continuar.")).toBeInTheDocument();
+    expect(bodies).toEqual([]);
+
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Motivo da exclusão" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Outro" }));
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Explique o motivo" }), "curto");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar do estoque" }));
+    expect(await within(dialog).findByText("Descreva o motivo com pelo menos 10 caracteres.")).toBeInTheDocument();
+
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Explique o motivo" }), " demais aqui");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar do estoque" }));
+
+    await waitFor(() => expect(bodies).toEqual([{ reason: "other", note: "curto demais aqui" }]));
+    expect(success).toHaveBeenCalledWith("Estorno pedido. O estoque está estornando o ticket 48213.");
+    expect(await screen.findByText("Nenhuma exclusão da balança para revisar.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Estorno pedido. O estoque está estornando o ticket 48213. Resta 1 exclusão para revisar."),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps with the reason already set and shows a conflict inside the dialog", async () => {
+    serveSummary();
+    serveQueue(() => [
+      linkedTicket({
+        stock_status: "reverted",
+        scale_removal: aScaleRemoval({
+          reason: "duplicate",
+          reason_set_at: "2026-12-03T14:00:00Z",
+          reason_set_by: { kind: "user", user_id: "u1", name: "Ana Souza" },
+        }),
+      }),
+    ]);
+    const bodies: unknown[] = [];
+    server.use(
+      http.post("/tickets/{id}/scale-removal/keep", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return response(409).json(errorBody("conflict", "Outra pessoa decidiu este ticket."));
+      }),
+    );
+    renderPage(<ScaleReviewPage />);
+
+    const item = await screen.findByRole("region", { name: "Ticket 48213" });
+    expect(within(item).getByText("Motivo da exclusão: Pesagem duplicada")).toBeInTheDocument();
+    expect(within(item).getByText(/^por Ana Souza, /)).toBeInTheDocument();
+    expect(within(item).getByRole("button", { name: "Confirmar exclusão: ticket 48213" })).toBeInTheDocument();
+
+    await userEvent.click(within(item).getByRole("button", { name: "Manter no sistema: ticket 48213" }));
+    const dialog = await screen.findByRole("dialog", { name: "Manter o ticket 48213 no sistema?" });
+    expect(within(dialog).getByText(/O estoque já foi estornado: o ticket fica como «Lançamento desfeito»/)).toBeInTheDocument();
+    expect(within(dialog).getByText("Motivo da exclusão: Pesagem duplicada")).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Manter no sistema" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Outra pessoa decidiu este ticket.");
+    expect(bodies).toEqual([{}]);
+    expect(within(dialog).getByRole("button", { name: "Atualizar" })).toBeInTheDocument();
+  });
+
+  it("puts the API's reason refusal under the field", async () => {
+    serveSummary();
+    serveQueue(() => [linkedTicket()]);
+    server.use(
+      http.post("/tickets/{id}/scale-removal/keep", ({ response }) =>
+        response(422).json(errorBody("scale_removal_reason_required", "Informe o motivo da exclusão antes de confirmar.")),
+      ),
+    );
+    renderPage(<ScaleReviewPage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Manter no sistema: ticket 48213" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Motivo da exclusão" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Teste" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Manter no sistema" }));
+    expect(await within(dialog).findByText("Informe o motivo da exclusão para continuar.")).toBeInTheDocument();
+  });
+
+  it("keeps and goes to the correction in one flow", async () => {
+    serveSummary();
+    serveQueue(() => [linkedTicket()]);
+    server.use(
+      http.post("/tickets/{id}/scale-removal/keep", ({ response }) =>
+        response(200).json({ data: aTicket({ scale_removal: aScaleRemoval({ status: "kept", reason: "test" }) }) }),
+      ),
+    );
+    renderPage(<ScaleReviewPage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Mais ações: ticket 48213" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Corrigir ticket" }));
+    const dialog = await screen.findByRole("dialog", { name: "Manter o ticket 48213 no sistema e corrigi-lo?" });
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Motivo da exclusão" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Teste" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Manter e corrigir" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/balanca/tickets/${TICKET_ID}/corrigir`));
+  });
+
+  it("fills the reasons one after the other in the Sem motivo view", async () => {
+    serveSummary();
+    const served = serveQueue(() => [
+      aTicket({ scale_removal: aScaleRemoval({ status: "excluded", outcome: "reversed_by_system", reasons: [] }) }),
+      aTicket({ id: SECOND_ID, scale_code: "48214", scale_removal: aScaleRemoval({ status: "excluded", outcome: "not_in_stock", reasons: [] }) }),
+    ]);
+    const saved: string[] = [];
+    server.use(
+      http.put("/tickets/{id}/scale-removal/reason", async ({ params, request, response }) => {
+        saved.push(`${params.id}:${JSON.stringify(await request.json())}`);
+        return response(200).json({ data: aTicket({ id: params.id, scale_removal: aScaleRemoval({ reason: "test" }) }) });
+      }),
+    );
+    renderPage(<ScaleReviewPage />, { searchParams: "?mostrar=sem-motivo" });
+
+    const first = await screen.findByRole("region", { name: "Ticket 48213" });
+    expect(served.queries.at(-1)?.get("scale_review")).toBe("reason_pending");
+    expect(within(first).getByText("Excluído na balança · estoque estornado")).toBeInTheDocument();
+    expect(within(first).queryByRole("button", { name: /Estornar/ })).not.toBeInTheDocument();
+    await userEvent.click(within(first).getByRole("button", { name: "Informar motivo: ticket 48213" }));
+    let dialog = await screen.findByRole("dialog", { name: "Motivo da exclusão" });
+    expect(within(dialog).getByText(/Ticket 48213 · excluído na balança em .* por Operador Teste\./)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Motivo" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Teste" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Salvar e próximo" }));
+
+    dialog = await screen.findByRole("dialog", { name: "Motivo da exclusão" });
+    await waitFor(() => expect(within(dialog).getByText(/Ticket 48214/)).toBeInTheDocument());
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Motivo" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Pesagem duplicada" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Salvar e próximo" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(saved).toEqual([`${TICKET_ID}:{"reason":"test"}`, `${SECOND_ID}:{"reason":"duplicate"}`]);
+    expect(await screen.findByText("Todos os motivos preenchidos.")).toBeInTheDocument();
+  });
+
+  it("shows the empty states, the filtered empty state and the Alterações tab", async () => {
+    serveSummary({ removals: 0, changes: 0, reasons_pending: 0, can_decide: true });
+    const served = serveQueue(() => []);
+    renderPage(<ScaleReviewPage />);
+
+    expect(await screen.findByText("Nenhuma exclusão da balança para revisar.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: /Alterações/ }));
+    expect(await screen.findByText("Nenhuma alteração da balança para revisar.")).toBeInTheDocument();
+    await waitFor(() => expect(served.queries.at(-1)?.get("scale_review")).toBe("change"));
+    expect(screen.queryByRole("group", { name: "Mostrar" })).not.toBeInTheDocument();
+
+    await userEvent.type(screen.getByRole("textbox", { name: "Buscar tickets para revisar" }), "48");
+    expect(await screen.findByText("Nada encontrado")).toBeInTheDocument();
+    await waitFor(() => expect(served.queries.at(-1)?.get("search")).toBe("48"));
+  });
+
+  it("shows the error with a retry and the forbidden state", async () => {
+    serveSummary();
+    serveScales([aScale()]);
+    server.use(http.get("/tickets", ({ response }) => response(500).json(errorBody("internal", "Erro interno. Tente novamente."))));
+    const { unmount } = renderPage(<ScaleReviewPage />);
+    expect(await screen.findByText("Erro interno. Tente novamente.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
+    unmount();
+
+    renderPage(<ScaleReviewPage />, { membership: restrictedTo("scale:read") });
+    expect(await screen.findByRole("heading", { level: 1 })).not.toHaveTextContent("Balança: para revisar");
+  });
+});

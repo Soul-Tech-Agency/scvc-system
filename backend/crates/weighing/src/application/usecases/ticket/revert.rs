@@ -48,6 +48,7 @@ impl RevertTicketUseCase {
         let event = EventEnvelope::new(
             actor,
             &TicketStockReversalRequested {
+                residue_movement_id: None,
                 ticket_id: ticket.id(),
                 company_id: ticket.company_id(),
                 movement_id,
@@ -100,6 +101,7 @@ mod tests {
         assert_eq!(
             requested,
             [TicketStockReversalRequested {
+                residue_movement_id: None,
                 ticket_id: ticket.id(),
                 company_id: world.company_id,
                 movement_id,

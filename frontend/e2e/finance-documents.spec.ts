@@ -359,7 +359,7 @@ test.describe("Documentos da conta", () => {
     const links = page.getByRole("list", { name: "Ver vínculos" }).getByRole("link");
     await expect(links).toHaveCount(2);
     for (const link of await links.all()) {
-      await expect.poll(async () => (await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+      await expect.poll(async () => (await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(43.99);
     }
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });

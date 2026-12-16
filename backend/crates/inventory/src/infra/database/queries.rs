@@ -1,13 +1,20 @@
 use std::collections::HashMap;
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
+use chrono_tz::America::Sao_Paulo;
 use shared_kernel::RepositoryError;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::application::queries::balance::{BalanceKey, GrainBalanceSummary};
+use crate::application::queries::balance::{
+    BalanceKey, GrainBalanceSummary, PartnerBalanceSummary,
+};
 use crate::application::queries::harvest::HarvestSummary;
 use crate::application::queries::product::ProductSummary;
+use crate::application::repositories::traits::harvest_repository::HarvestRepository;
+use crate::application::repositories::traits::product_repository::ProductRepository;
+use crate::infra::database::harvest_repository::PgHarvestRepository;
+use crate::infra::database::product_repository::PgProductRepository;
 
 pub async fn find_products(
     pool: &PgPool,
@@ -62,6 +69,33 @@ pub async fn find_harvests(
             },
         )
         .collect())
+}
+
+pub async fn find_entry_harvest_at(
+    pool: &PgPool,
+    company_id: Uuid,
+    product_id: Uuid,
+    at: DateTime<Utc>,
+) -> Result<Option<Option<Uuid>>, RepositoryError> {
+    let Some(product) = PgProductRepository::new(pool.clone())
+        .find_by_id(company_id, product_id)
+        .await?
+    else {
+        return Ok(None);
+    };
+    let Some(crop) = product.category().grain_crop() else {
+        return Ok(Some(None));
+    };
+    let date = at.min(Utc::now()).with_timezone(&Sao_Paulo).date_naive();
+    let harvests = PgHarvestRepository::new(pool.clone())
+        .of_crop(company_id, crop)
+        .await?;
+    Ok(Some(
+        harvests
+            .iter()
+            .find(|harvest| harvest.contains(date))
+            .map(|harvest| harvest.id()),
+    ))
 }
 
 pub async fn find_balances(
@@ -126,20 +160,20 @@ pub async fn find_grain_balances(
     Ok(grain_balance_summaries(rows))
 }
 
-pub async fn find_negative_grain_balances(
+pub async fn find_negative_partner_balances(
     pool: &PgPool,
     company_id: Uuid,
-    owner_ids: &[Uuid],
-) -> Result<Vec<GrainBalanceSummary>, RepositoryError> {
-    if owner_ids.is_empty() {
+    owner_ids: Option<&[Uuid]>,
+) -> Result<Vec<PartnerBalanceSummary>, RepositoryError> {
+    if owner_ids.is_some_and(<[Uuid]>::is_empty) {
         return Ok(Vec::new());
     }
-    let rows: Vec<(Uuid, Option<Uuid>, Option<Uuid>, i64)> = sqlx::query_as(
-        "SELECT b.product_id, b.owner_id, b.harvest_id, b.quantity
+    let rows: Vec<(Uuid, String, Uuid, Option<Uuid>, i64)> = sqlx::query_as(
+        "SELECT b.product_id, p.category, b.owner_id, b.harvest_id, b.quantity
          FROM inventory.stock_balances b
          JOIN inventory.products p ON p.id = b.product_id AND p.company_id = b.company_id
-         WHERE b.company_id = $1 AND p.category = 'grain' AND b.quantity < 0
-           AND b.owner_id = ANY($2)
+         WHERE b.company_id = $1 AND b.quantity < 0 AND b.owner_id IS NOT NULL
+           AND ($2::uuid[] IS NULL OR b.owner_id = ANY($2))
          ORDER BY b.product_id, b.harvest_id NULLS LAST, b.owner_id",
     )
     .bind(company_id)
@@ -147,7 +181,38 @@ pub async fn find_negative_grain_balances(
     .fetch_all(pool)
     .await?;
 
-    Ok(grain_balance_summaries(rows))
+    Ok(rows
+        .into_iter()
+        .map(
+            |(product_id, category, owner_id, harvest_id, quantity)| PartnerBalanceSummary {
+                product_id,
+                category,
+                owner_id,
+                harvest_id,
+                quantity,
+            },
+        )
+        .collect())
+}
+
+pub async fn find_negative_grain_balances(
+    pool: &PgPool,
+    company_id: Uuid,
+    owner_ids: &[Uuid],
+) -> Result<Vec<GrainBalanceSummary>, RepositoryError> {
+    Ok(
+        find_negative_partner_balances(pool, company_id, Some(owner_ids))
+            .await?
+            .into_iter()
+            .filter(|balance| balance.category == "grain")
+            .map(|balance| GrainBalanceSummary {
+                product_id: balance.product_id,
+                owner_id: Some(balance.owner_id),
+                harvest_id: balance.harvest_id,
+                quantity: balance.quantity,
+            })
+            .collect(),
+    )
 }
 
 fn grain_balance_summaries(

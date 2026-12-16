@@ -17764,7 +17764,7 @@
         ],
         "responses": {
           "200": {
-            "description": "How much grain the company can still receive from third parties, computed now: `cash` (every account not removed, each in `accounts`) + `receivable` (`receivable_titles`, the open amount of the receivables of sales and fixations, plus `contracts_to_deliver`, the open sale contracts' priced quantity still to deliver) − `producer_payables` (`producer_payable_titles`, the open payables of purchases, plus `pending_purchases_value`, the purchases without a price at the lousa in effect) − the value of `third_party` (per grain product, the balances of every harvest and sem safra whose owner is neither the company nor a sócio, at the lousa in effect). `per_product` is the `capacity` in grams at each lousa in effect; `no_cash` is true when `capacity` is below 0. While `missing_board_prices` lists a product with third-party grain or a purchase without a price and no lousa in effect, `capacity`, `per_product`, and `no_cash` are `null` (and `pending_purchases_value` and `producer_payables` when that product has a purchase without a price). `terms` is `null` while either payment term isn't set; dates are business days (Monday to Friday) from today in Brasília. Money in cents, quantities in grams",
+            "description": "How much grain the company can still receive from third parties, computed now: `cash` (every account not removed, each in `accounts`) + `receivable` (`receivable_titles`, the open amount of the receivables of sales and fixations, plus `contracts_to_deliver`, the open sale contracts' priced quantity still to deliver) − `producer_payables` (`producer_payable_titles`, the open payables of purchases, plus `pending_purchases_value`, the purchases without a price at the lousa in effect) − the value of `third_party` (per grain product, the balances of every harvest and sem safra whose owner is neither the company, nor a sócio, nor the client of an open service contract of that product, at the lousa in effect). `service_clients` lists, per client and product, the grams left out of `third_party` because of an open service contract (balances above 0 of every harvest and sem safra, never valued), by product name, then client name; empty when there is none. `per_product` is the `capacity` in grams at each lousa in effect; `no_cash` is true when `capacity` is below 0. While `missing_board_prices` lists a product with third-party grain or a purchase without a price and no lousa in effect, `capacity`, `per_product`, and `no_cash` are `null` (and `pending_purchases_value` and `producer_payables` when that product has a purchase without a price). `terms` is `null` while either payment term isn't set; dates are business days (Monday to Friday) from today in Brasília. Money in cents, quantities in grams",
             "content": {
               "application/json": {
                 "schema": {
@@ -32004,7 +32004,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The company's partners, newest first; `search` matches the name without accents or case, or the start of the document; `incomplete` keeps only the incomplete (`true`) or complete (`false`) ones",
+            "description": "The company's partners, newest first; `search` matches the name without accents or case, or the start of the document or of any active fiscal document (`matched_document` says which); `incomplete` keeps only the incomplete (`true`) or complete (`false`) ones",
             "content": {
               "application/json": {
                 "schema": {
@@ -32224,11 +32224,11 @@
         ],
         "responses": {
           "200": {
-            "description": "The partner",
+            "description": "The partner with its active fiscal documents",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PartnerBody"
+                  "$ref": "#/components/schemas/PartnerDetailBody"
                 }
               }
             }
@@ -32493,7 +32493,480 @@
             }
           },
           "422": {
-            "description": "Invalid data (`invalid`, with `field`)",
+            "description": "Invalid data (`invalid`, with `field`), or a document or IE change on a partner with several fiscal documents (`partner_has_several_documents`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/partners/{id}/documents": {
+      "get": {
+        "tags": [
+          "party"
+        ],
+        "operationId": "party_partner_document_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The partner's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "include_removed",
+            "in": "query",
+            "description": "`true` lists the removed documents too.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The partner's fiscal documents, all equal (none is principal), ordered by unit name (unnamed last) then document; removed ones only with `include_removed=true`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerDocumentListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id or query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `partner:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such partner in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "party"
+        ],
+        "operationId": "party_partner_document_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The partner's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartnerDocumentInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The document; the partner's single document fields follow it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerDocumentBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or unknown field (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `partner:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such partner in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Written at the same time by another request (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid` on `document`, `state_registration`, `address` or `unit_name`; `partner_documents_not_open` (a second document, not open yet); `document_root_mismatch`; `document_taken`; `state_registration_taken`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/partners/{id}/documents/{document_id}": {
+      "delete": {
+        "tags": [
+          "party"
+        ],
+        "operationId": "party_partner_document_remove",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The partner's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "document_id",
+            "in": "path",
+            "description": "The document's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed (soft); the partner's single document fields follow the documents left"
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `partner:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such partner, or the document is not this partner's or is of another company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Written at the same time by another request (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "party"
+        ],
+        "operationId": "party_partner_document_update",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The partner's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "document_id",
+            "in": "path",
+            "description": "The document's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The whole document (as in the register) with the `version` read; omitted `unit_name`, `state_registration` or `address` clear them",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePartnerDocumentBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The document with the changes and its new version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerDocumentBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or unknown field (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `partner:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such partner, or the document is not this partner's or is of another company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another `version` (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "As in the register: `invalid`, `document_root_mismatch`, `document_taken`, `state_registration_taken`",
             "content": {
               "application/json": {
                 "schema": {
@@ -45315,6 +45788,119 @@
         ]
       }
     },
+    "/scale-redos/{id}/reject": {
+      "post": {
+        "tags": [
+          "weighing"
+        ],
+        "operationId": "weighing_scale_redo_reject",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The pair's id (`scale_redos[].id`)",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "\"Não é este\" / \"Desfazer ligação\": the pair is `rejected` (never suggested again); answers the old ticket (the one deleted at the scale)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `ticket:update`, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such pair in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The pair was changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The pair is already rejected (`scale_redo_not_open`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/scale-reviews/summary": {
       "get": {
         "tags": [
@@ -45929,6 +46515,120 @@
         ]
       }
     },
+    "/scales/{id}/auto-reversal": {
+      "put": {
+        "tags": [
+          "weighing"
+        ],
+        "operationId": "weighing_scale_auto_reversal_set",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The scale's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "`enabled: true` turns the automatic reversal of tickets deleted at the scale on from the server's current time (only what is detected from then on); `false` turns it off. Repeating the current state changes nothing",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutoReversalBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The scale with its `auto_reversal`: `since` and who turned it on (`enabled_by_name` is `null` for a former member), the daily cap from the scale's volume and the automatic reversals of the last 24 hours",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScaleBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only an owner switches it; an integration key never does (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such scale in the company, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The scale was removed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/scales/{id}/purge": {
       "post": {
         "tags": [
@@ -46085,7 +46785,7 @@
         },
         "responses": {
           "204": {
-            "description": "Accepted, including a repeat and a report that changed nothing. A `present: false` opens a deletion episode (at most one not returned per ticket), which goes to review (`in_review`) with its reasons (`auto_off`, `backlog`); a `present: true` closes it (`returned`). Nothing else of the ticket changes"
+            "description": "Accepted, including a repeat and a report that changed nothing. A `present: false` opens a deletion episode (at most one not returned per ticket): to review (`in_review`) with its reasons (`auto_off`, `backlog`), or `open` for the automatic reversal when the scale's switch is on and no reason applies; a `present: true` closes it (`returned`), and a ticket the system reversed automatically is reposted to the stock. Nothing else of the ticket changes"
           },
           "400": {
             "description": "Malformed request or path (`bad_request`) or no active company (`company_required`)",
@@ -54231,7 +54931,7 @@
           }
         ],
         "requestBody": {
-          "description": "A finished ticket, as the scale automation sends it. Only `scale_id`, `external_id`, `scale_code`, `direction`, the two weights (whole kilograms), and the two weighing times (ISO 8601 with offset) are required. A plate keeps only its letters and digits, and one left empty is ignored. A product, participant, or discount without a code is ignored; one with a code and no name keeps its code, with `name` `null`. `third_party` absent is `false`. `event_id` is optional: the scale's unique id of this send (up to 200 characters, trimmed, no control characters), the same on every retry of the send and a new one for each new send; without it, a resend is told from a change by its content. Decimals (`measured_value`, `discount_percentage`, and a discount's `weight_kg`) may be numbers or strings; a discount's `weight_kg` has up to 3 decimal places (grams), sent exactly as the scale computed it",
+          "description": "A finished ticket, as the scale automation sends it. `changed_at_scale_at` is optional: the time of the scale log's mark that announced a change, kept on the change it opens. Only `scale_id`, `external_id`, `scale_code`, `direction`, the two weights (whole kilograms), and the two weighing times (ISO 8601 with offset) are required. A plate keeps only its letters and digits, and one left empty is ignored. A product, participant, or discount without a code is ignored; one with a code and no name keeps its code, with `name` `null`. `third_party` absent is `false`. `event_id` is optional: the scale's unique id of this send (up to 200 characters, trimmed, no control characters), the same on every retry of the send and a new one for each new send; without it, a resend is told from a change by its content. Decimals (`measured_value`, `discount_percentage`, and a discount's `weight_kg`) may be numbers or strings; a discount's `weight_kg` has up to 3 decimal places (grams), sent exactly as the scale computed it",
           "content": {
             "application/json": {
               "schema": {
@@ -54303,7 +55003,7 @@
             }
           },
           "409": {
-            "description": "The ticket was removed (`ticket_conflict`); a resend that changes a field that moves the stock while the ticket is `requested`, `posted`, or `reversal_requested` (`ticket_in_stock`); an `event_id` the scale already applied, sent with other data (`event_id_reused`); or a write at the same time (`conflict`)",
+            "description": "The ticket was removed (`ticket_conflict`); a resend that changes a field that moves the stock while the ticket is `requested`, `posted`, or `reversal_requested` (`ticket_in_stock`, with `Retry-After: 300`: the fields that do not move the stock are applied at once and the others wait in the ticket's `scale_change` for the system or a person); an `event_id` the scale already applied, sent with other data (`event_id_reused`); or a write at the same time (`conflict`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -55030,6 +55730,232 @@
           },
           {
             "integration_key": []
+          }
+        ]
+      }
+    },
+    "/tickets/{id}/scale-change/apply": {
+      "post": {
+        "tags": [
+          "weighing"
+        ],
+        "operationId": "weighing_ticket_scale_change_apply",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The ticket's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "\"Aplicar alteração\": a `posted` ticket is reverted by the user and its change is `reverting` (the server applies the stored `changes` as \"Corrigido pela balança\" and reposts it with its pinned harvest when the stock answers); a ticket out of the stock has the change applied at once and sent to the stock again; the change becomes `applied` and its version becomes the scale's last sent version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `ticket:update`, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such ticket in the company, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The ticket was changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The ticket has no change in review (`scale_change_not_in_review`); it is `requested` (`ticket_not_posted`); it is \"Excluído na balança\" (`ticket_removed_at_scale`); or the stored version breaks a rule of the ticket (`invalid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/tickets/{id}/scale-change/decline": {
+      "post": {
+        "tags": [
+          "weighing"
+        ],
+        "operationId": "weighing_ticket_scale_change_decline",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The ticket's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "\"Manter versão do sistema\": the change is `declined` and the ticket stays as it is; the import answers 200, unchanged, to that version of the scale",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `ticket:update`, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such ticket in the company, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The ticket was changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The ticket has no change in review (`scale_change_not_in_review`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
           }
         ]
       }
@@ -61076,6 +62002,65 @@
           }
         }
       },
+      "AutoReversalBody": {
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AutoReversalData": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "since",
+          "enabled_by_user_id",
+          "enabled_by_name",
+          "daily_cap",
+          "used_last_24h"
+        ],
+        "properties": {
+          "daily_cap": {
+            "type": "integer",
+            "format": "int64",
+            "example": 3
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "enabled_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Ana Souza"
+          },
+          "enabled_by_user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "used_last_24h": {
+            "type": "integer",
+            "format": "int64",
+            "example": 0
+          }
+        }
+      },
       "BankBody": {
         "type": "object",
         "required": [
@@ -65065,6 +66050,15 @@
           }
         }
       },
+      "CorrectionSourceData": {
+        "type": "string",
+        "enum": [
+          "user",
+          "scale",
+          "scale_transport",
+          "scale_redo"
+        ]
+      },
       "CostCenterBody": {
         "type": "object",
         "required": [
@@ -67654,6 +68648,22 @@
           }
         }
       },
+      "FieldChangeData": {
+        "type": "object",
+        "required": [
+          "field",
+          "before",
+          "after"
+        ],
+        "properties": {
+          "after": {},
+          "before": {},
+          "field": {
+            "type": "string",
+            "example": "gross_weight_kg"
+          }
+        }
+      },
       "FieldData": {
         "type": "object",
         "required": [
@@ -67774,6 +68784,13 @@
             "format": "int64"
           }
         }
+      },
+      "FiscalMissingFieldData": {
+        "type": "string",
+        "enum": [
+          "address",
+          "state_registration"
+        ]
       },
       "FixationBody": {
         "type": "object",
@@ -71020,6 +72037,30 @@
           }
         }
       },
+      "MatchedDocumentData": {
+        "type": "object",
+        "required": [
+          "id",
+          "unit_name",
+          "masked"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "masked": {
+            "type": "string",
+            "example": "11.222.***/0001-**"
+          },
+          "unit_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "MemberBody": {
         "type": "object",
         "required": [
@@ -73536,6 +74577,186 @@
           }
         }
       },
+      "PartnerDetailBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PartnerDetailData"
+          }
+        }
+      },
+      "PartnerDetailData": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PartnerData"
+          },
+          {
+            "type": "object",
+            "required": [
+              "documents"
+            ],
+            "properties": {
+              "documents": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PartnerDocumentData"
+                },
+                "description": "The partner's active fiscal documents, all equal (none is principal), by unit name (unnamed last) then document; `document` and `state_registration` above stay as the old single fields."
+              }
+            }
+          }
+        ]
+      },
+      "PartnerDocumentBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PartnerDocumentData"
+          }
+        }
+      },
+      "PartnerDocumentData": {
+        "type": "object",
+        "required": [
+          "id",
+          "partner_id",
+          "unit_name",
+          "document",
+          "kind",
+          "state_registration",
+          "address",
+          "fiscal_missing_fields",
+          "removed_at",
+          "version"
+        ],
+        "properties": {
+          "address": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PartnerAddressData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "document": {
+            "type": "string",
+            "example": "11222333000181"
+          },
+          "fiscal_missing_fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FiscalMissingFieldData"
+            },
+            "description": "What the document lacks to issue a note (`address`, `state_registration`); empty when complete."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PartnerDocumentKindData"
+          },
+          "partner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "removed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "state_registration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "9012345678"
+          },
+          "unit_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Unidade Norte"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "PartnerDocumentInputBody": {
+        "type": "object",
+        "required": [
+          "document"
+        ],
+        "properties": {
+          "address": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PartnerAddressInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "document": {
+            "type": "string",
+            "description": "CPF (11) or CNPJ (14, alphanumeric allowed), with or without punctuation.",
+            "example": "11.222.333/0001-81"
+          },
+          "state_registration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Digits or `ISENTO`; blank or `null` means none.",
+            "example": "9012345678"
+          },
+          "unit_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Trimmed; blank or `null` means none; 1 to 200 characters, without control or invisible characters.",
+            "example": "Unidade Norte",
+            "maxLength": 200
+          }
+        },
+        "additionalProperties": false
+      },
+      "PartnerDocumentKindData": {
+        "type": "string",
+        "enum": [
+          "cpf",
+          "cnpj"
+        ]
+      },
+      "PartnerDocumentListBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PartnerDocumentData"
+            }
+          }
+        }
+      },
       "PartnerDraftBody": {
         "type": "object",
         "required": [
@@ -73641,13 +74862,45 @@
           "data": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/PartnerData"
+              "$ref": "#/components/schemas/PartnerListItemData"
             }
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
           }
         }
+      },
+      "PartnerListItemData": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PartnerData"
+          },
+          {
+            "type": "object",
+            "required": [
+              "documents_count",
+              "matched_document"
+            ],
+            "properties": {
+              "documents_count": {
+                "type": "integer",
+                "format": "int64",
+                "description": "How many active fiscal documents the partner has."
+              },
+              "matched_document": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/MatchedDocumentData",
+                    "description": "The document the `search` matched, when it matched one; `null` otherwise."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ]
       },
       "PartnerPaymentMethod": {
         "type": "string",
@@ -77174,6 +78427,7 @@
           "pending_purchases_value",
           "producer_payables",
           "shareholders",
+          "service_clients",
           "third_party",
           "capacity",
           "per_product",
@@ -77254,6 +78508,12 @@
             "type": "integer",
             "format": "int64",
             "example": 6000000
+          },
+          "service_clients": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServiceClientData"
+            }
           },
           "shareholders": {
             "type": "array",
@@ -77832,6 +79092,30 @@
             "example": "https://claude.ai/api/mcp/auth_callback?code=...&iss=...&state=..."
           }
         }
+      },
+      "RedoMatchData": {
+        "type": "string",
+        "enum": [
+          "scale_code",
+          "tractor_plate",
+          "first_weighing_at",
+          "manual"
+        ]
+      },
+      "RedoRoleData": {
+        "type": "string",
+        "enum": [
+          "old",
+          "new"
+        ]
+      },
+      "RedoStatusData": {
+        "type": "string",
+        "enum": [
+          "suggested",
+          "confirmed",
+          "rejected"
+        ]
       },
       "ReducedShortfallChargeData": {
         "type": "object",
@@ -80103,6 +81387,14 @@
           "second_weighing_at"
         ],
         "properties": {
+          "changed_at_scale_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "example": "2026-10-14T09:10:00-03:00"
+          },
           "direction": {
             "type": "string",
             "example": "inbound"
@@ -82649,6 +83941,106 @@
           }
         }
       },
+      "ScaleChangeData": {
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "detected_at",
+          "changed_at_scale_at",
+          "reasons",
+          "changes",
+          "links",
+          "automatic",
+          "reversed_at",
+          "applied_at",
+          "resolved_at",
+          "resolved_by"
+        ],
+        "properties": {
+          "applied_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "automatic": {
+            "type": "boolean"
+          },
+          "changed_at_scale_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldChangeData"
+            }
+          },
+          "detected_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TicketLinkData"
+            }
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScaleReviewReasonData"
+            }
+          },
+          "resolved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "resolved_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RemovalPersonData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reversed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ScaleChangeStatusData"
+          }
+        }
+      },
+      "ScaleChangeStatusData": {
+        "type": "string",
+        "enum": [
+          "open",
+          "in_review",
+          "reverting",
+          "applied",
+          "declined",
+          "superseded"
+        ]
+      },
       "ScaleData": {
         "type": "object",
         "required": [
@@ -82658,9 +84050,13 @@
           "responsible_name",
           "last_ticket_at",
           "created_at",
-          "deleted_at"
+          "deleted_at",
+          "auto_reversal"
         ],
         "properties": {
+          "auto_reversal": {
+            "$ref": "#/components/schemas/AutoReversalData"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -82776,6 +84172,113 @@
           "available"
         ]
       },
+      "ScaleRedoCandidateData": {
+        "type": "object",
+        "required": [
+          "ticket_id",
+          "scale_code",
+          "difference_kg"
+        ],
+        "properties": {
+          "difference_kg": {
+            "type": "string",
+            "example": "120"
+          },
+          "scale_code": {
+            "type": "string",
+            "example": "1201"
+          },
+          "ticket_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ScaleRedoData": {
+        "type": "object",
+        "required": [
+          "id",
+          "role",
+          "status",
+          "other_ticket_id",
+          "other_scale_code",
+          "difference_kg",
+          "matched_on",
+          "paired_at",
+          "confirmed_by",
+          "other_removed_at",
+          "rejected_at",
+          "rejected_by"
+        ],
+        "properties": {
+          "confirmed_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RemovalActorData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "difference_kg": {
+            "type": "string",
+            "example": "120"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "matched_on": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RedoMatchData"
+            }
+          },
+          "other_removed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "other_scale_code": {
+            "type": "string",
+            "example": "1201"
+          },
+          "other_ticket_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "paired_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "rejected_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "rejected_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RemovalPersonData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "role": {
+            "$ref": "#/components/schemas/RedoRoleData"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RedoStatusData"
+          }
+        }
+      },
       "ScaleRemovalData": {
         "type": "object",
         "required": [
@@ -82787,6 +84290,7 @@
           "removed_at_scale_at",
           "removed_by_scale_user",
           "reasons",
+          "links",
           "reason",
           "reason_note",
           "reason_set_at",
@@ -82818,6 +84322,12 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TicketLinkData"
+            }
           },
           "origin": {
             "$ref": "#/components/schemas/RemovalOriginData"
@@ -82989,6 +84499,13 @@
               "null"
             ],
             "example": "duplicate"
+          },
+          "redo_ticket_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           }
         },
         "additionalProperties": false
@@ -83010,7 +84527,17 @@
           "auto_off",
           "backlog",
           "insufficient_stock",
-          "stock_rejected"
+          "stock_rejected",
+          "linked",
+          "daily_cap",
+          "linked_after_reversal",
+          "producer_change",
+          "product_change",
+          "customer_change",
+          "direction_change",
+          "third_party_change",
+          "date_other_harvest",
+          "harvest_unknown"
         ]
       },
       "ScaleReviewSummaryBody": {
@@ -83264,6 +84791,45 @@
           "server_time": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "ServiceClientData": {
+        "type": "object",
+        "required": [
+          "partner_id",
+          "partner_name",
+          "product_id",
+          "product_name",
+          "quantity"
+        ],
+        "properties": {
+          "partner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Porto Cereais"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Soja"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "example": 300000000
           }
         }
       },
@@ -86275,9 +87841,21 @@
           "user_id",
           "user_name",
           "reason",
-          "fields"
+          "fields",
+          "source",
+          "changes",
+          "scale_change_id"
         ],
         "properties": {
+          "changes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/FieldChangeData"
+            }
+          },
           "corrected_at": {
             "type": "string",
             "format": "date-time"
@@ -86294,6 +87872,16 @@
           "reason": {
             "type": "string",
             "example": "Placa digitada errada"
+          },
+          "scale_change_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "source": {
+            "$ref": "#/components/schemas/CorrectionSourceData"
           },
           "user_id": {
             "type": [
@@ -86346,6 +87934,7 @@
           "stock_negative_balance",
           "alerted_at",
           "scale_removal",
+          "scale_change",
           "created_at",
           "deleted_at"
         ],
@@ -86446,6 +88035,22 @@
               }
             ]
           },
+          "scale_change": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScaleChangeData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scale_changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScaleChangeData"
+            }
+          },
           "scale_code": {
             "type": "string",
             "example": "48213"
@@ -86460,6 +88065,18 @@
               "null"
             ],
             "example": "Balança da matriz"
+          },
+          "scale_redo_candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScaleRedoCandidateData"
+            }
+          },
+          "scale_redos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScaleRedoData"
+            }
           },
           "scale_removal": {
             "oneOf": [
@@ -86641,6 +88258,148 @@
             "description": "Only on a per-ticket code"
           }
         }
+      },
+      "TicketLinkData": {
+        "type": "object",
+        "required": [
+          "kind",
+          "reference",
+          "record_id",
+          "detail"
+        ],
+        "properties": {
+          "detail": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TicketLinkDetailData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TicketLinkKindData"
+          },
+          "record_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "CT-7"
+          }
+        }
+      },
+      "TicketLinkDetailData": {
+        "type": "object",
+        "required": [
+          "contract_id",
+          "contract_number",
+          "fixation_ids",
+          "title_id",
+          "title_role",
+          "title_amount_cents",
+          "title_settled_cents",
+          "number",
+          "series",
+          "status"
+        ],
+        "properties": {
+          "contract_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "contract_number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "CT-7"
+          },
+          "fixation_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "1520"
+          },
+          "series": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "1"
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "authorized"
+          },
+          "title_amount_cents": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "title_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "title_role": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TitleRoleData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title_settled_cents": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "TicketLinkKindData": {
+        "type": "string",
+        "enum": [
+          "nfe",
+          "sale",
+          "withdrawal",
+          "purchase",
+          "freight",
+          "service_contract",
+          "harvest_closing",
+          "closed_harvest",
+          "title"
+        ]
       },
       "TicketListBody": {
         "type": "object",
@@ -87629,6 +89388,15 @@
           }
         }
       },
+      "TitleRoleData": {
+        "type": "string",
+        "enum": [
+          "purchase_payable",
+          "sale_receivable",
+          "withdrawal_fee",
+          "other"
+        ]
+      },
       "TitleSettlementData": {
         "allOf": [
           {
@@ -88462,7 +90230,8 @@
         "enum": [
           "purchase",
           "sale",
-          "correction"
+          "correction",
+          "debt_waived"
         ]
       },
       "TransferResultBody": {
@@ -89490,6 +91259,50 @@
           "version": {
             "type": "integer",
             "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdatePartnerDocumentBody": {
+        "type": "object",
+        "required": [
+          "document",
+          "version"
+        ],
+        "properties": {
+          "address": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PartnerAddressInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "document": {
+            "type": "string",
+            "example": "11.222.333/0001-81"
+          },
+          "state_registration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "9012345678"
+          },
+          "unit_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Unidade Norte",
+            "maxLength": 200
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The `version` read with the document; another one answers 409 `conflict`."
           }
         },
         "additionalProperties": false

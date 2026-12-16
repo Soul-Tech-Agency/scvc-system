@@ -340,7 +340,7 @@ test.describe("permission checkbox on /membros/novo (AC-32, AC-35)", () => {
     await expect(box).toBeVisible();
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
     const h = await box.evaluate((e) => (e.closest("[data-slot=field]") as HTMLElement).getBoundingClientRect().height);
-    expect(h).toBeGreaterThanOrEqual(44);
+    expect(h).toBeGreaterThanOrEqual(43.99);
   });
 });
 

@@ -115,6 +115,13 @@ impl Pg {
 
     async fn exit(&self, sacks_count: i64) -> Result<(), UseCaseError> {
         let exit = MovementRegistered {
+            origin: None,
+            grain_debt_action_id: None,
+            price_per_sack: None,
+            due_on: None,
+            residue_of_ticket_id: None,
+            reverses_transfer_purpose: None,
+            actor_user_id: None,
             movement_id: Uuid::now_v7(),
             company_id: self.kit.company_id,
             product_id: self.kit.soybean.id,
@@ -605,6 +612,13 @@ async fn the_migration_refuses_an_unknown_origin_set(pool: PgPool) {
 impl Pg {
     fn exit_movement(&self, sacks_count: i64) -> MovementRegistered {
         MovementRegistered {
+            origin: None,
+            grain_debt_action_id: None,
+            price_per_sack: None,
+            due_on: None,
+            residue_of_ticket_id: None,
+            reverses_transfer_purpose: None,
+            actor_user_id: None,
             movement_id: Uuid::now_v7(),
             company_id: self.kit.company_id,
             product_id: self.kit.soybean.id,

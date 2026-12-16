@@ -618,6 +618,9 @@ impl Movement {
                 from.owner_id != to.owner_id || !same_harvest,
                 "Uma correção muda o dono, a safra ou os dois.",
             ),
+            Some(TransferPurpose::DebtWaived) => {
+                (false, "Use a tela Dívidas de grão para esta operação.")
+            }
         };
         if matches {
             Ok(())
@@ -896,6 +899,18 @@ mod tests {
             LineCost::Known(0),
         );
         assert!(Movement::new(other_harvest).is_ok());
+    }
+
+    #[test]
+    fn a_debt_waived_transfer_is_refused_outside_the_grain_debts_screen() {
+        assert_eq!(
+            field_of(Movement::new(transfer(
+                Some(TransferPurpose::DebtWaived),
+                None,
+                Some(Uuid::now_v7())
+            ))),
+            "transfer_purpose"
+        );
     }
 
     #[test]

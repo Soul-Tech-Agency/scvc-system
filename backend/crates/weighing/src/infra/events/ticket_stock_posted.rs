@@ -1,6 +1,8 @@
 use async_trait::async_trait;
+use serde::{Deserialize, Deserializer};
 use shared_kernel::Actor;
 use shared_kernel::events::{Event, EventEnvelope, EventSubscriber, InboxEntry, TicketStockPosted};
+use uuid::Uuid;
 
 use crate::application::usecases::ticket::apply_stock_result::{
     ApplyStockResultRequest, ApplyStockResultUseCase, StockResult,
@@ -22,6 +24,24 @@ fn negative_balance(payload: &TicketStockPosted) -> Option<NegativeBalance> {
             None
         }
     }
+}
+
+#[derive(Deserialize)]
+struct PostedHarvest {
+    #[serde(default, deserialize_with = "present")]
+    harvest_id: Option<Option<Uuid>>,
+}
+
+fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Option<Uuid>>, D::Error> {
+    Option::<Uuid>::deserialize(deserializer).map(Some)
+}
+
+/// The harvest the posting landed on, once `inventory` reports it
+/// (`harvest_id`, ADR 0008 §R2); `None` for an event without the field.
+fn posted_harvest(event: &EventEnvelope) -> Option<Option<Uuid>> {
+    PostedHarvest::deserialize(&event.payload)
+        .ok()
+        .and_then(|posted| posted.harvest_id)
 }
 
 pub struct TicketStockPostedSubscriber {
@@ -58,9 +78,16 @@ impl EventSubscriber for TicketStockPostedSubscriber {
                 &Actor::system(event.request_id, payload.company_id),
                 ApplyStockResultRequest {
                     ticket_id: payload.ticket_id,
-                    result: StockResult::Posted {
-                        movement_id: payload.movement_id,
-                        negative_balance: negative_balance(&payload),
+                    result: match posted_harvest(event) {
+                        Some(harvest) => StockResult::PostedIn {
+                            movement_id: payload.movement_id,
+                            negative_balance: negative_balance(&payload),
+                            harvest: Some(harvest),
+                        },
+                        None => StockResult::Posted {
+                            movement_id: payload.movement_id,
+                            negative_balance: negative_balance(&payload),
+                        },
                     },
                     inbox: InboxEntry {
                         event_id: event.id,
@@ -76,5 +103,48 @@ impl EventSubscriber for TicketStockPostedSubscriber {
             "TicketStockPosted handled"
         );
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use shared_kernel::Caller;
+
+    use super::*;
+
+    fn event(payload: serde_json::Value) -> EventEnvelope {
+        let mut event = EventEnvelope::new(
+            &Caller::system(None),
+            &TicketStockPosted {
+                residue: None,
+                residue_skipped: None,
+                ticket_id: Uuid::now_v7(),
+                company_id: Uuid::now_v7(),
+                movement_id: Uuid::now_v7(),
+                negative_balance: None,
+                harvest_id: None,
+            },
+        );
+        if let (Some(target), Some(extra)) = (event.payload.as_object_mut(), payload.as_object()) {
+            target.remove("harvest_id");
+            target.extend(extra.clone());
+        }
+        event
+    }
+
+    #[test]
+    fn the_posted_harvest_is_read_only_when_inventory_reports_it() {
+        let harvest = Uuid::now_v7();
+
+        assert_eq!(
+            posted_harvest(&event(json!({ "harvest_id": harvest }))),
+            Some(Some(harvest))
+        );
+        assert_eq!(
+            posted_harvest(&event(json!({ "harvest_id": null }))),
+            Some(None)
+        );
+        assert_eq!(posted_harvest(&event(json!({}))), None);
     }
 }

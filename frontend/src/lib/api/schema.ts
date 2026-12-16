@@ -3142,6 +3142,38 @@ export interface paths {
         patch: operations["party_partner_update"];
         trace?: never;
     };
+    "/partners/{id}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["party_partner_document_list"];
+        put?: never;
+        post: operations["party_partner_document_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/partners/{id}/documents/{document_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["party_partner_document_remove"];
+        options?: never;
+        head?: never;
+        patch: operations["party_partner_document_update"];
+        trace?: never;
+    };
     "/partners/{id}/payment-accounts": {
         parameters: {
             query?: never;
@@ -4438,6 +4470,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/scale-redos/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["weighing_scale_redo_reject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/scale-reviews/summary": {
         parameters: {
             query?: never;
@@ -4484,6 +4532,22 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["weighing_scale_update"];
+        trace?: never;
+    };
+    "/scales/{id}/auto-reversal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["weighing_scale_auto_reversal_set"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/scales/{id}/purge": {
@@ -5282,6 +5346,38 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["weighing_ticket_revert"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tickets/{id}/scale-change/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["weighing_ticket_scale_change_apply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tickets/{id}/scale-change/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["weighing_ticket_scale_change_decline"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6224,6 +6320,28 @@ export interface components {
              *     ]
              */
             token_endpoint_auth_methods_supported: string[];
+        };
+        AutoReversalBody: {
+            enabled: boolean;
+        };
+        AutoReversalData: {
+            /**
+             * Format: int64
+             * @example 3
+             */
+            daily_cap: number;
+            enabled: boolean;
+            /** @example Ana Souza */
+            enabled_by_name: string | null;
+            /** Format: uuid */
+            enabled_by_user_id: string | null;
+            /** Format: date-time */
+            since: string | null;
+            /**
+             * Format: int64
+             * @example 0
+             */
+            used_last_24h: number;
         };
         BankBody: {
             /** @example 001 */
@@ -7520,6 +7638,8 @@ export interface components {
             reason: string;
             reported: components["schemas"]["TotalsData"];
         };
+        /** @enum {string} */
+        CorrectionSourceData: "user" | "scale" | "scale_transport" | "scale_redo";
         CostCenterBody: {
             data: components["schemas"]["CostCenterData"];
         };
@@ -8366,6 +8486,12 @@ export interface components {
         FieldBody: {
             data: components["schemas"]["FieldData"];
         };
+        FieldChangeData: {
+            after: unknown;
+            before: unknown;
+            /** @example gross_weight_kg */
+            field: string;
+        };
         FieldData: {
             /**
              * Format: int64
@@ -8408,6 +8534,8 @@ export interface components {
             /** Format: int64 */
             overdue: number;
         };
+        /** @enum {string} */
+        FiscalMissingFieldData: "address" | "state_registration";
         FixationBody: {
             data: components["schemas"]["FixationData"];
         };
@@ -9453,6 +9581,13 @@ export interface components {
             /** Format: int64 */
             uncovered: number;
         };
+        MatchedDocumentData: {
+            /** Format: uuid */
+            id: string;
+            /** @example 11.222.***\/0001-** */
+            masked: string;
+            unit_name: string | null;
+        };
         MemberBody: {
             data: components["schemas"]["MemberData"];
         };
@@ -10249,6 +10384,59 @@ export interface components {
             state_registration: string | null;
             types: components["schemas"]["PartnerType"][];
         };
+        PartnerDetailBody: {
+            data: components["schemas"]["PartnerDetailData"];
+        };
+        PartnerDetailData: components["schemas"]["PartnerData"] & {
+            /** @description The partner's active fiscal documents, all equal (none is principal), by unit name (unnamed last) then document; `document` and `state_registration` above stay as the old single fields. */
+            documents: components["schemas"]["PartnerDocumentData"][];
+        };
+        PartnerDocumentBody: {
+            data: components["schemas"]["PartnerDocumentData"];
+        };
+        PartnerDocumentData: {
+            address: components["schemas"]["PartnerAddressData"] | null;
+            /** @example 11222333000181 */
+            document: string;
+            /** @description What the document lacks to issue a note (`address`, `state_registration`); empty when complete. */
+            fiscal_missing_fields: components["schemas"]["FiscalMissingFieldData"][];
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["PartnerDocumentKindData"];
+            /** Format: uuid */
+            partner_id: string;
+            /** Format: date-time */
+            removed_at: string | null;
+            /** @example 9012345678 */
+            state_registration: string | null;
+            /** @example Unidade Norte */
+            unit_name: string | null;
+            /** Format: int64 */
+            version: number;
+        };
+        PartnerDocumentInputBody: {
+            address?: components["schemas"]["PartnerAddressInput"] | null;
+            /**
+             * @description CPF (11) or CNPJ (14, alphanumeric allowed), with or without punctuation.
+             * @example 11.222.333/0001-81
+             */
+            document: string;
+            /**
+             * @description Digits or `ISENTO`; blank or `null` means none.
+             * @example 9012345678
+             */
+            state_registration?: string | null;
+            /**
+             * @description Trimmed; blank or `null` means none; 1 to 200 characters, without control or invisible characters.
+             * @example Unidade Norte
+             */
+            unit_name?: string | null;
+        };
+        /** @enum {string} */
+        PartnerDocumentKindData: "cpf" | "cnpj";
+        PartnerDocumentListBody: {
+            data: components["schemas"]["PartnerDocumentData"][];
+        };
         PartnerDraftBody: {
             data: components["schemas"]["PartnerDraftData"];
         };
@@ -10272,8 +10460,16 @@ export interface components {
             types: string[];
         };
         PartnerListBody: {
-            data: components["schemas"]["PartnerData"][];
+            data: components["schemas"]["PartnerListItemData"][];
             meta: components["schemas"]["PageMeta"];
+        };
+        PartnerListItemData: components["schemas"]["PartnerData"] & {
+            /**
+             * Format: int64
+             * @description How many active fiscal documents the partner has.
+             */
+            documents_count: number;
+            matched_document: components["schemas"]["MatchedDocumentData"] | null;
         };
         /** @enum {string} */
         PartnerPaymentMethod: "pix" | "bank_account" | "boleto" | "check" | "cash";
@@ -11461,6 +11657,7 @@ export interface components {
              * @example 6000000
              */
             receivable_titles: number;
+            service_clients: components["schemas"]["ServiceClientData"][];
             shareholders: components["schemas"]["ShareholderData"][];
             terms: components["schemas"]["PaymentTermsData"] | null;
             third_party: components["schemas"]["ThirdPartyGrainData"][];
@@ -11637,6 +11834,12 @@ export interface components {
             /** @example https://claude.ai/api/mcp/auth_callback?code=...&iss=...&state=... */
             redirect_to: string;
         };
+        /** @enum {string} */
+        RedoMatchData: "scale_code" | "tractor_plate" | "first_weighing_at" | "manual";
+        /** @enum {string} */
+        RedoRoleData: "old" | "new";
+        /** @enum {string} */
+        RedoStatusData: "suggested" | "confirmed" | "rejected";
         /** @description A pending waiver shortfall charge the link reduced (ADR 0034 D15.3, Q-W15) */
         ReducedShortfallChargeData: {
             /** @example ticket_linked */
@@ -12505,6 +12708,11 @@ export interface components {
             taxes: Record<string, never>;
         };
         RegisterTicketBody: {
+            /**
+             * Format: date-time
+             * @example 2026-10-14T09:10:00-03:00
+             */
+            changed_at_scale_at?: string | null;
             /** @example inbound */
             direction: string;
             discounts?: components["schemas"]["ImportedDiscountBody"][] | null;
@@ -13331,7 +13539,30 @@ export interface components {
         ScaleBody: {
             data: components["schemas"]["ScaleData"];
         };
+        ScaleChangeData: {
+            /** Format: date-time */
+            applied_at: string | null;
+            automatic: boolean;
+            /** Format: date-time */
+            changed_at_scale_at: string | null;
+            changes: components["schemas"]["FieldChangeData"][];
+            /** Format: date-time */
+            detected_at: string;
+            /** Format: uuid */
+            id: string;
+            links: components["schemas"]["TicketLinkData"][];
+            reasons: components["schemas"]["ScaleReviewReasonData"][];
+            /** Format: date-time */
+            resolved_at: string | null;
+            resolved_by: components["schemas"]["RemovalPersonData"] | null;
+            /** Format: date-time */
+            reversed_at: string | null;
+            status: components["schemas"]["ScaleChangeStatusData"];
+        };
+        /** @enum {string} */
+        ScaleChangeStatusData: "open" | "in_review" | "reverting" | "applied" | "declined" | "superseded";
         ScaleData: {
+            auto_reversal: components["schemas"]["AutoReversalData"];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -13367,6 +13598,35 @@ export interface components {
         };
         /** @enum {string} */
         ScaleProgramStatusData: "not_configured" | "not_published" | "available";
+        ScaleRedoCandidateData: {
+            /** @example 120 */
+            difference_kg: string;
+            /** @example 1201 */
+            scale_code: string;
+            /** Format: uuid */
+            ticket_id: string;
+        };
+        ScaleRedoData: {
+            confirmed_by: components["schemas"]["RemovalActorData"] | null;
+            /** @example 120 */
+            difference_kg: string;
+            /** Format: uuid */
+            id: string;
+            matched_on: components["schemas"]["RedoMatchData"][];
+            /** Format: date-time */
+            other_removed_at: string | null;
+            /** @example 1201 */
+            other_scale_code: string;
+            /** Format: uuid */
+            other_ticket_id: string;
+            /** Format: date-time */
+            paired_at: string;
+            /** Format: date-time */
+            rejected_at: string | null;
+            rejected_by: components["schemas"]["RemovalPersonData"] | null;
+            role: components["schemas"]["RedoRoleData"];
+            status: components["schemas"]["RedoStatusData"];
+        };
         ScaleRemovalData: {
             automatic: boolean;
             /** Format: date-time */
@@ -13374,6 +13634,7 @@ export interface components {
             events?: components["schemas"]["ScaleRemovalEventData"][] | null;
             /** Format: uuid */
             id: string;
+            links: components["schemas"]["TicketLinkData"][];
             origin: components["schemas"]["RemovalOriginData"];
             outcome: components["schemas"]["RemovalOutcomeData"];
             reason: components["schemas"]["DeletionReasonData"] | null;
@@ -13412,11 +13673,13 @@ export interface components {
             note?: string | null;
             /** @example duplicate */
             reason?: string | null;
+            /** Format: uuid */
+            redo_ticket_id?: string | null;
         };
         /** @enum {string} */
         ScaleRemovalStatusData: "open" | "reverting" | "in_review" | "excluded" | "kept" | "returned";
         /** @enum {string} */
-        ScaleReviewReasonData: "auto_off" | "backlog" | "insufficient_stock" | "stock_rejected";
+        ScaleReviewReasonData: "auto_off" | "backlog" | "insufficient_stock" | "stock_rejected" | "linked" | "daily_cap" | "linked_after_reversal" | "producer_change" | "product_change" | "customer_change" | "direction_change" | "third_party_change" | "date_other_harvest" | "harvest_unknown";
         ScaleReviewSummaryBody: {
             data: components["schemas"]["ScaleReviewSummaryData"];
         };
@@ -13510,6 +13773,21 @@ export interface components {
         ServerMeta: {
             /** Format: date-time */
             server_time: string;
+        };
+        ServiceClientData: {
+            /** Format: uuid */
+            partner_id: string;
+            /** @example Porto Cereais */
+            partner_name: string | null;
+            /** Format: uuid */
+            product_id: string;
+            /** @example Soja */
+            product_name: string | null;
+            /**
+             * Format: int64
+             * @example 300000000
+             */
+            quantity: number;
         };
         ServiceContractBody: {
             data: components["schemas"]["ServiceContractData"];
@@ -14519,6 +14797,7 @@ export interface components {
             data: components["schemas"]["TicketData"];
         };
         TicketCorrectionData: {
+            changes: components["schemas"]["FieldChangeData"][] | null;
             /** Format: date-time */
             corrected_at: string;
             /**
@@ -14529,6 +14808,9 @@ export interface components {
             fields: string[];
             /** @example Placa digitada errada */
             reason: string;
+            /** Format: uuid */
+            scale_change_id: string | null;
+            source: components["schemas"]["CorrectionSourceData"];
             /** Format: uuid */
             user_id: string | null;
             /** @example Ana Souza */
@@ -14571,12 +14853,16 @@ export interface components {
             net_weight_kg: number;
             participants: components["schemas"]["TicketParticipantData"][];
             product: components["schemas"]["TicketProductData"] | null;
+            scale_change: components["schemas"]["ScaleChangeData"] | null;
+            scale_changes?: components["schemas"]["ScaleChangeData"][];
             /** @example 48213 */
             scale_code: string;
             /** Format: uuid */
             scale_id: string;
             /** @example Balança da matriz */
             scale_name: string | null;
+            scale_redo_candidates?: components["schemas"]["ScaleRedoCandidateData"][];
+            scale_redos?: components["schemas"]["ScaleRedoData"][];
             scale_removal: components["schemas"]["ScaleRemovalData"] | null;
             scale_removals?: components["schemas"]["ScaleRemovalData"][];
             /** @example Ana Souza */
@@ -14634,6 +14920,36 @@ export interface components {
              */
             ticket_id?: string;
         };
+        TicketLinkData: {
+            detail: components["schemas"]["TicketLinkDetailData"] | null;
+            kind: components["schemas"]["TicketLinkKindData"];
+            /** Format: uuid */
+            record_id: string | null;
+            /** @example CT-7 */
+            reference: string | null;
+        };
+        TicketLinkDetailData: {
+            /** Format: uuid */
+            contract_id: string | null;
+            /** @example CT-7 */
+            contract_number: string | null;
+            fixation_ids: string[];
+            /** @example 1520 */
+            number: string | null;
+            /** @example 1 */
+            series: string | null;
+            /** @example authorized */
+            status: string | null;
+            /** Format: int64 */
+            title_amount_cents: number | null;
+            /** Format: uuid */
+            title_id: string | null;
+            title_role: components["schemas"]["TitleRoleData"] | null;
+            /** Format: int64 */
+            title_settled_cents: number | null;
+        };
+        /** @enum {string} */
+        TicketLinkKindData: "nfe" | "sale" | "withdrawal" | "purchase" | "freight" | "service_contract" | "harvest_closing" | "closed_harvest" | "title";
         TicketListBody: {
             data: components["schemas"]["TicketData"][];
             meta: components["schemas"]["PageMeta"];
@@ -14917,6 +15233,8 @@ export interface components {
             /** @example document */
             key_type: string;
         };
+        /** @enum {string} */
+        TitleRoleData: "purchase_payable" | "sale_receivable" | "withdrawal_fee" | "other";
         TitleSettlementData: components["schemas"]["SettlementData"] & {
             /**
              * Format: int64
@@ -15210,7 +15528,7 @@ export interface components {
             transfer_id: string;
         };
         /** @enum {string} */
-        TransferPurpose: "purchase" | "sale" | "correction";
+        TransferPurpose: "purchase" | "sale" | "correction" | "debt_waived";
         TransferResultBody: {
             data: components["schemas"]["TransferData"];
         };
@@ -15489,6 +15807,20 @@ export interface components {
             /** Format: int64 */
             quantity?: number | null;
             /** Format: int64 */
+            version: number;
+        };
+        UpdatePartnerDocumentBody: {
+            address?: components["schemas"]["PartnerAddressInput"] | null;
+            /** @example 11.222.333/0001-81 */
+            document: string;
+            /** @example 9012345678 */
+            state_registration?: string | null;
+            /** @example Unidade Norte */
+            unit_name?: string | null;
+            /**
+             * Format: int64
+             * @description The `version` read with the document; another one answers 409 `conflict`.
+             */
             version: number;
         };
         UpdatePartnerTaxProfileBody: {
@@ -29347,7 +29679,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description How much grain the company can still receive from third parties, computed now: `cash` (every account not removed, each in `accounts`) + `receivable` (`receivable_titles`, the open amount of the receivables of sales and fixations, plus `contracts_to_deliver`, the open sale contracts' priced quantity still to deliver) − `producer_payables` (`producer_payable_titles`, the open payables of purchases, plus `pending_purchases_value`, the purchases without a price at the lousa in effect) − the value of `third_party` (per grain product, the balances of every harvest and sem safra whose owner is neither the company nor a sócio, at the lousa in effect). `per_product` is the `capacity` in grams at each lousa in effect; `no_cash` is true when `capacity` is below 0. While `missing_board_prices` lists a product with third-party grain or a purchase without a price and no lousa in effect, `capacity`, `per_product`, and `no_cash` are `null` (and `pending_purchases_value` and `producer_payables` when that product has a purchase without a price). `terms` is `null` while either payment term isn't set; dates are business days (Monday to Friday) from today in Brasília. Money in cents, quantities in grams */
+            /** @description How much grain the company can still receive from third parties, computed now: `cash` (every account not removed, each in `accounts`) + `receivable` (`receivable_titles`, the open amount of the receivables of sales and fixations, plus `contracts_to_deliver`, the open sale contracts' priced quantity still to deliver) − `producer_payables` (`producer_payable_titles`, the open payables of purchases, plus `pending_purchases_value`, the purchases without a price at the lousa in effect) − the value of `third_party` (per grain product, the balances of every harvest and sem safra whose owner is neither the company, nor a sócio, nor the client of an open service contract of that product, at the lousa in effect). `service_clients` lists, per client and product, the grams left out of `third_party` because of an open service contract (balances above 0 of every harvest and sem safra, never valued), by product name, then client name; empty when there is none. `per_product` is the `capacity` in grams at each lousa in effect; `no_cash` is true when `capacity` is below 0. While `missing_board_prices` lists a product with third-party grain or a purchase without a price and no lousa in effect, `capacity`, `per_product`, and `no_cash` are `null` (and `pending_purchases_value` and `producer_payables` when that product has a purchase without a price). `terms` is `null` while either payment term isn't set; dates are business days (Monday to Friday) from today in Brasília. Money in cents, quantities in grams */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -39759,7 +40091,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's partners, newest first; `search` matches the name without accents or case, or the start of the document; `incomplete` keeps only the incomplete (`true`) or complete (`false`) ones */
+            /** @description The company's partners, newest first; `search` matches the name without accents or case, or the start of the document or of any active fiscal document (`matched_document` says which); `incomplete` keeps only the incomplete (`true`) or complete (`false`) ones */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -39931,13 +40263,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The partner */
+            /** @description The partner with its active fiscal documents */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PartnerBody"];
+                    "application/json": components["schemas"]["PartnerDetailBody"];
                 };
             };
             /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
@@ -40143,7 +40475,354 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`) */
+            /** @description Invalid data (`invalid`, with `field`), or a document or IE change on a partner with several fiscal documents (`partner_has_several_documents`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    party_partner_document_list: {
+        parameters: {
+            query?: {
+                /** @description `true` lists the removed documents too. */
+                include_removed?: boolean;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The partner's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The partner's fiscal documents, all equal (none is principal), ordered by unit name (unnamed last) then document; removed ones only with `include_removed=true` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerDocumentListBody"];
+                };
+            };
+            /** @description Malformed id or query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `partner:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such partner in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    party_partner_document_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The partner's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartnerDocumentInputBody"];
+            };
+        };
+        responses: {
+            /** @description The document; the partner's single document fields follow it */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerDocumentBody"];
+                };
+            };
+            /** @description Malformed request or unknown field (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `partner:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such partner in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Written at the same time by another request (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invalid` on `document`, `state_registration`, `address` or `unit_name`; `partner_documents_not_open` (a second document, not open yet); `document_root_mismatch`; `document_taken`; `state_registration_taken` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    party_partner_document_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The partner's id */
+                id: string;
+                /** @description The document's id */
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed (soft); the partner's single document fields follow the documents left */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `partner:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such partner, or the document is not this partner's or is of another company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Written at the same time by another request (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    party_partner_document_update: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The partner's id */
+                id: string;
+                /** @description The document's id */
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description The whole document (as in the register) with the `version` read; omitted `unit_name`, `state_registration` or `address` clear them */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePartnerDocumentBody"];
+            };
+        };
+        responses: {
+            /** @description The document with the changes and its new version */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerDocumentBody"];
+                };
+            };
+            /** @description Malformed request or unknown field (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `partner:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such partner, or the document is not this partner's or is of another company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another `version` (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description As in the register: `invalid`, `document_root_mismatch`, `document_taken`, `state_registration_taken` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -49529,6 +50208,96 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    weighing_scale_redo_reject: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The pair's id (`scale_redos[].id`) */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description "Não é este" / "Desfazer ligação": the pair is `rejected` (never suggested again); answers the old ticket (the one deleted at the scale) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `ticket:update`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such pair in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The pair was changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The pair is already rejected (`scale_redo_not_open`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     weighing_scale_review_summary: {
         parameters: {
             query?: never;
@@ -49993,6 +50762,92 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    weighing_scale_auto_reversal_set: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The scale's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description `enabled: true` turns the automatic reversal of tickets deleted at the scale on from the server's current time (only what is detected from then on); `false` turns it off. Repeating the current state changes nothing */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutoReversalBody"];
+            };
+        };
+        responses: {
+            /** @description The scale with its `auto_reversal`: `since` and who turned it on (`enabled_by_name` is `null` for a former member), the daily cap from the scale's volume and the automatic reversals of the last 24 hours */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScaleBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Only an owner switches it; an integration key never does (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such scale in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The scale was removed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     weighing_scale_purge: {
         parameters: {
             query?: never;
@@ -50105,7 +50960,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Accepted, including a repeat and a report that changed nothing. A `present: false` opens a deletion episode (at most one not returned per ticket), which goes to review (`in_review`) with its reasons (`auto_off`, `backlog`); a `present: true` closes it (`returned`). Nothing else of the ticket changes */
+            /** @description Accepted, including a repeat and a report that changed nothing. A `present: false` opens a deletion episode (at most one not returned per ticket): to review (`in_review`) with its reasons (`auto_off`, `backlog`), or `open` for the automatic reversal when the scale's switch is on and no reason applies; a `present: true` closes it (`returned`), and a ticket the system reversed automatically is reposted to the stock. Nothing else of the ticket changes */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -55914,7 +56769,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description A finished ticket, as the scale automation sends it. Only `scale_id`, `external_id`, `scale_code`, `direction`, the two weights (whole kilograms), and the two weighing times (ISO 8601 with offset) are required. A plate keeps only its letters and digits, and one left empty is ignored. A product, participant, or discount without a code is ignored; one with a code and no name keeps its code, with `name` `null`. `third_party` absent is `false`. `event_id` is optional: the scale's unique id of this send (up to 200 characters, trimmed, no control characters), the same on every retry of the send and a new one for each new send; without it, a resend is told from a change by its content. Decimals (`measured_value`, `discount_percentage`, and a discount's `weight_kg`) may be numbers or strings; a discount's `weight_kg` has up to 3 decimal places (grams), sent exactly as the scale computed it */
+        /** @description A finished ticket, as the scale automation sends it. `changed_at_scale_at` is optional: the time of the scale log's mark that announced a change, kept on the change it opens. Only `scale_id`, `external_id`, `scale_code`, `direction`, the two weights (whole kilograms), and the two weighing times (ISO 8601 with offset) are required. A plate keeps only its letters and digits, and one left empty is ignored. A product, participant, or discount without a code is ignored; one with a code and no name keeps its code, with `name` `null`. `third_party` absent is `false`. `event_id` is optional: the scale's unique id of this send (up to 200 characters, trimmed, no control characters), the same on every retry of the send and a new one for each new send; without it, a resend is told from a change by its content. Decimals (`measured_value`, `discount_percentage`, and a discount's `weight_kg`) may be numbers or strings; a discount's `weight_kg` has up to 3 decimal places (grams), sent exactly as the scale computed it */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RegisterTicketBody"];
@@ -55975,7 +56830,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The ticket was removed (`ticket_conflict`); a resend that changes a field that moves the stock while the ticket is `requested`, `posted`, or `reversal_requested` (`ticket_in_stock`); an `event_id` the scale already applied, sent with other data (`event_id_reused`); or a write at the same time (`conflict`) */
+            /** @description The ticket was removed (`ticket_conflict`); a resend that changes a field that moves the stock while the ticket is `requested`, `posted`, or `reversal_requested` (`ticket_in_stock`, with `Retry-After: 300`: the fields that do not move the stock are applied at once and the others wait in the ticket's `scale_change` for the system or a person); an `event_id` the scale already applied, sent with other data (`event_id_reused`); or a write at the same time (`conflict`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -56517,6 +57372,186 @@ export interface operations {
                 };
             };
             /** @description The ticket is not `posted` (`ticket_not_posted`), or it is deleted at the scale and not kept (`ticket_removed_at_scale`): use `POST /tickets/{id}/scale-removal/revert` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_ticket_scale_change_apply: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The ticket's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description "Aplicar alteração": a `posted` ticket is reverted by the user and its change is `reverting` (the server applies the stored `changes` as "Corrigido pela balança" and reposts it with its pinned harvest when the stock answers); a ticket out of the stock has the change applied at once and sent to the stock again; the change becomes `applied` and its version becomes the scale's last sent version */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `ticket:update`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such ticket in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The ticket was changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The ticket has no change in review (`scale_change_not_in_review`); it is `requested` (`ticket_not_posted`); it is "Excluído na balança" (`ticket_removed_at_scale`); or the stored version breaks a rule of the ticket (`invalid`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_ticket_scale_change_decline: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The ticket's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description "Manter versão do sistema": the change is `declined` and the ticket stays as it is; the import answers 200, unchanged, to that version of the scale */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `ticket:update`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such ticket in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The ticket was changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The ticket has no change in review (`scale_change_not_in_review`) */
             422: {
                 headers: {
                     [name: string]: unknown;

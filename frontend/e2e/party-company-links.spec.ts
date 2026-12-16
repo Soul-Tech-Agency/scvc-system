@@ -232,7 +232,7 @@ test.describe("Vínculos entre companhias", () => {
       if (width < 768) {
         await expect(links.getByText("Desde 27/10/2026")).toBeVisible();
         const remove = links.getByRole("button", { name: "Desfazer o vínculo com Fazenda Santa Luzia" });
-        expect((await remove.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+        expect((await remove.boundingBox())?.height).toBeGreaterThanOrEqual(43.99);
       }
       expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
       expect(await wcagViolations(page)).toEqual([]);

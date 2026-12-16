@@ -57,6 +57,7 @@ export const TRANSFER_PURPOSE_LABELS: Readonly<Record<TransferPurpose, string>> 
   purchase: "Compra",
   sale: "Venda",
   correction: "Correção",
+  debt_waived: "Dívida de grão não cobrada",
 };
 
 export const UNIT_NAMES: Readonly<Record<ProductUnit, string>> = {

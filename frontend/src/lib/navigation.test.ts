@@ -103,7 +103,7 @@ describe("visibleNavigation", () => {
     ]);
     expect(labels(visibleNavigation("grain_merchant", owner))).toEqual([
       ["Geral", ["Resumo"]],
-      ["Balança", ["Tickets", "Códigos da balança", "Balanças"]],
+      ["Balança", ["Tickets", "Para revisar", "Códigos da balança", "Balanças"]],
       ["Secagem", ["Turnos", "Custo da secagem", "Secadores e silos"]],
       STOCK,
       MERCHANT_COMMERCIAL,
@@ -121,6 +121,7 @@ describe("visibleNavigation", () => {
     expect(routes).toEqual([
       ["/", "contract:read"],
       ["/balanca/tickets", "ticket:read"],
+      ["/balanca/revisao", "ticket:read"],
       ["/balanca/codigos", ["participant_alias:read", "product_alias:read", "discount_alias:read"]],
       ["/balanca/balancas", "scale:read"],
       ["/secagem/turnos", "drying_shift:read"],

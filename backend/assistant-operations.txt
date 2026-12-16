@@ -365,6 +365,10 @@ party_member_purge                         purge      physical Excluir membro de
 party_member_register                      closed     -        Cadastrar membro
 party_member_remove                        closed     soft     Remover membro
 party_member_update                        closed     -        Atualizar membro
+party_partner_document_list                closed     -        Listar documentos fiscais do parceiro
+party_partner_document_register            closed     -        Cadastrar documento fiscal do parceiro
+party_partner_document_remove              closed     soft     Remover documento fiscal do parceiro
+party_partner_document_update              closed     -        Atualizar documento fiscal do parceiro
 party_partner_get                          read       -        Consultar parceiro
 party_partner_list                         read       -        Listar parceiros
 party_partner_payment_account_get          full_read  -        Consultar conta de pagamento do parceiro
@@ -502,10 +506,12 @@ weighing_participant_alias_update          write      -        Atualizar apelido
 weighing_product_alias_get                 read       -        Consultar apelido de produto
 weighing_product_alias_list                read       -        Listar apelidos de produtos
 weighing_product_alias_update              write      -        Atualizar apelido de produto
+weighing_scale_auto_reversal_set           closed     -        -
 weighing_scale_get                         read       -        Consultar balança
 weighing_scale_list                        read       -        Listar balanças
 weighing_scale_program_get                 closed     -        -
 weighing_scale_purge                       purge      physical Excluir balança de vez
+weighing_scale_redo_reject                 write      -        Desfazer o par do ticket refeito na balança
 weighing_scale_register                    write      -        Cadastrar balança
 weighing_scale_remove                      write      soft     Remover balança
 weighing_scale_review_summary              read       -        Consultar resumo das exclusões da balança para revisar
@@ -518,6 +524,8 @@ weighing_ticket_remove                     write      soft     Remover ticket de
 weighing_ticket_report_presence            closed     -        -
 weighing_ticket_repost                     write      -        Relançar ticket de pesagem
 weighing_ticket_revert                     write      soft     Reverter ticket de pesagem
+weighing_ticket_scale_change_apply         write      -        Aplicar ao ticket a alteração feita na balança
+weighing_ticket_scale_change_decline       write      -        Manter a versão do sistema do ticket alterado na balança
 weighing_ticket_scale_removal_keep         write      -        Manter no sistema o ticket excluído na balança
 weighing_ticket_scale_removal_reason_set   write      -        Informar o motivo da exclusão na balança
 weighing_ticket_scale_removal_revert       write      soft     Estornar do estoque o ticket excluído na balança

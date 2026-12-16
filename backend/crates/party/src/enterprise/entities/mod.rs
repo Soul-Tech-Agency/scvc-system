@@ -4,6 +4,8 @@ pub mod company_purge_request;
 pub mod contact_change;
 pub mod member;
 pub mod partner;
+pub mod partner_document;
+pub mod partner_documents;
 pub mod partner_payment_account;
 pub mod user;
 

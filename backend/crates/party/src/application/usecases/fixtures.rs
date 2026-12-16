@@ -173,3 +173,7 @@ pub fn decode<E: Event>(envelope: &EventEnvelope) -> E {
     assert_eq!(envelope.event_type, E::TYPE);
     envelope.decode().unwrap()
 }
+
+pub fn no_documents() -> Arc<crate::application::repositories::fakes::partner_document_repository::FakePartnerDocumentRepository>{
+    Arc::new(crate::application::repositories::fakes::partner_document_repository::FakePartnerDocumentRepository::default())
+}

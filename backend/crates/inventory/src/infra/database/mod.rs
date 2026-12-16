@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod company_key_migration_tests;
 pub mod company_stock_repository;
 pub mod export;
 pub mod harvest_repository;

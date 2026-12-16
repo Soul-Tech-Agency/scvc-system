@@ -70,8 +70,10 @@ test("shows a correction made by the scale", async ({ page }) => {
   await openAs(page, "/balanca/tickets/f3", handlers());
 
   await expect(page.getByText(/Corrigido pela balança em 14\/10\/2026/)).toBeVisible();
-  await expect(page.getByRole("heading", { level: 2, name: "Correções" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Correções" }).getByText("Balança", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Histórico (1)" })).toBeVisible();
+  await expect(
+    page.getByRole("list", { name: "Histórico do ticket, da mais recente para a mais antiga" }).getByText(/^Alterado na balança em /),
+  ).toBeVisible();
   await expectAccessible(page);
 });
 

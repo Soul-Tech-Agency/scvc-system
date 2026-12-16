@@ -4,6 +4,7 @@ pub mod company_link;
 pub(crate) mod fixtures;
 pub mod member;
 pub mod partner;
+pub mod partner_document;
 pub mod payment_account;
 pub mod user;
 

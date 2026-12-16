@@ -271,4 +271,11 @@ pub trait ServiceContractRepository: Send + Sync {
         company_id: Uuid,
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, String>, RepositoryError>;
+
+    /// The distinct `(partner_id, product_id)` of the company's contracts neither closed nor
+    /// removed (ADR 0034 D14).
+    async fn open_client_products(
+        &self,
+        company_id: Uuid,
+    ) -> Result<Vec<(Uuid, Uuid)>, RepositoryError>;
 }

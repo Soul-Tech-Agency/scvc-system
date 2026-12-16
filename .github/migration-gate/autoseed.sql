@@ -122,6 +122,7 @@ BEGIN
     IF col ~ 'email' THEN out := out || quote_literal('ci' || k || '@example.com'); END IF;
     IF col ~ '(document|cpf|cnpj|tax_id)' THEN out := out || ARRAY[quote_literal('52998224725'), quote_literal('11222333000181')]; END IF;
     IF col ~ '(phone|mobile|whatsapp)' THEN out := out || quote_literal('5511999990' || lpad(k::text, 3, '0')); END IF;
+    IF col = 'state_registration' THEN out := out || quote_literal('ISENTO'); END IF;
     IF col ~ '(^uf$|state)' THEN out := out || quote_literal('SP'); END IF;
     out := out || quote_literal(gen);
     FOREACH v IN ARRAY ci_gate.check_literals(p_rel, p_att, false) LOOP out := out || quote_literal(v); END LOOP;
@@ -194,6 +195,12 @@ BEGIN
     FROM pg_constraint con WHERE con.conrelid = p_rel AND con.contype = 'f'
   LOOP
     IF fk.parent = p_rel THEN
+      FOR j IN 1 .. cardinality(fk.conkey) LOOP
+        IF NOT fk_vals ? fk.conkey[j]::text AND EXISTS (SELECT 1 FROM pg_attribute att
+             WHERE att.attrelid = p_rel AND att.attnum = fk.conkey[j] AND NOT att.attnotnull) THEN
+          fk_vals := fk_vals || jsonb_build_object(fk.conkey[j]::text, 'NULL'::text);
+        END IF;
+      END LOOP;
       CONTINUE;
     END IF;
     EXECUTE format('SELECT ARRAY[%s] FROM %s ORDER BY 1 OFFSET %s LIMIT 1',

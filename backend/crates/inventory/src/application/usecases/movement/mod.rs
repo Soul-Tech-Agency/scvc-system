@@ -147,6 +147,13 @@ fn movement_registered(
     EventEnvelope::new(
         actor,
         &MovementRegistered {
+            reverses_transfer_purpose: None,
+            origin: None,
+            price_per_sack: None,
+            residue_of_ticket_id: None,
+            actor_user_id: None,
+            due_on: None,
+            grain_debt_action_id: None,
             movement_id: movement.id(),
             company_id: movement.company_id(),
             product_id: movement.first_line().product_id(),

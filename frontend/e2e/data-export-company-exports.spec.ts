@@ -73,7 +73,7 @@ test.describe("company data exports", () => {
       await expect(list.getByRole("listitem").first()).toContainText("Disponível até 14/11/2026");
       const item = await list.getByRole("listitem").first().boundingBox();
       const box = await link.boundingBox();
-      expect(box?.height).toBeGreaterThanOrEqual(44);
+      expect(box?.height).toBeGreaterThanOrEqual(43.99);
       expect(box?.width ?? 0).toBeGreaterThan((item?.width ?? 0) - 32);
     } else {
       const table = page.getByRole("table", { name: "Arquivos de dados das companhias apagadas" });

@@ -4,6 +4,18 @@ use uuid::Uuid;
 use crate::enterprise::value_objects::presence::SettledReport;
 
 pub const FIRST_DAY: Duration = Duration::hours(24);
+pub const AUTO_REVERSAL_WINDOW: Duration = Duration::hours(24);
+pub const NOTICE_WINDOW: Duration = Duration::hours(24);
+const CAP_FLOOR: i64 = 3;
+const CAP_CEILING: i64 = 20;
+
+pub fn daily_cap(tickets: i64, days_with_tickets: i64) -> i64 {
+    if days_with_tickets <= 0 || tickets <= 0 {
+        return CAP_FLOOR;
+    }
+    let tenth_of_average = (tickets + 10 * days_with_tickets - 1) / (10 * days_with_tickets);
+    tenth_of_average.clamp(CAP_FLOOR, CAP_CEILING)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ScaleRemovalStatus {
@@ -42,6 +54,16 @@ pub enum ReviewReason {
     Backlog,
     InsufficientStock,
     StockRejected,
+    Linked,
+    DailyCap,
+    LinkedAfterReversal,
+    ProducerChange,
+    ProductChange,
+    CustomerChange,
+    DirectionChange,
+    ThirdPartyChange,
+    DateOtherHarvest,
+    HarvestUnknown,
 }
 
 text_enum!(ReviewReason, "reasons", "Motivo de revisão inválido.", {
@@ -49,6 +71,16 @@ text_enum!(ReviewReason, "reasons", "Motivo de revisão inválido.", {
     Backlog => "backlog",
     InsufficientStock => "insufficient_stock",
     StockRejected => "stock_rejected",
+    Linked => "linked",
+    DailyCap => "daily_cap",
+    LinkedAfterReversal => "linked_after_reversal",
+    ProducerChange => "producer_change",
+    ProductChange => "product_change",
+    CustomerChange => "customer_change",
+    DirectionChange => "direction_change",
+    ThirdPartyChange => "third_party_change",
+    DateOtherHarvest => "date_other_harvest",
+    HarvestUnknown => "harvest_unknown",
 });
 
 impl ReviewReason {
@@ -60,6 +92,64 @@ impl ReviewReason {
         }
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ScaleChangeStatus {
+    Open,
+    InReview,
+    Reverting,
+    Applied,
+    Declined,
+    Superseded,
+}
+
+text_enum!(ScaleChangeStatus, "status", "Situação da alteração na balança inválida.", {
+    Open => "open",
+    InReview => "in_review",
+    Reverting => "reverting",
+    Applied => "applied",
+    Declined => "declined",
+    Superseded => "superseded",
+});
+
+impl ScaleChangeStatus {
+    pub fn is_resolved(&self) -> bool {
+        matches!(
+            self,
+            ScaleChangeStatus::Applied
+                | ScaleChangeStatus::Declined
+                | ScaleChangeStatus::Superseded
+        )
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RedoStatus {
+    Suggested,
+    Confirmed,
+    Rejected,
+}
+
+text_enum!(RedoStatus, "status", "Situação da ligação inválida.", {
+    Suggested => "suggested",
+    Confirmed => "confirmed",
+    Rejected => "rejected",
+});
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RedoMatch {
+    ScaleCode,
+    TractorPlate,
+    FirstWeighingAt,
+    Manual,
+}
+
+text_enum!(RedoMatch, "matched_on", "Critério da ligação inválido.", {
+    ScaleCode => "scale_code",
+    TractorPlate => "tractor_plate",
+    FirstWeighingAt => "first_weighing_at",
+    Manual => "manual",
+});
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RemovalOrigin {
@@ -287,6 +377,18 @@ mod tests {
         for source in PresenceSource::ALL {
             assert_eq!(source.as_str().parse::<PresenceSource>().unwrap(), *source);
         }
+        for status in ScaleChangeStatus::ALL {
+            assert_eq!(
+                status.as_str().parse::<ScaleChangeStatus>().unwrap(),
+                *status
+            );
+        }
+        for status in RedoStatus::ALL {
+            assert_eq!(status.as_str().parse::<RedoStatus>().unwrap(), *status);
+        }
+        for matched in RedoMatch::ALL {
+            assert_eq!(matched.as_str().parse::<RedoMatch>().unwrap(), *matched);
+        }
     }
 
     #[test]
@@ -400,6 +502,16 @@ mod tests {
             reasons(on_since("2026-11-30T00:00:00Z"), &report),
             [ReviewReason::Backlog]
         );
+    }
+
+    #[test]
+    fn the_daily_cap_is_a_tenth_of_the_daily_average_between_3_and_20() {
+        assert_eq!(daily_cap(0, 0), 3);
+        assert_eq!(daily_cap(80, 20), 3);
+        assert_eq!(daily_cap(800, 20), 4);
+        assert_eq!(daily_cap(801, 20), 5);
+        assert_eq!(daily_cap(1_200, 30), 4);
+        assert_eq!(daily_cap(30_000, 30), 20);
     }
 
     #[test]

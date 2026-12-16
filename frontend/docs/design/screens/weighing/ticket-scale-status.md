@@ -151,8 +151,8 @@ The icon of every entry that comes from the scale ("Alterado na balança", "Tran
 | returned | "Voltou na balança em {data hora}; relançado no estoque automaticamente." or "Voltou na balança em {data hora}. Relance no estoque se estiver certo." | `RotateCcw` |
 | reason set | "Motivo da exclusão definido por {nome}: {motivo}." (a change: "Motivo da exclusão alterado por {nome}: de {antes} para {depois}.") | `MessageSquareText` |
 | reason set by the system | "Motivo da exclusão definido pelo sistema: Refeito no ticket {código}." | `Replace` |
-| pair linked | "Ligado ao ticket {código}: substitui este ticket." (old) or "Substitui o ticket {código}." (new), by the system or by {nome} | `Replace` |
-| pair rejected | "Ligação com o ticket {código} desfeita por {nome}." | `Replace` |
+| pair linked | "Ligado ao ticket {código}: substitui este ticket." (old) or "Substitui o ticket {código}." (new), followed by the suffix "Pelo sistema." or "Por {nome}." (Maestro-approved 2026-12-13) | `Replace` |
+| pair rejected | "Ligação com o ticket {código} desfeita por {nome}." (by a person); "Ligação com o ticket {código} desfeita pelo sistema." (rejected by the system, e.g., when a person pairs the ticket by hand to another); "Ligação com o ticket {código} desfeita por um ex-membro." (the user is no longer a member) (Maestro-approved 2026-12-13) | `Replace` |
 
 "Ex-membro" and "um ex-membro" follow `ticket.md` where a name is `null`. The audit link under the section stays: "Ver o histórico deste ticket" (`change_record:read`).
 
