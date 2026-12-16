@@ -66,8 +66,8 @@ export const MONTH_TEXTS = {
   markLine: (date: string, number: number | null) => `${date} · Nota ${number ?? ""} cancelada na SEFAZ`.replace("  ", " "),
   reopened: (withFunrural: boolean) =>
     withFunrural
-      ? "Este mês está reaberto: notas, Funrural e folha voltam a aceitar alterações."
-      : "Este mês está reaberto: notas e folha voltam a aceitar alterações.",
+      ? "Este mês está reaberto: notas, Funrural, folha, encontros de contas e pagamentos entre companhias voltam a aceitar alterações."
+      : "Este mês está reaberto: notas, folha, encontros de contas e pagamentos entre companhias voltam a aceitar alterações.",
   accounts: "Contas",
   caption: (month: string) => `Contas exigidas em ${spokenMonth(month)}`,
   account: "Conta",
@@ -254,7 +254,7 @@ export const RECONCILIATION_TEXTS = {
   undone: "Conciliação desfeita.",
   matchDropped: "Uma conciliação foi desfeita porque o lançamento mudou.",
   emptyTitle: (month: string) => `Envie o extrato de ${spokenMonth(month)}`,
-  emptyText: "Use o arquivo OFX do Sicredi. O sistema compara com os lançamentos da conta e mostra o que falta.",
+  emptyText: "Use o arquivo OFX do banco. O sistema compara com os lançamentos da conta e mostra o que falta.",
   emptyNoPermission: "Peça a quem pode enviar extratos para enviar o arquivo.",
   readCounts: (read: number, auto: number) =>
     `${read} ${plural(read, "lançamento lido", "lançamentos lidos")} · ${auto} ${plural(
@@ -277,7 +277,7 @@ export const RECONCILIATION_TEXTS = {
   countedMissing: "Informe o saldo contado.",
   countedDiffers: (counted: number, system: number) =>
     `O saldo contado (${formatMoney(counted)}) difere do saldo do sistema (${formatMoney(system)}). Acerte os lançamentos antes de fechar.`,
-  ownerCounts: "Falta o dono contar.",
+  ownerCounts: "Falta o dono informar o saldo contado.",
   movements: (month: string, count: number) => `Movimentos de ${spokenMonth(month)} (${count})`,
   balanceAfter: "Saldo",
   fullStatement: "Ver no extrato completo",
@@ -301,7 +301,7 @@ export const DIALOG_TEXTS = {
   uploadTitle: "Enviar extrato",
   uploadDescription: (account: string, month: string) => `${account} · ${spokenMonth(month)}`,
   file: "Arquivo do extrato",
-  fileHelp: "Arquivo OFX do Sicredi, até 2 MB e 5.000 lançamentos, de uma só conta.",
+  fileHelp: "Arquivo OFX do banco, até 2 MB e 5.000 lançamentos, de uma só conta.",
   replaceNotice:
     "Este extrato troca o que já foi enviado. As conciliações feitas à mão continuam quando a linha for a mesma no novo arquivo.",
   send: "Enviar extrato",
@@ -338,7 +338,7 @@ export const DIALOG_TEXTS = {
   alsoAccount: (account: string, month: string) => `${account} em ${formatYearMonth(month)}`,
   alsoMonth: (month: string, detail: string | null) =>
     `O mês ${formatYearMonth(month)}${detail ? ` (${detail})` : ""}`,
-  alsoMonthDetail: (withFunrural: boolean) => (withFunrural ? "notas fiscais, Funrural, folha" : "notas fiscais, folha"),
+  alsoMonthDetail: (withFunrural: boolean) => lockedList(withFunrural, false),
   ownersTold: "Os outros donos serão avisados por e-mail e WhatsApp, com o seu nome e o motivo.",
   onlyOwner: "Fica registrado quem reabriu e o motivo.",
   reopenAccount: "Reabrir conta",
@@ -376,7 +376,14 @@ export const DIALOG_TEXTS = {
 } as const;
 
 function lockedList(withFunrural: boolean, withStock: boolean): string {
-  const items = ["notas fiscais", ...(withFunrural ? ["Funrural"] : []), "folha", ...(withStock ? ["estoque"] : [])];
+  const items = [
+    "notas fiscais",
+    ...(withFunrural ? ["Funrural"] : []),
+    "folha",
+    "encontros de contas",
+    "pagamentos entre companhias",
+    ...(withStock ? ["estoque"] : []),
+  ];
   const last = items.pop() ?? "";
   return `${items.join(", ")} e ${last}`;
 }

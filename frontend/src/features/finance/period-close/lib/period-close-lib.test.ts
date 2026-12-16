@@ -11,7 +11,7 @@ import {
   selectionSums,
   suggestionSelection,
 } from "./reconciliation";
-import { DIALOG_TEXTS, MONTHS_TEXTS, RECONCILIATION_TEXTS } from "./texts";
+import { DIALOG_TEXTS, MONTH_TEXTS, MONTHS_TEXTS, RECONCILIATION_TEXTS } from "./texts";
 
 function text(value: string): string {
   return value.replace(/ /g, " ");
@@ -132,7 +132,7 @@ describe("alsoReopens", () => {
       }),
     ).toEqual([
       "Sicredi Principal em 12/2026",
-      "O mês 11/2026 (notas fiscais, Funrural, folha)",
+      "O mês 11/2026 (notas fiscais, Funrural, folha, encontros de contas e pagamentos entre companhias)",
       "O mês 12/2026",
     ]);
   });
@@ -150,18 +150,39 @@ describe("alsoReopens", () => {
 });
 
 describe("texts", () => {
+  it("lists what a reopened month frees for each kind of company (T-73, T-112)", () => {
+    expect(DIALOG_TEXTS.alsoMonth("2026-11", DIALOG_TEXTS.alsoMonthDetail(false))).toBe(
+      "O mês 11/2026 (notas fiscais, folha, encontros de contas e pagamentos entre companhias)",
+    );
+    expect(DIALOG_TEXTS.reopenMonthBody(false, false)).toBe(
+      "Só o mês reabre: notas fiscais, folha, encontros de contas e pagamentos entre companhias deste mês voltam a aceitar alterações. As contas continuam fechadas.",
+    );
+    expect(MONTH_TEXTS.reopened(true)).toBe(
+      "Este mês está reaberto: notas, Funrural, folha, encontros de contas e pagamentos entre companhias voltam a aceitar alterações.",
+    );
+    expect(MONTH_TEXTS.reopened(false)).toBe(
+      "Este mês está reaberto: notas, folha, encontros de contas e pagamentos entre companhias voltam a aceitar alterações.",
+    );
+  });
+
   it("lists what the month locks for each kind of company", () => {
     expect(DIALOG_TEXTS.lastAccount("2026-11", true, false)).toBe(
-      "Esta é a última conta aberta: o mês 11/2026 também fecha e trava notas fiscais, Funrural e folha.",
+      "Esta é a última conta aberta: o mês 11/2026 também fecha e trava notas fiscais, Funrural, folha, encontros de contas e pagamentos entre companhias.",
     );
     expect(DIALOG_TEXTS.lastAccount("2026-11", false, false)).toBe(
-      "Esta é a última conta aberta: o mês 11/2026 também fecha e trava notas fiscais e folha.",
+      "Esta é a última conta aberta: o mês 11/2026 também fecha e trava notas fiscais, folha, encontros de contas e pagamentos entre companhias.",
     );
     expect(DIALOG_TEXTS.lastAccount("2026-11", true, true)).toBe(
-      "Esta é a última conta aberta: o mês 11/2026 também fecha e trava notas fiscais, Funrural, folha e estoque.",
+      "Esta é a última conta aberta: o mês 11/2026 também fecha e trava notas fiscais, Funrural, folha, encontros de contas, pagamentos entre companhias e estoque.",
     );
     expect(DIALOG_TEXTS.closeMonthBody(false, false)).toBe(
-      "O mês volta a travar notas fiscais e folha. As contas continuam fechadas.",
+      "O mês volta a travar notas fiscais, folha, encontros de contas e pagamentos entre companhias. As contas continuam fechadas.",
+    );
+    expect(DIALOG_TEXTS.closeMonthBody(true, true)).toBe(
+      "O mês volta a travar notas fiscais, Funrural, folha, encontros de contas, pagamentos entre companhias e estoque. As contas continuam fechadas.",
+    );
+    expect(DIALOG_TEXTS.reopenMonthBody(true, true)).toBe(
+      "Só o mês reabre: notas fiscais, Funrural, folha, encontros de contas, pagamentos entre companhias e estoque deste mês voltam a aceitar alterações. As contas continuam fechadas.",
     );
   });
 

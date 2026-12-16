@@ -169,7 +169,7 @@ describe("ReconciliationPage", () => {
     await user.click(screen.getByRole("button", { name: "Fechar Sicredi Principal em 07/2026" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Fechar Sicredi Principal em 07/2026?" });
     expect(text(dialog)).toContain("Saldo do sistema e do extrato: R$ 395,00.");
-    expect(text(dialog)).toContain("Esta é a última conta aberta: o mês 07/2026 também fecha e trava notas fiscais, Funrural e folha.");
+    expect(text(dialog)).toContain("Esta é a última conta aberta: o mês 07/2026 também fecha e trava notas fiscais, Funrural, folha, encontros de contas e pagamentos entre companhias.");
     expect(text(dialog)).toContain("Neste mês o estoque ainda não fica travado.");
     await user.click(within(dialog).getByRole("button", { name: "Fechar conta" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Conta fechada. O mês 07/2026 também foi fechado."));
@@ -212,7 +212,7 @@ describe("ReconciliationPage", () => {
     renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />);
     expect(await screen.findByRole("heading", { name: "Envie o extrato de julho de 2026" })).toBeInTheDocument();
     expect(
-      screen.getByText("Use o arquivo OFX do Sicredi. O sistema compara com os lançamentos da conta e mostra o que falta."),
+      screen.getByText("Use o arquivo OFX do banco. O sistema compara com os lançamentos da conta e mostra o que falta."),
     ).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Enviar extrato" })).toHaveLength(2);
   });
@@ -230,6 +230,11 @@ describe("ReconciliationPage", () => {
     await user.click(screen.getAllByRole("button", { name: "Enviar extrato" })[0] as HTMLElement);
     const dialog = await screen.findByRole("dialog", { name: "Enviar extrato" });
     expect(within(dialog).getByText("Sicredi Principal · julho de 2026")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText("Arquivo OFX do banco, até 2 MB e 5.000 lançamentos, de uma só conta."),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Arquivo do extrato")).toHaveAttribute("accept", ".ofx");
+    expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
     await user.upload(within(dialog).getByLabelText("Arquivo do extrato"), sampleOfxFile());
     await user.click(within(dialog).getByRole("button", { name: "Enviar extrato" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Extrato enviado."));
@@ -462,6 +467,22 @@ describe("ReconciliationPage", () => {
     renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />);
     expect(await screen.findByRole("heading", { name: "Sem movimentos em julho de 2026" })).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "Ver no extrato completo" })).toHaveLength(1);
+  });
+
+  it("tells a clerk that the owner informs the counted balance (T-96)", async () => {
+    serveDefaults(() =>
+      aReconciliation({
+        account: { id: ACCOUNT_ID, name: "Caixa da balança", kind: "cash" },
+        statement_mode: "without_statement",
+        statement: null,
+        missing_in_system: [],
+        missing_in_statement: [],
+      }),
+    );
+    renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />, {
+      membership: restrictedTo("bank_statement:reconcile", "transaction:read", "account:read"),
+    });
+    expect(await screen.findByText("Falta o dono informar o saldo contado.")).toBeInTheDocument();
   });
 
   it("does not show the dropped notice after the user's own undo (m3)", async () => {
