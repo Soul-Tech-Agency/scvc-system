@@ -2450,4 +2450,96 @@ mod manual_tests {
         assert_eq!(corrected.scale_id(), ticket.scale_id());
         assert!(!corrected.third_party());
     }
+
+    #[tokio::test]
+    async fn a_correction_to_a_date_outside_every_closing_is_accepted_on_a_manual_ticket() {
+        let s = setup();
+        let ticket = s.manual(45_000).await;
+        s.rejected(&ticket);
+
+        let corrected = s
+            .correct_in_closed(UpdateTicketRequest {
+                second_weighing_at: Some("2026-09-15T09:20:00-03:00".parse().unwrap()),
+                first_weighing_at: Some("2026-09-15T09:00:00-03:00".parse().unwrap()),
+                ..UpdateTicketRequest::new(ticket.id(), "Data errada")
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(
+            corrected.second_weighing_at(),
+            "2026-09-15T09:20:00-03:00"
+                .parse::<DateTime<Utc>>()
+                .unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn the_closed_harvest_lock_never_applies_to_a_scale_ticket() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Rejected).await;
+        let day = |text: &str| text.parse::<chrono::NaiveDate>().unwrap();
+        let sources = TicketSources {
+            closed_harvests: Arc::new(FakeClosedHarvests::default().with(
+                world.company_id,
+                world.soybean,
+                (day("2020-01-01"), day("2035-12-31")),
+                HarvestRef {
+                    id: world.harvest,
+                    name: "Soja".to_string(),
+                },
+            )),
+            ..world.sources()
+        };
+        let actor = member(world.company_id, &["ticket:update"]);
+
+        let corrected = UpdateTicketUseCase::new(world.store.clone(), sources.clone())
+            .handle(
+                &actor,
+                UpdateTicketRequest {
+                    direction: Some("outbound".to_string()),
+                    ..UpdateTicketRequest::new(ticket.id(), "Sentido errado")
+                },
+            )
+            .await;
+        assert!(corrected.is_ok(), "{:?}", corrected.err());
+
+        let reposted = RepostTicketUseCase::new(world.store.clone(), sources)
+            .handle(
+                &actor,
+                RepostTicketRequest {
+                    id: ticket.id(),
+                    harvest_id: None,
+                },
+            )
+            .await;
+        assert!(reposted.is_ok(), "{:?}", reposted.err());
+    }
+
+    #[tokio::test]
+    async fn a_manual_repost_with_a_chosen_closed_harvest_is_refused_and_an_open_one_passes() {
+        let s = setup();
+        let ticket = s.manual(45_000).await;
+        s.rejected(&ticket);
+        let repost = |sources: TicketSources, harvest_id: Option<Option<Uuid>>| {
+            let store = s.world.store.clone();
+            let actor = member(s.world.company_id, &["ticket:update"]);
+            let id = ticket.id();
+            async move {
+                RepostTicketUseCase::new(store, sources)
+                    .handle(&actor, RepostTicketRequest { id, harvest_id })
+                    .await
+                    .map(|response| response.data)
+            }
+        };
+
+        let chosen = repost(s.closed_sources(), Some(Some(s.world.harvest))).await;
+        assert!(chosen.is_err());
+        assert_eq!(
+            closed(chosen),
+            "A safra Soja 2026/27 está fechada. Reabra a safra para lançar um ticket nela."
+        );
+        let open = repost(s.sources(), None).await.unwrap();
+        assert_eq!(open.stock().status(), StockStatus::Requested);
+    }
 }
