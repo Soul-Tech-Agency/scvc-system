@@ -24,10 +24,15 @@ export type NotChargedEntry = {
   intercompany_settlement_id: string | null;
   amount: number;
   settled_on: string;
-  reason: string;
-  created_by_name: string;
+  reason: string | null;
+  created_by_name: string | null;
   created_at: string;
-  reversed: { by_name: string; at: string; reason: string } | null;
+  reversed: { by_name: string | null; at: string; reason: string | null } | null;
+};
+
+export type InstallmentNotChargedFields = {
+  settled_money?: number;
+  not_charged?: number;
 };
 
 export type TitleNotChargedFields = {
@@ -94,11 +99,14 @@ export function useReverseNotCharged() {
   });
 }
 
+const WITHHELD_TAX_KEY = "withheld_tax";
+
 const EXCLUDED_ORIGINS = ["employee_payment", "monthly_withholding", "intercompany_receivable", "intercompany_payable"];
 
 export function canOfferNotCharged(
   title: Pick<TitleDetail, "open_amount" | "origin" | "origin_status"> & {
     payroll?: boolean;
+    category_system_key?: string | null;
   } & Pick<TitleNotChargedFields, "can_not_charge">,
   isOwner: boolean,
 ): boolean {
@@ -107,13 +115,35 @@ export function canOfferNotCharged(
   return (
     title.open_amount > 0 &&
     title.payroll !== true &&
+    title.category_system_key !== WITHHELD_TAX_KEY &&
     !EXCLUDED_ORIGINS.includes(title.origin) &&
     title.origin_status !== "reverted"
   );
 }
 
 export function notChargedEntriesOf(title: NotChargedTitle): NotChargedEntry[] {
-  return [...(title.not_charged ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  return [...(title.not_charged ?? [])].reverse();
+}
+
+type SplitInstallment = { settled: number; status: string } & InstallmentNotChargedFields;
+
+export function installmentMoney(installment: SplitInstallment): number {
+  return installment.settled_money ?? installment.settled;
+}
+
+export function installmentNotCharged(installment: SplitInstallment): number {
+  return installment.not_charged ?? 0;
+}
+
+export function installmentStatusOf(installment: SplitInstallment): string {
+  if (installment.status === "settled" && installmentMoney(installment) === 0 && installmentNotCharged(installment) > 0) {
+    return "not_charged";
+  }
+  return installment.status;
+}
+
+export function listNotChargedAmount(title: Pick<TitleDetail, "id"> & TitleNotChargedFields): number {
+  return title.not_charged_amount ?? 0;
 }
 
 export function liveNotChargedAmount(title: NotChargedTitle): number {

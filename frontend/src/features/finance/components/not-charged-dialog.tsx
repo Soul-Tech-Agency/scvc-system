@@ -35,6 +35,7 @@ import {
   useRegisterNotCharged,
   type NotChargedBody,
   type NotChargedPreview,
+  type NotChargedTitle,
 } from "../api/not-charged";
 import { useTitle, type TitleDetail } from "../api/titles";
 import { isTitleKind, type TitleKind } from "../lib/labels";
@@ -539,6 +540,8 @@ export function NotChargedDialog({
   }
   const data = title.data && title.data.id === titleId ? title.data : null;
   const kind = data && isTitleKind(data.kind) ? data.kind : null;
+  const checked: NotChargedTitle | null = data;
+  const refused = checked?.can_not_charge === false;
 
   return (
     <Dialog
@@ -567,7 +570,23 @@ export function NotChargedDialog({
           if (busy) event.preventDefault();
         }}
       >
-        {data && kind ? (
+        {data && kind && refused ? (
+          <>
+            <DialogHeader>
+              <DialogTitle className="wrap-anywhere">{NOT_CHARGED_KIND_TEXTS[kind].fillTitle}</DialogTitle>
+              <DialogDescription className="sr-only">{NOT_CHARGED_TEXTS.cannotNotCharge}</DialogDescription>
+            </DialogHeader>
+            <Alert variant="warning" role="alert">
+              <TriangleAlert aria-hidden="true" />
+              <AlertDescription>{NOT_CHARGED_TEXTS.cannotNotCharge}</AlertDescription>
+            </Alert>
+            <DialogFooter>
+              <Button type="button" variant="outline" className="max-sm:h-11" onClick={() => onOpenChange(false)}>
+                {NOT_CHARGED_TEXTS.close}
+              </Button>
+            </DialogFooter>
+          </>
+        ) : data && kind ? (
           <NotChargedFlow
             key={session}
             title={data}

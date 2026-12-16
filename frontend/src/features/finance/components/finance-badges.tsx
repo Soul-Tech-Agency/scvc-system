@@ -37,7 +37,7 @@ import {
   kindOfContract,
 } from "../lib/contracts";
 import { SHAREHOLDER_TEXTS, shareholderCase } from "../lib/shareholder-exemption";
-import { NOT_CHARGED_KIND_TEXTS } from "../lib/not-charged-texts";
+import { NOT_CHARGED_KIND_TEXTS, notChargedSeal } from "../lib/not-charged-texts";
 import type { Withdrawal } from "../api/withdrawals";
 import {
   FREIGHT_TERMS_TEXTS,
@@ -136,15 +136,20 @@ export function TitleBadges({
   overdue,
   kind,
   reverted = false,
+  notChargedAmount = 0,
 }: {
   status: string;
   overdue: boolean;
   kind: TitleKind;
   reverted?: boolean;
+  notChargedAmount?: number;
 }) {
   return (
     <span className="flex flex-wrap items-center gap-1.5">
       <TitleStatusBadge status={status} kind={kind} />
+      {notChargedAmount > 0 && status !== "not_charged" ? (
+        <StatusBadge variant="secondary" icon={CircleSlash} label={notChargedSeal(kind, notChargedAmount)} />
+      ) : null}
       {overdue ? <OverdueBadge /> : null}
       {reverted ? <RevertedBadge /> : null}
     </span>
