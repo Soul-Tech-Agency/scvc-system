@@ -98,14 +98,14 @@ test.describe("Auditoria e assistente", () => {
     ["alterações", "/auditoria/alteracoes", "Registro de alterações"],
     ["requisições", "/auditoria/requisicoes", "Registro de requisições"],
   ] as const) {
-    test(`marks the ${name} made through an assistant`, async ({ page }) => {
+    test(`marks the ${name} made through an assistant`, { tag: "@visual" }, async ({ page }) => {
       await openAs(page, path);
       await expect(page.getByRole("heading", { level: 1, name: table })).toBeVisible();
       await expect(page.getByText("via assistente").first()).toBeVisible();
       await expectAccessible(page);
     });
 
-    test(`filters the ${name} by assistant connection`, async ({ page }) => {
+    test(`filters the ${name} by assistant connection`, { tag: "@visual" }, async ({ page }) => {
       const queries: string[] = [];
       const isChange = path.endsWith("alteracoes");
       const endpoint = isChange ? "GET /change-records" : "GET /request-records";
@@ -124,7 +124,7 @@ test.describe("Auditoria e assistente", () => {
       await expectAccessible(page);
     });
 
-    test(`reads Conexão encerrada for an unknown connection in the ${name}`, async ({ page }) => {
+    test(`reads Conexão encerrada for an unknown connection in the ${name}`, { tag: "@visual" }, async ({ page }) => {
       await openAs(
         page,
         `${path}?assistente=${CONNECTION_ID}`,
@@ -135,7 +135,7 @@ test.describe("Auditoria e assistente", () => {
     });
   }
 
-  test("shows the Assistente row of a change and leads to everything of the connection", async ({ page }) => {
+  test("shows the Assistente row of a change and leads to everything of the connection", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/auditoria/alteracoes/cr1");
     await expect(page.getByText("via assistente · Claude de Ana Souza")).toBeVisible();
     await expect(page.getByRole("link", { name: "Ver tudo desta conexão" })).toHaveAttribute(
@@ -145,7 +145,7 @@ test.describe("Auditoria e assistente", () => {
     await expectAccessible(page);
   });
 
-  test("shows the Assistente row of a request and leads to everything of the connection", async ({ page }) => {
+  test("shows the Assistente row of a request and leads to everything of the connection", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/auditoria/requisicoes/rr1");
     await expect(page.getByText("via assistente · Claude de Ana Souza")).toBeVisible();
     await expect(page.getByRole("link", { name: "Ver tudo desta conexão" })).toHaveAttribute(
@@ -155,7 +155,7 @@ test.describe("Auditoria e assistente", () => {
     await expectAccessible(page);
   });
 
-  test("says the connection ended on the detail when it is not among the viewer's", async ({ page }) => {
+  test("says the connection ended on the detail when it is not among the viewer's", { tag: "@visual" }, async ({ page }) => {
     await openAs(
       page,
       "/auditoria/requisicoes/rr1",

@@ -11,7 +11,7 @@ import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany } from
 const salary = aTitle({ description: "Salário 10/2026", origin: "employee_payment", kind: "payable" } as never);
 
 for (const [kindPath, label] of [["contas-a-pagar", "Contas a pagar"]] as const) {
-  test(`${label}: choosing Pagamento a funcionário filters by employee_payment, shows the chip, clears, keyboard-reachable`, async ({ page }) => {
+  test(`${label}: choosing Pagamento a funcionário filters by employee_payment, shows the chip, clears, keyboard-reachable`, { tag: "@visual" }, async ({ page }) => {
     const queries: URLSearchParams[] = [];
     await storeActiveCompany(page, owner.id);
     await mockApi(page, {

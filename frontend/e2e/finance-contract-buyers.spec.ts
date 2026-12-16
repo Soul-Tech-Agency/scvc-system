@@ -55,7 +55,7 @@ async function open(page: Page, path: string, sent: unknown[] = []) {
 }
 
 test.describe("Contract with several buyers", () => {
-  test("the list shows +N, without a sideways scroll, accessible", async ({ page }) => {
+  test("the list shows +N, without a sideways scroll, accessible", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/comercial/contratos");
     await expect(page.getByText("+2", { exact: true }).filter({ visible: true })).toBeVisible();
     await expect(page.getByText("e mais 2 compradores")).toBeAttached();
@@ -63,7 +63,7 @@ test.describe("Contract with several buyers", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("the page lists the other buyers and the dialog changes them", async ({ page }) => {
+  test("the page lists the other buyers and the dialog changes them", { tag: "@visual" }, async ({ page }) => {
     const sent: unknown[] = [];
     await open(page, `/comercial/contratos/${SALE_CONTRACT_ID}`, sent);
     await expect(page.getByText("Raiz do CNPJ diferente do comprador principal.")).toBeVisible();
@@ -81,7 +81,7 @@ test.describe("Contract with several buyers", () => {
     expect(sent).toEqual([{ additional_buyer_ids: [FILIAL_ID] }]);
   });
 
-  test("the contract form shows the group open with its buyers", async ({ page }) => {
+  test("the contract form shows the group open with its buyers", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/comercial/contratos/${SALE_CONTRACT_ID}/editar`);
     await expect(page.getByRole("combobox", { name: "Adicionar comprador" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Remover Outro Grupo Ltda" })).toBeVisible();

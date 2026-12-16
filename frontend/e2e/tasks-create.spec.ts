@@ -7,7 +7,7 @@ import { wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
 import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany } from "./support/mock-api";
 
-test("registers a task in two steps and lands on it, accessible at every width", async ({ page }) => {
+test("registers a task in two steps and lands on it, accessible at every width", { tag: "@visual" }, async ({ page }) => {
   let body: unknown = null;
   const created = aTask({ id: "new-task", title: "Trocar lâmpada da moega", responsibles: [JOAO] });
   await storeActiveCompany(page, owner.id);

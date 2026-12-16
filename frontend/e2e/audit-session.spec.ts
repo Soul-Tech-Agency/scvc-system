@@ -114,7 +114,7 @@ test.describe("Auditoria and the session", () => {
     ["the requests", "/auditoria/requisicoes", { "GET /request-records": forbidden }],
     ["one request", "/auditoria/requisicoes/rr1", { "GET /request-records/*": forbidden }],
   ] as const) {
-    test(`shows the forbidden state on a 403 from ${name}`, async ({ page }) => {
+    test(`shows the forbidden state on a 403 from ${name}`, { tag: "@visual" }, async ({ page }) => {
       await open(page, path, extra);
 
       await expect(page.getByRole("heading", { name: "Sem permissão para ver esta página" })).toBeVisible();
@@ -122,7 +122,7 @@ test.describe("Auditoria and the session", () => {
     });
   }
 
-  test("keeps a reader of requests out of the changes without asking the API", async ({ page }) => {
+  test("keeps a reader of requests out of the changes without asking the API", { tag: "@visual" }, async ({ page }) => {
     const calls = await open(page, "/auditoria/alteracoes", {}, requestsReader.id);
 
     await expect(page.getByRole("heading", { name: "Sem permissão para ver esta página" })).toBeVisible();
@@ -130,7 +130,7 @@ test.describe("Auditoria and the session", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("lets a reader of requests open a request but offers no link to its changes", async ({ page }) => {
+  test("lets a reader of requests open a request but offers no link to its changes", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/auditoria/requisicoes", {}, requestsReader.id);
 
     await page.getByRole("link", { name: "Envio" }).click();
@@ -139,7 +139,7 @@ test.describe("Auditoria and the session", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("shows a server failure on the changes with a retry that loads them", async ({ page }) => {
+  test("shows a server failure on the changes with a retry that loads them", { tag: "@visual" }, async ({ page }) => {
     let calls = 0;
     await open(page, "/auditoria/alteracoes", {
       "GET /change-records": () => {

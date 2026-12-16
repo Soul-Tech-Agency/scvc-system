@@ -89,7 +89,7 @@ async function expectAccessible(page: Page) {
 }
 
 test.describe("Contas a pagar", () => {
-  test("lists what falls due and gives a baixa from the row", async ({ page }) => {
+  test("lists what falls due and gives a baixa from the row", { tag: "@visual" }, async ({ page }) => {
     let body: unknown = null;
     await openAs(
       page,
@@ -123,7 +123,7 @@ test.describe("Contas a pagar", () => {
 });
 
 test.describe("Uma conta", () => {
-  test("shows the parcelas and the baixas and asks before an estorno", async ({ page }) => {
+  test("shows the parcelas and the baixas and asks before an estorno", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, `/financeiro/contas-a-pagar/${soy.id}`);
 
     await expect(page.getByRole("heading", { level: 1, name: "Compra de Soja em 14/10/2026" })).toBeVisible();
@@ -141,7 +141,7 @@ test.describe("Uma conta", () => {
     await expect(page.getByRole("button", { name: "Estornar a baixa de 13/11/2026" })).toBeFocused();
   });
 
-  test("locks the parcelas of a conta with a baixa in the edit form", async ({ page }) => {
+  test("locks the parcelas of a conta with a baixa in the edit form", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, `/financeiro/contas-a-pagar/${soy.id}/editar`);
     await expect(page.getByRole("heading", { level: 1, name: "Compra de Soja em 14/10/2026" })).toBeVisible();
     await expect(
@@ -154,7 +154,7 @@ test.describe("Uma conta", () => {
 });
 
 test.describe("Nova conta a pagar", () => {
-  test("asks for what is missing and registers the conta", async ({ page }) => {
+  test("asks for what is missing and registers the conta", { tag: "@visual" }, async ({ page }) => {
     let body: unknown = null;
     await openAs(
       page,

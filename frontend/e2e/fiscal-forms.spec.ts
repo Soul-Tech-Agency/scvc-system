@@ -47,7 +47,7 @@ async function expectAccessible(page: Page) {
 }
 
 test.describe("Perfil fiscal", () => {
-  test("shows a company not set up yet, accessible at every width", async ({ page }) => {
+  test("shows a company not set up yet, accessible at every width", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/fiscal/perfil", profileApi(null));
 
     await expect(page).toHaveTitle("Perfil fiscal · SCVC Sistemas");
@@ -63,7 +63,7 @@ test.describe("Perfil fiscal", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("sends a certificate as multipart from the dialog", async ({ page }) => {
+  test("sends a certificate as multipart from the dialog", { tag: "@visual" }, async ({ page }) => {
     let body = "";
     let contentType = "";
     let profile = aFiscalProfile({ certificate: null });
@@ -97,14 +97,14 @@ test.describe("Perfil fiscal", () => {
     expect(body).toContain('name="password"');
   });
 
-  test("opens the certificate dialog from the banner's link", async ({ page }) => {
+  test("opens the certificate dialog from the banner's link", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/fiscal/perfil?certificado=enviar", profileApi(aFiscalProfile()));
 
     await expect(page.getByRole("dialog", { name: "Trocar certificado digital" })).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("moves the notes to production after the typed confirmation", async ({ page }) => {
+  test("moves the notes to production after the typed confirmation", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/fiscal/perfil", profileApi(aFiscalProfile()));
 
     await expect(page.getByRole("heading", { name: "Situação: Pronto para emitir notas de teste" })).toBeVisible();
@@ -123,7 +123,7 @@ test.describe("Perfil fiscal", () => {
 });
 
 test.describe("Anexar nota recebida", () => {
-  test("attaches a note from its XML in two steps and opens it", async ({ page }) => {
+  test("attaches a note from its XML in two steps and opens it", { tag: "@visual" }, async ({ page }) => {
     const attached = anInvoice({ id: "n9", direction: "received", number: "4821", issue: null, operation: null, operation_id: null });
     let body = "";
     await open(page, "/fiscal/notas/anexar", {
@@ -163,7 +163,7 @@ test.describe("Anexar nota recebida", () => {
     expect(body).not.toContain('name="number"');
   });
 
-  test("shows the validation of each step of a typed note accessibly", async ({ page }) => {
+  test("shows the validation of each step of a typed note accessibly", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/fiscal/notas/anexar", { ...signedIn() });
 
     await waitForHydration(page);

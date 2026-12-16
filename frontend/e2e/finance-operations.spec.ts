@@ -86,7 +86,7 @@ async function expectAccessible(page: Page) {
 }
 
 test.describe("Compras de insumos", () => {
-  test("lists the purchases and opens one with its status block", async ({ page }) => {
+  test("lists the purchases and opens one with its status block", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/financeiro/compras-de-insumos");
     await expect(page).toHaveTitle("Compras de insumos · SCVC Sistemas");
     await expect(page.getByText("1 compra", { exact: true })).toBeVisible();
@@ -104,7 +104,7 @@ test.describe("Compras de insumos", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("registers the supplier's nota", async ({ page }) => {
+  test("registers the supplier's nota", { tag: "@visual" }, async ({ page }) => {
     let body: unknown = null;
     await openAs(
       page,
@@ -141,7 +141,7 @@ test.describe("Compras de insumos", () => {
 });
 
 test.describe("Fretes", () => {
-  test("lists the freights and opens one to edit", async ({ page }) => {
+  test("lists the freights and opens one to edit", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/financeiro/fretes");
     await expect(page).toHaveTitle("Fretes · SCVC Sistemas");
     await expect(page.getByText("2 fretes")).toBeVisible();
@@ -154,7 +154,7 @@ test.describe("Fretes", () => {
     await expectAccessible(page);
   });
 
-  test("registers a freight from its ticket", async ({ page }) => {
+  test("registers a freight from its ticket", { tag: "@visual" }, async ({ page }) => {
     let body: unknown = null;
     await openAs(
       page,

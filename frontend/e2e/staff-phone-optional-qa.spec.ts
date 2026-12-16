@@ -83,7 +83,7 @@ test.describe("Employee without a celular (QA)", () => {
     expect(sent.employees[0]).toMatchObject({ kind: "registered", salary: 250000, salary_category_id: CATEGORY });
   });
 
-  test("PJ with a CNPJ registers without a celular and keeps the salary rules", async ({ page }) => {
+  test("PJ with a CNPJ registers without a celular and keeps the salary rules", { tag: "@visual" }, async ({ page }) => {
     const sent = await open(page);
     await identityWithoutPhone(page, CNPJ);
     await page.getByRole("radio", { name: /PJ/ }).click();
