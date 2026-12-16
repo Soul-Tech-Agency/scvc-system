@@ -50,6 +50,7 @@ import {
   manualReasonText,
   ticketHref,
 } from "../lib/labels";
+import { MANUAL_EXCLUDED_PARTNER_TYPES } from "../lib/manual-limits";
 import {
   LET_STOCK_CHOOSE,
   MANUAL_MESSAGES,
@@ -75,7 +76,6 @@ import {
   type ManualTicketInput,
   type ManualTicketValues,
 } from "../schemas/manual-ticket-schema";
-import { MANUAL_EXCLUDED_PARTNER_TYPES } from "../lib/manual-limits";
 import { normalizePlate } from "../schemas/correction-schema";
 import { PLATE_HELP, TrailerPlates } from "./correction-parts";
 import { DUPLICATE_STATUS, DuplicateWarning } from "./manual-ticket-duplicates";

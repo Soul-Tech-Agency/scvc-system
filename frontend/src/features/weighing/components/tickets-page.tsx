@@ -563,7 +563,7 @@ function TicketsList() {
     balanca_status: filters.balanca_status,
   };
   const filterCount = 8 + (showScaleFilter ? 1 : 0) + (filters.parceiro ? 1 : 0);
-  const moreKeys = ["origem", "balanca_status", "balanca", "produto", "parceiro", "papel", "avulsa", "corrigido"] as const;
+  const moreKeys = ["balanca_status", "origem", "balanca", "produto", "parceiro", "papel", "avulsa", "corrigido"] as const;
   const moreActive = moreKeys.filter((key) => key !== "papel" || filters.parceiro).filter((key) => filters[key] !== null).length;
   const chipOf = (key: string, label: string, value: string, patch: Partial<FilterValues>): FilterChip => ({
     key,
@@ -586,12 +586,12 @@ function TicketsList() {
       onRemove: () => setFilters({ participante: null }),
     });
   }
-  if (filters.origem) {
-    filterChips.push(chipOf("origem", "Origem", ORIGIN_LABELS[filters.origem], { origem: null }));
-  }
   if (filters.balanca_status) {
     const text = SCALE_STATUS_OPTIONS.find((option) => option.value === filters.balanca_status)?.label ?? "";
     filterChips.push(chipOf("balanca_status", "Na balança", text, { balanca_status: null }));
+  }
+  if (filters.origem) {
+    filterChips.push(chipOf("origem", "Origem", ORIGIN_LABELS[filters.origem], { origem: null }));
   }
   if (filters.balanca) {
     const name = scaleList.find((scale) => scale.id === filters.balanca)?.name ?? NOT_FOUND_TEXT;
@@ -704,6 +704,17 @@ function TicketsList() {
             <>
               <FilterField kind="select">
                 <FilterSelect
+                  label="Na balança"
+                  allLabel="Todos"
+                  options={SCALE_STATUS_OPTIONS}
+                  disabled={draft.origem === "manual"}
+                  description={draft.origem === "manual" ? MANUAL_NO_SCALE_HELP : undefined}
+                  value={draft.origem === "manual" ? null : draft.balanca_status}
+                  onChange={(next) => change({ balanca_status: pick(SCALE_STATUSES, next) })}
+                />
+              </FilterField>
+              <FilterField kind="select">
+                <FilterSelect
                   label="Origem"
                   allLabel="Todas"
                   options={ORIGIN_OPTIONS}
@@ -716,17 +727,6 @@ function TicketsList() {
                         : { origem },
                     );
                   }}
-                />
-              </FilterField>
-              <FilterField kind="select">
-                <FilterSelect
-                  label="Na balança"
-                  allLabel="Todos"
-                  options={SCALE_STATUS_OPTIONS}
-                  disabled={draft.origem === "manual"}
-                  description={draft.origem === "manual" ? MANUAL_NO_SCALE_HELP : undefined}
-                  value={draft.origem === "manual" ? null : draft.balanca_status}
-                  onChange={(next) => change({ balanca_status: pick(SCALE_STATUSES, next) })}
                 />
               </FilterField>
               {showScaleFilter ? (

@@ -20,7 +20,6 @@ export function hasPermission(
 export const SHARED_ACCOUNT_USE = "shared_account:use";
 export const SHARED_ACCOUNT_USE_LABEL = "Usar conta de outra companhia";
 
-
 export const SHAREHOLDER_ACCOUNT_READ = "shareholder_account:read";
 export const SHAREHOLDER_ACCOUNT_POST = "shareholder_account:post";
 
