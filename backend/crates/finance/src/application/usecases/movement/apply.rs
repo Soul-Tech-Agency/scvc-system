@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use serde_json::json;
 use shared_kernel::events::{ActionPerformed, BalanceChange, InboxEntry, MovementRegistered};
 use shared_kernel::value_objects::{MovementKind, TransferPurpose};
@@ -21,13 +23,14 @@ use crate::application::usecases::withdrawal::withdrawal_json;
 use crate::application::usecases::{
     Ports, Repositories, product_name, require_system, rule, system_category, withholding,
 };
-use crate::enterprise::entities::sale::{Sale, SaleDraft};
+use crate::enterprise::entities::sale::{RemainderPricing, Sale, SaleDraft};
 use crate::enterprise::entities::service_contract::ServiceContract;
 use crate::enterprise::entities::service_ticket_link::ServiceTicketLink;
 use crate::enterprise::entities::waiver_shortfall_charge::{
     LevelingSubject, WaiverChange, WaiverContract,
 };
 use crate::enterprise::entities::withdrawal::{Withdrawal, WithdrawalDraft};
+use crate::enterprise::value_objects::allocation::AllocationChange;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::system_category::SystemCategory;
@@ -380,7 +383,12 @@ impl ApplyMovementUseCase {
         })?;
         let mut title = None;
         if let Some((action_id, price)) = grain_debt_charge(movement)? {
-            sale.price_typed(price, None)?;
+            sale.reallocate(
+                &[],
+                &HashMap::new(),
+                RemainderPricing::Typed(price),
+                AllocationChange::replaced(None),
+            )?;
             charge_value_at_least_one_cent(movement, &sale)?;
             sale.mark_grain_debt_charge(action_id);
             let category =
@@ -388,6 +396,7 @@ impl ApplyMovementUseCase {
             let name = product_name(&self.ports, actor.company_id(), movement.product_id).await?;
             title = sale_title_due_on(
                 &sale,
+                None,
                 movement.due_on.unwrap_or(sale.sold_on()),
                 name.as_deref(),
                 category.id(),

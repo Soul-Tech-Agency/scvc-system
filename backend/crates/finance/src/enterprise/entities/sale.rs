@@ -994,6 +994,7 @@ mod tests {
             status: CommercialStatus::Pending,
             version: 0,
             created_at: Utc::now(),
+            grain_debt_action_id: None,
         }
     }
 
