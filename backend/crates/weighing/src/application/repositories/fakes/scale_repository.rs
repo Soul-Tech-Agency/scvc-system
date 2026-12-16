@@ -11,7 +11,7 @@ use super::store::FakeStore;
 use crate::application::repositories::traits::scale_repository::{
     AutoReversalVolume, ScaleRepository,
 };
-use crate::enterprise::entities::scale::Scale;
+use crate::enterprise::entities::scale::{Scale, ScaleKind};
 use crate::enterprise::value_objects::scale_review::{
     AUTO_REVERSAL_WINDOW, EventActorKind, RemovalEventKind,
 };
@@ -20,8 +20,30 @@ fn conflict() -> RepositoryError {
     RepositoryError::Conflict("weighing.scales".to_string())
 }
 
+impl FakeStore {
+    pub(super) fn is_manual_scale(&self, id: Uuid) -> bool {
+        self.scale(id)
+            .is_some_and(|scale| scale.kind() == ScaleKind::Manual)
+    }
+
+    fn physical(&self, id: Uuid) -> bool {
+        self.scale(id)
+            .is_some_and(|scale| scale.kind() == ScaleKind::Scale)
+    }
+}
+
 #[async_trait]
 impl ScaleRepository for FakeStore {
+    async fn manual(&self, company_id: Uuid) -> Result<Option<Scale>, RepositoryError> {
+        Ok(self
+            .scales
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|scale| scale.company_id() == company_id && scale.kind() == ScaleKind::Manual)
+            .cloned())
+    }
+
     async fn find_by_id(
         &self,
         company_id: Uuid,
@@ -35,7 +57,7 @@ impl ScaleRepository for FakeStore {
     async fn find_any(&self, company_id: Uuid, id: Uuid) -> Result<Option<Scale>, RepositoryError> {
         Ok(self
             .scale(id)
-            .filter(|scale| scale.company_id() == company_id))
+            .filter(|scale| scale.company_id() == company_id && scale.kind() == ScaleKind::Scale))
     }
 
     async fn find_many(
@@ -48,7 +70,11 @@ impl ScaleRepository for FakeStore {
             .lock()
             .unwrap()
             .iter()
-            .filter(|scale| scale.company_id() == company_id && ids.contains(&scale.id()))
+            .filter(|scale| {
+                scale.company_id() == company_id
+                    && scale.kind() == ScaleKind::Scale
+                    && ids.contains(&scale.id())
+            })
             .cloned()
             .collect())
     }
@@ -63,7 +89,11 @@ impl ScaleRepository for FakeStore {
             .lock()
             .unwrap()
             .iter()
-            .filter(|scale| scale.company_id() == company_id && !scale.is_removed())
+            .filter(|scale| {
+                scale.company_id() == company_id
+                    && scale.kind() == ScaleKind::Scale
+                    && !scale.is_removed()
+            })
             .cloned()
             .collect();
         scales.sort_by(|left, right| (left.name(), left.id()).cmp(&(right.name(), right.id())));
@@ -78,6 +108,7 @@ impl ScaleRepository for FakeStore {
     ) -> Result<bool, RepositoryError> {
         Ok(self.scales.lock().unwrap().iter().any(|scale| {
             scale.company_id() == company_id
+                && scale.kind() == ScaleKind::Scale
                 && !scale.is_removed()
                 && scale.name() == name
                 && Some(scale.id()) != except
@@ -91,7 +122,10 @@ impl ScaleRepository for FakeStore {
     ) -> Result<HashMap<Uuid, DateTime<Utc>>, RepositoryError> {
         let mut last: HashMap<Uuid, DateTime<Utc>> = HashMap::new();
         for ticket in self.tickets.lock().unwrap().iter() {
-            if ticket.company_id() != company_id || !ids.contains(&ticket.scale_id()) {
+            if ticket.company_id() != company_id
+                || !ids.contains(&ticket.scale_id())
+                || !self.physical(ticket.scale_id())
+            {
                 continue;
             }
             let entry = last.entry(ticket.scale_id()).or_insert(ticket.created_at());
@@ -106,7 +140,8 @@ impl ScaleRepository for FakeStore {
             .lock()
             .unwrap()
             .iter()
-            .any(|ticket| ticket.company_id() == company_id && ticket.scale_id() == id))
+            .any(|ticket| ticket.company_id() == company_id && ticket.scale_id() == id)
+            && self.physical(id))
     }
 
     async fn register(
@@ -139,8 +174,9 @@ impl ScaleRepository for FakeStore {
         Ok(ids
             .iter()
             .filter(|id| {
-                self.scale(**id)
-                    .is_some_and(|scale| scale.company_id() == company_id)
+                self.scale(**id).is_some_and(|scale| {
+                    scale.company_id() == company_id && scale.kind() == ScaleKind::Scale
+                })
             })
             .map(|id| {
                 let of_scale: Vec<_> = tickets
@@ -208,7 +244,9 @@ impl ScaleRepository for FakeStore {
     async fn save(&self, scale: &Scale, action: &ActionPerformed) -> Result<(), RepositoryError> {
         let mut scales = self.scales.lock().unwrap();
         let Some(index) = scales.iter().position(|stored| {
-            stored.id() == scale.id() && stored.company_id() == scale.company_id()
+            stored.id() == scale.id()
+                && stored.company_id() == scale.company_id()
+                && stored.kind() == ScaleKind::Scale
         }) else {
             return Err(conflict());
         };
@@ -219,6 +257,9 @@ impl ScaleRepository for FakeStore {
     }
 
     async fn purge(&self, scale: &Scale, action: &ActionPerformed) -> Result<(), RepositoryError> {
+        if !self.physical(scale.id()) {
+            return Err(conflict());
+        }
         if ScaleRepository::has_tickets(self, scale.company_id(), scale.id()).await? {
             return Err(RepositoryError::Conflict("weighing.tickets".to_string()));
         }

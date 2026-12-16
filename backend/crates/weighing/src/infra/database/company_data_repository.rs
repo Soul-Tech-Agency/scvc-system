@@ -30,7 +30,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             i64,
         ) = sqlx::query_as(
             "SELECT
-               (SELECT count(*) FROM weighing.scales WHERE company_id = $1),
+               (SELECT count(*) FROM weighing.scales WHERE company_id = $1 AND kind = 'scale'),
                (SELECT count(*) FROM weighing.tickets WHERE company_id = $1),
                (SELECT count(*) FROM weighing.participant_aliases WHERE company_id = $1),
                (SELECT count(*) FROM weighing.product_aliases WHERE company_id = $1),
@@ -64,6 +64,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             "DELETE FROM weighing.product_aliases WHERE company_id = $1",
             "DELETE FROM weighing.discount_aliases WHERE company_id = $1",
             "DELETE FROM weighing.scales WHERE company_id = $1",
+            "DELETE FROM weighing.manual_ticket_counters WHERE company_id = $1",
         ] {
             sqlx::query(statement)
                 .bind(company_id)

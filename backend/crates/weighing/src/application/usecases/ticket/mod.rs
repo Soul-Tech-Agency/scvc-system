@@ -1,6 +1,7 @@
 pub mod alert_awaiting;
 pub mod apply_stock_result;
 pub mod awaiting_alert;
+pub mod check_duplicates;
 pub mod decide_scale_change;
 pub mod dispatch_awaiting_alerts;
 pub mod get;
@@ -9,6 +10,7 @@ pub mod list;
 pub mod purge;
 pub mod redo;
 pub mod register;
+pub mod register_manual;
 pub mod remove;
 pub mod report_presence;
 pub mod repost;
@@ -37,6 +39,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::unique;
+use crate::application::ports::closed_harvests::ClosedHarvests;
 use crate::application::ports::harvest_catalog::HarvestCatalog;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
@@ -57,6 +60,7 @@ use crate::enterprise::entities::scale_removal::ScaleRemoval;
 use crate::enterprise::entities::ticket::{RemovalChange, StockRequest, Ticket, TicketLinks};
 use crate::enterprise::entities::ticket_change::FieldValue;
 use crate::enterprise::value_objects::deletion_reason::DeletionReason;
+use crate::enterprise::value_objects::manual_ticket::{ManualTicketData, SourceDocument};
 use crate::enterprise::value_objects::participant_link::ParticipantLink;
 use crate::enterprise::value_objects::plate::Plate;
 use shared_kernel::events::{ScaleReviewKind, TicketScaleRemovalToReview};
@@ -76,6 +80,7 @@ pub struct TicketSources {
     pub products: Arc<dyn ProductCatalog>,
     pub harvests: Arc<dyn HarvestCatalog>,
     pub memberships: Arc<dyn MembershipDirectory>,
+    pub closed_harvests: Arc<dyn ClosedHarvests>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -325,7 +330,13 @@ impl TicketLabels {
                         .iter()
                         .filter_map(ScaleChange::resolved_by_user_id)
                 }))
-                .chain(scales.values().map(Scale::responsible_user_id)),
+                .chain(scales.values().map(Scale::responsible_user_id))
+                .chain(
+                    tickets
+                        .iter()
+                        .filter_map(|ticket| ticket.manual())
+                        .map(|manual| manual.created_by_user_id),
+                ),
         );
 
         let mut labels = Self {
@@ -402,7 +413,27 @@ impl TicketLabels {
     }
 }
 
+pub fn manual_json(manual: &ManualTicketData) -> Value {
+    json!({
+        "number": manual.number,
+        "reason": manual.reason.code(),
+        "reason_text": manual.reason.text(),
+        "source_document": manual.source_document.as_ref().map(SourceDocument::text),
+        "created_by_user_id": manual.created_by_user_id,
+        "via_assistant": manual.via_assistant,
+    })
+}
+
 pub fn ticket_json(ticket: &Ticket) -> Value {
+    let mut value = scale_ticket_json(ticket);
+    if let Some(manual) = ticket.manual() {
+        value["origin"] = json!(ticket.origin().as_str());
+        value["manual"] = manual_json(manual);
+    }
+    value
+}
+
+fn scale_ticket_json(ticket: &Ticket) -> Value {
     let stock = ticket.stock();
     json!({
         "id": ticket.id(),
@@ -651,6 +682,38 @@ pub fn set_chosen_reason(
         }))
 }
 
+pub const MANUAL_TICKET_HARVEST_CLOSED: &str = "manual_ticket_harvest_closed";
+
+/// Refuses a manual ticket whose date (`at`, read in Brasília) falls in a
+/// harvest of its product with a closing in force: the chosen harvest, or
+/// the product's harvest of that date (ADR 0049 D8, Q-20 (manual) (a)).
+pub async fn ensure_harvest_open(
+    closed_harvests: &dyn ClosedHarvests,
+    company_id: Uuid,
+    product_id: Uuid,
+    harvest_id: Option<Uuid>,
+    at: DateTime<Utc>,
+) -> Result<(), UseCaseError> {
+    let on = at
+        .with_timezone(&chrono_tz::America::Sao_Paulo)
+        .date_naive();
+    match closed_harvests
+        .closed(company_id, product_id, harvest_id, on)
+        .await?
+    {
+        Some(harvest) => Err(UseCaseError::Refused {
+            code: MANUAL_TICKET_HARVEST_CLOSED,
+            message: format!(
+                "A safra {} está fechada. Reabra a safra para lançar um ticket nela.",
+                harvest.name
+            ),
+            reason: None,
+            harvest_id: Some(harvest.id),
+        }),
+        None => Ok(()),
+    }
+}
+
 pub fn sees_title_amounts(actor: &Actor) -> bool {
     actor.user_id().is_some() && actor.has("title:read")
 }
@@ -675,7 +738,24 @@ pub fn stock_json(ticket: &Ticket) -> Value {
     })
 }
 
+pub const MANUAL_PERSONAL_FIELDS: [&str; 2] = ["/manual/reason_text", "/manual/source_document"];
+
 pub fn personal_fields(tickets: &[&Ticket]) -> Vec<String> {
+    if tickets.iter().any(|ticket| ticket.manual().is_some()) {
+        return manual_ticket_personal_fields(tickets);
+    }
+    scale_ticket_personal_fields(tickets)
+}
+
+pub fn manual_ticket_personal_fields(tickets: &[&Ticket]) -> Vec<String> {
+    MANUAL_PERSONAL_FIELDS
+        .iter()
+        .map(|field| field.to_string())
+        .chain(scale_ticket_personal_fields(tickets))
+        .collect()
+}
+
+fn scale_ticket_personal_fields(tickets: &[&Ticket]) -> Vec<String> {
     let plates = tickets
         .iter()
         .map(|ticket| ticket.trailer_plates().len())

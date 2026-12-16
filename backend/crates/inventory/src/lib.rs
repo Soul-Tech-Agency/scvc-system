@@ -15,8 +15,9 @@ pub use application::queries::product::ProductSummary;
 pub use application::usecases::movement::register::BatchLimits;
 pub use infra::database::export::export_company;
 pub use infra::database::queries::{
-    find_balances, find_entry_harvest_at, find_grain_balances, find_harvests,
+    find_balances, find_entry_harvest_at, find_grain_balances, find_harvests, find_harvests_on,
     find_negative_grain_balances, find_negative_partner_balances, find_products,
+    search_product_ids,
 };
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, router};

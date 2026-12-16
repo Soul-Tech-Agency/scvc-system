@@ -12,13 +12,15 @@ use super::paginate;
 use super::store::{FakeAlert, FakeStore};
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
-    Admission, Admit, AlertBatch, AlertRequest, AlertSettlement, AutoReversalDigest, AwaitingScale,
-    CapNotice, Decide, DueAlert, DueRemoval, DueScale, PresenceVerdict, Recorded, RedoView,
-    RedoWrite, ReversalCap, ScaleEvent, ScaleReviewSummary, StockAnswer, TicketAliases,
-    TicketFilter, TicketKey, TicketRepository,
+    Admission, Admit, AdmitManual, AlertBatch, AlertRequest, AlertSettlement, AutoReversalDigest,
+    AwaitingScale, CapNotice, Decide, DueAlert, DueRemoval, DueScale, DuplicateMatch, Duplicates,
+    ManualChoices, ManualSlot, OriginFilter, PresenceVerdict, Recorded, RedoView, RedoWrite,
+    ReversalCap, ScaleEvent, ScaleReviewSummary, StockAnswer, TicketAliases, TicketFilter,
+    TicketKey, TicketRepository,
 };
-use crate::enterprise::entities::participant_alias::ParticipantAlias;
-use crate::enterprise::entities::product_alias::ProductAlias;
+use crate::enterprise::entities::participant_alias::{ParticipantAlias, ParticipantAliasRecord};
+use crate::enterprise::entities::product_alias::{ProductAlias, ProductAliasRecord};
+use crate::enterprise::entities::scale::Scale;
 use crate::enterprise::entities::scale_redo::{RedoCandidate, ScaleRedo};
 use crate::enterprise::entities::scale_removal::ScaleRemoval;
 use crate::enterprise::entities::ticket::{PresenceStep, Ticket};
@@ -26,6 +28,8 @@ use crate::enterprise::value_objects::awaiting_alert::{
     AlertContext, AlertReason, AlertStatus, Placement, catch_up_due, catch_up_summary_gap_start,
     ceiling_window_start, place,
 };
+use crate::enterprise::value_objects::direction::Direction;
+use crate::enterprise::value_objects::plate::Plate;
 use crate::enterprise::value_objects::scale_review::{
     RedoMatch, RedoStatus, ScaleChangeStatus, ScaleRemovalStatus, ScaleReview,
 };
@@ -212,7 +216,14 @@ impl FakeStore {
             })
             .collect();
         let product_alias = self.product_alias_of(ticket);
-        filter.scale_id.is_none_or(|id| ticket.scale_id() == id)
+        let manual_scale = self.is_manual_scale(ticket.scale_id());
+        filter
+            .scale_id
+            .is_none_or(|id| ticket.scale_id() == id && !manual_scale)
+            && filter.origin.is_none_or(|origin| match origin {
+                OriginFilter::Scale => !manual_scale,
+                OriginFilter::Manual => manual_scale,
+            })
             && filter.period.contains(ticket.second_weighing_at())
             && filter
                 .scale_code
@@ -245,6 +256,7 @@ impl FakeStore {
             && filter
                 .scale_redo_target
                 .is_none_or(|wanted| !ticket.held_by_scale_removal() == wanted)
+            && (filter.scale_redo_target != Some(true) || !manual_scale)
             && filter.scale_review.is_none_or(|review| match review {
                 ScaleReview::Change => ticket
                     .pending_scale_change()
@@ -313,7 +325,103 @@ impl FakeStore {
                                 .map(|alias| alias.normalized_name().as_str()),
                         )
                     })
+                    || ticket.manual().is_some_and(|manual| {
+                        search.manual_number == Some(manual.number)
+                            || search.document_key.as_deref().is_some_and(|key| {
+                                manual
+                                    .source_document
+                                    .as_ref()
+                                    .is_some_and(|document| document.key().contains(key))
+                            })
+                    })
+                    || (manual_scale
+                        && (product_alias.as_ref().is_some_and(|alias| {
+                            alias
+                                .product_id()
+                                .is_some_and(|id| search.product_ids.contains(&id))
+                        }) || participant_aliases.iter().any(|(_, alias)| {
+                            alias
+                                .partner_id()
+                                .is_some_and(|id| search.partner_ids.contains(&id))
+                        })))
             })
+    }
+
+    fn manual_product_alias(
+        &self,
+        scale: &Scale,
+        company_id: Uuid,
+        product_id: Uuid,
+    ) -> ProductAlias {
+        let code = product_id.to_string();
+        let mut products = self.product_aliases.lock().unwrap();
+        if let Some(alias) = products
+            .iter()
+            .find(|alias| alias.scale_id() == scale.id() && alias.external_id() == code)
+        {
+            return alias.clone();
+        }
+        let alias = ProductAlias::restore(ProductAliasRecord {
+            id: Uuid::now_v7(),
+            company_id,
+            scale_id: scale.id(),
+            external_id: code,
+            name: None,
+            product_id: Some(product_id),
+            no_stock: false,
+            created_at: Utc::now(),
+        })
+        .unwrap();
+        products.push(alias.clone());
+        alias
+    }
+
+    fn resolve_manual(&self, scale: &Scale, choices: &ManualChoices) -> TicketAliases {
+        let product = choices
+            .product_id
+            .map(|product_id| self.manual_product_alias(scale, choices.company_id, product_id));
+        let mut wanted: Vec<(PartnerType, String, Option<Uuid>, bool)> = choices
+            .partners
+            .iter()
+            .map(|(partner_type, id)| (*partner_type, id.to_string(), Some(*id), false))
+            .collect();
+        if choices.own_stock {
+            wanted.push((PartnerType::Producer, "own_stock".to_string(), None, true));
+        }
+        let mut stored = self.participant_aliases.lock().unwrap();
+        let participants = wanted
+            .into_iter()
+            .map(|(partner_type, code, partner_id, own_stock)| {
+                match stored.iter().find(|alias| {
+                    alias.scale_id() == scale.id()
+                        && alias.partner_type() == partner_type
+                        && alias.external_id() == code
+                }) {
+                    Some(alias) => alias.clone(),
+                    None => {
+                        let alias = ParticipantAlias::restore(ParticipantAliasRecord {
+                            id: Uuid::now_v7(),
+                            company_id: choices.company_id,
+                            scale_id: scale.id(),
+                            partner_type,
+                            external_id: code,
+                            name: None,
+                            partner_id,
+                            own_stock,
+                            created_at: Utc::now(),
+                        })
+                        .unwrap();
+                        stored.push(alias.clone());
+                        alias
+                    }
+                }
+            })
+            .collect();
+        TicketAliases {
+            product,
+            participants,
+            discounts: Vec::new(),
+        }
     }
 
     fn links_complete(&self, ticket: &Ticket) -> bool {
@@ -464,6 +572,95 @@ impl TicketRepository for FakeStore {
             });
         }
         Ok(paginate(tickets, page))
+    }
+
+    async fn register_manual(
+        &self,
+        choices: &ManualChoices,
+        admit: &AdmitManual<'_>,
+    ) -> Result<Ticket, RepositoryError> {
+        let scale = match ScaleRepository::manual(self, choices.company_id).await? {
+            Some(scale) => scale,
+            None => {
+                let scale = Scale::new_manual(choices.company_id, choices.user_id);
+                self.scales.lock().unwrap().push(scale.clone());
+                scale
+            }
+        };
+        let number = {
+            let counters = self.manual_counters.lock().unwrap();
+            counters.get(&choices.company_id).copied().unwrap_or(0) + 1
+        };
+        let aliases = self.resolve_manual(&scale, choices);
+        let admission = admit(&ManualSlot {
+            scale: &scale,
+            number,
+            aliases: &aliases,
+        })
+        .map_err(|error| RepositoryError::Unexpected(Box::new(error)))?;
+        self.manual_counters
+            .lock()
+            .unwrap()
+            .insert(choices.company_id, number);
+        self.tickets.lock().unwrap().push(admission.ticket.clone());
+        self.record(&admission.action, &admission.events);
+        Ok(admission.ticket)
+    }
+
+    async fn manual_aliases(
+        &self,
+        choices: &ManualChoices,
+    ) -> Result<TicketAliases, RepositoryError> {
+        let scale = match ScaleRepository::manual(self, choices.company_id).await? {
+            Some(scale) => scale,
+            None => {
+                let scale = Scale::new_manual(choices.company_id, choices.user_id);
+                self.scales.lock().unwrap().push(scale.clone());
+                scale
+            }
+        };
+        Ok(self.resolve_manual(&scale, choices))
+    }
+
+    async fn duplicates(
+        &self,
+        company_id: Uuid,
+        direction: Direction,
+        plate: &Plate,
+        day: NaiveDate,
+    ) -> Result<Duplicates, RepositoryError> {
+        let mut found: Vec<Ticket> = self
+            .tickets
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|ticket| {
+                ticket.company_id() == company_id
+                    && !ticket.is_removed()
+                    && ticket.direction() == direction
+                    && ticket.tractor_plate() == Some(plate)
+                    && ticket
+                        .second_weighing_at()
+                        .with_timezone(&chrono_tz::America::Sao_Paulo)
+                        .date_naive()
+                        == day
+            })
+            .cloned()
+            .collect();
+        found.sort_by_key(|ticket| (ticket.second_weighing_at(), ticket.id()));
+        Ok(Duplicates {
+            count: found.len() as i64,
+            matches: found
+                .iter()
+                .take(5)
+                .map(|ticket| DuplicateMatch {
+                    id: ticket.id(),
+                    code: ticket.scale_code().to_string(),
+                    manual: self.is_manual_scale(ticket.scale_id()),
+                    second_weighing_at: ticket.second_weighing_at(),
+                })
+                .collect(),
+        })
     }
 
     async fn register(

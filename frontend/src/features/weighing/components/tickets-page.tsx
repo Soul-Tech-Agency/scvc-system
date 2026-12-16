@@ -471,7 +471,7 @@ function TicketsList() {
     balanca_status: filters.balanca_status,
   };
   const filterCount = 7 + (showScaleFilter ? 1 : 0) + (filters.parceiro ? 1 : 0);
-  const moreKeys = ["balanca", "produto", "parceiro", "papel", "avulsa", "corrigido"] as const;
+  const moreKeys = ["balanca_status", "balanca", "produto", "parceiro", "papel", "avulsa", "corrigido"] as const;
   const moreActive = moreKeys.filter((key) => key !== "papel" || filters.parceiro).filter((key) => filters[key] !== null).length;
   const chipOf = (key: string, label: string, value: string, patch: Partial<FilterValues>): FilterChip => ({
     key,
@@ -493,6 +493,10 @@ function TicketsList() {
       label: chipText("Só este participante", chips.participant),
       onRemove: () => setFilters({ participante: null }),
     });
+  }
+  if (filters.balanca_status) {
+    const text = SCALE_STATUS_OPTIONS.find((option) => option.value === filters.balanca_status)?.label ?? "";
+    filterChips.push(chipOf("balanca_status", "Na balança", text, { balanca_status: null }));
   }
   if (filters.balanca) {
     const name = scaleList.find((scale) => scale.id === filters.balanca)?.name ?? NOT_FOUND_TEXT;
@@ -573,6 +577,10 @@ function TicketsList() {
                   onChange={(next) => change({ sentido: pick(DIRECTIONS, next) })}
                 />
               </FilterField>
+            </>
+          )}
+          renderMore={(draft, change) => (
+            <>
               <FilterField kind="select">
                 <FilterSelect
                   label="Na balança"
@@ -582,10 +590,6 @@ function TicketsList() {
                   onChange={(next) => change({ balanca_status: pick(SCALE_STATUSES, next) })}
                 />
               </FilterField>
-            </>
-          )}
-          renderMore={(draft, change) => (
-            <>
               {showScaleFilter ? (
                 <FilterField kind="select">
                   <FilterSelect
