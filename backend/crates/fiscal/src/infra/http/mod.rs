@@ -1861,6 +1861,17 @@ mod tests {
             unanswered_reason(&pool, &id).await.as_deref(),
             Some(CANCEL_REASON)
         );
+        let (_, marked) = api
+            .owner(Method::GET, &format!("/invoices/{id}"), None)
+            .await;
+        assert!(
+            marked["data"]["issue"]["cancellation_pending_since"].is_string(),
+            "{marked}"
+        );
+        let (_, listed) = api
+            .owner(Method::GET, "/invoices?direction=issued", None)
+            .await;
+        assert!(listed["data"][0]["issue"]["cancellation_pending_since"].is_string());
         sqlx::query(
             "UPDATE fiscal.issued_invoices
              SET unanswered_cancel_sent_at = unanswered_cancel_sent_at - interval '10 minutes'
@@ -1894,6 +1905,7 @@ mod tests {
             settled_body["data"]["issue"]["cancellation"]["reason"],
             CANCEL_REASON
         );
+        assert!(settled_body["data"]["issue"]["cancellation_pending_since"].is_null());
         assert_eq!(unanswered_reason(&pool, &id).await, None);
         assert_eq!(
             files_of(&pool, &id).await,

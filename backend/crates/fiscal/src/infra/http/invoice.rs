@@ -272,6 +272,8 @@ pub struct IssueData {
     answers: Vec<SefazAnswerData>,
     #[schema(required = true)]
     cancellation: Option<InvoiceCancellationData>,
+    #[schema(required = true)]
+    cancellation_pending_since: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -371,6 +373,10 @@ impl InvoiceData {
                         canceled_at: cancellation.canceled_at(),
                     }
                 }),
+                cancellation_pending_since: issue
+                    .unanswered_cancellation
+                    .as_ref()
+                    .map(|mark| mark.sent_at),
             }),
             files: labels
                 .files(invoice)
