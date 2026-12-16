@@ -24,6 +24,7 @@ BEGIN
   END IF;
 END $$;
 
+DROP TRIGGER offsets_reversal_amount ON finance.offsets;
 DROP TRIGGER settlements_reversal_amount ON finance.settlements;
 DROP TRIGGER settlements_guard_truncate ON finance.settlements;
 DROP TRIGGER settlements_guard_reversal ON finance.settlements;
@@ -32,6 +33,7 @@ DROP TRIGGER offsets_guard_reversal ON finance.offsets;
 DROP FUNCTION finance.check_reversal_amount();
 DROP FUNCTION finance.guard_reversal();
 
+-- offsets_purpose_check rebuilt from the catalog without 'reversal', keeping every other purpose.
 DO $$
 DECLARE
   current_purposes text[];
@@ -60,6 +62,7 @@ ALTER TABLE finance.offsets DROP CONSTRAINT offsets_reason_code_check;
 
 ALTER TABLE finance.offsets DROP COLUMN reason_code;
 
+-- The expected md5 of pg_get_functiondef was taken on PostgreSQL 16.16, production's major.
 DO $$
 BEGIN
   IF md5(pg_get_functiondef('finance.assert_offsets_checks_known()'::regprocedure))

@@ -10,6 +10,7 @@ LOCK TABLE finance.offsets IN ACCESS EXCLUSIVE MODE;
 
 SELECT finance.assert_offsets_checks_known();
 
+-- The expected md5 of pg_get_functiondef was taken on PostgreSQL 16.16, production's major.
 DO $$
 BEGIN
   IF md5(pg_get_functiondef('finance.assert_offsets_checks_known()'::regprocedure))
@@ -261,19 +262,25 @@ LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp
 AS $fn$
 DECLARE
+  reversal_id uuid;
   expected bigint;
   settled bigint;
 BEGIN
+  IF TG_TABLE_NAME = 'offsets' THEN
+    reversal_id := NEW.id;
+  ELSE
+    reversal_id := NEW.offset_id;
+  END IF;
   SELECT o.amount INTO expected FROM finance.offsets o
-   WHERE o.id = NEW.offset_id AND o.purpose = 'reversal';
+   WHERE o.id = reversal_id AND o.purpose = 'reversal';
   IF expected IS NULL THEN
     RETURN NULL;
   END IF;
   SELECT coalesce(sum(s.amount), 0) INTO settled FROM finance.settlements s
-   WHERE s.offset_id = NEW.offset_id AND s.deleted_at IS NULL;
+   WHERE s.offset_id = reversal_id AND s.deleted_at IS NULL;
   IF settled <> expected THEN
     RAISE EXCEPTION 'finance.offsets: the reversal % settles % instead of %',
-      NEW.offset_id, settled, expected
+      reversal_id, settled, expected
       USING ERRCODE = 'check_violation';
   END IF;
   RETURN NULL;
@@ -283,6 +290,11 @@ $fn$;
 REVOKE EXECUTE ON FUNCTION finance.check_reversal_amount() FROM PUBLIC;
 
 CREATE CONSTRAINT TRIGGER settlements_reversal_amount
-  AFTER INSERT ON finance.settlements
+  AFTER INSERT OR UPDATE OF offset_id, amount, deleted_at ON finance.settlements
   DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW WHEN (NEW.offset_id IS NOT NULL) EXECUTE FUNCTION finance.check_reversal_amount();
+
+CREATE CONSTRAINT TRIGGER offsets_reversal_amount
+  AFTER INSERT ON finance.offsets
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW WHEN (NEW.purpose = 'reversal') EXECUTE FUNCTION finance.check_reversal_amount();

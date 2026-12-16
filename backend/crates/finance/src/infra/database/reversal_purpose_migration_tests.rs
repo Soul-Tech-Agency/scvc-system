@@ -979,3 +979,42 @@ async fn a_settlement_added_to_an_existing_reversal_is_refused_at_commit(pool: P
 
     assert!(error.contains("settles 600 instead of 500"), "{error}");
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_reversal_without_settlements_is_refused_at_commit(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    let mut tx = pool.begin().await.unwrap();
+    insert_reversal(&mut tx, kit.company_id, 500).await.unwrap();
+
+    let error = tx.commit().await.unwrap_err().to_string();
+
+    assert!(error.contains("settles 0 instead of 500"), "{error}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_barter_settlement_moved_onto_a_reversal_is_refused_at_commit(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    let title = title(&pool, &kit).await;
+    let contract_id = contract(&pool, &kit).await;
+    let sale_id = sale(&pool, &kit).await;
+    let barter_id = barter(&pool, &kit, contract_id, sale_id, false).await;
+    let mut tx = pool.begin().await.unwrap();
+    let moved = insert_settlement(&mut tx, kit.company_id, title.id(), barter_id, 300)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let (reversal, _) = committed_reversal(&pool, &kit, &title).await;
+    let mut tx = pool.begin().await.unwrap();
+    run(
+        &mut tx,
+        &format!("UPDATE finance.settlements SET offset_id = '{reversal}' WHERE id = '{moved}'"),
+    )
+    .await
+    .unwrap();
+
+    let error = tx.commit().await.unwrap_err().to_string();
+
+    assert!(error.contains("settles 800 instead of 500"), "{error}");
+}
