@@ -1245,3 +1245,9 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 - **Everything else: as recommended, and all listed texts approved:** 19 yes (screen shows "cancelamento enviado sem resposta"); 20 → ask the accountant, no plates on no-freight sales meanwhile; Q-1..Q-4, Q-6..Q-16, Q-18, Q-19 (nfe) as recommended; F-1..F-11; the 7 discount-kind error texts.
 
 - **RA-12 approved (user, 2026-12-16):** time clock, month closed, for someone who cannot reopen: "Este mês já foi fechado. Alguém com permissão precisa reabrir o mês para ajustar."
+
+## 2026-12-16 (America/Sao_Paulo, night)
+
+- **24 (a):** the history shows "Ex-membro" for a user who left.
+- **Grain-debt charge texts approved:** "Confira antes de cobrar"; "Conferir" / "Voltar"; "Esta dívida já foi resolvida."; "O vencimento passa de 1 ano. Escolha uma data até {data}."; "Dívida de {dono} cobrada. Restam {n} dívidas em aberto." / "Resta 1 dívida em aberto."
+- **N2 approved (a):** one counter per environment; the unique index on issued note numbers becomes (company, environment, series, number); notes already issued are never renumbered. Applied after the read-only pre-check (nfe-numbering-before-n2.sql) as ADR 0050 D3 describes.
