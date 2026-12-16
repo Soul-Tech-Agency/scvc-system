@@ -129,7 +129,7 @@ Phone (360 px): one column at 44 px. The tickets become blocks: the checkbox and
 | Case | Title | Lines |
 |---|---|---|
 | Today (Brasília) is before the harvest's end (`harvest_ends_on` of the preview; AC-14) | "A safra termina em 30/04/2026. Fechar mesmo assim?" | the description is "Você está fechando antes do fim da safra." and then the same lines |
-| Otherwise | "Fechar a safra Soja 2025/26?" | description "A posição de agora fica guardada e não muda mais." |
+| Otherwise | "Fechar a safra {safra}?" | description "A posição de agora fica guardada e não muda mais." |
 
 The list, with each line shown only when it applies:
 
@@ -210,7 +210,7 @@ The closing does not stop at the click: the stock and the scale answer a moment 
 
 ## Accessibility
 
-- `h1` "Fechar safra Soja 2025/26"; each product is an `h2` and its "Sobra técnica de Soja" an `h3`; the loads are in a real table with the hidden caption "Cargas recusadas por falta de saldo, de {produto}" and `th scope`; the header checkbox is named "Incluir todas as cargas de {produto}" and exposes `mixed` state.
+- `h1` "Fechar safra {safra}"; each product is an `h2` and its "Sobra técnica de {produto}" an `h3`; the loads are in a real table with the hidden caption "Cargas recusadas por falta de saldo, de {produto}" and `th scope`; the header checkbox is named "Incluir todas as cargas de {produto}" and exposes `mixed` state.
 - The sums are plain text; "Valor da sobra" and "Resultado total" update politely, at most once per second, with a hidden status that names the figure ("Resultado total: R$ 61.798,00.").
 - The dialog has a title and a description, focus goes to "Cancelar" (an `AlertDialog`) and returns to "Fechar safra" on close; the list inside is a real `ul`.
 - The links that open another tab say so ("abre em outra aba"); the unpriced warning is `role="status"`.

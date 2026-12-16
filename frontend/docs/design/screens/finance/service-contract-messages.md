@@ -122,7 +122,7 @@ The ADR fragment is enough to build the forms and the actions. These are small *
 | 10 | `GET /service-contracts/next-number` response `{ data: { number, label } }` (in the OpenAPI file) | the number's suggestion (AC-7a) | settled |
 | 11 | the contract list item carries `version` | "Reabrir contrato" from the list sends it; without it the list would read the contract first | settled: the list item carries `version` |
 | 12 | the withdrawal's `waived_by_service_contract: { id, number }` (AC-20) replaces addition 8's flat names | section 5 | settled, then extended by W1: `waived_quantity`, `charged_quantity`, `waiver_allocations[]` (`id`, `service_contract_id`, `number`, `quantity`, `position`) |
-| 8 | the withdrawal's `get` and list carry `waived_by_service_contract_id` and the contract's number and client name | `withdrawal.md` must say "Isenta pelo contrato de serviço 001/2026" instead of "Taxa definida R$ 0,00"; see section 5 | replaced by 12 |
+| 8 | the withdrawal's `get` and list carry `waived_by_service_contract_id` and the contract's number and client name | `withdrawal.md` must say "Isenta pelo contrato de serviço {número}" instead of "Taxa definida R$ 0,00"; see section 5 | replaced by 12 |
 | 9 | `PATCH` on a closed contract: answered (ADR D13.9, finance doc): it accepts the number; a changed value of another field is 422 `service_contract_closed` with that field (the waiver fields are gone since W1, 400) | the contract's page changes only the number | settled |
 
 ## 5. The withdrawal that was waived (AC-20)

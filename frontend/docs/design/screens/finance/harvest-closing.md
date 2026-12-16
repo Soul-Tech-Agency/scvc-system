@@ -86,7 +86,7 @@ stateDiagram-v2
 |---|---|
 | `invalid` | "O estoque não aceitou a quantidade da sobra." |
 | `product_not_found` | "O produto {Soja} não existe mais no estoque." |
-| `harvest_not_found` | "A safra {Soja 2025/26} não existe mais no estoque." |
+| `harvest_not_found` | "A safra {safra} não existe mais no estoque." |
 | any other | "O estoque recusou a sobra." and, in `text-muted-foreground`, "Código: {código}" |
 
 Then, always: "O fechamento continua guardado, mas as cargas continuam recusadas pelo estoque. Registre a sobra à mão com um ajuste de estoque e relance os tickets." with the buttons "Registrar ajuste" (`outline`; owner or `movement:create`; goes to `/estoque/movimentos/novo?tipo=adjustment&produto={product_id}&dono=companhia&safra={harvest_id}`, the form opens with the kind, the product, the owner, and the harvest chosen) and, per load, "Ver o ticket". The text says nothing about reopening (slice 2).
@@ -237,7 +237,7 @@ The balances (owners) of a closing are kept "as before the sobra", and the sobra
 
 ## Accessibility
 
-- `h1` "Fechamento da safra Soja 2025/26"; "Resultado total" and each product are `h2`; the sobra block is an `h3`; `<title>` "Fechamento da safra Soja 2025/26 · {APP_NAME}".
+- `h1` "Fechamento da safra {safra}"; "Resultado total" and each product are `h2`; the sobra block is an `h3`; `<title>` "Fechamento da safra {safra} · {APP_NAME}".
 - Real tables with hidden captions; the sobra's equation ("356,65 sc (21.399 kg) × R$ 120,00 / sc = R$ 42.798,00") is one line of text; the status is a word with an icon, never color alone; the badge `Parcial` carries its explanation in `title` and, as text, in the "Parcial explanation" line, because a `title` alone does not reach everyone.
 - The wait follows 6.13: hidden polite statuses when a status settles, `aria-busy` while reading again, no focus moved.
 - A link's name says where it goes ("Ver o ticket 1201", "Ver o ajuste no estoque").

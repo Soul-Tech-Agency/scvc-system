@@ -102,7 +102,7 @@ Phone (360 px): the pairs stack; the title area takes two lines (the name, then 
 | Part | Content |
 |---|---|
 | Breadcrumb | "Contratos de serviço / {número}" (the first crumb links to the list); below 640 px a single link "Contratos de serviço" |
-| Title | the full form: "Contrato de serviço 001/2026 · Porto Cereais" |
+| Title | the full form: "Contrato de serviço {número} · {cliente}" |
 | Badges | **Serviço**, the situation (**Aberto** / **Encerrado**), and the signed mark (**Assinado** / **Sem via assinada**, a link to `#vias-assinadas`; `contract-signed-copies.md`) |
 | Description | "{produto} · {safra} · {período}" |
 | Primary button (one at most) | **"Gerar medição"** (owner or `service_statement:create`; open; goes to `/comercial/contratos/servico/{id}/medicoes/nova`) when the contract has at least one linked ticket (the links list's `meta.total` is above 0); otherwise **"Sugerir tickets"** (owner or `service_contract:update`; open), because there is nothing to bill before the tickets are linked |
@@ -144,7 +144,7 @@ Above "O contrato", only the ones that apply (each an `Alert`, `role="status"`, 
 
 ### Mudar o número (dialog)
 
-The dialog of `contract-number-dialog.md`, with these differences: the title is always "Mudar o número do contrato" (a service contract always has a number: the suggestion or the typed one, AC-7a); the line under the title is the full form "Contrato de serviço 001/2026 · Porto Cereais"; the helper is "Pode ser o número do papel. Não pode ficar em branco."; the 409 text is "Já existe um contrato de serviço com o número {número}." (`service_contract_number_in_use`, under the field, focus on it); the call is `PATCH /service-contracts/{id}` with `{ version, number }` (`finance_service_contract_update`). A 409 `conflict` shows the `Alert` of that dialog with "Atualizar". Owner or `service_contract:update`, also on a closed contract. Toast "Número do contrato alterado."
+The dialog of `contract-number-dialog.md`, with these differences: the title is always "Mudar o número do contrato" (a service contract always has a number: the suggestion or the typed one, AC-7a); the line under the title is the full form "Contrato de serviço {número} · {cliente}"; the helper is "Pode ser o número do papel. Não pode ficar em branco."; the 409 text is "Já existe um contrato de serviço com o número {número}." (`service_contract_number_in_use`, under the field, focus on it); the call is `PATCH /service-contracts/{id}` with `{ version, number }` (`finance_service_contract_update`). A 409 `conflict` shows the `Alert` of that dialog with "Atualizar". Owner or `service_contract:update`, also on a closed contract. Toast "Número do contrato alterado."
 
 ## Andamento (AC-15)
 
@@ -224,14 +224,14 @@ The section `contract-signed-copies.md` ("The section", "Open and download", "Ad
 
 ## Confirmations
 
-**Encerrar contrato (`simple`):** title "Encerrar o contrato de serviço 001/2026 com Porto Cereais?". Text "Ele não recebe mais tickets nem medições. Os tickets vinculados que ainda não foram cobrados ficam sem cobrança. As medições já feitas continuam e podem ser estornadas. Para cobrar de novo, reabra o contrato." (the same text as the list's; the API allows closing with unbilled tickets, so this sentence is the warning, and the page does not count them). Buttons "Cancelar" and "Encerrar contrato" (pending "Encerrando…"). Success: toast "Contrato encerrado."
+**Encerrar contrato (`simple`):** title "Encerrar o contrato de serviço {número} com {cliente}?". Text "Ele não recebe mais tickets nem medições. Os tickets vinculados que ainda não foram cobrados ficam sem cobrança. As medições já feitas continuam e podem ser estornadas. Para cobrar de novo, reabra o contrato." (the same text as the list's; the API allows closing with unbilled tickets, so this sentence is the warning, and the page does not count them). Buttons "Cancelar" and "Encerrar contrato" (pending "Encerrando…"). Success: toast "Contrato encerrado."
 
-**Reabrir contrato (`simple`) (AC-5a):** title "Reabrir o contrato de serviço 001/2026 com Porto Cereais?". Text "Ele volta a receber tickets e medições, e os tickets vinculados que ainda não foram cobrados podem ser cobrados. Fica registrado quem o reabriu." Buttons "Cancelar" and "Reabrir contrato" (pending "Reabrindo…"). Success: toast "Contrato reaberto." and the page reads the contract again; focus on the `h1`. Call `POST /service-contracts/{id}/reopen` with `{ version }`; owner or `service_contract:update`. **Who reopened** is in the history ("Ver histórico", `finance.service_contract.reopen`, the actor); the page itself shows no "reaberto por" line, because after the reopen the contract is simply open.
+**Reabrir contrato (`simple`) (AC-5a):** title "Reabrir o contrato de serviço {número} com {cliente}?". Text "Ele volta a receber tickets e medições, e os tickets vinculados que ainda não foram cobrados podem ser cobrados. Fica registrado quem o reabriu." Buttons "Cancelar" and "Reabrir contrato" (pending "Reabrindo…"). Success: toast "Contrato reaberto." and the page reads the contract again; focus on the `h1`. Call `POST /service-contracts/{id}/reopen` with `{ version }`; owner or `service_contract:update`. **Who reopened** is in the history ("Ver histórico", `finance.service_contract.reopen`, the actor); the page itself shows no "reaberto por" line, because after the reopen the contract is simply open.
 - **422 `service_contract_open`** (someone reopened it first): the dialog closes, the page reads the contract again, and a toast says "Este contrato de serviço já está aberto."
 - **409 `conflict`:** the `Alert` of the stale page, inside the dialog, with "Atualizar".
 - A statement made on a closed contract is refused with 422 `service_contract_closed`, whose text says to reopen (`service-contract-messages.md`).
 
-**Remover (`simple`):** title "Remover o contrato de serviço 001/2026 com Porto Cereais?". Text "Ele sai da lista, com as vias assinadas. Esta ação não pode ser desfeita." Buttons "Cancelar" and "Remover" (pending "Removendo…"). Success: toast "Contrato removido." and the page goes to the list. `service_contract_in_use` shows its message in an `Alert` inside the dialog; the page reads the contract again so the item becomes disabled.
+**Remover (`simple`):** title "Remover o contrato de serviço {número} com {cliente}?". Text "Ele sai da lista, com as vias assinadas. Esta ação não pode ser desfeita." Buttons "Cancelar" and "Remover" (pending "Removendo…"). Success: toast "Contrato removido." and the page goes to the list. `service_contract_in_use` shows its message in an `Alert` inside the dialog; the page reads the contract again so the item becomes disabled.
 
 **A stale page (409 `conflict`)** on any action of the page: "Este contrato de serviço foi alterado por outra pessoa. Atualize para ver o que mudou e tente de novo." with "Atualizar" (reads the contract, the links, and the statements again). As the contract's `version` changes with every link, unlink, statement, and close, the page reads the contract again after each of its own actions and does not poll.
 
@@ -268,7 +268,7 @@ The section `contract-signed-copies.md` ("The section", "Open and download", "Ad
 
 ## Accessibility
 
-- **Headings:** the `h1` is the full form of the name; "O contrato", "Andamento", "Tickets vinculados", "Medições", and "Vias assinadas" are `h2`. The `<title>` is "Contrato de serviço 001/2026 · {APP_NAME}".
+- **Headings:** the `h1` is the full form of the name; "O contrato", "Andamento", "Tickets vinculados", "Medições", and "Vias assinadas" are `h2`. The `<title>` is "Contrato de serviço {número} · {APP_NAME}".
 - **Notices** are text with an icon (`role="status"` at load only). States are words and icons, never color alone ("Cobrado", "Ticket alterado depois da medição", "Estornada"). The progress bar is hidden from screen readers; the percentage is written.
 - **Tables** have captions; the first column is the link; every row menu names its row ("Ações do ticket 48213", "Ações da medição de 14/11/2026").
 - **Focus:** a confirmation returns the focus to the menu button, or to the section heading when the row is gone ("Tickets vinculados", "Medições"); after "Encerrar" or "Reabrir" it goes to the `h1`. After removing a signed copy, to the "Vias assinadas" heading. The header mark is a link named "Assinado: ir para as vias assinadas" or "Sem via assinada: ir para as vias assinadas".

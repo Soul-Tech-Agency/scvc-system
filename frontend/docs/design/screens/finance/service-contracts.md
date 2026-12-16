@@ -32,9 +32,9 @@ The same idea as `contract.md`, with its own words. The number is always there (
 
 | Form | Text |
 |---|---|
-| Full (the page title, a picker option, a link's text) | "Contrato de serviço 001/2026 · Porto Cereais" |
-| In a sentence (a confirmation, a dialog's line) | "o contrato de serviço 001/2026 com Porto Cereais" |
-| Short (a table cell, a chip) | the badge **Serviço** followed by "001/2026"; never the number alone, because `001/2026` of a sale and `001/2026` of a service are different contracts |
+| Full (the page title, a picker option, a link's text) | "Contrato de serviço {número} · {cliente}" |
+| In a sentence (a confirmation, a dialog's line) | "o contrato de serviço {número} com {cliente}" |
+| Short (a table cell, a chip) | the badge **Serviço** followed by "{número}"; never the number alone, because the number of a sale and the same number of a service are different contracts |
 
 - **Names:** the client's name is the partner's name as the API sends it ("Parceiro removido" when `null`).
 - **The badge "Serviço"** (a new contract badge, 6.9): `outline` neutral with the icon `Wrench`. It plays the role of the kind badge (Compra, Venda). The word is the signal.
@@ -149,11 +149,11 @@ The menu button is named "Ações do contrato de serviço {número}". Each item 
 | Ver histórico | owner or `change_record:read` | `/auditoria/alteracoes?entidade=service_contract&registro={id}` |
 | Remover | owner or `service_contract:delete`; after a `Separator`, `text-destructive`. Always enabled: the list does not know the tickets or statements, so the API decides | the confirmation below |
 
-**Encerrar confirmation (`simple`):** title "Encerrar o contrato de serviço 001/2026 com Porto Cereais?"; text "Ele não recebe mais tickets nem medições. Os tickets vinculados que ainda não foram cobrados ficam sem cobrança. As medições já feitas continuam e podem ser estornadas. Para cobrar de novo, reabra o contrato."; buttons "Cancelar" and "Encerrar contrato" (pending "Encerrando…"). Success: toast "Contrato encerrado." and the list reloads. (The contract's page, which knows the links, adds the count; `service-contract.md`.)
+**Encerrar confirmation (`simple`):** title "Encerrar o contrato de serviço {número} com {cliente}?"; text "Ele não recebe mais tickets nem medições. Os tickets vinculados que ainda não foram cobrados ficam sem cobrança. As medições já feitas continuam e podem ser estornadas. Para cobrar de novo, reabra o contrato."; buttons "Cancelar" and "Encerrar contrato" (pending "Encerrando…"). Success: toast "Contrato encerrado." and the list reloads. (The contract's page, which knows the links, adds the count; `service-contract.md`.)
 
-**Reabrir confirmation (`simple`):** the same as on the contract's page ("Reabrir o contrato de serviço 001/2026 com Porto Cereais?", `service-contract.md`). Success: toast "Contrato reaberto." and the list reloads.
+**Reabrir confirmation (`simple`):** the same as on the contract's page ("Reabrir o contrato de serviço {número} com {cliente}?", `service-contract.md`). Success: toast "Contrato reaberto." and the list reloads.
 
-**Remover confirmation (`simple`):** title "Remover o contrato de serviço 001/2026 com Porto Cereais?"; text "Ele sai da lista, com as vias assinadas. Só é possível sem tickets vinculados e sem medições. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover" (pending "Removendo…"). Success: toast "Contrato removido." If the API refuses with `service_contract_in_use`, its message shows in an `Alert` inside the dialog and the dialog stays open (the text is in `service-contract-messages.md`).
+**Remover confirmation (`simple`):** title "Remover o contrato de serviço {número} com {cliente}?"; text "Ele sai da lista, com as vias assinadas. Só é possível sem tickets vinculados e sem medições. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover" (pending "Removendo…"). Success: toast "Contrato removido." If the API refuses with `service_contract_in_use`, its message shows in an `Alert` inside the dialog and the dialog stays open (the text is in `service-contract-messages.md`).
 
 ## Actions
 
@@ -187,7 +187,7 @@ The menu button is named "Ações do contrato de serviço {número}". Each item 
 
 ## Accessibility
 
-- Table `caption` "Lista de contratos de prestação de serviço". The first column's link is named with the full form ("Contrato de serviço 001/2026 · Porto Cereais"), so a screen reader never hears the number alone.
+- Table `caption` "Lista de contratos de prestação de serviço". The first column's link is named with the full form ("Contrato de serviço {número} · {cliente}"), so a screen reader never hears the number alone.
 - The situation and the signed mark are words in badges with icons. The `Progress` bar is `aria-hidden`: the numbers beside it are the content.
 - The result count is announced politely after a filter changes. Focus after "Encerrar" or "Remover" goes to the page heading.
 - `SectionNav` is a `nav` named "Contratos"; the current tab has `aria-current="page"`.

@@ -111,7 +111,7 @@ Call: `POST /time-punches/{id}/disregard` `{ reason }` (`staff_time_punch_disreg
 | Submitting | the button with `Spinner` and its pending label; the fields disabled |
 | 422 `invalid` on `reason` | `FieldError` under "Motivo": the API's message, "Informe o motivo do ajuste."; focus on it |
 | 422 `invalid` on `punched_at` | `FieldError` under "Hora" with the API's message; focus on it |
-| 422 `month_closed` | `Alert` destructive in the dialog: the API's message, "Este mês já foi fechado. Reabra o mês para ajustar." (everyone who reaches this dialog has `time_punch:update` or is the owner, so all can reopen); when the punch's own month is open, the line "Esta marcação faz parte de uma jornada que começou no mês anterior, que está fechado." is added; the dialog stays open and its button is disabled |
+| 422 `month_closed` | `Alert` destructive in the dialog: the API's message, "Este mês já foi fechado. Reabra o mês para ajustar." (for whoever can reopen: owner or `time_punch:update`; for anyone who cannot, "Este mês já foi fechado. Alguém com permissão precisa reabrir o mês para ajustar.", RA-12, approved 2026-12-16; today everyone who reaches this dialog can reopen, so the variant is a safeguard); when the punch's own month is open, the line "Esta marcação faz parte de uma jornada que começou no mês anterior, que está fechado." is added; the dialog stays open and its button is disabled |
 | 422 `punch_disregarded` | `Alert` destructive with the API's message ("Esta marcação foi desconsiderada."); the sheet is read again |
 | 409 `conflict` (someone changed the punch) | `Alert` destructive with the API's message and "Atualizar", which reads the punch again |
 | 403 `forbidden` | `Alert` destructive with the API's message |
