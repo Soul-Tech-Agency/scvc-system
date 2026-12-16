@@ -55,16 +55,16 @@ export function PageBreadcrumb({ trail, current }: PageBreadcrumbProps) {
         </BreadcrumbList>
       </Breadcrumb>
       {parent?.href === undefined ? null : (
-      <Button
-        asChild
-        variant="ghost"
-        className="-ml-2.5 h-auto min-h-11 max-w-full shrink justify-start self-start py-2 text-left whitespace-normal sm:hidden"
-      >
-        <Link href={parent.href}>
-          <ChevronLeft aria-hidden="true" />
-          <span className="min-w-0 wrap-anywhere">{parent.label}</span>
-        </Link>
-      </Button>
+        <Button
+          asChild
+          variant="ghost"
+          className="-ml-2.5 h-auto min-h-11 max-w-full shrink justify-start self-start py-2 text-left whitespace-normal sm:hidden"
+        >
+          <Link href={parent.href}>
+            <ChevronLeft aria-hidden="true" />
+            <span className="min-w-0 wrap-anywhere">{parent.label}</span>
+          </Link>
+        </Button>
       )}
     </>
   );

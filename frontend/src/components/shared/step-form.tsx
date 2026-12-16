@@ -952,20 +952,20 @@ function StepFormSteps<
                 <>
                   {review?.before?.(values)}
                   <StepReview
-                  groups={pages.flatMap((item, position) =>
-                    item.kind === "step" && item.step.review
-                      ? [
-                          {
-                            id: item.id,
-                            name: item.name,
-                            content: item.step.review(values),
-                            onEdit: () => goTo(position, pages, { editing: item.id }),
-                          },
-                        ]
-                      : [],
-                  )}
-                  consequence={review?.consequence?.(values)}
-                />
+                    groups={pages.flatMap((item, position) =>
+                      item.kind === "step" && item.step.review
+                        ? [
+                            {
+                              id: item.id,
+                              name: item.name,
+                              content: item.step.review(values),
+                              onEdit: () => goTo(position, pages, { editing: item.id }),
+                            },
+                          ]
+                        : [],
+                    )}
+                    consequence={review?.consequence?.(values)}
+                  />
                 </>
               )}
               {showAnother ? anotherButton("outline", "w-full md:hidden") : null}

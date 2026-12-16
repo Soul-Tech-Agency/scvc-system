@@ -20,8 +20,6 @@ export function hasPermission(
 export const SHARED_ACCOUNT_USE = "shared_account:use";
 export const SHARED_ACCOUNT_USE_LABEL = "Usar conta de outra companhia";
 
-export const MANUAL_TICKET_CREATE = "manual_ticket:create";
-export const MANUAL_TICKET_CREATE_LABEL = "Criar ticket manual";
 
 export const SHAREHOLDER_ACCOUNT_READ = "shareholder_account:read";
 export const SHAREHOLDER_ACCOUNT_POST = "shareholder_account:post";
@@ -29,7 +27,15 @@ export const SHAREHOLDER_ACCOUNT_POST = "shareholder_account:post";
 export type OwnerGrantedPermission = {
   code: string;
   label: string;
-  description: string;
+  description?: string;
+};
+
+export const MANUAL_TICKET_CREATE = "manual_ticket:create";
+export const MANUAL_TICKET_CREATE_LABEL = "Criar ticket manual";
+
+export const MANUAL_TICKET_PERMISSION: OwnerGrantedPermission = {
+  code: MANUAL_TICKET_CREATE,
+  label: MANUAL_TICKET_CREATE_LABEL,
 };
 
 export const SHAREHOLDER_PERMISSIONS: readonly OwnerGrantedPermission[] = [
@@ -47,7 +53,11 @@ export const SHAREHOLDER_PERMISSIONS: readonly OwnerGrantedPermission[] = [
 ];
 
 export function isOwnerGrantedPermission(code: string): boolean {
-  return code === SHARED_ACCOUNT_USE || SHAREHOLDER_PERMISSIONS.some((permission) => permission.code === code);
+  return (
+    code === SHARED_ACCOUNT_USE ||
+    code === MANUAL_TICKET_CREATE ||
+    SHAREHOLDER_PERMISSIONS.some((permission) => permission.code === code)
+  );
 }
 
 export const PERMISSION_ACTIONS = ["read", "create", "update", "delete"] as const;
@@ -230,7 +240,7 @@ export function permissionLines(permissions: readonly string[]): string[] {
   const byResource = new Map<string, PermissionAction[]>();
   for (const code of permissions) {
     const parsed = parsePermission(code);
-    if (!parsed || isOwnerGrantedPermission(code) || code === MANUAL_TICKET_CREATE) continue;
+    if (!parsed || isOwnerGrantedPermission(code)) continue;
     byResource.set(parsed.resource, [...(byResource.get(parsed.resource) ?? []), parsed.action]);
   }
   const lines = [...byResource.entries()].map(
