@@ -7,6 +7,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::sale_repository::{SaleRow, assemble};
+use crate::application::queries::board_price::BoardPriceInEffect;
 use crate::application::queries::category::{CategoryExpense, CategorySummary};
 use crate::application::queries::operation::OperationKind;
 use crate::application::queries::planting::PlantingExpense;
@@ -30,7 +31,7 @@ pub async fn find_sales(
     let rows = sqlx::query_as::<_, SaleRow>(
         "SELECT s.id, s.company_id, s.movement_id, s.movement_kind, s.ticket_id, s.buyer_id,
                 s.product_id, s.quantity, s.sold_on, s.occurred_at, s.harvest_id, s.price_per_sack,
-                s.contract_id, s.status, s.version, s.created_at
+                s.contract_id, s.status, s.version, s.created_at, s.grain_debt_action_id
          FROM finance.sales s
          WHERE s.company_id = $1 AND s.id = ANY($2)
          ORDER BY s.sold_on, s.id",
@@ -655,6 +656,84 @@ pub async fn find_scheduled_salary_payment_states(
             },
         )
         .collect())
+}
+
+/// The company's sócios (Settings `shareholder_ids`), for `inventory`'s `ShareholderDirectory`
+/// (ADR 0046 D3.10).
+pub async fn find_shareholder_ids(
+    pool: &PgPool,
+    company_id: Uuid,
+) -> Result<HashSet<Uuid>, RepositoryError> {
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT partner_id FROM finance.settings_shareholders WHERE company_id = $1",
+    )
+    .bind(company_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(ids.into_iter().collect())
+}
+
+/// The lousa in effect at `at` for each of the products that has one, for `inventory`'s
+/// `BoardPriceDirectory` (ADR 0046 D3.10): the latest entry with `effective_at <= at`, ties by
+/// id, as the sale's pricing reads it.
+pub async fn find_board_prices_in_effect(
+    pool: &PgPool,
+    company_id: Uuid,
+    product_ids: &[Uuid],
+    at: chrono::DateTime<chrono::Utc>,
+) -> Result<HashMap<Uuid, BoardPriceInEffect>, RepositoryError> {
+    if product_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows: Vec<(Uuid, Uuid, i64)> = sqlx::query_as(
+        "SELECT DISTINCT ON (product_id) product_id, id, price_per_sack
+         FROM finance.board_prices
+         WHERE company_id = $1 AND product_id = ANY($2) AND effective_at <= $3
+         ORDER BY product_id, effective_at DESC, id DESC",
+    )
+    .bind(company_id)
+    .bind(product_ids)
+    .bind(at)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(product_id, board_price_id, price_per_sack)| {
+            (
+                product_id,
+                BoardPriceInEffect {
+                    board_price_id,
+                    price_per_sack,
+                },
+            )
+        })
+        .collect())
+}
+
+/// The live receivable of the sale each movement created (`sales.movement_id`), for
+/// `inventory`'s `SaleDirectory` (ADR 0046 D3.10, R2.7); a movement without a sale or without a
+/// live receivable is absent.
+pub async fn find_sale_titles_by_movement(
+    pool: &PgPool,
+    company_id: Uuid,
+    movement_ids: &[Uuid],
+) -> Result<HashMap<Uuid, Uuid>, RepositoryError> {
+    if movement_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT DISTINCT ON (s.movement_id) s.movement_id, t.id
+         FROM finance.sales s
+         JOIN finance.titles t
+           ON t.company_id = s.company_id AND t.origin = 'sale' AND t.origin_id = s.id
+         WHERE s.company_id = $1 AND s.movement_id = ANY($2) AND t.deleted_at IS NULL
+         ORDER BY s.movement_id, t.created_at DESC, t.id DESC",
+    )
+    .bind(company_id)
+    .bind(movement_ids)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().collect())
 }
 
 #[cfg(test)]

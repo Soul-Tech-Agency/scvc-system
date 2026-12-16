@@ -205,6 +205,17 @@ pub fn sale_title(
     product_name: Option<&str>,
     category_id: Uuid,
 ) -> Result<Option<Title>, DomainError> {
+    let due_on = contract.map_or(sale.sold_on(), |contract| contract.due_date(sale.sold_on()));
+    sale_title_due_on(sale, due_on, product_name, category_id)
+}
+
+/// The priced sale's receivable, due on `due_on`.
+pub fn sale_title_due_on(
+    sale: &Sale,
+    due_on: chrono::NaiveDate,
+    product_name: Option<&str>,
+    category_id: Uuid,
+) -> Result<Option<Title>, DomainError> {
     if sale.status() != CommercialStatus::Priced || sale.is_priced_by_fixations() {
         return Ok(None);
     }
@@ -222,7 +233,7 @@ pub fn sale_title(
         category_id,
         origin: sale_title_origin(sale),
         installments: vec![InstallmentDraft {
-            due_on: contract.map_or(sale.sold_on(), |contract| contract.due_date(sale.sold_on())),
+            due_on,
             amount: value,
         }],
     })?))

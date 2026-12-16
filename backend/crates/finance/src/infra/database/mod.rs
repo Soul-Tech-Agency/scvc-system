@@ -178,6 +178,8 @@ mod expense_report_tests;
 #[cfg(test)]
 mod fiscal_note_title_tests;
 #[cfg(test)]
+mod grain_debt_tests;
+#[cfg(test)]
 mod intercompany_migration_tests;
 #[cfg(test)]
 mod not_charged_tests;

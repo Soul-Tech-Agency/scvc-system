@@ -1745,8 +1745,9 @@ async fn write_sale(conn: &mut PgConnection, change: &Stored<Sale>) -> Result<()
                 "INSERT INTO finance.sales
                    (id, company_id, movement_id, movement_kind, ticket_id, buyer_id, product_id,
                     quantity, sold_on, occurred_at, harvest_id, price_per_sack, contract_id, status,
-                    version, created_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
+                    version, created_at, grain_debt_action_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
+                         $17)",
             )
             .bind(sale.id())
             .bind(sale.company_id())
@@ -1764,6 +1765,7 @@ async fn write_sale(conn: &mut PgConnection, change: &Stored<Sale>) -> Result<()
             .bind(sale.status().as_str())
             .bind(sale.version())
             .bind(sale.created_at())
+            .bind(sale.grain_debt_action_id())
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;
