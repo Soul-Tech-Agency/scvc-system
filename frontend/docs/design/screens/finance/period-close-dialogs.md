@@ -50,7 +50,8 @@ An account marked "sem extrato" never shows this dialog (AC-35): its button is "
 
 `ConfirmDialog` simple, `default` button. Title: "Fechar {conta} em {mm/aaaa}?". Body, in this order:
 
-1. "Depois de fechada, ninguém lança, altera nem remove movimentos desta conta em {mês por extenso}. Só o dono pode reabrir, com um motivo."2. A summary line (S): "Saldo do sistema e do extrato: {valor}." (com extrato) or "Saldo contado e do sistema: {valor}." (sem extrato).
+1. "Depois de fechada, ninguém lança, altera nem remove movimentos desta conta em {mês por extenso}. Só o dono pode reabrir, com um motivo."
+2. A summary line (S), read from `balances` of the account row (or of the reconciliation: `statement_cents`, `system_cents`, `difference_cents`): "Saldo do sistema e do extrato: {valor}." (com extrato) or "Saldo contado e do sistema: {valor}." (sem extrato; the counted balance is the one typed on the page).
 3. When this is the last required account: the line "Esta é a última conta aberta: o mês {mm/aaaa} também fecha e trava notas fiscais, Funrural e folha." (farm: without "Funrural,") and, when `locks.stock` is false, "Neste mês o estoque ainda não fica travado." (S, Q-21); when true, "…trava notas fiscais, Funrural, folha e estoque."
 Buttons: "Cancelar" and "Fechar conta"; pending "Fechando…". Success toasts: "Conta fechada." or "Conta fechada. O mês {mm/aaaa} também foi fechado.".
 
@@ -86,9 +87,9 @@ Call: `POST /accounts/{id}/period-closes` `{ month: "yyyy-MM", counted_balance_c
 |---|---|---|---|---|---|---|
 | Motivo | `ReasonField` (single-line `Input`, "{n}/200") | none | yes, 10 to 200 characters | empty; autofocus | "O motivo precisa ter de 10 a 200 caracteres." (AC-18) | `reason` |
 
-"Isto também reabre" is computed from the status read: the account's later closed months, and each closed month of the company that required it (Q-7, AC-18). It is shown only when the list is not empty; each item is plain text. Texts: the heading "Isto também reabre:", the items (S). Closing line "Os outros donos serão avisados por e-mail e WhatsApp, com o seu nome e o motivo." (AC-36). If the company has one owner only, the line is "Fica registrado quem reabriu e o motivo." (S). Buttons: "Cancelar" and "Reabrir conta"; pending "Reabrindo…"; toast "Conta reaberta." (S).
+"Fechada em {dd/mm/aaaa} por {nome}" reads `close` (`closed_at`, `closed_by_name`) of the account row or of `Reconciliation`. "Isto também reabre" reads `reopen_preview` (`account_months`, `company_months`: the account's later closed months, and each closed month of the company that required it; Q-7, AC-18, ADR 0045 R5.1); the client computes nothing and reads no other call. It is shown only when `reopen_preview` is not null and the list is not empty; each item is plain text. Texts: the heading "Isto também reabre:", the items (S). Closing line "Os outros donos serão avisados por e-mail e WhatsApp, com o seu nome e o motivo." (AC-36). If `owner_count` (of `MonthDetail` or `Reconciliation`) is 1, the line is "Fica registrado quem reabriu e o motivo." (S). Buttons: "Cancelar" and "Reabrir conta"; pending "Reabrindo…"; toast "Conta reaberta." (S).
 
-Call: `POST /accounts/{id}/period-closes/{yyyy-MM}/reopen` `{ reason }` (`finance_account_period_reopen`). 404 where it was already reopened (a 409 `conflict` is the case above): info toast "Essa conta já tinha sido reaberta." (S) and the page refetches.
+Call: `POST /accounts/{id}/period-closes/{yyyy-MM}/reopen` `{ reason }` (`finance_account_period_reopen`). 409 `period_not_closed` where it was already reopened or never closed (ADR 0045 R5.2; 404 `not_found` is only for an account that is not the company's): info toast "Essa conta já tinha sido reaberta." (S) and the page refetches. The screen tells it from 409 `conflict` (the case above, dialog stays open) by `error.code`.
 
 ## 4. CloseMonthDialog: Fechar mês
 
@@ -96,7 +97,7 @@ Only for a month reopened alone (Q-9b); a month closes by itself otherwise. `Con
 
 ## 5. ReopenMonthDialog: Reabrir mês
 
-`Dialog` with `ReasonField`. Title: "Reabrir o mês de {mês por extenso}?" Description (S): "Fechado em {dd/mm/aaaa}." Info lines: "Só o mês reabre: notas fiscais, Funrural e folha deste mês voltam a aceitar alterações. As contas continuam fechadas." (stock added when `locks.stock`; the notice of Q-21 otherwise not needed here) and "Os outros donos serão avisados por e-mail e WhatsApp, com o seu nome e o motivo.". Buttons "Cancelar", "Reabrir mês"; pending "Reabrindo…"; toast "Mês reaberto.". Call `POST /period-closes/months/{yyyy-MM}/reopen` `{ reason }` (`finance_month_reopen`; AC-37). Reopening an **account** of a closed month is a different action and reopens the month with it (dialog 3 says so): the screens never offer to reopen "the month" and an account together in one dialog.
+`Dialog` with `ReasonField`. Title: "Reabrir o mês de {mês por extenso}?" Description (S): "Fechado em {dd/mm/aaaa}." (from the month's live close). Reopening something already reopened or never closed is 409 `period_not_closed`, handled as in dialog 3 (info toast "Esse mês já tinha sido reaberto." (S), page refetches). The one-owner line reads `owner_count` as in dialog 3. Info lines: "Só o mês reabre: notas fiscais, Funrural e folha deste mês voltam a aceitar alterações. As contas continuam fechadas." (stock added when `locks.stock`; the notice of Q-21 otherwise not needed here) and "Os outros donos serão avisados por e-mail e WhatsApp, com o seu nome e o motivo.". Buttons "Cancelar", "Reabrir mês"; pending "Reabrindo…"; toast "Mês reaberto.". Call `POST /period-closes/months/{yyyy-MM}/reopen` `{ reason }` (`finance_month_reopen`; AC-37). Reopening an **account** of a closed month is a different action and reopens the month with it (dialog 3 says so): the screens never offer to reopen "the month" and an account together in one dialog.
 
 ## 6. AccountCloseSettingsDialog: Configurar fechamento
 
@@ -107,13 +108,13 @@ Only for a month reopened alone (Q-9b); a month closes by itself otherwise. `Con
 | Como esta conta é conferida | `RadioGroup` of two bordered options: "Com extrato do banco" (hint "Você envia o extrato OFX todo mês.") · "Sem extrato" (hint "Você confere o saldo contado, como no caixa.") | none | yes | the account's current value; for a new setting `Bank` "Com extrato", `Cash` and `Card` "Sem extrato" (AC-35) | "Escolha como a conta é conferida." (S) | `statement_mode` |
 | Primeiro mês a fechar | `MonthInput` (7.5) | `mm/aaaa` | yes, before the first close | the current value; empty otherwise | "Informe o mês." · "Mês inválido. Use mm/aaaa." · the API's message when refused | `first_close_month` |
 
-Hint under the month (S; Q-31 answered (a): months before the first closed month stay locked while the account has a closed month): "Os meses antes deste também ficam travados enquanto a conta tiver mês fechado. Feche os seguintes em ordem." With Q-23 (a), a second sentence is added: "A conta só é exigida a partir deste mês." (S). Both fields are disabled with a visible reason once the account has a closed month: "Não dá para mudar com meses fechados. Reabra a conta antes." (S). The disabled state also holds while a statement exists for "sem extrato" (the API decides; Q-D2 below). Buttons "Cancelar", "Salvar" (S); pending "Salvando…"; toast "Configuração salva." (S). Call `PATCH /accounts/{id}/close-settings` `{ statement_mode, first_close_month }` (`finance_account_close_settings`).
+Hint under the month (S; Q-31 answered (a): months before the first closed month stay locked while the account has a closed month): "Os meses antes deste também ficam travados enquanto a conta tiver mês fechado. Feche os seguintes em ordem." With Q-23 (a), a second sentence is added: "A conta só é exigida a partir deste mês." (S). Both fields are disabled with a visible reason once the account has a closed month: "Não dá para mudar com meses fechados. Reabra a conta antes." (S). The disabled state also holds while a statement exists for "sem extrato" (the API decides; Q-D2 below). Buttons "Cancelar", "Salvar" (S); pending "Salvando…"; toast "Configuração salva." (S). Call `PATCH /accounts/{id}/close-settings` `{ statement_mode, first_close_month, close_settings_version }` (the version comes from the row's `close_settings_version`; a 409 `conflict` is handled as above) (`finance_account_close_settings`).
 
 The first month is the owner's choice after the production corrections (Q-8): the dialog adds a hint line "Escolha depois de acertar os lançamentos antigos." (S).
 
 ## States and texts
 
-Per dialog the states are: default, pending, business error (`Alert`), network error, success (toast and the page refreshed), and a 403 (API message). Loading is not a state of a dialog (it opens with the data the page already has); the "Isto também reabre" list reads the status data cached by the page.
+Per dialog the states are: default, pending, business error (`Alert`), network error, success (toast and the page refreshed), and a 403 (API message). Loading is not a state of a dialog (it opens with the data the page already has); the summary, "Fechada em", "Isto também reabre" and the one-owner line read `balances`, `close`, `reopen_preview` and `owner_count` that the page already has.
 
 ## Responsive
 

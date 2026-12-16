@@ -1,6 +1,6 @@
 # Fechamento de um mês
 
-**Route:** `/financeiro/fechamento/{aaaa-mm}` (e.g. `/financeiro/fechamento/2026-11`) · **Layout:** App · **Users:** the owner (closes and reopens), the finance clerk, anyone who reads accounts · **Permission to open:** as `period-close-months.md`; the actions: upload and reconcile need `bank_statement:create` / `bank_statement:reconcile`; close, reopen, "Fechar mês", "Reabrir mês", "sem extrato", and first month are owner only · **Company kinds:** farm and grain merchant
+**Route:** `/financeiro/fechamento/{aaaa-mm}` (e.g. `/financeiro/fechamento/2026-11`) · **Layout:** App · **Users:** the owner (closes and reopens), the finance clerk, anyone who reads accounts · **Permission to open:** owner or `account:read`, as `period-close-months.md` (ADR 0045 R5.3; **pending user Q-36 (fech.), recommended (a)**); `bank_statement:*` adds actions only, never the page; the actions: upload and reconcile need `bank_statement:create` / `bank_statement:reconcile`; close, reopen, "Fechar mês", "Reabrir mês", "sem extrato", and first month are owner only · **Company kinds:** farm and grain merchant
 
 Rules: `backend/crates/finance/docs/period-close.md` (Close per account, Required accounts and the month, Month lock, Reopen, A SEFAZ cancellation). Feature: `docs/product/features/period-close.md`, slices 1 and 2. Patterns: 6.4, 6.5, 6.9, 6.27 (`ChangeHistory`), 6.28, 7.5, 8. Dialogs of this page: `period-close-dialogs.md`.
 
@@ -78,7 +78,7 @@ How the mark clears (Q-26) is the API's: the page shows the mark when `changed_a
 
 The button by state: Aberta with statement: "Conciliar"; Aberta without statement ("com extrato"): "Enviar extrato" (needs `bank_statement:create`); Aberta "sem extrato": "Conferir saldo"; Conciliada: "Fechar" (owner) or the line "Falta o dono fechar." (others, S); Fechada: "Ver"; Reaberta: "Conciliar" or "Conferir saldo". A removed account that is required (it had movement) shows its name with "(removida)" (S) and the same buttons. The row menu (`MoreHorizontal`, "Ações da conta {nome}") has: "Ver lançamentos do mês" (`transaction:read`, to `/financeiro/lancamentos?conta={id}&periodo=...` of that month), "Configurar fechamento" (owner), and, for a Fechada account, "Reabrir" (owner; `ReopenAccountDialog`).
 
-"Fechar" in the row opens `CloseAccountDialog` with the checks done there; the row's button is disabled with the reason on a second line when the pre-check fails (6.28): "Feche {mm/aaaa} desta conta antes." (AC-13) with the link to that month; "Escolha o primeiro mês a fechar desta conta." (S) with "Configurar fechamento"; "Ainda há {n} diferenças." (singular: "Ainda há 1 diferença.") / "O saldo do sistema difere do extrato em {valor}." (AC-11).
+"Fechar" in the row opens `CloseAccountDialog` with the checks done there; the row's button is disabled with the reason on a second line when the pre-check fails (6.28). The reasons come from the row's `accounts[].can_close` (the server's pre-check; the client never recomputes them; `can_close` is null above 20 accounts, then the button stays enabled and the dialog's API answer decides; for "sem extrato" `ok` ignores the counted balance, typed at the close): "Feche {mm/aaaa} desta conta antes." (AC-13) with the link to that month; "Escolha o primeiro mês a fechar desta conta." (S) with "Configurar fechamento"; "Ainda há {n} diferenças." (singular: "Ainda há 1 diferença.") / "O saldo do sistema difere do extrato em {valor}." (AC-11).
 
 Phone: each account is a list item: name and state badge on the first line; "Extrato enviado em 03/12" or "Sem extrato" and "Diferença R$ 0,00" below; the button full width at 44 px.
 
@@ -112,10 +112,10 @@ None on the page. The month comes from the route; an invalid `{aaaa-mm}` shows "
 | Open the page | month state with accounts, locks, history | `GET /period-closes/months/{yyyy-MM}` (`finance_period_month`; proposed) |
 | Conciliar / Conferir saldo / Enviar extrato | goes to the reconciliation (`reconciliation.md`) or opens `StatementUploadDialog` | none |
 | Fechar (account) | `CloseAccountDialog` | `POST /accounts/{id}/period-closes` `{ month }` |
-| Reabrir (account) | `ReopenAccountDialog` | `POST /accounts/{id}/period-closes/{yyyy-MM}/reopen` `{ reason }` |
+| Reabrir (account) | `ReopenAccountDialog` (reads the row's `close`, `reopen_preview`, and `owner_count` of the page; 409 `period_not_closed` = already reopened) | `POST /accounts/{id}/period-closes/{yyyy-MM}/reopen` `{ reason }` |
 | Fechar mês | `CloseMonthDialog` | `POST /period-closes/months/{yyyy-MM}/close` |
 | Reabrir mês | `ReopenMonthDialog` | `POST /period-closes/months/{yyyy-MM}/reopen` `{ reason }` |
-| Configurar fechamento | `AccountCloseSettingsDialog` | `PATCH /accounts/{id}/close-settings` |
+| Configurar fechamento | `AccountCloseSettingsDialog` | `PATCH /accounts/{id}/close-settings`, sending the row's `close_settings_version` |
 
 (Routes proposed; names are the Architect's. After any write the page reads the month again; focus goes to the page heading.)
 
