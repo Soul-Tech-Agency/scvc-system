@@ -1,6 +1,5 @@
 import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { delay } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { formatMoney as rawMoney } from "@/lib/formatters";
@@ -449,12 +448,32 @@ describe("encontro dialog: failures that keep what was typed", () => {
     expect(within(dialog).queryByRole("heading", { name: "Confira antes de registrar" })).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["companhia", "Você criou esta conta a pagar depois da dívida do parceiro. Este encontro de contas precisa ser feito por um dono da companhia."],
+    ["empresa", "Você criou esta conta a pagar depois da dívida do parceiro. Este encontro de contas precisa ser feito por um dono da empresa."],
+  ])("treats the owner-rule 403 worded with %s as the owner refusal, not as a lost permission", async (_word, message) => {
+    const served = serveEncontros({ register: [{ status: 403, code: "forbidden", message }] });
+    renderPayable();
+    const dialog = await ready(await openDialog()).then(() => screen.getByRole("dialog"));
+    await toReview(dialog);
+    const before = served.candidates.length;
+    await userEvent.click(within(dialog).getByRole("button", { name: "Registrar encontro" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
+    expect(within(dialog).queryByText("Você não tem permissão para fazer um encontro de contas.")).not.toBeInTheDocument();
+    await waitFor(() => expect(served.candidates.length).toBeGreaterThan(before));
+    expect(within(dialog).queryByRole("heading", { name: "Confira antes de registrar" })).not.toBeInTheDocument();
+  });
+
   it("blocks Esc while the register is pending", async () => {
     vi.spyOn(notify, "success").mockImplementation(() => 1);
     serveEncontros();
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     server.use(
       encontroHttp.post("/offsets", async ({ response }) => {
-        await delay(400);
+        await gate;
         return response(201).json({ data: anEncontro() });
       }),
     );
@@ -466,6 +485,7 @@ describe("encontro dialog: failures that keep what was typed", () => {
     expect(await within(dialog).findByRole("button", { name: "Registrando…" })).toBeDisabled();
     await userEvent.keyboard("{Escape}");
     expect(screen.getByRole("dialog")).toBeInTheDocument();
+    release();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
@@ -794,9 +814,13 @@ describe("encontro on the conta: the reversal (Q-2, Q-3)", () => {
   it("blocks Esc while the reversal is pending", async () => {
     vi.spyOn(notify, "success").mockImplementation(() => 1);
     serveEncontros({ title: () => settledPayable() });
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     server.use(
       encontroHttp.post("/offsets/{id}/reverse", async ({ response }) => {
-        await delay(400);
+        await gate;
         return response(200).json({ data: settledPayable() as never });
       }),
     );
@@ -808,6 +832,7 @@ describe("encontro on the conta: the reversal (Q-2, Q-3)", () => {
     expect(await within(dialog).findByRole("button", { name: "Estornando…" })).toBeDisabled();
     await userEvent.keyboard("{Escape}");
     expect(screen.getByRole("dialog")).toBeInTheDocument();
+    release();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 });

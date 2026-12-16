@@ -68,7 +68,7 @@ When `can_encontro` is false the item is **not drawn** and nothing is said (the 
 |                                                                      |
 | Data do acordo                                                       |
 | [ __/__/____ ] [cal]                                     [ Hoje ]    |
-| A partir de 23/09/2026, a emissão da conta mais nova.                |
+| A data pode ser a partir de 23/09/2026, a emissão da conta mais nova.                |
 |                                                                      |
 | Motivo                                                               |
 | [                                                                  ] |
