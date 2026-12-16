@@ -243,7 +243,7 @@ Compras de grão e impostos retidos perdoados não entram no total acima, como n
 
 - **No "% do total" and no "Venceu" column.** A share of what? The block has no total of payments to be a share of, and the API has no `due` for it (a forgiven parcela stays inside the category table's "Venceu", the expense itself does not change). The screen computes no share.
 - **Rows:** the API's order, which is by `forgiven` descending, then name; "Pessoal" is the row after the categories (it is not ranked among them, so the order stays the API's and the personnel row is the last before the total); the total row is the `tfoot`.
-- **Fora do total (NOT approved yet: the user wants to see it first; stays proposed)** (heading `h3` "Fora do total", `text-muted-foreground` caption): the rows `outside.grain_purchase` ("Compras de grão") and `outside.withheld_taxes` ("Impostos retidos repassados"), each drawn only when not `null`, with the same three figure columns, in a second `tbody` after the total row so a reader never adds them to it; the sentence under it, "Compras de grão e impostos retidos perdoados não entram no total acima, como nos gastos." (proposed). With both `null`, the sub-block is absent.
+- **Fora do total (approved by the user 2026-12-16 after the example with values; the withheld-taxes row shows only when not zero)** (heading `h3` "Fora do total", `text-muted-foreground` caption): the rows `outside.grain_purchase` ("Compras de grão") and `outside.withheld_taxes` ("Impostos retidos repassados"), each drawn only when not `null`, with the same three figure columns, in a second `tbody` after the total row so a reader never adds them to it; the sentence under it, "Compras de grão e impostos retidos perdoados não entram no total acima, como nos gastos." (proposed). With both `null`, the sub-block is absent.
 - **A removed category** still shows (the API sends it with `removed: true`).
 - **No links in the first version.** The "Gastos por categoria" drill-down goes to the extrato by payment date, and a forgiven debt has no payment there; the contas list can filter `nao-cobrado=sim` by category, but its period is the **due date**, not the date of the perdão, so the sum would not match the row. See Questions.
 - **"Maiores fornecedores" is unchanged:** no supplier shows a forgiven amount (the block has none).
@@ -320,7 +320,7 @@ AC-1 (menu, permission, 403), AC-2 (one company; the page never names the other)
 
 ## Questions (#140)
 
-1. **One place or two?** (T-2, still pending with the user.) Designed: a summary line in the summary (so a sócio who reads the total sees that debts were forgiven) and a table in the detail. Alternative: the detail table only (a lighter print page 1). Recommended: two.
+1. **One place or two?** (T-2 (não cobrar): decided (a) by the user 2026-12-16, two places, on the condition that the forgiven amount never adds to the total paid.) Designed: a summary line in the summary (so a sócio who reads the total sees that debts were forgiven) and a table in the detail. Alternative: the detail table only (a lighter print page 1). Recommended: two.
 2. **Links from a category row to its contas.** Decided by the user (T-3): none in v1 (the contas list's period is the due date, so the sum would not match).
 3. **The print layout** (`expense-report-print.md`) does not yet carry the block. A separate task (user, 2026-12-16); not edited here.
 
