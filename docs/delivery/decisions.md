@@ -1259,3 +1259,9 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 - **23 (b):** `product_tax:update` and `tax_profile:*` become owner-granted; also changing a partner's client type (partner tax profile) becomes owner-granted, for the same reason.
 - **Q-22 (manual) (a):** "%" filled once on scale codes marked moisture with no unit, with the preview before the "pode aplicar".
 - **Unit error texts approved:** "Use no máximo 10 caracteres." / "A unidade não pode ter quebra de linha nem caracteres de controle."
+
+## 2026-12-16 (America/Sao_Paulo, night), integration-key text and the vendored fiscal-core check
+
+- **Text approved:** "Chaves de integração não alteram dados fiscais nem leem o perfil fiscal."
+- **Security's L1–L6 accepted.**
+- **Monthly check of the vendored fiscal-core (user):** who does it and where it is recorded. Defined by the Maestro: on the first working day of each month, the Maestro starts a QA [Security] agent (read-only) that checks RustSec and the GitHub advisories of fiscal-core / fiscal-rs, compares the vendored copy with upstream (a new release carrying the four fields means: open the task to drop the copy), and reruns the checksum test. The result is recorded in `docs/delivery/log/<YYYY-MM-DD>-fiscal-core-monthly.md` (date, versions checked, advisories found or "none", action taken), and summarized on the board. Starts the month after the copy reaches main.
