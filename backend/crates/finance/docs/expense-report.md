@@ -17,15 +17,16 @@ The company's expenses for the sócios (ADR 0020, spec `docs/product/features/pa
 - **`suppliers`** (owner or `title:read`, otherwise `null`): `top` is the 10 payees with the largest `paid` (ties by name, then id; `payee_name` `null` for a partner the directory no longer finds) with their `previous_paid`; `none` is the manual lançamentos (they have no payee), `null` at zero; `others` is the count and `paid` of the remaining payees with a payment in the period, and the previous `paid` of every payee not in `top`. So `Σ top + none + others` is `total` without `personnel`, for both `paid` and `previous_paid`.
 - **Reads, no audit** (AC-19), no cache, no pagination. The assistant reads it as `finance_expense_report_get` (class `read`).
 
-## Forgiven amounts in withheld taxes (#140)
+## Forgiven amounts in withheld taxes and payroll (#140)
 
-The `forgiven` block ("Perdoado pelo credor", ADR 0042 amendment #140 A14) puts each forgiven amount in the bucket its payable's `paid` would use, by the payable's category of the moment. A payable in the withheld-taxes category is never forgiven (`docs/titles-and-settlements.md`, Waiving a charge or debt), so a non-zero `forgiven.outside.withheld_taxes` only comes from a payable forgiven in another category and moved there afterwards, which is allowed (user, 2026-12-16, D-34):
+The `forgiven` block ("Perdoado pelo credor", ADR 0042 amendment #140 A14) puts each forgiven amount in the bucket its payable's `paid` would use, by the payable's category of the moment. A payable in the withheld-taxes category, or a payroll title, is never forgiven (`docs/titles-and-settlements.md`, Waiving a charge or debt), so a non-zero `forgiven.outside.withheld_taxes` or `forgiven.personnel` only comes from a payable forgiven elsewhere and moved there afterwards (or, for payroll, its category turned payroll), which is allowed (user, 2026-12-16, D-34, D-37):
 
 | Rule | Source |
 |---|---|
 | The row "Impostos retidos repassados" of the block's "Fora do total" is drawn only when `forgiven.outside.withheld_taxes` is not `null`, never in `forgiven.total` | user, 2026-12-16 |
 | That row, whenever drawn, carries a mark and a note saying the amount was forgiven in another category and moved afterwards (texts proposed in spec AC-43); no new field is needed, since any amount there came from such a move (the Architect confirms) | user, 2026-12-16 (D-34) |
-| A payable moved back out leaves the row: the report follows the category of the moment | spec AC-44 |
+| The block's "Pessoal" row (only when `forgiven.personnel` is not `null`, the report's payroll gate) carries the same mark and its own note whenever any of its three figures is above 0 (texts proposed in spec AC-47); no new field (the Architect confirms) | user, 2026-12-16 (D-37) |
+| A payable moved back out, or a payroll toggle turned off, leaves the row: the report follows the category of the moment | spec AC-44, AC-47 |
 
 ## The queries
 
