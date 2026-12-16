@@ -10,7 +10,7 @@ import { restrictedTo } from "@/test/render";
 
 import { PARTNER_ID } from "../test/factories";
 import { ENCONTRO_ID, ENCONTRO_REASON, MEMBER_ID, RECEIVABLE_ID, aListItem, aReviewItem, encontroHttp, serveEncontros } from "../test/encontros";
-import { renderPage } from "../test/helpers";
+import { renderPage, servePartners } from "../test/helpers";
 import { EncontroReviewsPage } from "./encontro-reviews-page";
 import { EncontrosPage } from "./encontros-page";
 
@@ -28,6 +28,7 @@ const text = (element: Element | null | undefined) => (element?.textContent ?? "
 describe("Encontros de contas: the list, filters and rows", () => {
   it("sends every filter of the URL as its API parameter and always asks for purpose encontro", async () => {
     const served = serveEncontros({ list: () => [], total: 0 });
+    servePartners([]);
     renderPage(<EncontrosPage />, {
       searchParams: `?de=2026-09-01&ate=2026-09-30&parceiro=${PARTNER_ID}&autor=different&fez=${MEMBER_ID}&lancou=${MEMBER_ID}&situacao=reversed`,
     });
