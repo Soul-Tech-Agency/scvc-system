@@ -121,8 +121,10 @@ An **offset** (compensação) of a barter settles a receivable and a payable of 
 | A waived balance between companies leaves the expense in the company that used it | user, 2026-12-11 (#131 I-1) |
 | Sócios never pay a storage, cleaning or drying fee, whatever #123's switch says; quirera may be charged to them | user, 2026-12-14 night, 2 |
 | Existing data: a release changes nothing; the Cerealista ↔ Fazenda balances are waived only after the user's "pode aplicar" on a read-only report | user, 2026-12-14 |
+| A payable in the withheld-taxes category (system key `withheld_tax`, whatever its name) never gets a "Não cobrar": 422 `not_charged_origin_excluded`, as the origins below | user, 2026-12-16 |
+| Moving into the withheld-taxes category a payable with a live "Perdoado pelo credor" (title `update` changing `category_id`, from the screen, the assistant or any client) is **not refused**: the forgiveness stays live and unchanged, and can still be reversed; the screen warns before saving, and the update's answer carries a warning (shape: the Architect's); the expense report marks the amount (`docs/expense-report.md`, Forgiven amounts in withheld taxes). A move out, or a payable whose forgiveness is all reversed, carries no warning. Spec AC-38 to AC-44 | user, 2026-12-16 (D-34) |
 
-Not user decisions (ADR 0042 defaults): in one company, the reversal is the owner's too; titles of origin `employee_payment` and `monthly_withholding` are never waived.
+Not user decisions (ADR 0042 defaults): in one company, the reversal is the owner's too; titles of origin `employee_payment` and `monthly_withholding`, and payroll titles (`finance.payroll_titles`), are never waived.
 
 ## Routes
 
