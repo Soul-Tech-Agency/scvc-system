@@ -46,8 +46,8 @@ A month that was reopened and closed again is "Fechado no financeiro". A mark ne
 | Line | Shown when | Status |
 |---|---|---|
 | "Depois de fechada, ninguém lança, altera nem remove movimentos desta conta em {mês por extenso}. Só o dono pode reabrir, com um motivo." | closing an account | approved |
-| "Esta é a última conta aberta: o mês {mm/aaaa} também fecha e trava notas fiscais, Funrural e folha." | closing the last required account of a company that has Funrural | approved |
-| "Esta é a última conta aberta: o mês {mm/aaaa} também fecha e trava notas fiscais e folha." | the same, a farm (no Funrural, `company-kinds.md`) | approved |
+| "Esta é a última conta aberta: o mês {mm/aaaa} também fecha e trava notas fiscais, Funrural, folha, encontros de contas e pagamentos entre companhias." | closing the last required account of a company that has Funrural | approved (aligned 2026-12-16) |
+| "Esta é a última conta aberta: o mês {mm/aaaa} também fecha e trava notas fiscais, folha, encontros de contas e pagamentos entre companhias." | the same, a farm (no Funrural, `company-kinds.md`) | approved (aligned 2026-12-16) |
 | "Neste mês o estoque ainda não fica travado." | optional element, see below | S, Q-21 |
 | "Os outros donos serão avisados por e-mail e WhatsApp, com o seu nome e o motivo." | every reopen | approved |
 
