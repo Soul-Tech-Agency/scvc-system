@@ -186,7 +186,11 @@ impl Offset {
             });
         }
         let barter = record.purpose == OffsetPurpose::Barter;
-        if record.contract_id.is_some() != barter || record.sale_id.is_some() != barter {
+        let sale_allowed = barter || record.purpose == OffsetPurpose::Reversal;
+        if record.contract_id.is_some() != barter
+            || (barter && record.sale_id.is_none())
+            || (!sale_allowed && record.sale_id.is_some())
+        {
             return Err(DomainError::Invalid {
                 field: "purpose",
                 message: "Só a compensação na troca tem contrato e venda.".to_string(),
@@ -500,6 +504,7 @@ mod tests {
             OffsetPurpose::NotCharged,
             OffsetPurpose::CreditorForgave,
             OffsetPurpose::IntercompanyNotCharged,
+            OffsetPurpose::Reversal,
         ] {
             let offset = Offset::restore(record(purpose, None, None)).unwrap();
 
@@ -507,6 +512,24 @@ mod tests {
             assert_eq!(offset.contract_id(), None);
             assert_eq!(offset.sale_id(), None);
         }
+    }
+
+    #[test]
+    fn a_stored_reversal_restores_with_its_sale_and_without_a_contract() {
+        let sale_id = Uuid::now_v7();
+
+        let offset = Offset::restore(record(OffsetPurpose::Reversal, None, Some(sale_id))).unwrap();
+
+        assert_eq!(offset.purpose(), OffsetPurpose::Reversal);
+        assert_eq!(offset.sale_id(), Some(sale_id));
+        assert!(
+            Offset::restore(record(
+                OffsetPurpose::Reversal,
+                Some(Uuid::now_v7()),
+                Some(sale_id)
+            ))
+            .is_err()
+        );
     }
 
     #[test]

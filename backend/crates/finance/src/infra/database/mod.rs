@@ -192,6 +192,8 @@ mod qa_74_s2_settled_tests;
 #[cfg(test)]
 mod qa_salary_amount_tests;
 #[cfg(test)]
+mod reversal_purpose_migration_tests;
+#[cfg(test)]
 mod salary_amount_tests;
 #[cfg(test)]
 mod salary_month_tests;
@@ -234,7 +236,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 14] = [
+    const LATEST: [(&str, &str, &str); 16] = [
         (
             "20261202100000",
             include_str!(
@@ -335,6 +337,22 @@ pub(crate) mod testing {
             ),
             include_str!(
                 "../../../migrations/20261215100200_add_offsets_not_charged_reason.down.sql"
+            ),
+        ),
+        (
+            "20261216140000",
+            include_str!("../../../migrations/20261216140000_add_offsets_reversal_purpose.up.sql"),
+            include_str!(
+                "../../../migrations/20261216140000_add_offsets_reversal_purpose.down.sql"
+            ),
+        ),
+        (
+            "20261216140100",
+            include_str!(
+                "../../../migrations/20261216140100_validate_offsets_reversal_purpose.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20261216140100_validate_offsets_reversal_purpose.down.sql"
             ),
         ),
     ];

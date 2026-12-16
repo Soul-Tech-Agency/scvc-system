@@ -4,7 +4,7 @@ use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::repositories as pg_repositories;
-use super::testing::{migrate, reapply_after, revert_after};
+use super::testing::{migrate as migrate_all, reapply_after, revert_after};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::fixtures::{Kit, date, sacks};
 use crate::enterprise::entities::contract::{Contract, ContractTerms};
@@ -17,6 +17,7 @@ use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
 
 const BEFORE_N1A: &str = "20261211120100";
+const N1A_LAST: &str = "20261215100200";
 const GENERALIZE_UP: &str =
     include_str!("../../../migrations/20261215100000_generalize_offsets.up.sql");
 const GENERALIZE_DOWN: &str =
@@ -54,14 +55,14 @@ const REVERSAL_BRANCH: &str = "(purpose = 'reversal' AND contract_id IS NULL AND
       AND deleted_at IS NULL AND reversed_by IS NULL AND reversal_reason IS NULL)";
 const GUARD: &str = "SELECT finance.assert_offsets_checks_known();";
 
-struct Later {
-    name: &'static str,
-    purpose: &'static str,
-    up: String,
-    down: String,
+pub(super) struct Later {
+    pub(super) name: &'static str,
+    pub(super) purpose: &'static str,
+    pub(super) up: String,
+    pub(super) down: String,
 }
 
-fn rebuild_purposes(add: &str, remove: &str) -> String {
+pub(super) fn rebuild_purposes(add: &str, remove: &str) -> String {
     format!(
         "DO $$
 DECLARE vals text[];
@@ -81,7 +82,7 @@ END $$;"
     )
 }
 
-fn later_migrations() -> [Later; 3] {
+pub(super) fn later_migrations() -> [Later; 3] {
     [
         Later {
             name: "R2 1-0a",
@@ -185,6 +186,11 @@ async fn definition(conn: &mut PgConnection, name: &str) -> Option<(String, bool
     .fetch_optional(&mut *conn)
     .await
     .unwrap()
+}
+
+async fn migrate(pool: &PgPool) {
+    migrate_all(pool).await;
+    revert_after(pool, N1A_LAST).await;
 }
 
 async fn n1a_down(conn: &mut PgConnection) -> Result<(), String> {
@@ -329,7 +335,7 @@ async fn accepted(pool: &PgPool, purpose: &str, reason: &str, reversal: Option<&
 
 #[sqlx::test(migrations = false)]
 async fn every_existing_offset_reads_barter_and_keeps_its_values(pool: PgPool) {
-    migrate(&pool).await;
+    migrate_all(&pool).await;
     revert_after(&pool, BEFORE_N1A).await;
     let kit = Kit::new();
     let contract_id = contract(&pool, &kit).await;
@@ -343,7 +349,7 @@ async fn every_existing_offset_reads_barter_and_keeps_its_values(pool: PgPool) {
 
     let after: Vec<String> = sqlx::query_scalar(
         "SELECT (to_jsonb(o) - 'purpose' - 'reason' - 'created_by' - 'reversed_by'
-                  - 'reversal_reason')::text
+                  - 'reversal_reason' - 'reason_code')::text
          FROM finance.offsets o ORDER BY id",
     )
     .fetch_all(&pool)
@@ -557,7 +563,7 @@ async fn the_down_refuses_while_an_offset_of_another_purpose_exists_and_changes_
 
 #[sqlx::test(migrations = false)]
 async fn the_validation_refuses_an_offset_that_is_not_barter(pool: PgPool) {
-    migrate(&pool).await;
+    migrate_all(&pool).await;
     revert_after(&pool, BEFORE_N1A).await;
     let mut conn = pool.acquire().await.unwrap();
     run(&mut conn, GENERALIZE_UP).await.unwrap();
