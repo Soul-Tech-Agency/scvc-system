@@ -35,7 +35,7 @@ A company whose categories already exist gets a system category added later (suc
 |---|---|---|
 | register | owner or `category:create` | see Category |
 | get / list | owner or `category:read` | ordered by `kind, name, id`; filter: `kind` |
-| update | owner or `category:update` | only the name |
+| update | owner or `category:update` | the name; `is_payroll` (owner only, expense categories) — AC-46's warning on the answer and `forgiven_payables` on the detail (`docs/adr/0042-amendment-140-not-charged.md` A16.7, at the repository root) |
 | remove | owner or `category:delete` | not a system category (`system_category`), and only while no title or transaction not removed uses it (`category_in_use`) |
 | report | owner or `finance_report:read` | `CategoryReportUseCase`, `GET /finance/reports/categories?from=&to=`: for each category, `due` (its titles' installments due in the period) and `done` (what was settled in the period on its titles, `amount + interest - discount`, plus its manual transactions in the period) |
 
