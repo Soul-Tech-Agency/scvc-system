@@ -1251,3 +1251,11 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 - **24 (a):** the history shows "Ex-membro" for a user who left.
 - **Grain-debt charge texts approved:** "Confira antes de cobrar"; "Conferir" / "Voltar"; "Esta dívida já foi resolvida."; "O vencimento passa de 1 ano. Escolha uma data até {data}."; "Dívida de {dono} cobrada. Restam {n} dívidas em aberto." / "Resta 1 dívida em aberto."
 - **N2 approved (a):** one counter per environment; the unique index on issued note numbers becomes (company, environment, series, number); notes already issued are never renumbered. Applied after the read-only pre-check (nfe-numbering-before-n2.sql) as ADR 0050 D3 describes.
+
+## 2026-12-16 (America/Sao_Paulo, night), NF-e permissions and the engine copy
+
+- **21 (b):** the patched fiscal-core lives inside this repository (third-party/vendor folder), not as a separate fork. Conditions (user): (1) the Maestro explains the changes (the user counted three); (2) the original MIT LICENSE stays next to the copy; (3) before production, one homologation note per change: CST 20 with reduced base, CST 51 with deferral, and the IBS/CBS group.
+- **22:** integration keys lose `tax_rule:create/update/delete` automatically (user's explicit approval of this data change). Members: the user sees the list with names and decides case by case (the list runs on the user's machine; names never leave it).
+- **23 (b):** `product_tax:update` and `tax_profile:*` become owner-granted; also changing a partner's client type (partner tax profile) becomes owner-granted, for the same reason.
+- **Q-22 (manual) (a):** "%" filled once on scale codes marked moisture with no unit, with the preview before the "pode aplicar".
+- **Unit error texts approved:** "Use no máximo 10 caracteres." / "A unidade não pode ter quebra de linha nem caracteres de controle."
