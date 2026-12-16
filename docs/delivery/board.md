@@ -172,4 +172,5 @@ Production: build/first-round = main 3c31c945 (PR #14 merged 2026-12-14: scale B
 |---|---|---|
 | PR #16 Scale B2/B3 and scale screens (agent/rel-scale e92acba1) | full local verification in the PR body; e2e per PR #15 rule; 19 load-only failures pass alone; gate 0 blocking (vs ed520ad6; int-1216, which contains this branch, also passed vs 3c31c945) | user "pode mergear", then int-1216 PR |
 | PR #15 ops rule (docs-only) | open | user merge |
+| int-1216 frontend typecheck red: p3a1 partner contract (documents_count, matched_document, documents) vs test factories — integration fix in progress |
 | PRODUCTION_REF repo variable is ed520ad6, production is 3c31c945 | stale | user/DevOps update it |
