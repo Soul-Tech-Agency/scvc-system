@@ -11,6 +11,7 @@ use super::{label_ids, sale_json};
 use crate::application::repositories::traits::unit_of_work::UnsettledTitles;
 use crate::application::usecases::brokerage::{books_json, brokers, write_books};
 use crate::application::usecases::commercial::{allocation_title_origins, fixation_titles};
+use crate::application::usecases::not_charged::origin_guard::NOT_CHARGED_LIVE;
 use crate::application::usecases::{
     Labels, Ports, Repositories, invalid, load_labels, require_partner,
 };
@@ -226,11 +227,21 @@ impl UpdateSaleUseCase {
             } else {
                 ("contract_id", "o contrato")
             };
+            let message = if self
+                .repositories
+                .settlements
+                .has_live_not_charged(company_id, &[title_id])
+                .await?
+            {
+                NOT_CHARGED_LIVE.to_string()
+            } else {
+                format!(
+                    "Não é possível mudar {what}: a parte do contrato {number} já tem recebimento ou nota autorizada. Estorne as baixas ou cancele a nota antes."
+                )
+            };
             return Err(UseCaseError::Detailed {
                 code: "sale_split_locked",
-                message: format!(
-                    "Não é possível mudar {what}: a parte do contrato {number} já tem recebimento ou nota autorizada. Estorne as baixas ou cancele a nota antes."
-                ),
+                message,
                 field: Some(Cow::Borrowed(field)),
                 keys: Box::new(ErrorKeys {
                     title_id: Some(title_id),
