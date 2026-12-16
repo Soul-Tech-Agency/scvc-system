@@ -1216,3 +1216,19 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 - **15 (c):** one closed-harvest text for everyone (screen and API, assistant included): "A safra {safra} está fechada. Um dono precisa reabrir a safra para lançar um ticket nela."
 - **17: no.** The kinds page does not list who holds the permission.
 - **16 not approved as designed:** changing a moisture mark must not change already-posted tickets without confirmation. User's preference: the mark applies only to the next tickets (as with the cleaning residue). If old tickets must change, a confirmation with the count: "Isto muda a secagem e a taxa de {n} tickets já lançados". The user first wants to know whether, today, (un)marking moisture changes a fee already charged and tickets of a closed month.
+
+## 2026-12-16 (America/Sao_Paulo), texts P, R, D and questions 10-13
+
+- **P-1..P-5 approved.** P-4 uses singular/plural ("1 conta" / "{n} contas") instead of "conta(s)".
+- **R-1..R-5 approved.**
+- **10 (a):** when the scale sends another name for the company's own stock, tickets and prints show "Estoque da companhia"; the scale's name appears only as "Código na balança".
+- **11 (a):** the "Reabra…" rule applies everywhere (time sheet, harvest closing, partner and service contracts): whoever can reopen reads "Reabra…"; whoever cannot reads "Um dono precisa reabrir…" or "Alguém com permissão precisa reabrir…" when it is by permission. Tasks excluded.
+- **12:** T-122 stays as approved.
+- **13 yes, full scope:** "dono da companhia" replaces "dono da empresa" everywhere: the scale program (desktop/scale-app checks.rs, view.rs), both messages in finance document/create.rs, the partner-contract screens, ADR 0048 and the spec; then a search of the whole repository.
+- **D-1..D-51 approved, except (changed by the user):**
+  - D-2: "…Mudar a marca vale só para os próximos tickets; os já lançados não mudam."
+  - D-19: renaming a kind changes it on every ticket, posted ones included: "O nome novo aparece em todos os tickets, inclusive nos já lançados."
+  - D-32: "Este tipo de desconto está em tickets e não pode ser removido."
+  - D-33: "Digite os quilos descontados que estão no ticket de papel. O sistema só subtrai do peso líquido."
+  - D-43: without a measurement, "{tipo} · {x} kg ({y}%)"; the user asked what "medido {x}" is (open).
+  - D-44: "…a entrada de {peso final} kg de {produto}…" (no fixed number).
