@@ -209,17 +209,19 @@ mod tests {
             Method::POST,
             "/manual-tickets/duplicate-check",
             user,
-            61,
+            60,
         )
         .await;
+        let refused = router
+            .clone()
+            .oneshot(call(Method::POST, "/manual-tickets/duplicate-check", user))
+            .await
+            .unwrap();
         let other = statuses_of_one(&router, "/manual-tickets/duplicate-check").await;
 
-        assert!(
-            statuses[..60]
-                .iter()
-                .all(|status| *status == StatusCode::OK)
-        );
-        assert_eq!(statuses[60], StatusCode::TOO_MANY_REQUESTS);
+        assert!(statuses.iter().all(|status| *status == StatusCode::OK));
+        assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(refused.headers()[RETRY_AFTER], "60");
         assert_eq!(other, StatusCode::OK);
     }
 
