@@ -115,7 +115,7 @@ mod tests {
         let company_id = Uuid::now_v7();
         let product_id = soybean(&pool, company_id).await;
         let open = harvest_of(&pool, company_id, "Soja 2025/26", "soybean").await;
-        let reopened = harvest_of(&pool, company_id, "Soja safrinha", "soybean").await;
+        let reopened = harvest_of(&pool, company_id, "Milho 2025/26", "corn").await;
         close(&pool, company_id, reopened, true).await;
         let harvests = InventoryFinanceClosedHarvests::new(pool);
 
