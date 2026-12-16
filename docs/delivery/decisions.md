@@ -1167,3 +1167,7 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 - **Q-19 (manual):** "Nº do documento de origem" has at most 60 characters.
 - **#140, a title moved into withheld taxes with a live "Perdoado pelo credor":** not blocked; the move shows a warning, and the expense report marks that row.
 - **Proposed texts:** the user wants them all in one list to approve.
+
+## 2026-12-16 (America/Sao_Paulo), cargo deny advisories
+
+- **User:** "aprovado". chrono (RUSTSEC-2026-0543) and chrono-tz (RUSTSEC-2026-0555), both "unmaintained" with no fix available, are added to `backend/deny.toml`'s advisory ignore list with that reason, to be reviewed later. They are not vulnerabilities; `cargo audit` already treats them as allowed warnings.
