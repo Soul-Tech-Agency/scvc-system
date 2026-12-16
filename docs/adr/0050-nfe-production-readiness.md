@@ -1,6 +1,7 @@
 # ADR 0050: NF-e ready for production (taxes, rule versions, numbering per environment), CC-e and inutilização tables
 
 **Status:** **proposed (2026-12-16, America/Sao_Paulo)**, Software Architect. Track **Full** (migrations, permissions, the fiscal engine, a dependency). Reviews needed: Database Architect (D2, D3, D4), QA [Security] (D1.6 dependency, D5 permissions, D4 SEFAZ parsing), Code Reviewer on each slice.
+**Design reviews (2026-12-16, folded in this revision):** Database Architect: approved with required changes R1–R19, all folded; each is marked "(R*n*)" where it applies. QA [Security]: changes required F1–F10, all folded; each is marked "(F*n*)". See the review record at the end.
 **User decisions (2026-12-16, `docs/delivery/decisions.md` on `agent/delivery-1210`):** Q-5, Q-13 to Q-19 (nfe). **The unique-index swap for tax rules is approved (Q-17)**; D2 does not need it (see D2.1). **The invoice-number index swap of D3.3 is NOT approved yet**: it needs the user's approval.
 **Specs (read-only inputs, branch `agent/po-nfe` `ab0f8f5f`):** [accountant-tax-rules](../product/features/accountant-tax-rules.md) (#142 slices 1-3, #143), [nfe-number-voiding](../product/features/nfe-number-voiding.md) (#17, slice 0 AC-18..AC-23), [nfe-correction-letter](../product/features/nfe-correction-letter.md) (#16), [nfe-contingency](../product/features/nfe-contingency.md) (#18, only its place in the order).
 **Module docs:** `backend/crates/fiscal/CLAUDE.md`, `docs/tax-rules.md`, `docs/profile-and-certificate.md`, `docs/issuing.md`, `docs/invoices.md`, `docs/integration.md`, `docs/pending.md`; `backend/docs/production-data.md`.
@@ -90,19 +91,43 @@ Every refusal is `DomainError::Invalid` with the field's path as `field` (`taxes
 
 **D1.3 Engine wiring (replaces `nfe_data_pending` as a stub).**
 - `NfeItem.taxes` becomes `RuleTaxes` (typed); `NfeDocument` gains `payment: Option<NfePayment { means, description }>` from the profile (D1.5). `PendingData`, `TaxMapping`, `taxes_pending` and the gateway's `pending` field go away (`nfe_xml.rs:139-155`, `fiscal_crate_gateway.rs:34`, `:118`); `build` maps the item's `RuleTaxes` into `InvoiceItemData` itself.
-- `nfe_data_pending` stays only for: a rule whose stored `taxes` are not schema 1 (D1.4), and a profile without `payment_means` (AC-2a). Two messages, **for the PO to approve**: "Os tributos da regra fiscal {nome} não estão preenchidos. Peça ao seu contador para preenchê-los." and "Informe no perfil fiscal o meio de pagamento das parcelas.". Still checked by `validate`, before a number is taken.
+- `nfe_data_pending` stays only for: a rule whose stored `taxes` read as `NotFilled` (D1.4), and a profile without `payment_means` (AC-2a). Two messages, **for the PO to approve**: "Os tributos da regra fiscal {nome} não estão preenchidos. Peça ao seu contador para preenchê-los." and "Informe no perfil fiscal o meio de pagamento das parcelas.". Still checked by `validate`, before a number is taken.
 - Amounts per item, in integer cents, rounded half away from zero: ICMS base = item value, reduced by `base_reduction`; `vICMSOp` = base × rate; CST 51: `vICMSDif` = `vICMSOp` × `deferral`, `vICMS` = `vICMSOp` − `vICMSDif`; others `vICMS` = `vICMSOp`; relief `vICMSDeson` = item value × `relief.rate` − `vICMS`. PIS/COFINS = item value × rate. IBS/CBS base = item value − the item's `vICMS`, `vPIS` and `vCOFINS` (LC 214/2025, art. 12 §2); each amount = base × rate × (1 − `rate_reduction`), with `pAliqEfet`; `deferral` fills `gDif`. Every formula is confirmed against SEFAZ's homologation answer (AC-4) before production; the accountant confirms the relief formula (A-15).
 - The builder runs with `schema_version(PL010)` when any item has `ibs_cbs`, `PL009` otherwise.
 - `document_sha256` (`docs/issuing.md:58`) gains `tax_rule_version_id` in its input; previews made before the release simply mismatch once (409 `invoice_preview_changed`).
 - `tPag` 90 ("sem pagamento") sends `vPag` 0; `tPag` 99 sends `xPag` from `payment_description`.
 
-**D1.4 Old JSON.** `production-data.md` requires the code to keep reading stored JSON. `RuleTaxes::read(&Value)` answers `Filled(..)` for schema 1 and `NotFilled` for any other object; a `NotFilled` rule is listed and shown ("Tributos não preenchidos"), never refused on read, and makes the issue answer `nfe_data_pending`. Saving it requires schema 1.
+**D1.4 Old JSON.** `production-data.md` requires the code to keep reading stored JSON. `RuleTaxes::read(&Value)` answers `Filled(..)` only for an object that says `"schema": 1` **and** passes every check of D1.2, and `NotFilled` for anything else, including an object that says `"schema": 1` but fails a check (R1). Reading never answers a decode error and never fails a get or a list; `restore` keeps the stored JSON as it is. A `NotFilled` rule is listed and shown ("Tributos não preenchidos"), never refused on read, and makes the issue answer `nfe_data_pending`. Saving it requires schema 1.
 
-**D1.5 Payment means (Q-18).** `fiscal.profiles` gains `payment_means TEXT NULL CHECK (payment_means IN ('01','02','15','16','18','20','90','99'))` and `payment_description TEXT NULL CHECK (char_length(payment_description) BETWEEN 2 AND 60)`, plus `CHECK (payment_description IS NULL OR payment_means = '99')`: new nullable columns, additive. The list is the layout's codes that need no card group (dinheiro, cheque, boleto, depósito, transferência, PIX estático, sem pagamento, outros); a card or PIX dinâmico needs the acquirer's group and is added if the accountant asks (A-14). `PATCH /fiscal-profile` takes both (owner only); `99` without a description, or a description with another code, is `invalid`. `GET` and the audit's `profile_json` (`profile/mod.rs:29-45`) carry them; `perfil_fiscal.csv` gets "Meio de pagamento na nota" and "Descrição do meio de pagamento".
+**D1.5 Payment means (Q-18).** Two new nullable columns, additive, with their named checks in the same `ALTER TABLE` (R2):
 
-**D1.6 The engine crate's gaps (Context 7).** Decision: a **patched fiscal-core**, pinned by `[patch.crates-io]` to an exact git revision of a fork owned by the organization, adding to `InvoiceItemData` `icms_v_bc: Option<Cents>`, `icms_v_icms_op: Option<Cents>`, `icms_p_dif: Option<Rate4>` and `icms_v_icms_dif: Option<Cents>`, used by CST 20, 51 and 90 when set; the same change offered upstream, and the patch dropped when a release carries it. This is a dependency change: QA [Security] and the license gate review it. Rejected: editing the XML text between `build` and `sign` (bypasses the builder's order and escaping, breaks silently on the next crate release); keeping CST 51 without `pDif` (the deferral of corn would not appear on the note). If the fork is refused, CST 20 and 51 with reduction or deferral answer `nfe_not_buildable` until the crate supports them, and the user is told. The calls into fiscal-sefaz that `assert!` or `expect` (Context 7) run only with inputs checked before (a non-empty text, a valid UF), so they never panic.
+```sql
+SET LOCAL lock_timeout = '5s';
+ALTER TABLE fiscal.profiles
+  ADD COLUMN payment_means TEXT NULL
+    CONSTRAINT profiles_payment_means_check
+    CHECK (payment_means IN ('01', '02', '15', '16', '18', '20', '90', '99')),
+  ADD COLUMN payment_description TEXT NULL
+    CONSTRAINT profiles_payment_description_check
+    CHECK (char_length(payment_description) BETWEEN 2 AND 60),
+  ADD CONSTRAINT profiles_payment_description_only_99
+    CHECK ((payment_means IS NOT DISTINCT FROM '99') = (payment_description IS NOT NULL));
+```
 
-**D1.7 API.** `POST /tax-rules` and the version routes (D2.5) take `taxes` in the D1.1 shape; the OpenAPI schema describes it as an object (`RuleTaxesDto`), not free JSON. Responses return `taxes` as stored plus `taxes_filled: bool`.
+Every existing row has both `NULL`, which every check accepts. The list is the layout's codes that need no card group (dinheiro, cheque, boleto, depósito, transferência, PIX estático, sem pagamento, outros); a card or PIX dinâmico needs the acquirer's group and is added if the accountant asks (A-14). `PATCH /fiscal-profile` takes both (owner only); `99` without a description, or a description with another code, is `invalid`. `GET` and the audit's `profile_json` (`profile/mod.rs:29-45`) carry them; `perfil_fiscal.csv` gets "Meio de pagamento na nota" and "Descrição do meio de pagamento".
+
+**D1.6 The engine crate's gaps (Context 7).** Decision: a **patched fiscal-core**, pinned by `[patch.crates-io]` to an exact git revision of a fork owned by the organization, adding to `InvoiceItemData` `icms_v_bc: Option<Cents>`, `icms_v_icms_op: Option<Cents>`, `icms_p_dif: Option<Rate4>` and `icms_v_icms_dif: Option<Cents>`, used by CST 20, 51 and 90 when set; the same change offered upstream, and the patch dropped when a release carries it. This is a dependency change, allowed only under these conditions (QA [Security] F4):
+- the fork lives in the **Soul-Tech-Agency** GitHub organization, with branch protection and at least 2 maintainers; **the user creates it** (it is outward-facing; the Maestro asks);
+- `[patch.crates-io]` pins it by a full **40-character `rev`**, never a branch or a tag;
+- the fork is upstream's `v0.7.3` tag plus **only** the four fields and their use in `icms_variant.rs`; the slice's PR body carries that diff, and QA [Security] and the Code Reviewer review it;
+- `deny.toml`'s `allow-git` gets that single URL, with the reason; `cargo deny` and `cargo audit` pass;
+- the license gate reports MIT, and the notices keep upstream's copyright;
+- the upstream PR is opened in the same slice, with a follow-up item to drop the patch when a release carries the fields, and a test asserts that `Cargo.lock`'s `fiscal-core` source is exactly that git URL and rev;
+- no other change to the fork without a new review.
+
+Rejected: editing the XML text between `build` and `sign` (bypasses the builder's order and escaping, breaks silently on the next crate release); keeping CST 51 without `pDif` (the deferral of corn would not appear on the note). If the fork is refused, CST 20 and 51 with reduction or deferral answer `nfe_not_buildable` until the crate supports them, and the user is told. The calls into fiscal-sefaz that `assert!` or `expect` (Context 7) run only with inputs checked before (a non-empty text, a valid UF), so they never panic.
+
+**D1.7 API.** `POST /tax-rules` and the version routes (D2.5) take `taxes` in the D1.1 shape; the OpenAPI schema describes it as an object (`RuleTaxesDto`), not free JSON. `RuleTaxes` and every nested struct (`icms`, `relief`, `pis`, `cofins`, `ibs_cbs`) are `#[serde(deny_unknown_fields)]`, so an unknown key at any level answers `invalid` on save; the 16 KB limit of `MAX_TAXES_BYTES` (`tax_rule.rs:11`) stays, checked before parsing (F10). Reading stored JSON doesn't use `deny_unknown_fields` to refuse anything: an object it can't read is `NotFilled` (D1.4). Responses return `taxes` as stored plus `taxes_filled: bool`.
 
 ### D2. Rule versions, "vale a partir de" (#143, AC-11..AC-16)
 
@@ -120,21 +145,41 @@ CREATE TABLE fiscal.tax_rule_versions (
   cfop            TEXT NOT NULL CHECK (cfop ~ '^[0-9]{4}$'),
   taxes           JSONB NOT NULL CHECK (jsonb_typeof(taxes) = 'object'),
   additional_info TEXT,
-  revision        BIGINT NOT NULL DEFAULT 0,
   created_at      TIMESTAMPTZ NOT NULL,
-  deleted_at      TIMESTAMPTZ
+  deleted_at      TIMESTAMPTZ,
+  CONSTRAINT tax_rule_versions_id_rule_key UNIQUE (id, rule_id)
 );
 CREATE UNIQUE INDEX tax_rule_versions_date_key
   ON fiscal.tax_rule_versions (rule_id, valid_from) NULLS NOT DISTINCT WHERE deleted_at IS NULL;
 CREATE INDEX tax_rule_versions_company_rule_idx ON fiscal.tax_rule_versions (company_id, rule_id);
+
+ALTER TABLE fiscal.tax_rules ADD COLUMN revision BIGINT NOT NULL DEFAULT 0;
 ```
 
-`fiscal.issued_invoices` gains `tax_rule_version_id UUID NOT NULL REFERENCES fiscal.tax_rule_versions (id)` (filled in the same migration, D2.6). `tax_rule_id` stays.
+- `fiscal.issued_invoices` gains `tax_rule_version_id UUID NOT NULL` (filled in the same migration, D2.6) with the composite foreign key `issued_invoices_tax_rule_version_fkey FOREIGN KEY (tax_rule_version_id, tax_rule_id) REFERENCES fiscal.tax_rule_versions (id, rule_id)`, so a note's version always belongs to the note's rule (R4). `tax_rule_id` stays. The unique `(id, rule_id)` is on the new table, so no existing row is constrained.
+- **Company of a version (R4):** a composite key with `company_id` would need a new unique index on `fiscal.tax_rules`, which needs the user's approval; not done. Instead T1's `DO` block checks that every version's `company_id` is its rule's and every note's version is of the note's company (D2.6), and a repository test proves the repository writes a version only with its rule's company and reads it only within the caller's company.
+- `fiscal.tax_rules.revision` (new, `DEFAULT 0`, additive) counts every change of a rule or of any of its versions (R3, D2.3).
 
 **D2.2 Choosing (AC-11, AC-13).** The note's date D is the Brasília date of the `now` that `prepare` receives (`today`, `issuing.rs:426-428`). `TaxRuleRepository::of_scope(company, operation, profile, destination, on: D)` returns each rule not removed with its version in force on D:
 
 ```sql
-SELECT DISTINCT ON (r.id) r.*, v.*
+SELECT DISTINCT ON (r.id)
+       r.id              AS rule_id,
+       r.company_id      AS rule_company_id,
+       r.name            AS rule_name,
+       r.operation       AS rule_operation,
+       r.profile_id      AS rule_profile_id,
+       r.destination     AS rule_destination,
+       r.ncm             AS rule_ncm,
+       r.revision        AS rule_revision,
+       r.created_at      AS rule_created_at,
+       v.id              AS version_id,
+       v.valid_from      AS version_valid_from,
+       v.nature          AS version_nature,
+       v.cfop            AS version_cfop,
+       v.taxes           AS version_taxes,
+       v.additional_info AS version_additional_info,
+       v.created_at      AS version_created_at
 FROM fiscal.tax_rules r
 JOIN fiscal.tax_rule_versions v
   ON v.rule_id = r.id AND v.deleted_at IS NULL AND (v.valid_from IS NULL OR v.valid_from <= $5)
@@ -143,13 +188,15 @@ WHERE r.company_id = $1 AND r.operation = $2 AND r.profile_id = $3 AND r.destina
 ORDER BY r.id, v.valid_from DESC NULLS LAST
 ```
 
+Every column is named and aliased (R6): `r.*, v.*` would return two `id`s, two `company_id`s and two `created_at`s, and a later column on either table would shift the mapping silently.
+
 Then `TaxRule::choose` as today: among the rules with a version in force, the NCM rule beats the general one; none answers `tax_rule_missing` as today. A retry chooses again by its own date; the processing check of a never-signed note uses the stored `tax_rule_version_id` (in place of `stored_rule`, `check_processing.rs:139`). A version is one period's whole set of taxes (AC-14).
 
 **D2.3 Editing rules (AC-12).**
 - Registering a rule creates the rule and its first version; `valid_from` optional (empty = "desde sempre"), and when given, on or after today (Brasília).
 - "Nova vigência" creates a version with `valid_from` required, on or after today, different from the rule's other versions. The screen copies the version in force into the form; the backend takes the full content.
 - A version **used by a note** (`EXISTS` in `issued_invoices.tax_rule_version_id`) can't change or be removed: 409 `tax_rule_version_in_use`, "Esta vigência já foi usada em nota e não muda. Crie uma nova vigência." (for the PO). An unused version can be edited (its date again on or after today, unless it stays empty) or removed, unless it is the rule's only one (remove the rule instead): 422 `tax_rule_last_version`, "A regra precisa de ao menos uma vigência. Para tirá-la, remova a regra.".
-- Race between an edit and an issue: the edit locks the version row (`FOR UPDATE`), checks "not used", writes and bumps `revision`. The issue's `register_issued` transaction reads the version `FOR SHARE` and compares `revision` with the one the note was built from; a difference answers 409 `conflict` with nothing numbered ("A regra fiscal mudou enquanto a nota era emitida. Emita de novo."). So a saved note's version always holds what was sent.
+- **Race between an edit and an issue (R3).** Every version create, edit and remove, and every `PATCH /tax-rules/{id}`, runs in one transaction that first locks **the rule's row** (`SELECT ... FROM fiscal.tax_rules WHERE id = $1 AND company_id = $2 FOR UPDATE`), then runs the "not used" `EXISTS` on `issued_invoices.tax_rule_version_id`, then writes and sets `revision = revision + 1` on the rule. The `EXISTS` runs **after** the `FOR UPDATE`, under `READ COMMITTED` (the default), so its statement snapshot sees every note committed before the lock was granted. The issue's `register_issued` transaction reads the rule `FOR SHARE` and compares its `revision` with the one the note was built from (`prepare` reads it with the version); a difference answers 409 `conflict` with nothing numbered ("A regra fiscal mudou enquanto a nota era emitida. Emita de novo."). Either the edit waits for the issue and then sees its note (and refuses), or the issue waits for the edit and then sees the new revision (and refuses). So a saved note's version always holds what was sent. Versions carry no revision of their own.
 - Why "on or after today": a version dated in the past would change which version was "in force" on days whose notes already used another one. A correction applies from today. **For the PO to confirm** as the reading of AC-12's "later date".
 - Removing a rule stays as today (soft delete); its versions stay, readable in "Regras removidas".
 - `PATCH /tax-rules/{id}` keeps its fields (no client breaks): `name` and the scope change the rule; `nature`, `cfop`, `taxes` and `additional_info` change **the version in force today**, under the same rules (409 `tax_rule_version_in_use` when it was used).
@@ -158,17 +205,29 @@ Then `TaxRule::choose` as today: among the rules with a version in force, the NC
 
 **D2.5 API.**
 - `GET /tax-rules` and `/tax-rules/{id}`: the rule with `current_version` (in force today, or `null`) and `next_change_on` (the earliest later `valid_from`, for "Muda em {data}", AC-15). The rule's former top-level `nature`, `cfop`, `taxes`, `additional_info` stay in the response, from `current_version`, for compatibility.
-- `GET /tax-rules/{id}/versions` (owner or `tax_rule:read`), `POST /tax-rules/{id}/versions` (owner or `tax_rule:create`), `PATCH /tax-rules/{id}/versions/{version_id}` (`tax_rule:update`), `DELETE /tax-rules/{id}/versions/{version_id}` (`tax_rule:delete`).
-- `GET /tax-rules/{id}/history` (owner or `tax_rule:read`, removed rules included, AC-9, AC-10), newest first, paged: through a fiscal port `TaxRuleHistory` that `app` implements with a new audit public query `entity_changes(company_id, entity, entity_id, action_prefix, page)` (`entity = 'tax_rule'`, prefix `fiscal.tax_rule.`), with `actor_name` and the assistant mark. It never opens the company audit to the reader. The frontend computes the field diffs with pt-BR labels.
+- `GET /tax-rules/{id}/versions` (owner or `tax_rule:read`), `POST /tax-rules/{id}/versions` (owner or `tax_rule:create`), `PATCH /tax-rules/{id}/versions/{version_id}` (`tax_rule:update`), `DELETE /tax-rules/{id}/versions/{version_id}` (`tax_rule:delete`). Every query of these routes filters by the actor's `company_id`, the path's rule id **and** the version id together (`WHERE company_id = $1 AND rule_id = $2 AND id = $3`); a version of another rule or company answers 404 `not_found` (F8).
+- `GET /tax-rules/{id}/history` (owner or `tax_rule:read`, AC-9, AC-10), newest first, paged:
+  - it first loads the rule by `(actor.company_id(), id)`, removed rules included; not found answers 404 before any audit read (F7);
+  - then reads through a fiscal port `TaxRuleHistory` that `app` implements with a new audit public query `entity_changes(company_id, entity, entity_id, action_prefix, page)`, with `entity = 'tax_rule'` and prefix `fiscal.tax_rule.`. The prefix is matched with `starts_with` in the query (`left(action, length($prefix)) = $prefix`) or an escaped `LIKE` (`_` and `%` escaped), never a raw `LIKE` on the given text;
+  - pages hold at most 100 records (`limit` above 100 is `invalid`);
+  - each record carries `actor_name` for a person (from the current source, `ActorDirectory`, as the audit screen does) and `null` for an integration key or `System`, following the user's R14-Q1 precedent; the assistant mark stays;
+  - it never opens the company audit to the reader. The frontend computes the field diffs with pt-BR labels.
+  - The `fiscal.tax_rule.*` payloads written so far (`tax_rule/register.rs`, `update.rs`, `remove.rs`) carry only the rule (name, scope, nature, CFOP, taxes, legal text), with no `personal_fields` and no `subject_ids`; the version payloads keep that. The A2 developer confirms it with a test over each action's `ActionPerformed`.
 - Data export: `regras_fiscais.csv` keeps one row per rule (content from the version in force on the export date); new `vigencias_das_regras_fiscais.csv`, one row per version with "Vale a partir de" (empty = "desde sempre").
 
 **D2.6 Migration T1 (additive; no user approval needed).** One migration, transactional:
-1. `SET LOCAL lock_timeout = '5s'`; create the table and its indexes (D2.1).
-2. Copy every rule into its first version: `INSERT ... SELECT id, company_id, id, NULL, nature, cfop, taxes, additional_info, 0, created_at, NULL FROM fiscal.tax_rules` (the first version **reuses the rule's id**, so the copy is checkable).
-3. `ALTER TABLE fiscal.issued_invoices ADD COLUMN tax_rule_version_id UUID REFERENCES fiscal.tax_rule_versions (id)`; `UPDATE ... SET tax_rule_version_id = tax_rule_id`; then `SET NOT NULL` (a new column filled in the same migration, `production-data.md:9`).
-4. A `DO` block raises when the count of versions differs from the count of rules, or any note has `tax_rule_version_id <> tax_rule_id` (`production-data.md:13`).
+1. `SET LOCAL lock_timeout = '5s'`; create the table and its indexes, and add `tax_rules.revision` (D2.1).
+2. Copy every rule into its first version: `INSERT ... SELECT id, company_id, id, NULL, nature, cfop, taxes, additional_info, created_at, NULL FROM fiscal.tax_rules` (the first version **reuses the rule's id**, so the copy is checkable).
+3. `ALTER TABLE fiscal.issued_invoices ADD COLUMN tax_rule_version_id UUID`; `UPDATE ... SET tax_rule_version_id = tax_rule_id`; then `SET NOT NULL` (a new column filled in the same migration, `production-data.md:9`) and add `issued_invoices_tax_rule_version_fkey` (D2.1).
+4. A `DO` block (`production-data.md:13`) raises when (R5):
+   - the count of versions differs from the count of rules;
+   - any rule has no version with its own id, or that version's `company_id`, `nature`, `cfop`, `taxes` or `additional_info` differs from the rule's (`IS DISTINCT FROM`, so `NULL`s compare);
+   - any note has `tax_rule_version_id IS NULL`, or `tax_rule_version_id <> tax_rule_id`;
+   - any note's version belongs to another company than the note (R4).
 5. `ALTER TABLE fiscal.tax_rules ALTER COLUMN nature DROP NOT NULL, ALTER COLUMN cfop DROP NOT NULL, ALTER COLUMN taxes DROP NOT NULL` (widening). The code stops writing them; existing rows keep their values. Dropping those columns is a later contract release, with the user's approval.
-- Down (development only): drop the column of step 3, drop the table, set the `NOT NULL`s back (fails if a rule was registered after the up).
+- **Forward-only, stop-then-start deploy (R7).** Once T1 has run, rules registered by the new code have `NULL` in those three columns, which the previous release can't read. So T1 ships in a deploy that stops the old app before the new one starts (never side by side), and a rollback is a new migration, never the down.
+- Down (development only) refuses with a clear message while any rule has `nature`, `cfop` or `taxes` `NULL` (`RAISE EXCEPTION 'tax rules registered after T1 have no legacy content; T1 cannot be reverted'`); otherwise drops the foreign key and the column of step 3, the table, `tax_rules.revision`, and sets the `NOT NULL`s back.
+- **Company purge.** `company_fiscal_repository.rs:80-86` deletes the company's invoices, then its tax rules. Versions must be deleted between the two (after the invoices, whose issue rows point at versions; before the rules, which versions point at), in the same transaction, with a test that purges a company holding a rule, a second version and a note.
 - Before release: run `docs/ops/checks/tax-rule-versions.sql` (read-only) on production. Expected: no rule or a handful; "must be 0" lines at 0.
 - `CONCURRENTLY`: not used. `fiscal.tax_rules` and `fiscal.issued_invoices` are not among the large tables of `production-data.md:14` and hold at most a few thousand rows; a transactional migration keeps the copy, the check and the constraint atomic.
 
@@ -176,7 +235,7 @@ Then `TaxRule::choose` as today: among the rules with a version in force, the NC
 
 **D3.1 The counter (additive).** `fiscal.profiles` gains `next_production_number BIGINT NOT NULL DEFAULT 1 CHECK (next_production_number BETWEEN 1 AND 999999999)`. The existing `next_number` **is** the homologation counter from now on (AC-22: every note issued so far was built for homologation, which the check confirms); no column is renamed (`production-data.md:8`). In code: `FiscalProfile.next_numbers: { homologation, production }`, `issued_number(environment)`; the counter is of the profile's current series, as today.
 - `register_issued` runs one of two static statements by the note's environment (`... SET next_number = next_number + 1 WHERE company_id = $1 AND next_number = $2` or the same on `next_production_number`), keeping the 3 tries of today.
-- `next_number_locked` becomes per environment: `has_issued(company_id, environment)` joins `issued_invoices`; the upsert's `CASE` (`fiscal_profile_repository.rs:187-193`) becomes one `CASE` per column, each with its environment.
+- `next_number_locked` becomes per environment: `has_issued(company_id, environment)` joins `issued_invoices`; the upsert's `CASE` (`fiscal_profile_repository.rs:187-193`) becomes one `CASE` per column, each with its environment. Once V1 exists, a voiding `registered` or `confirmed_without_protocol` of an environment also locks that environment's counter (R11): the voided numbers are below it, and moving it back could reuse them.
 - API: `GET`/`PATCH /fiscal-profile` carry `next_homologation_number` and `next_production_number`; `next_number` leaves the API in the same release (the owner's screen is its only writer; OpenAPI and `schema.ts` are regenerated together). The switch to production shows `next_production_number` before confirming (AC-21: frontend reads the profile).
 - Audit `profile_json` and `perfil_fiscal.csv` carry both ("Próximo número (homologação)", "Próximo número (produção)", AC-23).
 
@@ -185,7 +244,9 @@ Then `TaxRule::choose` as today: among the rules with a version in force, the NC
 **D3.3 The unique index per environment — needs the user's approval.** Replace `invoices_number_key` `(company_id, series, number) WHERE direction = 'issued'` with `invoices_environment_number_key` `(company_id, environment, series, number) WHERE direction = 'issued'`. Dropping an index, and adding a `CHECK` and a unique index over existing rows, need the user's explicit approval (`production-data.md:10`). The new key is looser than the old: every set of rows the old allows, the new allows, so it can't fail where the old held; the risk is only the window and the `NULL` environment, both closed below.
 
 **D3.4 Migrations.**
-- **N1 (additive, no approval).** `SET LOCAL lock_timeout = '5s'`; a `DO` block raises `'AC-22: production notes exist; the release stops and the Maestro asks the user'` when any `issued_invoices.environment = 'production'` exists; add `next_production_number` (D3.1); add `invoices.environment` (D3.2); `UPDATE fiscal.invoices i SET environment = s.environment FROM fiscal.issued_invoices s WHERE s.invoice_id = i.id`; a `DO` block raises when the issued notes and the issued notes with an environment differ in count. Down: drop both columns.
+- **N1 (additive, no approval).** `SET LOCAL lock_timeout = '5s'`; a `DO` block raises `'AC-22: production notes exist; the release stops and the Maestro asks the user'` when any `issued_invoices.environment = 'production'` exists; add `next_production_number` (D3.1); add `invoices.environment` (D3.2); `UPDATE fiscal.invoices i SET environment = s.environment FROM fiscal.issued_invoices s WHERE s.invoice_id = i.id`; a `DO` block raises when the issued notes and the issued notes with an environment differ in count.
+  - **Stop-then-start deploy (R9).** The previous release writes notes without `invoices.environment` and takes every number from `next_number`, so it must not run beside the new one after N1.
+  - Down (development only) refuses (R8) while any production note exists (`issued_invoices.environment = 'production'`) or any profile has `next_production_number <> 1` (`RAISE EXCEPTION 'production numbering is in use; N1 cannot be reverted'`); otherwise drops both columns.
 - **N2 (needs the user's approval).** One transactional migration, in this order:
   1. `SET LOCAL lock_timeout = '5s'`;
   2. `DO` guard: raise when any issued note has `environment IS NULL`, when any differs from its `issued_invoices.environment`, when any received note has one, or when two issued notes share `(company_id, environment, series, number)`;
@@ -193,20 +254,35 @@ Then `TaxRule::choose` as today: among the rules with a version in force, the NC
   4. `CREATE UNIQUE INDEX invoices_environment_number_key ON fiscal.invoices (company_id, environment, series, number) WHERE direction = 'issued'`;
   5. `DROP INDEX fiscal.invoices_number_key`.
   The new index exists before the old one goes, in one transaction, so there is no moment without a unique number. Down (development only): a guard raising when two issued notes share `(company_id, series, number)` across environments, then recreate `invoices_number_key`, drop the new index and the check.
-- **`CONCURRENTLY`: not used**, because `fiscal.invoices` is not one of the large tables (`production-data.md:14`), holds no issued note today (Context 1), and the build takes milliseconds under the 5-second `lock_timeout`; a concurrent build would split the swap into separate non-atomic migrations. If the DBA measures otherwise, the plan becomes three migrations: N2a with steps 2-3 (`CHECK ... NOT VALID`, then `VALIDATE CONSTRAINT`), N2b `-- no-transaction` with only `CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS invoices_environment_number_key ...`, N2c `-- no-transaction` with only `DROP INDEX CONCURRENTLY IF EXISTS fiscal.invoices_number_key`, then the invalid-index check of `production-data.md:15`.
+- **`CONCURRENTLY` or not, by size (R10).** The single-transaction N2 above is the plan while `fiscal.invoices` has **under about 1 million rows** (issued and received together): `fiscal.invoices` is not one of the large tables (`production-data.md:14`), holds no issued note today (Context 1), and the build stays well under the 5-second `lock_timeout`, while a concurrent build would split the swap into non-atomic migrations. The pre-check (`nfe-numbering-before-n2.sql`) reports the table's total, issued and received row counts, and the N2 task records that count in its PR. At or above about 1 million rows, the plan becomes three migrations: N2a with steps 2-3 (`CHECK ... NOT VALID`, then `VALIDATE CONSTRAINT`), N2b `-- no-transaction` with only `CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS invoices_environment_number_key ...`, N2c `-- no-transaction` with only `DROP INDEX CONCURRENTLY IF EXISTS fiscal.invoices_number_key`, then the invalid-index check of `production-data.md:15`.
 
-**D3.5 Read-only pre-check:** `docs/ops/checks/nfe-numbering-per-environment.sql`, run before N1 and again before N2. It counts notes per company, series and environment (by status, with lowest and highest numbers), and flags with counts that must be 0: production notes (AC-22), issued notes without an issue row, issue rows on received notes, numbers outside 1..999,999,999, the same series and number in both environments, duplicates under the new key, and homologation counters at or below an issued number. It shows internal ids and counts only (no names, documents, keys, recipients or amounts), in a `READ ONLY` transaction ending with `ROLLBACK`.
+**D3.5 Read-only pre-checks** (both under `docs/ops/checks/`, each in a `READ ONLY` transaction ending with `ROLLBACK`, with `ON_ERROR_STOP`, `statement_timeout` 60 s and `lock_timeout` 5 s; internal ids and counts only, never names, documents, keys, recipients or amounts):
+- `nfe-numbering-per-environment.sql`, **before N1**: the table's total, issued and received row counts; notes per company, series and environment (by status, with lowest and highest numbers); and counts that must be 0: production notes (AC-22), issued notes without an issue row, issue rows on received notes, numbers outside 1..999,999,999, and homologation counters at or below an issued number of the profile's series.
+- `nfe-numbering-before-n2.sql`, **before N2** (after N1 ran): the row counts for R10, and N2's guards: issued notes without `invoices.environment`, notes whose environment differs from `issued_invoices.environment`, received notes with one, duplicates under the new key, and the same series and number in both environments.
+- `invoices.series` and `invoices.number` are `TEXT` (R12): every numeric comparison casts through a guard (`CASE WHEN number ~ '^[0-9]{1,9}$' THEN number::bigint END`, `CASE WHEN series ~ '^[0-9]{1,3}$' THEN series::int END`), never a bare cast and never a text comparison with an integer turned to text.
 
 **D3.6 Without N2's approval.** N1 and the counters can ship, but a production note whose number equals a homologation note's of the same series is refused by the old index. The profile would then have to refuse a production counter at or below the highest homologation number of the series (a new error, `next_number_taken`), or the company would use another series in production. AC-19 is not met until N2.
 
 ### D4. CC-e and inutilização tables (#16, #17 slice 1)
+
+**D4.0 Rules for both.**
+- **Escaping and length (F1).** fiscal-sefaz's builders paste the text into the XML as it is (`build_cce_request`, `request_builders/eventos.rs:73`; `build_inutilizacao_request`, `request_builders/autorizacao.rs:190`). So the letter's text and the voiding's reason pass, in order: trim; refuse any control character (`invalid`, as AC-4 of #16 and AC-6 of #17 already say); check the length **on the text as typed** (15 to 1,000 for a letter, 15 to 255 for a reason); then `fiscal_core::xml_utils::escape_xml` (`&`, `<`, `>`, `"`, `'`) before the builder. SEFAZ counts the length of the element's value after parsing, which is the unescaped text, so an escaped `&amp;` counts as one character; this reading is confirmed in homologation with a text of exactly 1,000 (and 255) characters that includes `&` and `<`. The stored text (`text`, `reason`) is the unescaped one. Tests: a text with `<`, `&`, and the literal `</xCorrecao>` (and `</xJust>` for a reason) produces a well-formed signed XML whose element, parsed back, equals the typed text, and adds no element.
+- **Panics.** The builders `assert!` a non-empty text (`eventos.rs:80`) and `expect` a valid UF (`autorizacao.rs:201`); they are called only after those checks, so they never panic.
+- **The check job's limits (F9)**, for the letters and the voidings resolved every 5 minutes:
+  - at most 50 rows per kind per run, oldest first; the rest wait for the next run;
+  - each SEFAZ call keeps the client's 90-second timeout (`docs/issuing.md:42`), and a run stops taking new rows after 4 minutes, so two runs never overlap;
+  - each call uses mTLS with **the certificate of the row's company**, opened by the same pools and limits as signing (`docs/profile-and-certificate.md:51`), and verifies SEFAZ against the ICP-Brasil roots (`docs/issuing.md:16-17`);
+  - answers keep the client's 10 MB cap and UTF-8 check (`docs/issuing.md:16`);
+  - the answer is parsed with no DTD and no entity expansion (the parser refuses a `<!DOCTYPE>`);
+  - logs carry the row's id, the company's id, the cStat and a fixed error kind; never the certificate, its password, the XML, the text or the reason.
+- **Stop rule (R14).** `attempts` is `INTEGER`. A row `sending` leaves the automatic loop after **48 attempts or 2 days since it was sent**, whichever comes first: the job sets `stopped_at`, writes one `ActionPerformed` (actor `System`), and the row is listed for attention on the note (letters) or the "Inutilizações" tab (voidings), with "A SEFAZ não respondeu depois de várias tentativas. Tente de novo ou fale com o seu contador." (**text for the PO**). "Tentar de novo" (owner or `invoice:update`) clears `stopped_at` and puts the row back in the loop. Until then the row stays `sending` and keeps blocking another letter of the note or an overlapping voiding.
 
 **D4.1 Correction letters.**
 
 ```sql
 CREATE TABLE fiscal.invoice_corrections (
   id            UUID PRIMARY KEY,
-  invoice_id    UUID NOT NULL REFERENCES fiscal.invoices (id) ON DELETE CASCADE,
+  invoice_id    UUID NOT NULL,
   company_id    UUID NOT NULL,
   sequence      SMALLINT NOT NULL CHECK (sequence BETWEEN 1 AND 20),
   status        TEXT NOT NULL CHECK (status IN ('sending', 'registered', 'rejected')),
@@ -214,36 +290,51 @@ CREATE TABLE fiscal.invoice_corrections (
   environment   TEXT NOT NULL CHECK (environment IN ('homologation', 'production')),
   sent_by       UUID,
   sent_at       TIMESTAMPTZ NOT NULL,
-  attempts      SMALLINT NOT NULL DEFAULT 1,
+  attempts      INTEGER NOT NULL DEFAULT 1 CHECK (attempts >= 1),
+  stopped_at    TIMESTAMPTZ,
   code          TEXT,
   message       TEXT,
   protocol      TEXT,
   registered_at TIMESTAMPTZ,
-  CONSTRAINT invoice_corrections_registered CHECK ((status = 'registered') = (protocol IS NOT NULL))
+  CONSTRAINT invoice_corrections_invoice_id_fkey
+    FOREIGN KEY (invoice_id) REFERENCES fiscal.invoices (id) ON DELETE CASCADE,
+  CONSTRAINT invoice_corrections_registered
+    CHECK ((status = 'registered') = (protocol IS NOT NULL)),
+  CONSTRAINT invoice_corrections_registered_at
+    CHECK ((status = 'registered') = (registered_at IS NOT NULL)),
+  CONSTRAINT invoice_corrections_stopped_only_sending
+    CHECK (stopped_at IS NULL OR status = 'sending')
 );
 CREATE UNIQUE INDEX invoice_corrections_sequence_key
   ON fiscal.invoice_corrections (invoice_id, sequence) WHERE status <> 'rejected';
 CREATE UNIQUE INDEX invoice_corrections_one_sending
   ON fiscal.invoice_corrections (invoice_id) WHERE status = 'sending';
 CREATE INDEX invoice_corrections_sending_idx
-  ON fiscal.invoice_corrections (sent_at) WHERE status = 'sending';
+  ON fiscal.invoice_corrections (sent_at) WHERE status = 'sending' AND stopped_at IS NULL;
 
 CREATE TABLE fiscal.invoice_correction_files (
-  correction_id UUID NOT NULL REFERENCES fiscal.invoice_corrections (id) ON DELETE CASCADE,
+  correction_id UUID NOT NULL,
   kind          TEXT NOT NULL CHECK (kind IN ('signed_event_xml', 'event_xml')),
   content_type  TEXT NOT NULL,
   size          BIGINT NOT NULL CHECK (size >= 0),
   sha256        TEXT NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
   content       BYTEA NOT NULL,
-  PRIMARY KEY (correction_id, kind)
+  PRIMARY KEY (correction_id, kind),
+  CONSTRAINT invoice_correction_files_correction_id_fkey
+    FOREIGN KEY (correction_id) REFERENCES fiscal.invoice_corrections (id) ON DELETE CASCADE
 );
 ```
 
-- **Sequence (AC-7, AC-9):** taken in the transaction that inserts the letter `sending`, under the note's row lock (`SELECT ... FROM fiscal.invoices WHERE id = $1 FOR UPDATE`): 1 + the highest sequence among the note's letters not `rejected`. A rejected letter's sequence was never registered at SEFAZ, so it is used again; the limit counts letters not rejected (a 21st answers `correction_limit_reached`). The partial unique index keeps one `sending` per note (`correction_pending`).
-- **The signed event XML is stored at the `sending` insert**, so every resend is the same bytes (same `dhEvento`, sequence and text).
-- **Lost answer (AC-10):** every 5 minutes the check takes letters `sending` for more than 3 minutes: it queries the note by its key (situation query); a `retEvento` with `tpEvento` 110110, this `nSeqEvento` and cStat 135 or 136 makes the letter `registered`, and the stored `procEventoNFe` is assembled from the stored signed event plus that `retEvento`; without it, the stored signed event is sent again (`attempts` + 1). A cStat 573 (duplicate event) on a resend is never taken as registered: the next run queries again. A failed query leaves it `sending`.
+- **Sequence (AC-7, AC-9):** taken in the transaction that inserts the letter `sending`, under the note's row lock (`SELECT ... FROM fiscal.invoices WHERE id = $1 AND company_id = $2 FOR UPDATE`): 1 + the highest sequence among the note's letters not `rejected`. A rejected letter's sequence was never registered at SEFAZ, so it is used again; the limit counts letters not rejected (a 21st answers `correction_limit_reached`). The partial unique index keeps one `sending` per note (`correction_pending`). The lock is held only by that short insert transaction, never across signing or the SEFAZ call.
+- **The signed event XML is stored at the `sending` insert**, so every resend is the same bytes (same `Id`, `dhEvento`, sequence and text).
+- **Lost answer (AC-10, F2).** The check takes letters `sending` for more than 3 minutes and not stopped, and queries the note by its key (situation query, `consult.rs:93`). A returned event counts as **this** letter only when every one of these matches the stored signed event: `chNFe`, `tpAmb`, `tpEvento` 110110, `nSeqEvento`, the event's `Id`, and its content (the `DigestValue` of its signature, or else its `xCorrecao` compared after parsing with the stored text), with cStat 135 or 136. Then the letter is `registered`, and the stored `procEventoNFe` is the stored signed event plus that `retEvento`.
+  - An event of this sequence that matches the key but not the content is **not** ours: the letter becomes `rejected` with the fixed code `event_mismatch`, and the owners get an alert (same path as the certificate warning), with the note's id and sequence only. Nothing is registered.
+  - No event of this sequence: the stored signed event is sent again (`attempts` + 1).
+  - A refusal on a resend (`attempts` > 1), including cStat 573 (duplicate event), is **never** taken at its word: the row stays `sending` and the next run queries SEFAZ first; only a query that shows no event of this sequence, followed by a refusal on the next send, marks it `rejected`. A refusal on the first send is `rejected` at once (AC-8).
+  - A failed query leaves it `sending`.
 - The note's status doesn't change; the letter publishes **no** `FiscalNoteChanged` (finance's projection doesn't change, ADR 0016 D6).
 - AC-3 (the #94 mark) applies once #94 is built; until then there is no mark to check.
+- **Company purge (R16).** The purge deletes the company's invoices (`company_fiscal_repository.rs:80`); the letters go with them through `invoice_corrections_invoice_id_fkey` (`ON DELETE CASCADE`), and their files through `invoice_correction_files_correction_id_fkey`. A test purges a company with a note holding a registered letter and a rejected one, and finds no row left in either table.
 - **Export:** `cartas_de_correcao.csv` on page 1; each registered letter's `event_xml` with its note. A letter's event XML is under 8 KB (1,000 characters of text plus the signature), so 20 of them stay within the note's fixed 400 KB weight with the authorized XML, the DANFE and the cancellation; the weight doesn't change, and edges don't move (`docs/integration.md:25-26`).
 
 **D4.2 Number voidings.**
@@ -261,46 +352,62 @@ CREATE TABLE fiscal.number_voidings (
   status        TEXT NOT NULL CHECK (status IN ('sending', 'registered', 'rejected', 'confirmed_without_protocol')),
   requested_by  UUID,
   requested_at  TIMESTAMPTZ NOT NULL,
-  attempts      SMALLINT NOT NULL DEFAULT 1,
+  attempts      INTEGER NOT NULL DEFAULT 1 CHECK (attempts >= 1),
+  stopped_at    TIMESTAMPTZ,
   code          TEXT,
   message       TEXT,
   protocol      TEXT,
   registered_at TIMESTAMPTZ,
+  confirmed_at  TIMESTAMPTZ,
   CONSTRAINT number_voidings_range CHECK (first_number <= last_number),
-  CONSTRAINT number_voidings_registered CHECK ((status = 'registered') = (protocol IS NOT NULL))
+  CONSTRAINT number_voidings_registered
+    CHECK ((status = 'registered') = (protocol IS NOT NULL)),
+  CONSTRAINT number_voidings_registered_at
+    CHECK ((status = 'registered') = (registered_at IS NOT NULL)),
+  CONSTRAINT number_voidings_confirmed_at
+    CHECK ((status = 'confirmed_without_protocol') = (confirmed_at IS NOT NULL)),
+  CONSTRAINT number_voidings_stopped_only_sending
+    CHECK (stopped_at IS NULL OR status = 'sending')
 );
 CREATE INDEX number_voidings_range_idx
   ON fiscal.number_voidings (company_id, environment, series, first_number);
 CREATE INDEX number_voidings_sending_idx
-  ON fiscal.number_voidings (requested_at) WHERE status = 'sending';
+  ON fiscal.number_voidings (requested_at) WHERE status = 'sending' AND stopped_at IS NULL;
 
 CREATE TABLE fiscal.number_voiding_files (
-  voiding_id    UUID NOT NULL REFERENCES fiscal.number_voidings (id) ON DELETE CASCADE,
+  voiding_id    UUID NOT NULL,
   kind          TEXT NOT NULL CHECK (kind IN ('signed_xml', 'voiding_xml')),
   content_type  TEXT NOT NULL,
   size          BIGINT NOT NULL CHECK (size >= 0),
   sha256        TEXT NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
   content       BYTEA NOT NULL,
-  PRIMARY KEY (voiding_id, kind)
+  PRIMARY KEY (voiding_id, kind),
+  CONSTRAINT number_voiding_files_voiding_id_fkey
+    FOREIGN KEY (voiding_id) REFERENCES fiscal.number_voidings (id) ON DELETE CASCADE
 );
 ```
 
-- **Overlap (AC-5) without an extension:** the insert transaction locks the profile row (`SELECT ... FROM fiscal.profiles WHERE company_id = $1 FOR UPDATE`, the row that already serializes numbering), then checks overlaps with voidings `sending`, `registered` or `confirmed_without_protocol` of the same environment and series, and AC-3/AC-4 against the notes and the counter **of the same environment**. An `EXCLUDE` constraint would need `btree_gist`, a new extension: rejected.
-- `issued_invoices.status` gets `voided` (`CHECK` widened with a guard, as `expand_invoice_files.up.sql:3-30` did). A registered voiding sets each `rejected` note of its environment, series and range to `voided` in the same transaction.
-- **Lost answer (AC-8).** SEFAZ has no status query for a voiding. The signed request is stored at the `sending` insert, with its `year` fixed then (the request's `Id` holds the year, so a resend in January keeps December's). After 3 minutes the check **sends the same signed bytes again**:
-  - cStat 102: `registered` with the protocol; `voiding_xml` (`procInutNFe`) is the stored request plus the answer.
-  - cStat 563 (a request for this same range already exists): SEFAZ confirms the range is voided, but its answer has no protocol, so the request becomes **`confirmed_without_protocol`** — never `registered` without SEFAZ's protocol. It counts as voided for overlaps and for the list of slice 2, and turns the range's rejected notes `voided`. Shown as "Inutilizada na SEFAZ, sem protocolo" with "O protocolo não voltou da SEFAZ. Peça ao seu contador para obtê-lo no portal da SEFAZ." (**new state and texts for the PO and the user**).
+- **Overlap (AC-5) without an extension (R15, F3).** The insert transaction locks the profile row (`SELECT ... FROM fiscal.profiles WHERE company_id = $1 FOR UPDATE`, the row that already serializes numbering), checks overlaps with the voidings `sending`, `registered` or `confirmed_without_protocol` **`WHERE company_id = $1`** and of the same environment and series, checks AC-3/AC-4 against that company's notes and counter **of the same environment**, inserts the row `sending` with the signed request, and commits. The lock is held only by that short transaction, **never across signing or the SEFAZ call** (signing happens before, the call after). An `EXCLUDE` constraint would need `btree_gist`, a new extension: rejected.
+- **Numbers on notes (R12).** `fiscal.invoices.series` and `number` are `TEXT`: the overlap with notes compares `CASE WHEN i.series ~ '^[0-9]{1,3}$' THEN i.series::int END = $series` and `CASE WHEN i.number ~ '^[0-9]{1,9}$' THEN i.number::bigint END BETWEEN $first AND $last`, never text against text.
+- `issued_invoices.status` gets `voided` (`CHECK` widened with a guard, as `expand_invoice_files.up.sql:3-30` did). A voiding that becomes `registered` or `confirmed_without_protocol` sets to `voided`, in the same transaction, each `rejected` note **`WHERE invoices.company_id = <the voiding's company_id>`** (F3) and of its environment, series and range (compared as above).
+- **Checking SEFAZ's answer (F3).** A cStat 102 or 563 counts only when every field SEFAZ echoes equals the stored request: `tpAmb`, `cUF`, `CNPJ` or `CPF`, `ano`, `mod` (55), `serie`, `nNFIni` and `nNFFin`. Any difference marks the request `rejected` with the fixed code `answer_mismatch` and alerts the owners (the request's id only); nothing is voided.
+- **Lost answer (AC-8).** SEFAZ has no status query for a voiding. The signed request is stored at the `sending` insert, with its `year` fixed then (the request's `Id` holds the year, so a resend in January keeps December's). After 3 minutes the check **sends the same signed bytes again** (`attempts` + 1):
+  - cStat 102: `registered` with the protocol and `registered_at`; `voiding_xml` (`procInutNFe`) is the stored request plus the answer.
+  - cStat 563 (a request for this same range already exists) **on a resend only** (`attempts` > 1): SEFAZ confirms the range is voided, but its answer has no protocol, so the request becomes **`confirmed_without_protocol`** with `confirmed_at` — never `registered` without SEFAZ's protocol. It counts as voided for overlaps, for the counter's lock (R11) and for the list of slice 2, and turns the range's rejected notes `voided`. Shown as "Inutilizada na SEFAZ, sem protocolo" with "O protocolo não voltou da SEFAZ. Peça ao seu contador para obtê-lo no portal da SEFAZ." (**new state and texts for the PO and the user**). **On a first send**, 563 means someone else already voided this range: `rejected` with SEFAZ's message (F3).
   - cStat 256 (a number of the range is already voided) or any other refusal: `rejected` with SEFAZ's message, because it may come from a voiding made outside the system over part of the range.
-  - unavailable or no answer: stays `sending`, tried again on the next run.
+  - unavailable or no answer: stays `sending`, tried again on the next run, until the stop rule (D4.0).
   The codes are the MOC's; slice 1's homologation tests send a voiding, drop the answer on purpose, and record what the resend answers, before production.
+- **Company purge (R16).** Voidings have no link to a note, so the purge deletes them explicitly: `DELETE FROM fiscal.number_voidings WHERE company_id = $1` in `company_fiscal_repository.rs`'s transaction, with their files going through `number_voiding_files_voiding_id_fkey` (`ON DELETE CASCADE`). A test purges a company holding a registered voiding with both files and a `sending` one, and finds no row left in either table, while another company's voiding stays.
 - **Export:** `inutilizacoes.csv` on page 1. Voidings are paged in one stream with the notes, by `created_at, id`, each with a fixed weight of 16 KB, so an item added at the end moves no earlier edge.
 
 ### D5. The "Contador" shortcut (#142 slice 2, Q-13..Q-15)
 
 - **No new role.** The members screen (frontend, `party`'s member form) gets a "Contador" button when adding or editing a `Restricted` member. It ticks exactly `tax_rule:read`, `tax_rule:create`, `tax_rule:update`, `tax_profile:read`, `tax_profile:create`, `tax_profile:update`, `product_tax:read`, `product_tax:update` and `fiscal_profile:read`, stored as plain permissions (AC-5). The set is a frontend constant; the backend doesn't know it. Since it holds owner-granted permissions, the button is shown only to an owner.
-- **`fiscal_profile:read` is new** (AC-7): added to fiscal's `PERMISSIONS` (`fiscal/src/lib.rs:46-64`) and its test; `GET /fiscal-profile` becomes owner or `fiscal_profile:read`; `PATCH`, the certificate and the environment stay owner only. The response is unchanged (the certificate's owner and expiry, never the file). For Security: the response carries the company's document and the certificate holder's name, which are personal data when the company is a person (CPF); Q-14 grants them to the accountant as the company's operator.
-- **Owner-only grant (Q-15, AC-8):** `tax_rule:create`, `tax_rule:update` and `tax_rule:delete` join `OWNER_GRANTED_PERMISSIONS` (`shared_kernel/.../permission.rs:10-14`); `party`'s `ensure_can_grant` already enforces the list (`member/mod.rs:47-70`), and removing stays open; members who already hold them keep them.
-- **Side effects of using that list:** (a) integration keys can no longer get them (`integration_key.rs:205-215` refuses the whole list); a key that already has them keeps them (`restore`, `:69-71`). Accepted: a program changing every note's taxes is the same risk Q-15 closes. The message chooser needs a third branch: "Chaves de integração não alteram regras fiscais." (**for the PO**). (b) `finance`'s test that every listed permission is finance's (`finance/src/lib.rs:274-284`) filters to its own prefixes, and fiscal gets the twin test.
+- **`fiscal_profile:read` is new** (AC-7): added to fiscal's `PERMISSIONS` (`fiscal/src/lib.rs:46-64`) and its test; `GET /fiscal-profile` becomes owner or `fiscal_profile:read`; `PATCH`, the certificate and the environment stay owner only. The response is unchanged (the certificate's owner and expiry, never the file). It carries the company's document and address and the certificate holder's name, which are **personal data when the company is a rural producer issuing with a CPF**; Q-14 grants them to the accountant as the company's operator. So `fiscal_profile:read` is **owner-granted** too (QA [Security] F5, consistent with Q-14 and Q-15): only an owner grants it, and integration keys never carry it. The spec is corrected accordingly (`accountant-tax-rules.md`, LGPD paragraph and AC-7).
+- **Owner-only grant (Q-15, AC-8):** `tax_rule:create`, `tax_rule:update`, `tax_rule:delete` and `fiscal_profile:read` join `OWNER_GRANTED_PERMISSIONS` (`shared_kernel/.../permission.rs:10-14`); `party`'s `ensure_can_grant` already enforces the list (`member/mod.rs:47-70`), and removing stays open.
+- **Existing grants stay for now (F5).** Members and keys that already hold `tax_rule:create`, `:update` or `:delete` keep them after the release (the grant check runs only when a permission is added; a stored key is not re-checked). Revoking them is the user's decision, asked by the Maestro with the counts of `docs/ops/checks/fiscal-owner-granted-holders.sql` (read-only; per company, the restricted members and the active keys holding each permission, ids only), run on production before the release.
+- **Side effects of using that list:** (a) integration keys can no longer get these permissions (`integration_key.rs:205-215` refuses the whole list). Accepted: a program changing every note's taxes, or reading the producer's data, is the risk Q-15 and F5 close. The message chooser needs a third branch: "Chaves de integração não acessam as regras fiscais nem o perfil fiscal." (**for the PO**). (b) `finance`'s test that every listed permission is finance's (`finance/src/lib.rs:274-284`) filters to its own prefixes, and fiscal gets the twin test.
+- **Open for the user (F6):** `product_tax:update` (changes the NCM of every note of a product) and `tax_profile:create`, `:update`, `:delete` (the kinds of customer that pick a note's rule) stay grantable by any member with `member:update` who holds them. The question is whether they become owner-granted too, or stay as an accepted residual risk. Recommendation: owner-granted for `product_tax:update`; `tax_profile:*` as accepted risk (a profile changes no tax by itself; the rule does). The same check SQL counts their holders.
 - Shared files: `shared_kernel` and `finance/src/lib.rs` go to one backend integration task; `auth` to its owner; the members screen to the frontend owner of `party`.
 
 ### D6. Slices
@@ -309,10 +416,10 @@ Production issuing needs **P1, P2 and P3**, plus the accountant's values (Part A
 
 | Slice | Scope | Size | Migrations | Gates | Production prerequisite |
 |---|---|---|---|---|---|
-| **P1** | #17 slice 0: counters per environment, API, lock per environment, audit, export (D3) | M | N1 (additive); **N2 (needs approval)** | DBA (N1, N2, pre-check run), Code Reviewer, backend-qa, frontend-qa (profile counters, switch dialog) | **yes** (N2 or the D3.6 fallback) |
-| **P2** | #142 slice 1: `RuleTaxes`, engine wiring, payment means, fiscal-core patch (D1); `tax-rule-form.md` by ux-ui-designer | L | profile payment columns (additive) | QA [Security] (dependency, license gate), DBA (light), Code Reviewer, backend-qa + homologation AC-4 | **yes** |
-| **P3** | #143: versions, choosing by date, version routes, audit, export (D2) | L | T1 (additive) | DBA (T1, pre-check run), Code Reviewer, backend-qa, frontend-qa (grid, "Muda em", "Nova vigência") | **yes** (CBS 2027) |
-| A1 | #142 slice 2: `fiscal_profile:read`, owner-granted list, key message, "Contador" (D5) | S + S | none | **QA [Security]** (authorization), Code Reviewer, backend-qa, frontend-qa | no (lets the accountant fill the grid himself) |
+| **P1** | #17 slice 0: counters per environment, API, lock per environment, audit, export (D3) | M | N1 (additive); **N2 (needs approval)** | DBA (N1, N2, both pre-check runs, stop-then-start deploy, N2's row count recorded), Code Reviewer, backend-qa, frontend-qa (profile counters, switch dialog) | **yes** (N2 or the D3.6 fallback) |
+| **P2** | #142 slice 1: `RuleTaxes`, engine wiring, payment means, fiscal-core patch (D1); `tax-rule-form.md` by ux-ui-designer | L | profile payment columns (additive) | QA [Security] (the fork's diff and the F4 conditions, license gate, `cargo deny`, `cargo audit`), DBA (light), Code Reviewer, backend-qa + homologation AC-4 | **yes** |
+| **P3** | #143: versions, choosing by date, version routes, audit, export (D2) | L | T1 (additive) | DBA (T1, pre-check run, stop-then-start deploy), Code Reviewer, backend-qa (race test of D2.3, purge test), frontend-qa (grid, "Muda em", "Nova vigência") | **yes** (CBS 2027) |
+| A1 | #142 slice 2: `fiscal_profile:read`, owner-granted list, key message, "Contador" (D5) | S + S | none | **QA [Security]** (authorization), Code Reviewer, backend-qa, frontend-qa; `fiscal-owner-granted-holders.sql` run before release | no (lets the accountant fill the grid himself) |
 | A2 | #142 slice 3: history route and audit query (D2.5) | S-M | none | QA [Security] (audit read), Code Reviewer, QA | no |
 | C1 | #16 slice 1: CC-e (D4.1), check job, export, MCP `write_s` | L | corrections tables | DBA, QA [Security] (SEFAZ parsing, assistant), Integration & E2E (assistant), Code Reviewer | no |
 | V1 | #17 slice 1: voidings (D4.2), `voided` status, check job, export, MCP | L | voiding tables, status `CHECK` widened | same as C1 | no |
@@ -325,11 +432,46 @@ Production issuing needs **P1, P2 and P3**, plus the accountant's values (Part A
 - Production issuing has a defined path: taxes in a checked shape, versions dated by the accountant, and numbering that doesn't carry homologation's numbers into production.
 - The approved tax-rule index swap is not used; nothing in `fiscal.tax_rules` is dropped or narrowed in this release. Three legacy columns of `fiscal.tax_rules` stay until a contract release.
 - A forked fiscal-core is a maintenance cost until upstream releases the fields.
-- Integration keys lose the ability to receive tax-rule writes.
+- Integration keys lose the ability to receive tax-rule writes and `fiscal_profile:read`; existing grants stay until the user decides.
+- T1 and N1 are forward-only in production and ship in stop-then-start deploys.
 
 ## Open items
 
 - **User:** approve N2 (the invoice-number index swap, D3.3-D3.4), or choose the D3.6 fallback.
-- **PO (texts and readings):** the D1.2 message templates; the two `nfe_data_pending` texts (D1.3); `tax_rule_version_in_use`, `tax_rule_last_version` and the issue's conflict text (D2.3); "on or after today" as AC-12's "later date" (D2.3); the integration-key text (D5); the state `confirmed_without_protocol` and its texts (D4.2).
+- **User (F4):** create the fiscal-core fork in the Soul-Tech-Agency organization, with branch protection and 2 maintainers.
+- **User (F5):** whether to revoke the existing `tax_rule:create/update/delete` grants of members and keys, with the counts of `fiscal-owner-granted-holders.sql`.
+- **User (F6):** `product_tax:update` and `tax_profile:*`: owner-granted, or accepted residual risk (recommended: owner-granted for `product_tax:update`).
+- **PO (texts and readings):** the D1.2 message templates; the two `nfe_data_pending` texts (D1.3); `tax_rule_version_in_use`, `tax_rule_last_version` and the issue's conflict text (D2.3); "on or after today" as AC-12's "later date" (D2.3); the integration-key text (D5); the state `confirmed_without_protocol` and its texts (D4.2); the stop-rule text (D4.0).
 - **Accountant:** A-12 (whether IBS/CBS is required, and from when), A-14 (payment means), A-15 (regime and the relief formula), A-8 (production counter).
-- **Homologation (before production):** the D1.3 formulas against SEFAZ's answers; the relief reason lists; the voiding resend codes (D4.2).
+- **Homologation (before production):** the D1.3 formulas against SEFAZ's answers; the relief reason lists; the voiding resend codes (D4.2); SEFAZ's length count of escaped texts (D4.0).
+
+## Review record (2026-12-16)
+
+| Item | Where folded |
+|---|---|
+| DBA R1 | D1.4 |
+| DBA R2 | D1.5 |
+| DBA R3 | D2.1 (`tax_rules.revision`), D2.3 |
+| DBA R4 | D2.1 (unique `(id, rule_id)`, composite foreign key, company by `DO` check and repository test; no new index on `tax_rules`), D2.6 |
+| DBA R5 | D2.6 step 4 |
+| DBA R6 | D2.2 |
+| DBA R7 | D2.6 (forward-only, stop-then-start, refusing down) |
+| DBA R8, R9 | D3.4 N1 |
+| DBA R10 | D3.4, `nfe-numbering-before-n2.sql` |
+| DBA R11 | D3.1 |
+| DBA R12 | D3.5, D4.2, both numbering checks |
+| DBA R13 | D4.1, D4.2 (`registered_at`, `confirmed_at` checks) |
+| DBA R14 | D4.0 (stop rule), `attempts INTEGER`, `stopped_at` |
+| DBA R15 | D4.1, D4.2 (locks only in the short insert transaction) |
+| DBA R16 | D4.1, D4.2 (named cascades, explicit voiding delete, tests); D2.6 (versions in the purge) |
+| DBA R17, R18, R19 | `docs/ops/checks/*.sql` |
+| Security F1 | D4.0 (escaping, control characters, lengths, tests) |
+| Security F2 | D4.1 (lost answer matching, mismatch, query before rejecting a resend) |
+| Security F3 | D4.2 (echoed fields, 563 only on a resend, `company_id` filters) |
+| Security F4 | D1.6 (fork conditions) |
+| Security F5 | D5, spec `accountant-tax-rules.md` (LGPD paragraph, AC-7), `fiscal-owner-granted-holders.sql` |
+| Security F6 | D5, Open items |
+| Security F7 | D2.5 (history route) |
+| Security F8 | D2.1, D2.2, D2.5 (version routes) |
+| Security F9 | D4.0 (check job limits) |
+| Security F10 | D1.7 (`deny_unknown_fields`, 16 KB); serde_json is 1.0.157 in production (`79928e63`) |

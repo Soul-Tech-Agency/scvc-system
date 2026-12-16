@@ -7,7 +7,11 @@
 -- Expected: query 2's "must be 0" lines are 0. The others are information for the migration's
 -- count check (every rule becomes one version, every note points at that version).
 
+\set ON_ERROR_STOP on
+
 BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL statement_timeout = '60s';
+SET LOCAL lock_timeout = '5s';
 
 -- 1. Rules per company and the notes that used them.
 SELECT r.company_id,
@@ -41,8 +45,13 @@ UNION ALL
 SELECT 'info: notes in total (rows that get a version id)', count(*)
 FROM fiscal.issued_invoices
 UNION ALL
+SELECT 'info: notes that used a rule removed since', count(*)
+FROM fiscal.issued_invoices s
+JOIN fiscal.tax_rules r ON r.id = s.tax_rule_id
+WHERE r.deleted_at IS NOT NULL
+UNION ALL
 SELECT 'info: rules whose taxes are not the schema-1 shape (read as "not filled")', count(*)
 FROM fiscal.tax_rules
-WHERE NOT (taxes @> '{"schema": 1}');
+WHERE NOT (taxes @> '{"schema": 1}') OR taxes IS NULL;
 
 ROLLBACK;
