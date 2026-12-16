@@ -22,6 +22,15 @@ fn product_json(product: &Product) -> serde_json::Value {
     })
 }
 
+fn residue_product_refusal(grain_name: &str) -> shared_kernel::UseCaseError {
+    super::rule(
+        "product_is_residue_product",
+        &format!(
+            "Este produto é o resíduo da limpeza de {grain_name}. Tire-o da configuração antes de remover."
+        ),
+    )
+}
+
 const NAME_IN_USE: &str = "Já existe um produto com este nome nesta companhia.";
 
 #[cfg(test)]

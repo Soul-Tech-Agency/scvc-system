@@ -7,6 +7,7 @@ pub mod harvest_repository;
 pub mod movement_repository;
 pub mod product_repository;
 pub mod queries;
+pub mod residue_setting_repository;
 pub mod stock_balance_repository;
 
 use shared_kernel::{DomainError, RepositoryError};

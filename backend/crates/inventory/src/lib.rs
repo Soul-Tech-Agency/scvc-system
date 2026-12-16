@@ -23,7 +23,7 @@ pub use infra::database::queries::{
     find_negative_grain_balances, find_negative_partner_balances, find_products,
 };
 pub use infra::events::subscribers;
-pub use infra::http::{ApiDoc, GrainDebtDirectories, router};
+pub use infra::http::{ApiDoc, GrainDebtDirectories, residue_settings_router, router};
 
 pub const PERMISSIONS: &[&str] = &[
     "product:create",
@@ -40,6 +40,8 @@ pub const PERMISSIONS: &[&str] = &[
 ];
 
 pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::Farm, CompanyKind::GrainMerchant];
+
+pub const RESIDUE_SETTINGS_COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::GrainMerchant];
 
 pub async fn migrate(db: impl Acquire<'_, Database = Postgres>) -> sqlx::Result<()> {
     sqlx::migrate!().run(db).await?;
@@ -80,6 +82,11 @@ mod tests {
                 "{permission}"
             );
         }
+    }
+
+    #[test]
+    fn the_residue_settings_serve_only_grain_merchants() {
+        assert_eq!(RESIDUE_SETTINGS_COMPANY_KINDS, [CompanyKind::GrainMerchant]);
     }
 
     #[test]

@@ -2,6 +2,7 @@ mod grain_debt;
 mod harvest;
 mod movement;
 mod product;
+mod residue_setting;
 mod stock_balance;
 
 use std::sync::Arc;
@@ -23,6 +24,7 @@ use crate::application::repositories::traits::grain_debt_repository::GrainDebtRe
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::movement_repository::MovementRepository;
 use crate::application::repositories::traits::product_repository::ProductRepository;
+use crate::application::repositories::traits::residue_setting_repository::ResidueSettingRepository;
 use crate::application::repositories::traits::stock_balance_repository::StockBalanceRepository;
 use crate::application::usecases::grain_debt::history::GrainDebtHistoryUseCase;
 use crate::application::usecases::grain_debt::list::ListGrainDebtsUseCase;
@@ -44,11 +46,14 @@ use crate::application::usecases::product::purge::PurgeProductUseCase;
 use crate::application::usecases::product::register::RegisterProductUseCase;
 use crate::application::usecases::product::remove::RemoveProductUseCase;
 use crate::application::usecases::product::update::UpdateProductUseCase;
+use crate::application::usecases::residue_setting::get::GetResidueSettingsUseCase;
+use crate::application::usecases::residue_setting::update::UpdateResidueSettingsUseCase;
 use crate::application::usecases::stock_balance::list::ListStockBalancesUseCase;
 use crate::infra::database::grain_debt_repository::PgGrainDebtRepository;
 use crate::infra::database::harvest_repository::PgHarvestRepository;
 use crate::infra::database::movement_repository::PgMovementRepository;
 use crate::infra::database::product_repository::PgProductRepository;
+use crate::infra::database::residue_setting_repository::PgResidueSettingRepository;
 use crate::infra::database::stock_balance_repository::PgStockBalanceRepository;
 
 struct UseCases {
@@ -203,6 +208,21 @@ pub fn router(
         .with_state(Arc::new(usecases))
 }
 
+pub fn residue_settings_router(pool: PgPool) -> Router {
+    let products: Arc<dyn ProductRepository> = Arc::new(PgProductRepository::new(pool.clone()));
+    let settings: Arc<dyn ResidueSettingRepository> =
+        Arc::new(PgResidueSettingRepository::new(pool));
+    Router::new()
+        .route(
+            "/residue-settings",
+            get(residue_setting::get).put(residue_setting::update),
+        )
+        .with_state(Arc::new(residue_setting::ResidueSettingUseCases {
+            get: GetResidueSettingsUseCase::new(settings.clone(), products.clone()),
+            update: UpdateResidueSettingsUseCase::new(settings, products),
+        }))
+}
+
 #[derive(OpenApi)]
 #[openapi(
     paths(
@@ -229,6 +249,8 @@ pub fn router(
         grain_debt::list,
         grain_debt::summary,
         grain_debt::history,
+        residue_setting::get,
+        residue_setting::update,
     ),
     components(schemas(
         shared_kernel::value_objects::MovementKind,
@@ -277,6 +299,9 @@ pub fn router(
         grain_debt::GrainDebtReversedData,
         grain_debt::GrainDebtHistoryEntryData,
         grain_debt::GrainDebtHistoryBody,
+        residue_setting::ResidueSettingItemBody,
+        residue_setting::ResidueSettingData,
+        residue_setting::ResidueSettingListBody,
     )),
     modifiers(&ActiveCompanyHeader),
     tags((name = "inventory", description = "Products, harvests, stock movements, and balances"))
@@ -1548,6 +1573,98 @@ mod tests {
         assert_eq!(history["data"], json!([]));
         assert_eq!(bad_status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(bad["error"]["field"], "to");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_residue_settings_select_an_existing_product_and_guard_its_removal(pool: PgPool) {
+        let api = api(&pool).await;
+        let settings = Api {
+            router: residue_settings_router(pool.clone()),
+            company_id: api.company_id,
+            user_id: api.user_id,
+            joao: api.joao,
+        };
+        let corn = api
+            .created("/products", json!({ "name": "Milho", "category": "grain", "subcategory": "corn", "unit": "kilogram" }))
+            .await;
+        let quirera = api
+            .created("/products", json!({ "name": "Resíduo de Milho", "category": "animal_feed", "subcategory": "cracked_corn", "unit": "kilogram" }))
+            .await;
+        let diesel = api
+            .created("/products", json!({ "name": "Diesel S10", "category": "fuel", "subcategory": "diesel_s10", "unit": "liter" }))
+            .await;
+        let row = |residue: &Value, expected: Value| json!([{ "grain_product_id": corn["id"], "residue_product_id": residue, "expected_residue_product_id": expected }]);
+
+        let (diesel_status, diesel_error) = settings
+            .owner(
+                Method::PUT,
+                "/residue-settings",
+                Some(row(&diesel["id"], Value::Null)),
+            )
+            .await;
+        let (unknown_status, _) = settings
+            .owner(
+                Method::PUT,
+                "/residue-settings",
+                Some(row(&json!(Uuid::now_v7()), Value::Null)),
+            )
+            .await;
+        let (status, saved) = settings
+            .owner(
+                Method::PUT,
+                "/residue-settings",
+                Some(row(&quirera["id"], Value::Null)),
+            )
+            .await;
+        let (stale_status, _) = settings
+            .owner(
+                Method::PUT,
+                "/residue-settings",
+                Some(row(&Value::Null, Value::Null)),
+            )
+            .await;
+        let (reader_status, read) = settings
+            .call(
+                Some(&["product:read"]),
+                Method::GET,
+                "/residue-settings",
+                None,
+            )
+            .await;
+        let (remove_status, removed) = api
+            .owner(
+                Method::DELETE,
+                &format!("/products/{}", quirera["id"].as_str().unwrap()),
+                None,
+            )
+            .await;
+
+        assert_eq!(diesel_status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(diesel_error["error"]["code"], "product_not_in_kilograms");
+        assert_eq!(diesel_error["error"]["index"], 0);
+        assert_eq!(unknown_status, StatusCode::NOT_FOUND);
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        assert_eq!(stale_status, StatusCode::CONFLICT);
+        assert_eq!(reader_status, StatusCode::OK);
+        assert_eq!(
+            read,
+            json!({ "data": [{
+                "grain_product_id": corn["id"],
+                "grain_product_name": "Milho",
+                "residue_product_id": quirera["id"],
+                "residue_product_name": "Resíduo de Milho"
+            }] })
+        );
+        assert_eq!(remove_status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            removed["error"],
+            json!({ "code": "product_is_residue_product", "message": "Este produto é o resíduo da limpeza de Milho. Tire-o da configuração antes de remover." })
+        );
+        let products: i64 = sqlx::query_scalar("SELECT count(*) FROM inventory.products")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(products, 3);
     }
 
     #[sqlx::test(migrations = false)]

@@ -199,6 +199,23 @@ impl ProductRepository for PgProductRepository {
         .await?)
     }
 
+    async fn residue_of(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<String>, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT name FROM inventory.products
+             WHERE company_id = $1 AND residue_product_id = $2 AND deleted_at IS NULL
+             ORDER BY name, id
+             LIMIT 1",
+        )
+        .bind(company_id)
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
     async fn register(
         &self,
         product: &Product,
@@ -260,6 +277,20 @@ impl ProductRepository for PgProductRepository {
                     "inventory.stock_balances".to_string(),
                 ));
             }
+            let is_residue: bool = sqlx::query_scalar(
+                "SELECT EXISTS (
+                   SELECT 1 FROM inventory.products
+                   WHERE company_id = $1 AND residue_product_id = $2 AND deleted_at IS NULL)",
+            )
+            .bind(product.company_id())
+            .bind(product.id())
+            .fetch_one(&mut *tx)
+            .await?;
+            if is_residue {
+                return Err(RepositoryError::Conflict(
+                    "products_residue_product_fkey".to_string(),
+                ));
+            }
         }
         let updated = sqlx::query(
             "UPDATE inventory.products SET name = $3, normalized_name = $4, deleted_at = $5
@@ -308,6 +339,21 @@ impl ProductRepository for PgProductRepository {
         if in_use {
             return Err(RepositoryError::Conflict(
                 "inventory.movement_lines".to_string(),
+            ));
+        }
+        let is_residue: bool = sqlx::query_scalar(
+            "SELECT EXISTS (
+               SELECT 1 FROM inventory.products
+               WHERE company_id = $1
+                 AND (residue_product_id = $2 OR (id = $2 AND is_residue)))",
+        )
+        .bind(product.company_id())
+        .bind(product.id())
+        .fetch_one(&mut *tx)
+        .await?;
+        if is_residue {
+            return Err(RepositoryError::Conflict(
+                "products_residue_product_fkey".to_string(),
             ));
         }
         let deleted = sqlx::query(
