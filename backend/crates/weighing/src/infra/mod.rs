@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use sqlx::PgPool;
 
+use crate::application::ports::closed_harvests::ClosedHarvests;
 use crate::application::ports::harvest_catalog::HarvestCatalog;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
@@ -31,6 +32,7 @@ fn ticket_sources(
     products: Arc<dyn ProductCatalog>,
     harvests: Arc<dyn HarvestCatalog>,
     memberships: Arc<dyn MembershipDirectory>,
+    closed_harvests: Arc<dyn ClosedHarvests>,
 ) -> TicketSources {
     TicketSources {
         scales: Arc::new(PgScaleRepository::new(pool.clone())),
@@ -39,5 +41,6 @@ fn ticket_sources(
         products,
         harvests,
         memberships,
+        closed_harvests,
     }
 }

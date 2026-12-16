@@ -166,6 +166,10 @@ pub(crate) mod testing {
                 Arc::new(self.world.products()),
                 Arc::new(self.world.harvests()),
                 Arc::new(self.world.memberships()),
+                Arc::new(
+                    crate::application::ports::fakes::closed_harvests::FakeClosedHarvests::default(
+                    ),
+                ),
             )
         }
 

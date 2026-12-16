@@ -2,7 +2,8 @@ SET LOCAL lock_timeout = '5s';
 
 DO $$
 BEGIN
-  IF EXISTS (SELECT 1 FROM weighing.scales WHERE kind = 'manual') THEN
+  IF EXISTS (SELECT 1 FROM weighing.scales WHERE kind = 'manual')
+     OR EXISTS (SELECT 1 FROM weighing.manual_ticket_counters) THEN
     RAISE EXCEPTION 'manual tickets exist: roll forward';
   END IF;
 END $$;

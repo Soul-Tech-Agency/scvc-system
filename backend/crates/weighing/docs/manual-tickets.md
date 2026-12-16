@@ -1,6 +1,6 @@
 # weighing: manual tickets
 
-A ticket a person types with no scale ("Ticket manual", #132). The business rules are in Manual ticket in `docs/tickets.md`; the storage model is ADR 0049 (`docs/adr/0049-manual-tickets-storage-model.md` at the repository root). Built: slices S1a (create, duplicate check, responses, list, search, export, audit) and S1b (correction, purges, the B2/B3 exclusions). Not built yet: the discount kinds (S2, Pending Q-16 (manual)) and the closed-harvest lock on a correction or a person's repost (open, Q-20 (manual)).
+A ticket a person types with no scale ("Ticket manual", #132). The business rules are in Manual ticket in `docs/tickets.md`; the storage model is ADR 0049 (`docs/adr/0049-manual-tickets-storage-model.md` at the repository root). Built: slices S1a (create, duplicate check, responses, list, search, export, audit) and S1b (correction, purges, the B2/B3 exclusions). Not built yet: the discount kinds (S2, Pending Q-16 (manual)) . The closed-harvest lock on a correction or a person's repost is built (Q-20 (manual) (a), user 2026-12-16).
 
 ## Terms
 
@@ -59,7 +59,12 @@ The rules of `docs/corrections.md` (reason, "Corrigido", the fields that move th
 - Refused with 422 `invalid` on the field: `scale_code` ("O número do ticket manual não muda."), `third_party` ("Ticket manual não é pesagem avulsa."), and `product`, `participants`, `discounts` with alias ids ("Escolha o produto e os participantes do cadastro."). On a scale ticket, the manual fields are `invalid` ("Este campo é só do ticket manual."). A scale ticket's correction choosing a manual alias is 404, through the existing same-scale check.
 - A changed gross weight: at most 100.000 kg (`invalid`), and from 60.000 kg `weight_confirmation_required` without `weight_confirmed: true`; a correction that leaves the gross weight alone never needs it. Weighing times not after now; at most 5 trailer plates (more than 20 entries are refused before parsing).
 - The `update` record carries `manual` before and after, with `/manual/reason_text` and `/manual/source_document` in `personal_fields`.
-- **Q-20 (manual), open:** the closed-harvest lock on a manual ticket's correction (date, product or direction) and on a person's repost is not built. When the user decides, it goes in `UpdateTicketUseCase::manual_changes`, after the registry checks, through the `ClosedHarvests` port, and in `RepostTicketUseCase` for a manual ticket; never in the system's reposts.
+- **Closed harvest (Q-20 (manual) (a), user 2026-12-16):** a correction that changes the second weighing's date, the product, or the direction is checked like the creation, through `ClosedHarvests` (`TicketSources::closed_harvests`), with the resulting product, date, and the ticket's chosen harvest: 422 `manual_ticket_harvest_closed`, the creation's text, nothing written. A correction that changes none of the three is not checked. It runs in `UpdateTicketUseCase::manual_changes` after the registry checks, before any alias is created.
+- A correction of a ticket held by a scale-removal episode is refused before any alias is created. An unused manual alias may remain after a correction that fails later (its aliases are written in their own short transaction); harmless: it is linked and nameless, and the next choice of that record reuses it.
+
+## Reposting
+
+A person's repost (`RepostTicketUseCase`, `POST /tickets/{id}/repost`) of a manual ticket is refused with 422 `manual_ticket_harvest_closed` when its second weighing's date falls in a harvest of its product with a closing in force (the harvest the repost carries, or by the date). The system's automatic reposts (the closing's sobra `RepostSurplusTicketsUseCase`, the rollout `RepostDueTicketsUseCase`, the stock job) are never blocked (Q-C 2026-11-04).
 
 ## Purges
 

@@ -116,6 +116,7 @@ where
     T::deserialize(deserializer).map(Some)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn router(
     pool: PgPool,
     partners: Arc<dyn PartnerDirectory>,
@@ -124,6 +125,7 @@ pub fn router(
     memberships: Arc<dyn MembershipDirectory>,
     alert_mode: AwaitingAlertMode,
     scale_program: Arc<dyn ScaleProgramSource>,
+    closed_harvests: Arc<dyn ClosedHarvests>,
 ) -> Router {
     let sources = ticket_sources(
         &pool,
@@ -131,6 +133,7 @@ pub fn router(
         products.clone(),
         harvests,
         memberships.clone(),
+        closed_harvests,
     );
     let scales: Arc<dyn ScaleRepository> = Arc::new(PgScaleRepository::new(pool.clone()));
     let tickets: Arc<dyn TicketRepository> = Arc::new(PgTicketRepository::new(pool.clone()));
@@ -287,7 +290,14 @@ pub fn manual_ticket_router(
     memberships: Arc<dyn MembershipDirectory>,
     closed_harvests: Arc<dyn ClosedHarvests>,
 ) -> Router {
-    let sources = ticket_sources(&pool, partners, products, harvests, memberships);
+    let sources = ticket_sources(
+        &pool,
+        partners,
+        products,
+        harvests,
+        memberships,
+        closed_harvests.clone(),
+    );
     let tickets: Arc<dyn TicketRepository> = Arc::new(PgTicketRepository::new(pool));
     let usecases = manual_ticket::ManualTicketUseCases {
         register: RegisterManualTicketUseCase::new(tickets.clone(), sources, closed_harvests),
@@ -497,6 +507,10 @@ mod tests {
                 Arc::new(FakeScaleProgramSource::answering(
                     ScaleProgramManifest::NotConfigured,
                 )),
+                Arc::new(
+                    crate::application::ports::fakes::closed_harvests::FakeClosedHarvests::default(
+                    ),
+                ),
             )
             .merge(manual_ticket_router(
                 pool.clone(),
@@ -531,6 +545,10 @@ mod tests {
                 Arc::new(FakeScaleProgramSource::answering(
                     ScaleProgramManifest::NotConfigured,
                 )),
+                Arc::new(
+                    crate::application::ports::fakes::closed_harvests::FakeClosedHarvests::default(
+                    ),
+                ),
             ),
             user_id: Uuid::now_v7(),
             world,
@@ -739,6 +757,9 @@ mod tests {
             Arc::new(world.memberships()),
             AwaitingAlertMode::Hourly,
             source,
+            Arc::new(
+                crate::application::ports::fakes::closed_harvests::FakeClosedHarvests::default(),
+            ),
         );
         let mut request = Request::builder()
             .method(Method::GET)

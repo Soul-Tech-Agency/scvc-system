@@ -9,7 +9,8 @@ use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    TicketAliasMap, TicketLabels, TicketSources, personal_fields, stock_requested, ticket_json,
+    TicketAliasMap, TicketLabels, TicketSources, ensure_harvest_open, personal_fields,
+    stock_requested, ticket_json,
 };
 use crate::application::repositories::traits::ticket_repository::{
     ManualChoices, TicketAliases, TicketRepository,
@@ -29,6 +30,7 @@ use crate::enterprise::value_objects::manual_ticket::{
 use crate::enterprise::value_objects::participant_link::ParticipantLink;
 use crate::enterprise::value_objects::plate::Plate;
 use crate::enterprise::value_objects::reason::Reason;
+use crate::enterprise::value_objects::weights::moment;
 
 pub struct ParticipantChoice {
     pub partner_type: PartnerType,
@@ -147,10 +149,11 @@ impl UpdateTicketUseCase {
         request: UpdateTicketRequest,
     ) -> Result<(TicketChanges, Option<Option<SourceDocument>>), UseCaseError> {
         refuse_scale_fields(&request)?;
-        let tractor_plate = match request.tractor_plate {
+        ticket.ensure_not_held_by_scale_removal()?;
+        let tractor_plate = match &request.tractor_plate {
             None => None,
             Some(None) => Some(None),
-            Some(Some(plate)) => Some(Plate::parse("tractor_plate", &plate)?),
+            Some(Some(plate)) => Some(Plate::parse("tractor_plate", plate)?),
         };
         let trailer_plates = request
             .trailer_plates
@@ -159,6 +162,7 @@ impl UpdateTicketUseCase {
             .transpose()?;
         let source_document = request
             .source_document
+            .as_ref()
             .map(|document| SourceDocument::parse(document.as_deref()))
             .transpose()?;
         let now = Utc::now();
@@ -205,6 +209,8 @@ impl UpdateTicketUseCase {
                 ));
             }
         }
+        self.check_closed_harvest(company_id, ticket, &current, &request)
+            .await?;
         let roles: Vec<(PartnerType, Option<Uuid>)> = request
             .partners
             .unwrap_or_default()
@@ -290,6 +296,39 @@ impl UpdateTicketUseCase {
             },
             source_document,
         ))
+    }
+
+    async fn check_closed_harvest(
+        &self,
+        company_id: Uuid,
+        ticket: &Ticket,
+        current: &TicketAliasMap,
+        request: &UpdateTicketRequest,
+    ) -> Result<(), UseCaseError> {
+        let current_product = current.links(ticket).product_id;
+        let product_id = request.product_id.or(current_product);
+        let at = request
+            .second_weighing_at
+            .map_or(ticket.second_weighing_at(), moment);
+        let direction = request
+            .direction
+            .as_deref()
+            .map(str::parse::<Direction>)
+            .transpose()?;
+        let changes_the_lock = at != ticket.second_weighing_at()
+            || product_id != current_product
+            || direction.is_some_and(|direction| direction != ticket.direction());
+        let Some(product_id) = product_id.filter(|_| changes_the_lock) else {
+            return Ok(());
+        };
+        ensure_harvest_open(
+            self.sources.closed_harvests.as_ref(),
+            company_id,
+            product_id,
+            ticket.stock().harvest_id(),
+            at,
+        )
+        .await
     }
 
     async fn changes(
@@ -1646,11 +1685,16 @@ mod manual_tests {
     use shared_kernel::DomainError;
 
     use super::*;
+    use crate::application::ports::closed_harvests::HarvestRef;
     use crate::application::ports::fakes::closed_harvests::FakeClosedHarvests;
     use crate::application::ports::product_catalog::CatalogProduct;
     use crate::application::usecases::fixtures::{World, member, owner};
     use crate::application::usecases::ticket::register_manual::{
         RegisterManualTicketRequest, RegisterManualTicketUseCase,
+    };
+    use crate::application::usecases::ticket::repost::{RepostTicketRequest, RepostTicketUseCase};
+    use crate::application::usecases::ticket::repost_surplus::{
+        RepostSurplusTicketsRequest, RepostSurplusTicketsUseCase,
     };
     use crate::enterprise::value_objects::stock_status::StockStatus;
 
@@ -1720,6 +1764,44 @@ mod manual_tests {
                 ticket.record_rejected("insufficient_stock");
             });
             self.world.store.forget_writes();
+        }
+
+        fn closed_sources(&self) -> TicketSources {
+            let day = |text: &str| text.parse::<chrono::NaiveDate>().unwrap();
+            TicketSources {
+                closed_harvests: Arc::new(
+                    FakeClosedHarvests::default()
+                        .with(
+                            self.world.company_id,
+                            self.world.soybean,
+                            (day("2026-10-01"), day("2027-08-31")),
+                            HarvestRef {
+                                id: self.world.harvest,
+                                name: "Soja 2026/27".to_string(),
+                            },
+                        )
+                        .with(
+                            self.world.company_id,
+                            self.corn,
+                            (day("2026-01-01"), day("2026-12-31")),
+                            HarvestRef {
+                                id: Uuid::now_v7(),
+                                name: "Milho 2026".to_string(),
+                            },
+                        ),
+                ),
+                ..self.sources()
+            }
+        }
+
+        async fn correct_in_closed(
+            &self,
+            request: UpdateTicketRequest,
+        ) -> Result<Ticket, UseCaseError> {
+            UpdateTicketUseCase::new(self.world.store.clone(), self.closed_sources())
+                .handle(&member(self.world.company_id, &["ticket:update"]), request)
+                .await
+                .map(|response| response.data)
         }
 
         async fn correct(&self, request: UpdateTicketRequest) -> Result<Ticket, UseCaseError> {
@@ -2097,5 +2179,143 @@ mod manual_tests {
             );
         }
         assert_eq!(action.subject_ids, [s.world.marco]);
+    }
+
+    fn closed(result: Result<Ticket, UseCaseError>) -> String {
+        match result {
+            Err(UseCaseError::Refused {
+                code: "manual_ticket_harvest_closed",
+                message,
+                ..
+            }) => message,
+            other => panic!("expected a closed harvest, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_correction_of_the_date_product_or_direction_into_a_closed_harvest_is_refused() {
+        let s = setup();
+        let ticket = s.manual(45_000).await;
+        s.rejected(&ticket);
+        let ticket = s.world.store.ticket(ticket.id()).unwrap();
+        s.world.store.forget_writes();
+        let cases = [
+            UpdateTicketRequest {
+                second_weighing_at: Some("2026-10-20T09:20:00-03:00".parse().unwrap()),
+                first_weighing_at: Some("2026-10-20T09:00:00-03:00".parse().unwrap()),
+                ..UpdateTicketRequest::new(ticket.id(), "Data errada")
+            },
+            UpdateTicketRequest {
+                product_id: Some(s.corn),
+                ..UpdateTicketRequest::new(ticket.id(), "Produto errado")
+            },
+            UpdateTicketRequest {
+                direction: Some("outbound".to_string()),
+                ..UpdateTicketRequest::new(ticket.id(), "Sentido errado")
+            },
+        ];
+        let mut messages = Vec::new();
+        for request in cases {
+            messages.push(closed(s.correct_in_closed(request).await));
+        }
+
+        assert_eq!(
+            messages,
+            [
+                "A safra Soja 2026/27 está fechada. Reabra a safra para lançar um ticket nela.",
+                "A safra Milho 2026 está fechada. Reabra a safra para lançar um ticket nela.",
+                "A safra Soja 2026/27 está fechada. Reabra a safra para lançar um ticket nela.",
+            ]
+        );
+        assert_eq!(s.world.store.ticket(ticket.id()).unwrap(), ticket);
+        assert!(s.world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_correction_that_changes_neither_date_product_nor_direction_is_not_checked() {
+        let s = setup();
+        let ticket = s.manual(45_000).await;
+        s.rejected(&ticket);
+        let ticket = s.world.store.ticket(ticket.id()).unwrap();
+
+        let corrected = s
+            .correct_in_closed(UpdateTicketRequest {
+                tractor_plate: Some(Some("XYZ9A87".to_string())),
+                tare_weight_kg: Some(14_000),
+                ..UpdateTicketRequest::new(ticket.id(), "Placa e tara")
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(corrected.tare_weight_kg(), 14_000);
+    }
+
+    #[tokio::test]
+    async fn a_persons_repost_into_a_closed_harvest_is_refused_and_the_system_repost_passes() {
+        let s = setup();
+        let ticket = s.manual(45_000).await;
+        s.rejected(&ticket);
+        let ticket = s.world.store.ticket(ticket.id()).unwrap();
+        s.world.store.forget_writes();
+
+        let refused = RepostTicketUseCase::new(s.world.store.clone(), s.closed_sources())
+            .handle(
+                &member(s.world.company_id, &["ticket:update"]),
+                RepostTicketRequest {
+                    id: ticket.id(),
+                    harvest_id: None,
+                },
+            )
+            .await
+            .map(|response| response.data);
+        assert_eq!(
+            closed(refused),
+            "A safra Soja 2026/27 está fechada. Reabra a safra para lançar um ticket nela."
+        );
+        assert_eq!(s.world.store.ticket(ticket.id()).unwrap(), ticket);
+        assert!(s.world.store.events().is_empty());
+
+        let reposted = RepostSurplusTicketsUseCase::new(s.world.store.clone(), s.world.aliases())
+            .handle(
+                &crate::application::usecases::fixtures::system(s.world.company_id),
+                RepostSurplusTicketsRequest {
+                    harvest_id: s.world.harvest,
+                    ticket_ids: vec![ticket.id()],
+                    inbox: crate::application::usecases::fixtures::inbox("weighing.test"),
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(reposted.data.len(), 1);
+        assert_eq!(
+            s.world.store.ticket(ticket.id()).unwrap().stock().status(),
+            StockStatus::Requested
+        );
+    }
+
+    #[tokio::test]
+    async fn another_companys_product_or_producer_is_not_found_on_a_manual_correction() {
+        let s = setup();
+        let other = World::new();
+        let ticket = s.manual(45_000).await;
+        s.rejected(&ticket);
+        let ticket = s.world.store.ticket(ticket.id()).unwrap();
+
+        for request in [
+            UpdateTicketRequest {
+                product_id: Some(other.soybean),
+                ..UpdateTicketRequest::new(ticket.id(), "Produto")
+            },
+            UpdateTicketRequest {
+                partners: Some(vec![(PartnerType::Producer, Some(other.marco))]),
+                ..UpdateTicketRequest::new(ticket.id(), "Produtor")
+            },
+        ] {
+            assert!(matches!(
+                s.correct(request).await,
+                Err(UseCaseError::NotFound("product" | "partner"))
+            ));
+        }
+        assert_eq!(s.world.store.ticket(ticket.id()).unwrap(), ticket);
     }
 }
