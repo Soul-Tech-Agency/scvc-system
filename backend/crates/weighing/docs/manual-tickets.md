@@ -47,7 +47,7 @@ Owner or `manual_ticket:create` (owner-granted, people only): a user is required
 
 **Reason** (`ManualReason`): `scale_down` ("Balança fora do ar"), `other_scale` ("Pesado em outra balança"), `paper_ticket` ("Ticket antigo em papel"), `other` ("Outro") with a text. Absent: "Escolha o motivo.". The text only with `other` and required with it, under the "Não cobrar" rule: trimmed, then counted in characters, from `MANUAL_REASON_OTHER_MIN_CHARS` (10, "Use pelo menos 10 caracteres.") to `MANUAL_REASON_OTHER_MAX_CHARS` (200, "Use no máximo 200 caracteres."); blank: "Explique o motivo."; a control character or line break: "O motivo não pode ter quebra de linha nem caracteres de controle.". With another reason, `invalid` on `reason_text`.
 
-**Nº do documento de origem** (`SourceDocument`): optional, trimmed, at most 200 characters, no control characters, blank is absent. Stored as typed plus its key (letters and digits only, lowercase, accents removed); a document whose key comes out empty is `invalid` ("Informe o número do documento com letras ou números.").
+**Nº do documento de origem** (`SourceDocument`): optional, trimmed, at most 60 characters ("Use no máximo 60 caracteres.", on create and on a correction; user, 2026-12-16, Q-19 (manual); the database CHECK keeps `<= 200` as a looser safety net), no control characters, blank is absent. Stored as typed plus its key (letters and digits only, lowercase, accents removed); a document whose key comes out empty is `invalid` ("Informe o número do documento com letras ou números.").
 
 **Logs:** the create and the duplicate check log ids, the outcome, and counts only; never a plate, the reason text, the document, or a name.
 

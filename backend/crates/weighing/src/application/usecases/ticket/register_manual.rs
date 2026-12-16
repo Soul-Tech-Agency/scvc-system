@@ -1105,6 +1105,13 @@ mod tests {
             ),
             (
                 RegisterManualTicketRequest {
+                    source_document: Some("1".repeat(61)),
+                    ..manual(&world)
+                },
+                "Use no máximo 60 caracteres.",
+            ),
+            (
+                RegisterManualTicketRequest {
                     trailer_plates: (0..6).map(|index| format!("AAA{index}")).collect(),
                     ..manual(&world)
                 },

@@ -14,7 +14,7 @@ pub const MANUAL_MAX_TRAILER_PLATES: usize = 5;
 const MANUAL_MAX_TRAILER_PLATE_ENTRIES: usize = 20;
 pub const MANUAL_OWN_STOCK_CODE: &str = "own_stock";
 pub const WEIGHT_CONFIRMATION_REQUIRED: &str = "weight_confirmation_required";
-const SOURCE_DOCUMENT_MAX_CHARS: usize = 200;
+const SOURCE_DOCUMENT_MAX_CHARS: usize = 60;
 const NUMBER_PREFIX: &str = "M-";
 
 fn invalid(field: &'static str, message: &str) -> DomainError {
@@ -132,10 +132,7 @@ impl SourceDocument {
             ));
         }
         if text.chars().count() > SOURCE_DOCUMENT_MAX_CHARS {
-            return Err(invalid(
-                "source_document",
-                "O número do documento deve ter no máximo 200 caracteres.",
-            ));
+            return Err(invalid("source_document", "Use no máximo 60 caracteres."));
         }
         let key = Self::key_of(text);
         if key.is_empty() {
@@ -441,10 +438,18 @@ mod tests {
     }
 
     #[test]
-    fn a_source_document_has_at_most_200_characters_and_no_control_character() {
-        assert!(SourceDocument::parse(Some(&"1".repeat(200))).is_ok());
+    fn a_source_document_has_at_most_60_characters_and_no_control_character() {
+        assert!(SourceDocument::parse(Some(&"1".repeat(60))).is_ok());
+        assert!(SourceDocument::parse(Some(&format!("  {}  ", "1".repeat(60)))).is_ok());
         assert_eq!(
-            field_of(SourceDocument::parse(Some(&"1".repeat(201))).unwrap_err()).0,
+            field_of(SourceDocument::parse(Some(&"1".repeat(61))).unwrap_err()),
+            (
+                "source_document",
+                "Use no máximo 60 caracteres.".to_string()
+            )
+        );
+        assert_eq!(
+            field_of(SourceDocument::parse(Some(&"é".repeat(61))).unwrap_err()).0,
             "source_document"
         );
         assert_eq!(

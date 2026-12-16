@@ -2130,6 +2130,33 @@ mod manual_tests {
     }
 
     #[tokio::test]
+    async fn a_correction_refuses_a_source_document_above_60_characters_and_keeps_the_ticket() {
+        let s = setup();
+        let ticket = s.manual(45_000).await;
+        s.world.store.forget_writes();
+
+        let refused = s
+            .correct(UpdateTicketRequest {
+                source_document: Some(Some("1".repeat(61))),
+                ..UpdateTicketRequest::new(ticket.id(), "Documento errado")
+            })
+            .await;
+        let accepted = s
+            .correct(UpdateTicketRequest {
+                source_document: Some(Some("1".repeat(60))),
+                ..UpdateTicketRequest::new(ticket.id(), "Documento errado")
+            })
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Domain(DomainError::Invalid { field: "source_document", message }))
+                if message == "Use no máximo 60 caracteres."
+        ));
+        assert!(accepted.is_ok());
+    }
+
+    #[tokio::test]
     async fn the_update_record_lists_the_manual_personal_fields_and_the_document_change() {
         let s = setup();
         let ticket = s.manual(45_000).await;
