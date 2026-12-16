@@ -45,22 +45,51 @@ const ACTION_INPUT_PURCHASE: &str = "finance.input_purchase.apply_movement";
 pub const ORIGIN_GRAIN_DEBT: &str = "grain_debt";
 
 /// ADR 0046 R2.7: a typed price is taken only from a grain-debt action (its action id and its
-/// origin `grain_debt`); otherwise it is ignored and logged as a broken contract.
-fn grain_debt_charge(movement: &MovementRegistered) -> Option<(Uuid, i64)> {
-    let price = movement.price_per_sack?;
+/// origin `grain_debt`); otherwise it is ignored and logged as a broken contract. A grain-debt
+/// action without a price above 0 is a broken contract too, refused so nothing is written.
+fn grain_debt_charge(movement: &MovementRegistered) -> Result<Option<(Uuid, i64)>, UseCaseError> {
     match (
         movement.grain_debt_action_id,
         movement.origin.as_deref() == Some(ORIGIN_GRAIN_DEBT),
+        movement.price_per_sack,
     ) {
-        (Some(action_id), true) => Some((action_id, price)),
-        _ => {
+        (Some(action_id), true, Some(price)) if price > 0 => Ok(Some((action_id, price))),
+        (Some(_), true, _) => {
+            tracing::warn!(
+                movement_id = %movement.movement_id,
+                "grain-debt charge refused: the movement carries no price_per_sack above 0"
+            );
+            Err(rule(
+                "grain_debt_charge_price_missing",
+                "A cobrança da dívida de grão chegou sem um preço por saca maior que zero.",
+            ))
+        }
+        (_, _, Some(_)) => {
             tracing::warn!(
                 movement_id = %movement.movement_id,
                 "price_per_sack ignored: the movement is not a grain-debt action"
             );
-            None
+            Ok(None)
         }
+        _ => Ok(None),
     }
+}
+
+fn charge_value_at_least_one_cent(
+    movement: &MovementRegistered,
+    sale: &Sale,
+) -> Result<(), UseCaseError> {
+    if sale.value().is_some_and(|value| value >= 1) {
+        return Ok(());
+    }
+    tracing::warn!(
+        movement_id = %movement.movement_id,
+        "grain-debt charge refused: its value is below 1 cent"
+    );
+    Err(rule(
+        "grain_debt_charge_value_too_small",
+        "O valor da cobrança da dívida de grão fica abaixo de R$ 0,01.",
+    ))
 }
 
 const CHARGE_REVERSAL_UNAVAILABLE: &str =
@@ -350,8 +379,9 @@ impl ApplyMovementUseCase {
             harvest_id: received.harvest_id,
         })?;
         let mut title = None;
-        if let Some((action_id, price)) = grain_debt_charge(movement) {
+        if let Some((action_id, price)) = grain_debt_charge(movement)? {
             sale.price_typed(price, None)?;
+            charge_value_at_least_one_cent(movement, &sale)?;
             sale.mark_grain_debt_charge(action_id);
             let category =
                 system_category(&self.repositories, actor, SystemCategory::GrainSale).await?;
@@ -2158,13 +2188,43 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_charge_without_a_typed_price_keeps_the_lousa_rule_and_no_marker() {
+    async fn a_charge_without_a_typed_price_is_refused_and_writes_nothing() {
         let kit = Kit::new();
+        kit.board_price(kit.soybean.id, "2026-03-10T11:00:00Z", 12_000);
 
-        apply(&kit, charge(&kit, None, None)).await.unwrap();
+        let result = apply(&kit, charge(&kit, None, None)).await;
 
-        let sale = kit.store.state().sales[0].clone();
-        assert_eq!(sale.status(), CommercialStatus::Pending);
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
+                code: "grain_debt_charge_price_missing",
+                ..
+            }))
+        ));
+        assert_eq!(kit.store.commits(), 0);
+        assert!(kit.store.state().sales.is_empty());
+        assert!(kit.store.live_titles().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_charge_worth_less_than_a_cent_is_refused_and_writes_nothing() {
+        let kit = Kit::new();
+        let movement = MovementRegistered {
+            changes: vec![change(&kit, None, -1), change(&kit, Some(kit.producer), 1)],
+            ..charge(&kit, Some(1), None)
+        };
+
+        let result = apply(&kit, movement).await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
+                code: "grain_debt_charge_value_too_small",
+                ..
+            }))
+        ));
+        assert_eq!(kit.store.commits(), 0);
+        assert!(kit.store.state().sales.is_empty());
         assert!(kit.store.live_titles().is_empty());
     }
 
