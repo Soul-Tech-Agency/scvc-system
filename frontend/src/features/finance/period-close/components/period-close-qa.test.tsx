@@ -16,6 +16,7 @@ import {
   CASH_ID,
   MONTH,
   aCashAccount,
+  aClosedAccount,
   aMatchedReconciliation,
   aMonthAccount,
   aMonthDetail,
@@ -25,7 +26,7 @@ import {
   aSystemRow,
   sampleOfxFile,
 } from "../test/factories";
-import { apiError, closeHttp, failWith, serveMonth, serveMonths, serveMovements, serveOwners, serveReconciliation, serveUpload } from "../test/serve";
+import { apiError, closeHttp, failWith, serveMonth, serveMonths, serveMovements, serveReconciliation, serveUpload } from "../test/serve";
 import { MonthPage } from "./month-page";
 import { MonthsPage } from "./months-page";
 import { ReconciliationPage } from "./reconciliation-page";
@@ -47,23 +48,6 @@ function serveReconciliationPage(read: () => ReturnType<typeof aReconciliation>)
   serveMonth(() => aMonthDetail());
   serveMovements();
   serveReconciliation(read);
-}
-
-function accountSettings(overrides: Record<string, unknown> = {}) {
-  return closeHttp.get("/accounts/{id}", ({ response }) =>
-    response(200).json({
-      data: {
-        id: ACCOUNT_ID,
-        name: "Sicredi Principal",
-        kind: "bank",
-        statement_mode: "with_statement",
-        first_close_month: "2026-06",
-        last_closed_month: null,
-        close_settings_version: 1,
-        ...overrides,
-      },
-    }),
-  );
 }
 
 describe("period close dialogs: accessibility and focus", () => {
@@ -97,8 +81,7 @@ describe("period close dialogs: accessibility and focus", () => {
   });
 
   it("reopen-account dialog has no serious axe violations and the reason announces its error", async () => {
-    serveMonth(() => aMonthDetail({ state: "closed", closed_at: "2026-08-04T12:00:00Z", accounts: [aMonthAccount({ state: "closed", last_closed_month: MONTH })] }));
-    serveOwners(2);
+    serveMonth(() => aMonthDetail({ state: "closed", closed_at: "2026-08-04T12:00:00Z", accounts: [aClosedAccount()] }));
     const user = userEvent.setup();
     renderPage(<MonthPage month={MONTH} />);
     const menu = await screen.findByRole("button", { name: "Ações da conta Sicredi Principal" });
@@ -119,8 +102,7 @@ describe("period close dialogs: accessibility and focus", () => {
   });
 
   it("reopen-month dialog has no serious axe violations and keeps focus inside while tabbing", async () => {
-    serveMonth(() => aMonthDetail({ state: "closed", closed_at: "2026-08-04T12:00:00Z", accounts: [aMonthAccount({ state: "closed" })] }));
-    serveOwners(1);
+    serveMonth(() => aMonthDetail({ state: "closed", closed_at: "2026-08-04T12:00:00Z", accounts: [aClosedAccount()] }));
     const user = userEvent.setup();
     renderPage(<MonthPage month={MONTH} />);
     await user.click(await screen.findByRole("button", { name: "Reabrir mês" }));
@@ -133,7 +115,7 @@ describe("period close dialogs: accessibility and focus", () => {
   });
 
   it("close-month dialog has no serious axe violations and starts on Cancelar", async () => {
-    serveMonth(() => aMonthDetail({ state: "reopened", accounts: [aMonthAccount({ state: "closed" })] }));
+    serveMonth(() => aMonthDetail({ state: "reopened", accounts: [aClosedAccount()] }));
     const user = userEvent.setup();
     renderPage(<MonthPage month={MONTH} />);
     await user.click(await screen.findByRole("button", { name: "Fechar mês" }));
@@ -143,8 +125,18 @@ describe("period close dialogs: accessibility and focus", () => {
   });
 
   it("close-settings dialog has no serious axe violations and the month field has a label and a hint", async () => {
-    serveMonth(() => aMonthDetail({ accounts: [aMonthAccount({ state: "reconciled", first_close_month: null, last_closed_month: null })] }));
-    server.use(accountSettings({ first_close_month: null }));
+    serveMonth(() =>
+      aMonthDetail({
+        accounts: [
+          aMonthAccount({
+            state: "reconciled",
+            first_close_month: null,
+            last_closed_month: null,
+            can_close: { ok: false, reason: "first_close_month_missing", differences: null, difference_cents: null, month: null },
+          }),
+        ],
+      }),
+    );
     const user = userEvent.setup();
     renderPage(<MonthPage month={MONTH} />);
     await user.click(await screen.findByRole("button", { name: "Configurar fechamento" }));
@@ -194,7 +186,7 @@ describe("period close dialogs: errors and states", () => {
     ).toBeInTheDocument();
   });
 
-  it.fails("links the order error to the month the API names, not to the open month (AC-13)", async () => {
+  it("links the order error to the month the API names, not to the open month (AC-13)", async () => {
     serveReconciliationPage(() => aMatchedReconciliation());
     server.use(
       rawHttp.post(`${API_URL}/accounts/:id/period-closes`, () =>
@@ -213,10 +205,14 @@ describe("period close dialogs: errors and states", () => {
     );
   });
 
-  it("tells the person the account was already reopened on a 404 and closes the dialog", async () => {
-    serveMonth(() => aMonthDetail({ state: "closed", accounts: [aMonthAccount({ state: "closed", last_closed_month: MONTH })] }));
-    serveOwners(2);
-    failWith("post", "/accounts/{id}/period-closes/{month}/reopen", 404, apiError("not_found", "Não encontrado."));
+  it("tells the person the account was already reopened on a 409 period_not_closed and closes the dialog", async () => {
+    serveMonth(() => aMonthDetail({ state: "closed", accounts: [aClosedAccount()] }));
+    failWith(
+      "post",
+      "/accounts/{id}/period-closes/{month}/reopen",
+      409,
+      apiError("period_not_closed", "Essa conta já tinha sido reaberta."),
+    );
     const info = vi.spyOn(notify, "info");
     const user = userEvent.setup();
     renderPage(<MonthPage month={MONTH} />);
@@ -230,8 +226,7 @@ describe("period close dialogs: errors and states", () => {
   });
 
   it("keeps the reason and shows the conflict message when reopening an account (409)", async () => {
-    serveMonth(() => aMonthDetail({ state: "closed", accounts: [aMonthAccount({ state: "closed", last_closed_month: MONTH })] }));
-    serveOwners(2);
+    serveMonth(() => aMonthDetail({ state: "closed", accounts: [aClosedAccount()] }));
     failWith("post", "/accounts/{id}/period-closes/{month}/reopen", 409, apiError("conflict", "Conflito."));
     const user = userEvent.setup();
     renderPage(<MonthPage month={MONTH} />);
@@ -247,8 +242,7 @@ describe("period close dialogs: errors and states", () => {
   });
 
   it("shows the network message and keeps the reason when reopening a month with no connection", async () => {
-    serveMonth(() => aMonthDetail({ state: "closed", accounts: [aMonthAccount({ state: "closed" })] }));
-    serveOwners(1);
+    serveMonth(() => aMonthDetail({ state: "closed", accounts: [aClosedAccount()] }));
     server.use(rawHttp.post(`${API_URL}/period-closes/months/:month/reopen`, () => HttpResponse.error()));
     const user = userEvent.setup();
     renderPage(<MonthPage month={MONTH} />);
@@ -261,8 +255,7 @@ describe("period close dialogs: errors and states", () => {
   });
 
   it("refuses a reason of 201 characters", async () => {
-    serveMonth(() => aMonthDetail({ state: "closed", accounts: [aMonthAccount({ state: "closed" })] }));
-    serveOwners(1);
+    serveMonth(() => aMonthDetail({ state: "closed", accounts: [aClosedAccount()] }));
     const user = userEvent.setup();
     renderPage(<MonthPage month={MONTH} />);
     await user.click(await screen.findByRole("button", { name: "Reabrir mês" }));
@@ -368,8 +361,7 @@ describe("period close: 360 px", () => {
 
   it("dialogs stack the confirm button first and have no serious axe violations on a phone", async () => {
     setViewportWidth(360);
-    serveMonth(() => aMonthDetail({ state: "closed", accounts: [aMonthAccount({ state: "closed" })] }));
-    serveOwners(2);
+    serveMonth(() => aMonthDetail({ state: "closed", accounts: [aClosedAccount()] }));
     const user = userEvent.setup();
     renderPage(<MonthPage month={MONTH} />);
     await user.click(await screen.findByRole("button", { name: "Reabrir mês" }));

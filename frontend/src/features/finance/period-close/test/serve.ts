@@ -62,26 +62,6 @@ export function serveMovements(): void {
   );
 }
 
-export function serveOwners(count: number): void {
-  server.use(
-    rawHttp.get(`${API_URL}/members`, () =>
-      HttpResponse.json({
-        data: Array.from({ length: count }, (_, index) => ({
-          id: `01960000-0000-7000-8000-00000000010${index}`,
-          user_id: `01960000-0000-7000-8000-00000000020${index}`,
-          name: `Dono ${index + 1}`,
-          email: null,
-          phone: null,
-          role: "owner",
-          permissions: [],
-          created_at: "2026-01-01T00:00:00Z",
-        })),
-        meta: { page: 1, per_page: 100, total: count },
-      }),
-    ),
-  );
-}
-
 const UPLOAD_PATH = `${API_URL}/accounts/:id/statements/:month`;
 
 function corsHeaders(request: Request): Record<string, string> {

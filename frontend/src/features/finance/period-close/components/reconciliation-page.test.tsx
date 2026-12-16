@@ -5,7 +5,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { notify } from "@/lib/notify";
 import { seriousAxeViolations } from "@/test/axe";
 import { server } from "@/test/msw/server";
-import { restrictedTo } from "@/test/render";
+import { createTestQueryClient, renderInCompany, restrictedTo } from "@/test/render";
+import { NuqsTestingAdapter } from "nuqs/adapters/testing";
+
+import { periodCloseKeys } from "../api/keys";
 import { setViewportWidth } from "@/test/match-media";
 
 import { renderPage } from "@/features/finance/test/helpers";
@@ -93,7 +96,10 @@ describe("ReconciliationPage", () => {
     await user.click(screen.getByRole("checkbox", { name: nb("Selecionar 27/07/2026, R$ 1.000,00") }));
     const bar = screen.getByRole("region", { name: "Conciliação da seleção" });
     expect(text(bar)).toContain("Os valores não batem: extrato R$ 1.200,00, sistema R$ 1.000,00.");
-    expect(within(bar).getByRole("button", { name: "Conciliar" })).toBeDisabled();
+    const button = within(bar).getByRole("button", { name: "Conciliar" });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).toHaveAccessibleDescription(nb("Os valores não batem: extrato R$ 1.200,00, sistema R$ 1.000,00."));
+    await user.click(button);
 
     await user.click(screen.getByRole("checkbox", { name: nb("Selecionar 12/07/2026, R$ 1.200,00") }));
     await user.click(screen.getByRole("checkbox", { name: nb("Selecionar 27/07/2026, R$ 1.000,00") }));
@@ -408,5 +414,119 @@ describe("ReconciliationPage", () => {
   it("shows not found for a future month", () => {
     renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month="2999-01" />);
     expect(screen.getByRole("heading", { name: "Registro não encontrado" })).toBeInTheDocument();
+  });
+
+  it("explains a one-sided and an n:m selection in the bar and keeps the button focusable (M4)", async () => {
+    serveDefaults(() =>
+      aReconciliation({
+        missing_in_system: [aSampleLine(), aSyntheticLine()],
+        missing_in_statement: [aSystemRow(), aSystemRow({ transaction_id: "t2", amount_cents: 120000 })],
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />);
+    await user.click(await screen.findByRole("checkbox", { name: nb("Selecionar 12/07/2026, R$ 1.200,00") }));
+    const bar = screen.getByRole("region", { name: "Conciliação da seleção" });
+    expect(text(bar)).toContain("Escolha também um lançamento do sistema.");
+    for (const box of screen.getAllByRole("checkbox", { name: nb("Selecionar 27/07/2026, −R$ 52,00") })) await user.click(box);
+    await user.click(screen.getByRole("checkbox", { name: nb("Selecionar 27/07/2026, R$ 1.200,00") }));
+    expect(text(bar)).toContain("Não dá para conciliar várias com várias.");
+    const button = within(bar).getByRole("button", { name: "Conciliar" });
+    expect(button).toBeEnabled();
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(within(bar).getByRole("status")).toBeInTheDocument();
+  });
+
+  it("shows the API's refusal of a match in the bar and keeps the selection", async () => {
+    serveDefaults(() => aReconciliation());
+    failWith("post", "/accounts/{id}/reconciliations/{month}/matches", 422, apiError("match_totals_differ", "Os valores não batem."));
+    const user = userEvent.setup();
+    renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />);
+    for (const box of await screen.findAllByRole("checkbox", { name: nb("Selecionar 27/07/2026, −R$ 52,00") })) await user.click(box);
+    await user.click(screen.getByRole("button", { name: "Conciliar" }));
+    const bar = screen.getByRole("region", { name: "Conciliação da seleção" });
+    expect(await within(bar).findByText("Os valores não batem.")).toBeInTheDocument();
+    expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(2);
+  });
+
+  it("shows the empty movements of a cash account (m9)", async () => {
+    serveDefaults(() =>
+      aReconciliation({
+        account: { id: ACCOUNT_ID, name: "Caixa da balança", kind: "cash" },
+        statement_mode: "without_statement",
+        statement: null,
+        missing_in_system: [],
+        missing_in_statement: [],
+      }),
+    );
+    renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />);
+    expect(await screen.findByRole("heading", { name: "Sem movimentos em julho de 2026" })).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Ver no extrato completo" })).toHaveLength(1);
+  });
+
+  it("does not show the dropped notice after the user's own undo (m3)", async () => {
+    let data = aMatchedReconciliation();
+    serveDefaults(() => data);
+    server.use(
+      closeHttp.delete("/accounts/{id}/reconciliations/{month}/matches/{match_id}", ({ response }) => {
+        data = aReconciliation();
+        return response(200).json({ data });
+      }),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />);
+    await user.click(await screen.findByRole("button", { name: "Desfazer conciliação" }));
+    await screen.findAllByRole("checkbox");
+    await queryClient.refetchQueries();
+    expect(screen.queryByText("Uma conciliação foi desfeita porque o lançamento mudou.")).not.toBeInTheDocument();
+  });
+
+  it("lists the dropped matches of a replace with their date and amount, once", async () => {
+    serveDefaults(() => aReconciliation());
+    serveUpload(() => ({
+      status: 200,
+      body: {
+        data: aReconciliation(),
+        replaced: true,
+        lines_read: 1,
+        auto_matched: 0,
+        duplicates: 0,
+        dropped_matches: [{ match_id: "m1", posted_on: "2026-07-12", total_cents: 120000, line_count: 1 }],
+      },
+    }));
+    const user = userEvent.setup();
+    renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />);
+    await user.click(await screen.findByRole("button", { name: "Substituir extrato" }));
+    const dialog = await screen.findByRole("dialog", { name: "Enviar extrato" });
+    await user.upload(within(dialog).getByLabelText("Arquivo do extrato"), sampleOfxFile());
+    await user.click(within(dialog).getByRole("button", { name: "Substituir extrato" }));
+    expect(await screen.findByText("1 conciliação feita à mão foi desfeita porque a linha mudou no novo extrato:")).toBeInTheDocument();
+    expect(screen.getByText("12/07/2026 · R$ 1.200,00")).toBeInTheDocument();
+  });
+
+  it("shows the counts carried from the month page once, and drops them from the cache (m1)", async () => {
+    serveDefaults(() => aReconciliation());
+    const queryClient = createTestQueryClient();
+    const key = periodCloseKeys.uploadOutcome(ACCOUNT_ID, MONTH);
+    queryClient.setQueryData(key, {
+      data: aReconciliation(),
+      replaced: false,
+      lines_read: 1,
+      auto_matched: 0,
+      duplicates: 0,
+      dropped_matches: [],
+    });
+    const page = () => (
+      <NuqsTestingAdapter>
+        <ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />
+      </NuqsTestingAdapter>
+    );
+    const first = renderInCompany(page(), { queryClient });
+    expect(await screen.findByText("1 lançamento lido · 0 conciliados sozinhos")).toBeInTheDocument();
+    await waitFor(() => expect(queryClient.getQueryData(key)).toBeUndefined());
+    first.unmount();
+    renderInCompany(page(), { queryClient });
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.queryByText("1 lançamento lido · 0 conciliados sozinhos")).not.toBeInTheDocument();
   });
 });

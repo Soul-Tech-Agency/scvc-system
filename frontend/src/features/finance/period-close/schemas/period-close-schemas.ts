@@ -31,7 +31,7 @@ export const reasonSchema = z.object({
         .string()
         .min(REASON_MIN, { error: DIALOG_TEXTS.reasonInvalid })
         .max(REASON_MAX, { error: DIALOG_TEXTS.reasonInvalid })
-        .regex(/^[^\p{Cc}]*$/u, { error: DIALOG_TEXTS.reasonInvalid }),
+        .regex(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]*$/u, { error: DIALOG_TEXTS.reasonInvalid }),
     ),
 });
 

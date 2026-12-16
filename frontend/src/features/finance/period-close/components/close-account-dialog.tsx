@@ -1,11 +1,13 @@
 "use client";
 
+import { useState } from "react";
+
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { TextLink } from "@/components/shared/text-link";
 import { isApiError } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 
-import { useCloseAccount, useReconciliation } from "../api/period-close";
+import { useCloseAccount } from "../api/period-close";
 import type { AccountPeriodClose, StatementMode } from "../api/types";
 import { reconciliationPath } from "../lib/paths";
 import { DIALOG_TEXTS } from "../lib/texts";
@@ -25,6 +27,8 @@ const CODES = [
   "network",
 ] as const;
 
+const ORDER_CODE = "period_close_order";
+
 const REFRESHING = new Set<string>(["period_not_reconciled", "period_close_order", "period_closed", "period_already_closed"]);
 
 export type CloseAccountDialogProps = {
@@ -34,12 +38,11 @@ export type CloseAccountDialogProps = {
   accountName: string;
   month: string;
   mode: StatementMode;
-  balanceCents?: number;
+  balanceCents: number;
   countedCents?: number;
   isLastAccount: boolean;
   withFunrural: boolean;
   stockLocked: boolean;
-  orderMonth: string;
   onClosed: (close: AccountPeriodClose) => void;
   onRefresh: () => void;
   onCloseAutoFocus?: (event: Event) => void;
@@ -57,14 +60,18 @@ export function CloseAccountDialog({
   isLastAccount,
   withFunrural,
   stockLocked,
-  orderMonth,
   onClosed,
   onRefresh,
   onCloseAutoFocus,
 }: CloseAccountDialogProps) {
   const close = useCloseAccount();
-  const reconciliation = useReconciliation(accountId, month, { enabled: open && balanceCents === undefined });
-  const balance = balanceCents ?? reconciliation.data?.balances.system_cents;
+  const [orderMonth, setOrderMonth] = useState<string | null>(null);
+  const [wasOpen, setWasOpen] = useState(open);
+
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setOrderMonth(null);
+  }
 
   const confirm = async () => {
     let result: AccountPeriodClose;
@@ -75,6 +82,8 @@ export function CloseAccountDialog({
         ...(mode === "without_statement" && countedCents !== undefined ? { counted_balance_cents: countedCents } : {}),
       });
     } catch (error) {
+      const named = isApiError(error) && error.code === ORDER_CODE ? error.details.month : null;
+      setOrderMonth(typeof named === "string" ? named : null);
       if (isConflict(error) || (isApiError(error) && REFRESHING.has(error.code))) onRefresh();
       throw withDialogMessage(error);
     }
@@ -91,13 +100,11 @@ export function CloseAccountDialog({
       description={
         <span className="flex flex-col gap-2">
           <span>{DIALOG_TEXTS.closeConsequence(month)}</span>
-          {balance === undefined ? null : (
-            <span>
-              {mode === "without_statement"
-                ? DIALOG_TEXTS.closeSummaryCounted(countedCents ?? balance)
-                : DIALOG_TEXTS.closeSummaryStatement(balance)}
-            </span>
-          )}
+          <span>
+            {mode === "without_statement"
+              ? DIALOG_TEXTS.closeSummaryCounted(countedCents ?? balanceCents)
+              : DIALOG_TEXTS.closeSummaryStatement(balanceCents)}
+          </span>
           {isLastAccount ? <span>{DIALOG_TEXTS.lastAccount(month, withFunrural, stockLocked)}</span> : null}
           {isLastAccount && !stockLocked ? (
             <span className="text-muted-foreground">{DIALOG_TEXTS.stockNotice}</span>
@@ -108,11 +115,13 @@ export function CloseAccountDialog({
       pendingLabel={DIALOG_TEXTS.closing}
       onConfirm={confirm}
       codes={CODES}
-      codeHints={{
-        period_close_order: (
-          <TextLink href={reconciliationPath(orderMonth, accountId)}>{DIALOG_TEXTS.goToMonth(orderMonth)}</TextLink>
-        ),
-      }}
+      notice={
+        orderMonth ? (
+          <TextLink href={reconciliationPath(orderMonth, accountId)} className="self-start">
+            {DIALOG_TEXTS.goToMonth(orderMonth)}
+          </TextLink>
+        ) : null
+      }
       onCloseAutoFocus={onCloseAutoFocus}
     />
   );

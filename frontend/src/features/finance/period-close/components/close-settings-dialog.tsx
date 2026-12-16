@@ -17,8 +17,8 @@ import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
-import { useCloseSettingsAccount, useSaveCloseSettings } from "../api/period-close";
-import type { StatementMode } from "../api/types";
+import { useSaveCloseSettings } from "../api/period-close";
+import type { CloseAccountKind, StatementMode } from "../api/types";
 import { DIALOG_TEXTS } from "../lib/texts";
 import {
   closeSettingsSchema,
@@ -38,20 +38,36 @@ const API_ERRORS: ApiErrorOptions<CloseSettingsInput> = {
   fallback: "none",
 };
 
-const MODE_OPTIONS = [
-  { value: "with_statement", label: DIALOG_TEXTS.withStatement, description: DIALOG_TEXTS.withStatementHint },
-  { value: "without_statement", label: DIALOG_TEXTS.withoutStatement, description: DIALOG_TEXTS.withoutStatementHint },
-] as const;
+function modeOptions(kind: CloseAccountKind, locked: boolean) {
+  const bank = kind === "bank";
+  return [
+    {
+      value: "with_statement",
+      label: DIALOG_TEXTS.withStatement,
+      description: bank ? DIALOG_TEXTS.withStatementHint : `${DIALOG_TEXTS.withStatementHint} ${DIALOG_TEXTS.bankOnly}`,
+      disabled: locked || !bank,
+    },
+    {
+      value: "without_statement",
+      label: DIALOG_TEXTS.withoutStatement,
+      description: DIALOG_TEXTS.withoutStatementHint,
+      disabled: locked,
+    },
+  ];
+}
 
 export type CloseSettingsDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   accountId: string;
   accountName: string;
+  accountKind: CloseAccountKind;
+  version: number;
   statementMode: StatementMode;
   firstCloseMonth: string | null;
   locked: boolean;
   onSaved: () => void;
+  onRefresh: () => void;
   onCloseAutoFocus?: (event: Event) => void;
 };
 
@@ -60,14 +76,16 @@ export function CloseSettingsDialog({
   onOpenChange,
   accountId,
   accountName,
+  accountKind,
+  version,
   statementMode,
   firstCloseMonth,
   locked,
   onSaved,
+  onRefresh,
   onCloseAutoFocus,
 }: CloseSettingsDialogProps) {
   const save = useSaveCloseSettings();
-  const account = useCloseSettingsAccount(accountId, { enabled: open });
   const returnFocus = useReturnFocus(onCloseAutoFocus);
   const [alert, setAlert] = useState<string | null>(null);
   const [wasOpen, setWasOpen] = useState(open);
@@ -87,11 +105,9 @@ export function CloseSettingsDialog({
   }
 
   const pending = save.isPending;
-  const version = account.data?.close_settings_version;
 
   const onSubmit = async (values: CloseSettingsValues) => {
     setAlert(null);
-    if (version === undefined) return;
     try {
       await save.mutateAsync({ accountId, ...values, version });
     } catch (error) {
@@ -101,7 +117,7 @@ export function CloseSettingsDialog({
         (error.code === "first_close_month_after_company" ||
           (error.code === "invalid" && (error.field === "first_close_month" || error.field === "statement_mode")));
       if (!toField) setAlert(dialogMessage(error));
-      if (isApiError(error) && error.status === 409) void account.refetch();
+      if (isApiError(error) && error.status === 409) onRefresh();
       throw error;
     }
     notify.success(DIALOG_TEXTS.saved);
@@ -145,7 +161,7 @@ export function CloseSettingsDialog({
               control={form.control}
               name="statement_mode"
               legend={DIALOG_TEXTS.mode}
-              options={MODE_OPTIONS.map((option) => ({ ...option, disabled: locked }))}
+              options={modeOptions(accountKind, locked)}
             />
             <FormField
               control={form.control}
@@ -183,7 +199,7 @@ export function CloseSettingsDialog({
             </Button>
             <SubmitButton
               pendingLabel={DIALOG_TEXTS.saving}
-              disabled={locked || version === undefined}
+              disabled={locked}
               className="max-sm:h-11"
             >
               {DIALOG_TEXTS.save}

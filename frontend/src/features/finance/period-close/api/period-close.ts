@@ -1,8 +1,8 @@
-import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { financeAccountKeys } from "@/features/finance/api/keys";
 import { fetchTransactions, type TransactionPage } from "@/features/finance/api/transactions";
-import { API_BASE_URL, api, createApiClient, dataOf } from "@/lib/api/client";
+import { API_BASE_URL, createApiClient, dataOf } from "@/lib/api/client";
 import { uploadWithProgress } from "@/lib/api/upload";
 import { monthEnd } from "@/lib/month";
 
@@ -22,7 +22,7 @@ import type {
 
 export const MOVEMENTS_PAGE_SIZE = 50;
 export const STATEMENT_FILE_NAME = "extrato.ofx";
-const MEMBERS_PAGE_SIZE = 100;
+const OLDEST_YEAR = 2000;
 
 const periodCloseApi = createApiClient<PeriodClosePaths>(API_BASE_URL);
 
@@ -50,10 +50,6 @@ export async function fetchReconciliation(
   ).data;
 }
 
-export async function fetchCloseSettingsAccount(accountId: string, signal?: AbortSignal): Promise<CloseSettingsAccount> {
-  return dataOf(await periodCloseApi.GET("/accounts/{id}", { params: { path: { id: accountId } }, signal })).data;
-}
-
 export async function fetchMonthMovements(
   { accountId, month }: AccountMonth,
   signal?: AbortSignal,
@@ -64,11 +60,17 @@ export async function fetchMonthMovements(
   );
 }
 
-export async function fetchOwnerCount(signal?: AbortSignal): Promise<number> {
-  const members = dataOf(
-    await api.GET("/members", { params: { query: { page: 1, per_page: MEMBERS_PAGE_SIZE } }, signal }),
-  ).data;
-  return members.filter((member) => member.role === "owner").length;
+export async function fetchLastClosedMonth(fromYear: number, signal?: AbortSignal): Promise<string | null> {
+  for (let year = fromYear; year >= OLDEST_YEAR; year -= 1) {
+    const rows = await fetchCloseMonths(year, signal);
+    if (rows.length === 0) return null;
+    const closed = rows
+      .filter((row) => row.state === "closed")
+      .map((row) => row.month)
+      .sort((a, b) => b.localeCompare(a))[0];
+    if (closed) return closed;
+  }
+  return null;
 }
 
 export async function uploadStatement({
@@ -179,30 +181,6 @@ export function useReconciliation(accountId: string, month: string, { enabled = 
   });
 }
 
-export function yearsBetween(from: string, to: string): number[] {
-  const first = Number(from.slice(0, 4));
-  const last = Number(to.slice(0, 4));
-  const years: number[] = [];
-  for (let year = first; year <= last; year += 1) years.push(year);
-  return years;
-}
-
-export function useClosedCompanyMonths(from: string, to: string, { enabled = true }: { enabled?: boolean } = {}) {
-  return useQueries({
-    queries: yearsBetween(from, to).map((year) => ({
-      queryKey: periodCloseKeys.monthsOfYear(year),
-      queryFn: ({ signal }: { signal: AbortSignal }) => fetchCloseMonths(year, signal),
-      enabled,
-    })),
-    combine: (results) =>
-      new Set(
-        results.flatMap((result) =>
-          (result.data ?? []).filter((row) => row.state === "closed").map((row) => row.month),
-        ),
-      ),
-  });
-}
-
 export function useMonthMovements(accountId: string, month: string, { enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: periodCloseKeys.movements(accountId, month),
@@ -211,19 +189,10 @@ export function useMonthMovements(accountId: string, month: string, { enabled = 
   });
 }
 
-export function useCloseSettingsAccount(accountId: string, { enabled = true }: { enabled?: boolean } = {}) {
+export function useLastClosedMonth(fromYear: number) {
   return useQuery({
-    queryKey: periodCloseKeys.account(accountId),
-    queryFn: ({ signal }) => fetchCloseSettingsAccount(accountId, signal),
-    enabled,
-  });
-}
-
-export function useOwnerCount({ enabled = true }: { enabled?: boolean } = {}) {
-  return useQuery({
-    queryKey: periodCloseKeys.owners(),
-    queryFn: ({ signal }) => fetchOwnerCount(signal),
-    enabled,
+    queryKey: periodCloseKeys.lastClosed(fromYear),
+    queryFn: ({ signal }) => fetchLastClosedMonth(fromYear, signal),
   });
 }
 
@@ -244,6 +213,7 @@ function refreshEverything(queryClient: QueryClient) {
 function useReconciliationWrite<TInput extends AccountMonth>(write: (input: TInput) => Promise<Reconciliation>) {
   const queryClient = useQueryClient();
   return useMutation({
+    mutationKey: periodCloseKeys.writes(),
     mutationFn: write,
     onSuccess: (data, { accountId, month }) => {
       queryClient.setQueryData(periodCloseKeys.reconciliation(accountId, month), data);
@@ -267,14 +237,15 @@ export function useRemoveMatch() {
 export function useUploadStatement() {
   const queryClient = useQueryClient();
   return useMutation({
+    mutationKey: periodCloseKeys.writes(),
     mutationFn: uploadStatement,
     onSuccess: (result, { accountId, month }) => {
       const key = periodCloseKeys.reconciliation(accountId, month);
       if (result.data) {
-        queryClient.setQueryData(periodCloseKeys.uploadOutcome(accountId, month), result);
         queryClient.setQueryData(key, result.data);
-      } else void queryClient.invalidateQueries({ queryKey: key });
-      return refreshSummaries(queryClient, month);
+        return refreshSummaries(queryClient, month);
+      }
+      return Promise.all([queryClient.invalidateQueries({ queryKey: key }), refreshSummaries(queryClient, month)]);
     },
   });
 }
@@ -282,6 +253,7 @@ export function useUploadStatement() {
 export function useCloseAccount() {
   const queryClient = useQueryClient();
   return useMutation({
+    mutationKey: periodCloseKeys.writes(),
     mutationFn: closeAccount,
     onSuccess: () => refreshEverything(queryClient),
   });
@@ -290,6 +262,7 @@ export function useCloseAccount() {
 export function useReopenAccount() {
   const queryClient = useQueryClient();
   return useMutation({
+    mutationKey: periodCloseKeys.writes(),
     mutationFn: reopenAccount,
     onSuccess: () => refreshEverything(queryClient),
   });
@@ -298,6 +271,7 @@ export function useReopenAccount() {
 function useMonthWrite<TInput>(write: (input: TInput) => Promise<MonthDetail>) {
   const queryClient = useQueryClient();
   return useMutation({
+    mutationKey: periodCloseKeys.writes(),
     mutationFn: write,
     onSuccess: (data) => {
       queryClient.setQueryData(periodCloseKeys.month(data.month), data);
@@ -321,9 +295,6 @@ export function useSaveCloseSettings() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: saveCloseSettings,
-    onSuccess: (account) => {
-      queryClient.setQueryData(periodCloseKeys.account(account.id), account);
-      return refreshEverything(queryClient);
-    },
+    onSuccess: () => refreshEverything(queryClient),
   });
 }

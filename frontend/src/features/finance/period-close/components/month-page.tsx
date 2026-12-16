@@ -2,6 +2,7 @@
 
 import { CheckCircle2, Clock, FileText, Lock, LockOpen, TriangleAlert, Info } from "lucide-react";
 import Link from "next/link";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { Fragment, useId, useState, type ReactNode } from "react";
 
@@ -23,17 +24,19 @@ import { useActiveCompany, useCan, useCanAny, useIsOwner } from "@/lib/account/a
 import { errorMessage } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatDate } from "@/lib/formatters";
-import { addMonths, currentMonthInBrasilia, formatYearMonth, isYearMonth, monthTitle, spokenMonth } from "@/lib/month";
+import { currentMonthInBrasilia, formatYearMonth, isYearMonth, monthTitle, spokenMonth } from "@/lib/month";
 
 import { AccountKindBadge } from "@/features/finance/components/finance-badges";
 import { RowActions, type RowAction } from "@/features/finance/components/row-actions";
 import { isForbidden, isNotFound } from "@/features/finance/lib/page-errors";
 
+import { periodCloseKeys } from "../api/keys";
 import { useCloseMonth } from "../api/period-close";
 import type { MonthAccount, MonthDetail, StatementUploadResult } from "../api/types";
-import { closedCount, isLastOpenAccount, lastCloseOf, openRequired, orderBlock, requiredAccounts } from "../lib/months";
+import { closedCount, isLastOpenAccount, openRequired, requiredAccounts } from "../lib/months";
+import { closeReason } from "../lib/reconciliation";
 import { PERIOD_CLOSE_PATH, closeMonthPath, invoicePath, monthTransactionsPath, reconciliationPath } from "../lib/paths";
-import { LOCK_LINES, MONTH_TEXTS, STATE_TEXTS, formatShortDate, historyText } from "../lib/texts";
+import { LOCK_LINES, MONTH_TEXTS, STATE_TEXTS, formatShortInstant, historyText } from "../lib/texts";
 import { CloseAccountDialog } from "./close-account-dialog";
 import { CloseMonthDialog } from "./close-month-dialog";
 import { CloseSettingsDialog } from "./close-settings-dialog";
@@ -70,7 +73,7 @@ function StatementCell({ row }: { row: MonthAccount }) {
     return (
       <span className="flex items-center gap-1.5">
         <FileText aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-        {MONTH_TEXTS.sentOn(formatShortDate(row.statement.uploaded_at.slice(0, 10)))}
+        {MONTH_TEXTS.sentOn(formatShortInstant(row.statement.uploaded_at))}
       </span>
     );
   }
@@ -145,7 +148,9 @@ function AccountAction({
 
   if (row.state === "reconciled") {
     if (!isOwner) return <span className="text-sm text-muted-foreground">{MONTH_TEXTS.ownerCloses}</span>;
-    const block = orderBlock(row, month);
+    const check = row.can_close;
+    const blocked = check !== null && !check.ok;
+    const reason = blocked ? closeReason(check, { differences: 0, differenceCents: row.difference_cents }) : null;
     return (
       <span className="flex flex-col items-end gap-1 max-md:items-stretch">
         <Button
@@ -153,14 +158,14 @@ function AccountAction({
           variant="outline"
           size="sm"
           className={buttonClass}
-          disabled={block !== null}
-          aria-describedby={block ? reasonId : undefined}
+          disabled={blocked}
+          aria-describedby={blocked ? reasonId : undefined}
           aria-label={MONTH_TEXTS.rowAction(MONTH_TEXTS.close, name, month)}
           onClick={() => onOpen({ kind: "close", row })}
         >
           {MONTH_TEXTS.close}
         </Button>
-        {block?.kind === "first" ? (
+        {blocked && check.reason === "first_close_month_missing" ? (
           <ReasonLine id={reasonId}>
             {MONTH_TEXTS.firstMonth}{" "}
             <Button
@@ -173,10 +178,13 @@ function AccountAction({
             </Button>
           </ReasonLine>
         ) : null}
-        {block?.kind === "order" ? (
+        {blocked && check.reason === "period_close_order" && check.month ? (
           <ReasonLine id={reasonId}>
-            <TextLink href={closeMonthPath(block.month)}>{MONTH_TEXTS.closeOrder(block.month)}</TextLink>
+            <TextLink href={closeMonthPath(check.month)}>{MONTH_TEXTS.closeOrder(check.month)}</TextLink>
           </ReasonLine>
+        ) : null}
+        {blocked && check.reason !== "first_close_month_missing" && check.reason !== "period_close_order" ? (
+          <ReasonLine id={reasonId}>{reason}</ReasonLine>
         ) : null}
       </span>
     );
@@ -366,6 +374,8 @@ function MonthSkeleton() {
 
 function MonthView({ month }: { month: string }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
+  const canOpenPage = useCanOpenReconciliation();
   const company = useActiveCompany();
   const withFunrural = company?.company.kind === "grain_merchant";
   const detailQuery = useCloseMonth(month);
@@ -459,7 +469,6 @@ function MonthView({ month }: { month: string }) {
   ]);
 
   const target = dialog && "row" in dialog ? dialog.row : null;
-  const targetClose = target ? lastCloseOf(detail.history, target.account.name) : null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -536,9 +545,12 @@ function MonthView({ month }: { month: string }) {
           accountName={target.account.name}
           month={month}
           replacing={target.statement !== null}
+          countsInToast={!canOpenPage}
           onUploaded={(result: StatementUploadResult) => {
-            if (result.data) router.push(reconciliationPath(month, target.account.id));
-            else refresh();
+            if (result.data && canOpenPage) {
+              queryClient.setQueryData(periodCloseKeys.uploadOutcome(target.account.id, month), result);
+              router.push(reconciliationPath(month, target.account.id));
+            } else refresh();
           }}
         />
       ) : null}
@@ -550,10 +562,10 @@ function MonthView({ month }: { month: string }) {
           accountName={target.account.name}
           month={month}
           mode={target.statement_mode}
+          balanceCents={target.balances.system_cents}
           isLastAccount={isLastOpenAccount(detail, target.account.id)}
           withFunrural={withFunrural}
           stockLocked={detail.locks.stock}
-          orderMonth={addMonths(month, -1)}
           onClosed={() => afterWrite(MONTH_TEXTS.accountClosedStatus(target.account.name))}
           onRefresh={refresh}
           onCloseAutoFocus={onCloseAutoFocus}
@@ -566,9 +578,10 @@ function MonthView({ month }: { month: string }) {
           accountId={target.account.id}
           accountName={target.account.name}
           month={month}
-          closedAt={targetClose?.at ?? null}
-          closedByName={targetClose?.by_name ?? null}
-          lastClosedMonth={target.last_closed_month}
+          closedAt={target.close?.closed_at ?? null}
+          closedByName={target.close?.closed_by_name ?? null}
+          preview={target.reopen_preview}
+          ownerCount={detail.owner_count}
           withFunrural={withFunrural}
           onReopened={() => afterWrite("")}
           onRefresh={refresh}
@@ -581,10 +594,13 @@ function MonthView({ month }: { month: string }) {
           onOpenChange={setOpen}
           accountId={target.account.id}
           accountName={target.account.name}
+          accountKind={target.account.kind}
+          version={target.close_settings_version}
           statementMode={target.statement_mode}
           firstCloseMonth={target.first_close_month}
           locked={target.last_closed_month !== null}
           onSaved={() => afterWrite("")}
+          onRefresh={refresh}
           onCloseAutoFocus={onCloseAutoFocus}
         />
       ) : null}
@@ -606,6 +622,7 @@ function MonthView({ month }: { month: string }) {
           onOpenChange={setOpen}
           month={month}
           closedAt={detail.closed_at}
+          ownerCount={detail.owner_count}
           withFunrural={withFunrural}
           stockLocked={detail.locks.stock}
           onReopened={() => afterWrite("")}

@@ -23,13 +23,13 @@ import { addMonths, currentMonthInBrasilia, formatYearMonth } from "@/lib/month"
 import { FINANCE_PATHS } from "@/features/finance/lib/paths";
 import { isForbidden } from "@/features/finance/lib/page-errors";
 
-import { useCloseMonths } from "../api/period-close";
+import { useCloseMonths, useLastClosedMonth } from "../api/period-close";
 import type { MonthSummary } from "../api/types";
 import { closeMonthPath } from "../lib/paths";
 import { MONTHS_TEXTS } from "../lib/texts";
 import { ChangedMark, MonthStateBadge } from "./period-badges";
 
-export const PERIOD_CLOSE_READ = ["account:read", "bank_statement:create", "bank_statement:reconcile"] as const;
+export const PERIOD_CLOSE_READ = ["account:read"] as const;
 export const YEARS_SHOWN = 6;
 const YEAR_PARAM = "ano";
 
@@ -64,14 +64,9 @@ function actionLabel(row: MonthSummary): string {
 
 function LastClosedLine() {
   const thisYear = Number(currentMonthInBrasilia().slice(0, 4));
-  const current = useCloseMonths(thisYear);
-  const previous = useCloseMonths(thisYear - 1, { enabled: current.isSuccess && lastClosedMonth(current.data) === null });
-  if (!current.data) return null;
-  const inCurrent = lastClosedMonth(current.data);
-  if (inCurrent) return <>{MONTHS_TEXTS.lastClosed(inCurrent)}</>;
-  if (previous.isPending) return null;
-  const inPrevious = previous.data ? lastClosedMonth(previous.data) : null;
-  return <>{inPrevious ? MONTHS_TEXTS.lastClosed(inPrevious) : MONTHS_TEXTS.noneClosed}</>;
+  const last = useLastClosedMonth(thisYear);
+  if (last.data === undefined) return null;
+  return <>{last.data ? MONTHS_TEXTS.lastClosed(last.data) : MONTHS_TEXTS.noneClosed}</>;
 }
 
 function MonthsList() {

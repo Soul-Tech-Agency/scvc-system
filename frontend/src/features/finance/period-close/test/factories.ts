@@ -21,7 +21,7 @@ export const TRANSFER_TX_ID = "0d000000-0000-4000-8000-000000000002";
 export const SPLIT_TX_A = "0d000000-0000-4000-8000-000000000003";
 export const SPLIT_TX_B = "0d000000-0000-4000-8000-000000000004";
 
-const SAMPLE_PATH = resolve(__dirname, "../../../../../../docs/adr/0045-samples/sicredi-2026-07-single-fee.ofx");
+const SAMPLE_PATH = resolve(__dirname, "fixtures/sicredi-2026-07-single-fee.ofx");
 
 export function sampleOfxFile(): File {
   return new File([readFileSync(SAMPLE_PATH)], "sicredi-2026-07-single-fee.ofx", { type: "application/x-ofx" });
@@ -46,6 +46,7 @@ export function aSyntheticLine(overrides: Partial<StatementLine> = {}): Statemen
     posted_on: "2026-07-12",
     amount_cents: 120000,
     memo: "LINHA SINTETICA",
+    memo_display: "LINHA SINTETICA",
     suggestions: [],
     suggestions_truncated: false,
     ...overrides,
@@ -110,6 +111,8 @@ export function aReconciliation(overrides: Partial<Reconciliation> = {}): Reconc
     missing_in_statement_total: total([-5200]),
     close: null,
     can_close: { ok: false, reason: "period_not_reconciled", differences: 2, difference_cents: 0, month: null },
+    reopen_preview: null,
+    owner_count: 2,
   };
   const merged = { ...base, ...overrides };
   return {
@@ -139,11 +142,27 @@ export function aMonthAccount(overrides: Partial<MonthAccount> = {}): MonthAccou
     required: true,
     first_close_month: "2026-06",
     last_closed_month: "2026-06",
+    close_settings_version: 1,
     state: "open",
     statement: { uploaded_at: "2026-08-03T13:00:00Z", uploaded_by_name: "Ana" },
+    balances: { as_of: "2026-07-31", statement_cents: 39500, system_cents: 39500, difference_cents: 0 },
     difference_cents: 0,
+    close: null,
+    can_close: { ok: true, reason: null, differences: null, difference_cents: null, month: null },
+    reopen_preview: null,
     ...overrides,
   };
+}
+
+export function aClosedAccount(overrides: Partial<MonthAccount> = {}): MonthAccount {
+  return aMonthAccount({
+    state: "closed",
+    last_closed_month: MONTH,
+    close: { id: "0f000000-0000-4000-8000-000000000001", closed_at: "2026-08-03T12:00:00Z", closed_by_name: "Marco" },
+    can_close: { ok: false, reason: "period_already_closed", differences: null, difference_cents: null, month: null },
+    reopen_preview: { account_months: [MONTH], company_months: [] },
+    ...overrides,
+  });
 }
 
 export function aCashAccount(overrides: Partial<MonthAccount> = {}): MonthAccount {
@@ -167,6 +186,7 @@ export function aMonthDetail(overrides: Partial<MonthDetail> = {}): MonthDetail 
     marks: [],
     accounts: [aMonthAccount(), aCashAccount({ state: "closed", last_closed_month: MONTH })],
     history: [],
+    owner_count: 2,
     ...overrides,
   };
 }

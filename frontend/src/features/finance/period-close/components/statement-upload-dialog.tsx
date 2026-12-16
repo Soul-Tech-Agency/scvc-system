@@ -64,11 +64,11 @@ const EMPTY: StatementUploadInput = { file: null };
 
 type Refusal = { kind: "lock" } | { kind: "message"; message: string };
 
-export function uploadToast(result: StatementUploadResult): string {
-  if (result.data) return result.replaced ? DIALOG_TEXTS.replaced : DIALOG_TEXTS.sent;
+export function uploadToast(result: StatementUploadResult, withCounts: boolean): string {
+  if (result.data && !withCounts) return result.replaced ? DIALOG_TEXTS.replaced : DIALOG_TEXTS.sent;
   const parts = [DIALOG_TEXTS.countsToast(result.replaced, result.lines_read, result.auto_matched)];
   if (result.dropped_matches.length > 0) parts.push(DIALOG_TEXTS.droppedCount(result.dropped_matches.length));
-  if ((result.duplicates ?? 0) > 0) parts.push(RECONCILIATION_TEXTS.duplicates(result.duplicates ?? 0));
+  if (result.duplicates > 0) parts.push(RECONCILIATION_TEXTS.duplicates(result.duplicates));
   return parts.join(" ");
 }
 
@@ -79,6 +79,7 @@ export type StatementUploadDialogProps = {
   accountName: string;
   month: string;
   replacing: boolean;
+  countsInToast?: boolean;
   onUploaded: (result: StatementUploadResult) => void;
   onCloseAutoFocus?: (event: Event) => void;
 };
@@ -90,6 +91,7 @@ export function StatementUploadDialog({
   accountName,
   month,
   replacing,
+  countsInToast = false,
   onUploaded,
   onCloseAutoFocus,
 }: StatementUploadDialogProps) {
@@ -126,8 +128,9 @@ export function StatementUploadDialog({
       else setRefusal({ kind: "message", message: dialogMessage(error) });
       throw error;
     }
-    if (result.data) notify.success(uploadToast(result));
-    else notify.success(uploadToast(result), { duration: LONG_TOAST_DURATION });
+    const withCounts = countsInToast || result.data === null;
+    if (withCounts) notify.success(uploadToast(result, true), { duration: LONG_TOAST_DURATION });
+    else notify.success(uploadToast(result, false));
     onOpenChange(false);
     onUploaded(result);
   };

@@ -15,7 +15,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { isHandledByTheShell } from "@/lib/api/api-error";
+import { isApiError, isHandledByTheShell } from "@/lib/api/api-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
@@ -24,6 +24,10 @@ import { reasonSchema, type ReasonInput, type ReasonValues } from "../schemas/pe
 import { DialogAlert, ReasonField, dialogMessage } from "./dialog-parts";
 
 const API_ERRORS: ApiErrorOptions<ReasonInput> = { fallback: "none" };
+
+function isReasonFieldError(error: unknown): boolean {
+  return isApiError(error) && error.status === 422 && error.code === "invalid" && error.field === "reason";
+}
 
 export type ReasonDialogProps = {
   open: boolean;
@@ -79,7 +83,7 @@ export function ReasonDialog({
         onOpenChange(false);
         return;
       }
-      setAlert(dialogMessage(error));
+      if (!isReasonFieldError(error)) setAlert(dialogMessage(error));
       throw error;
     }
     onOpenChange(false);

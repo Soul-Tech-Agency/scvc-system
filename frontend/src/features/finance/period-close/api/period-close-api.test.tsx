@@ -28,7 +28,7 @@ import {
   useReopenAccount,
   useSaveCloseSettings,
   useUploadStatement,
-  yearsBetween,
+  fetchLastClosedMonth,
 } from "./period-close";
 
 function wrapperWith(queryClient = createTestQueryClient()) {
@@ -68,8 +68,19 @@ describe("period close reads", () => {
     await expect(fetchCloseMonths(2026)).rejects.toBeInstanceOf(ApiError);
   });
 
-  it("spans the years between two months", () => {
-    expect(yearsBetween("2025-11", "2027-01")).toEqual([2025, 2026, 2027]);
+  it("walks back year by year to the last closed month, past two years (m7)", async () => {
+    const served = serveMonths((year) => {
+      if (year === 2023) return [aMonthSummary({ month: "2023-05", state: "closed" })];
+      if (year < 2020) return [];
+      return [aMonthSummary({ month: `${year}-01` })];
+    });
+    await expect(fetchLastClosedMonth(2026)).resolves.toBe("2023-05");
+    expect(served.queries.map((query) => query.get("year"))).toEqual(["2026", "2025", "2024", "2023"]);
+  });
+
+  it("stops at a year with no months", async () => {
+    serveMonths(() => []);
+    await expect(fetchLastClosedMonth(2026)).resolves.toBeNull();
   });
 });
 
@@ -107,14 +118,14 @@ describe("period close writes", () => {
       fileName = file !== null && typeof file !== "string" ? file.name : null;
       return {
         status: 201,
-        body: { data: aReconciliation(), replaced: false, lines_read: 1, auto_matched: 0, dropped_matches: [] },
+        body: { data: aReconciliation(), replaced: false, lines_read: 1, auto_matched: 0, duplicates: 0, dropped_matches: [] },
       };
     });
     const { wrapper, queryClient } = wrapperWith();
     const { result } = renderHook(() => useUploadStatement(), { wrapper });
     await act(() => result.current.mutateAsync({ accountId: ACCOUNT_ID, month: MONTH, file: sampleOfxFile() }));
     expect(fileName).toBe("extrato.ofx");
-    expect(queryClient.getQueryData(periodCloseKeys.uploadOutcome(ACCOUNT_ID, MONTH))).toMatchObject({ lines_read: 1 });
+    expect(queryClient.getQueryData(periodCloseKeys.uploadOutcome(ACCOUNT_ID, MONTH))).toBeUndefined();
     expect(queryClient.getQueryData(periodCloseKeys.reconciliation(ACCOUNT_ID, MONTH))).toEqual(aReconciliation());
   });
 

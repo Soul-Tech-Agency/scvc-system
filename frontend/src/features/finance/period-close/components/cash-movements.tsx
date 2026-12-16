@@ -1,5 +1,8 @@
 "use client";
 
+import { Inbox } from "lucide-react";
+
+import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { TextLink } from "@/components/shared/text-link";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -28,7 +31,9 @@ export function CashMovements({ accountId, month }: { accountId: string; month: 
         <h2 id="cash-movements" className="text-base font-semibold">
           {RECONCILIATION_TEXTS.movements(month, total)}
         </h2>
-        <TextLink href={monthTransactionsPath(accountId, month)}>{RECONCILIATION_TEXTS.fullStatement}</TextLink>
+        {movements.isSuccess && rows.length === 0 ? null : (
+          <TextLink href={monthTransactionsPath(accountId, month)}>{RECONCILIATION_TEXTS.fullStatement}</TextLink>
+        )}
       </div>
       {movements.isPending ? (
         <div className="flex flex-col gap-2" aria-busy="true">
@@ -76,7 +81,15 @@ export function CashMovements({ accountId, month }: { accountId: string; month: 
             </TableBody>
           </Table>
         </div>
-      ) : null}
+      ) : (
+        <EmptyState
+          icon={Inbox}
+          headingLevel={3}
+          title={RECONCILIATION_TEXTS.noMovementsTitle(month)}
+          description={RECONCILIATION_TEXTS.noMovementsText}
+          action={<TextLink href={monthTransactionsPath(accountId, month)}>{RECONCILIATION_TEXTS.fullStatement}</TextLink>}
+        />
+      )}
     </section>
   );
 }

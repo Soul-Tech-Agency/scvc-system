@@ -8,9 +8,9 @@ export type StatementLine = {
   posted_on: string;
   amount_cents: number;
   memo: string;
-  memo_display?: string;
-  suggestions?: string[];
-  suggestions_truncated?: boolean;
+  memo_display: string;
+  suggestions: string[];
+  suggestions_truncated: boolean;
 };
 
 export type SystemOrigin = "manual" | "settlement" | "transfer" | "intercompany";
@@ -82,18 +82,24 @@ export type CanClose = {
   month: string | null;
 };
 
+export type Balances = {
+  as_of: string;
+  statement_cents: number | null;
+  system_cents: number;
+  difference_cents: number | null;
+};
+
+export type ReopenedMonths = { account_months: string[]; company_months: string[] };
+
+export type LiveClose = { id: string; closed_at: string; closed_by_name: string | null };
+
 export type Reconciliation = {
   account: { id: string; name: string; kind: CloseAccountKind };
   month: string;
   state: AccountState;
   statement_mode: StatementMode;
   statement: StatementSummary | null;
-  balances: {
-    as_of: string;
-    statement_cents: number | null;
-    system_cents: number;
-    difference_cents: number | null;
-  };
+  balances: Balances;
   matched: StatementMatch[];
   matched_total: ListTotal;
   missing_in_system: StatementLine[];
@@ -102,9 +108,11 @@ export type Reconciliation = {
   missing_in_statement_total: ListTotal;
   close: AccountPeriodClose | null;
   can_close: CanClose;
+  reopen_preview: ReopenedMonths | null;
+  owner_count: number;
 };
 
-export type DroppedMatch = { match_id: string; total_cents: number; line_count: number };
+export type DroppedMatch = { match_id: string; posted_on: string; total_cents: number; line_count: number };
 
 export type StatementUploadResult = {
   data: Reconciliation | null;
@@ -112,7 +120,7 @@ export type StatementUploadResult = {
   lines_read: number;
   auto_matched: number;
   dropped_matches: DroppedMatch[];
-  duplicates?: number;
+  duplicates: number;
 };
 
 export type MonthSummary = {
@@ -136,9 +144,14 @@ export type MonthAccount = {
   required: boolean;
   first_close_month: string | null;
   last_closed_month: string | null;
+  close_settings_version: number;
   state: AccountState;
   statement: { uploaded_at: string; uploaded_by_name: string | null } | null;
+  balances: Balances;
   difference_cents: number | null;
+  close: LiveClose | null;
+  can_close: CanClose | null;
+  reopen_preview: ReopenedMonths | null;
 };
 
 export type HistoryKind =
@@ -167,9 +180,8 @@ export type MonthDetail = {
   marks: MonthMark[];
   accounts: MonthAccount[];
   history: HistoryEntry[];
+  owner_count: number;
 };
-
-export type ReopenedMonths = { account_months: string[]; company_months: string[] };
 
 export type CloseSettingsAccount = {
   id: string;

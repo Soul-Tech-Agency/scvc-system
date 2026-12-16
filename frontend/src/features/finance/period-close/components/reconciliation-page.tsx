@@ -1,10 +1,9 @@
 "use client";
 
 import { CheckCircle2, FileUp, Info, Lock, LockOpen, Upload, X } from "lucide-react";
-import Link from "next/link";
 import { parseAsStringLiteral, useQueryState } from "nuqs";
-import { useId, useRef, useState, type ReactNode } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useIsMutating, useQueryClient } from "@tanstack/react-query";
 
 import { DocumentTitle } from "@/components/shared/document-title";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -20,7 +19,7 @@ import { useActiveCompany, useCan, useIsOwner } from "@/lib/account/active-compa
 import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import type { NumberFieldValue } from "@/lib/form-schemas";
-import { formatDate, formatMoney } from "@/lib/formatters";
+import { formatCalendarDate, formatDate, formatMoney } from "@/lib/formatters";
 import { formatYearMonth, spokenMonth } from "@/lib/month";
 import { notify } from "@/lib/notify";
 import { useMediaQuery } from "@/lib/use-media-query";
@@ -38,6 +37,7 @@ import {
   closeReason,
   matchIds,
   pruneSelection,
+  reconciliationFallback,
   selectionSums,
   sortedLines,
   sortedRows,
@@ -85,17 +85,10 @@ function ReconciliationSkeleton() {
 
 function NoReadsState() {
   return (
-    <EmptyState
-      icon={Lock}
-      title={RECONCILIATION_TEXTS.forbiddenTitle}
-      description={RECONCILIATION_TEXTS.noPermissionFull}
-      headingLevel={1}
-      action={
-        <Button asChild>
-          <Link href="/">{RECONCILIATION_TEXTS.home}</Link>
-        </Button>
-      }
-    />
+    <div className="flex flex-col items-center gap-2">
+      <ForbiddenState />
+      <p className="max-w-prose text-center text-sm text-muted-foreground">{RECONCILIATION_TEXTS.noPermissionFull}</p>
+    </div>
   );
 }
 
@@ -133,7 +126,7 @@ function DroppedNotice({ result, onDismiss }: { result: StatementUploadResult; o
         <ul className="ml-4 list-disc">
           {result.dropped_matches.map((match) => (
             <li key={match.match_id} className="tabular-nums">
-              {formatMoney(match.total_cents)}
+              {`${formatCalendarDate(match.posted_on)} · ${formatMoney(match.total_cents)}`}
             </li>
           ))}
         </ul>
@@ -190,12 +183,6 @@ function defaultPhoneList(data: Reconciliation): PhoneList {
   return "conciliados";
 }
 
-function readOutcome(queryClient: ReturnType<typeof useQueryClient>, accountId: string, month: string) {
-  const key = periodCloseKeys.uploadOutcome(accountId, month);
-  const result = queryClient.getQueryData<StatementUploadResult>(key) ?? null;
-  queryClient.removeQueries({ queryKey: key });
-  return result;
-}
 
 function ReconciliationView({ accountId, month }: { accountId: string; month: string }) {
   const queryClient = useQueryClient();
@@ -217,7 +204,9 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
   const [dialogOpen, setDialogOpen] = useState(false);
   const [focusHeading, setFocusHeading] = useState(false);
   const [counted, setCounted] = useState<NumberFieldValue>(null);
-  const [outcome, setOutcome] = useState<StatementUploadResult | null>(() => readOutcome(queryClient, accountId, month));
+  const [outcome, setOutcome] = useState<StatementUploadResult | null>(
+    () => queryClient.getQueryData<StatementUploadResult>(periodCloseKeys.uploadOutcome(accountId, month)) ?? null,
+  );
   const [outcomeShown, setOutcomeShown] = useState(true);
   const [droppedShown, setDroppedShown] = useState(true);
   const [lockMessage, setLockMessage] = useState<string | null>(null);
@@ -226,18 +215,22 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
   const [matchedOpen, setMatchedOpen] = useState<boolean | null>(null);
   const [seen, setSeen] = useState<{ data: Reconciliation | undefined; ids: string[] }>({ data: undefined, ids: [] });
   const [ownRemoved, setOwnRemoved] = useState<ReadonlySet<string>>(new Set());
-  const [expectReplace, setExpectReplace] = useState(false);
   const [dropNotice, setDropNotice] = useState(false);
+  const [matchError, setMatchError] = useState<string | null>(null);
+  const writing = useIsMutating({ mutationKey: periodCloseKeys.writes() }) > 0;
+
+  useEffect(() => {
+    queryClient.removeQueries({ queryKey: periodCloseKeys.uploadOutcome(accountId, month) });
+  }, [queryClient, accountId, month]);
   const [phoneParam, setPhoneParam] = useQueryState(PHONE_LIST_PARAM, parseAsStringLiteral(PHONE_LISTS));
 
   const data = query.data;
   if (data && data !== seen.data) {
     const ids = matchIds(data);
-    if (seen.data && !expectReplace) {
+    if (seen.data && !writing) {
       const lost = seen.ids.filter((id) => !ids.includes(id) && !ownRemoved.has(id));
       if (lost.length > 0) setDropNotice(true);
     }
-    if (expectReplace) setExpectReplace(false);
     setSeen({ data, ids });
     const pruned = pruneSelection(data, selection);
     if (pruned.lines.size !== selection.lines.size || pruned.transactions.size !== selection.transactions.size) {
@@ -280,7 +273,6 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
   const bothEmpty = lines.length === 0 && rows.length === 0;
   const allDone = bothEmpty && reconciliation.balances.difference_cents === 0;
   const detail = monthDetail.data;
-  const detailRow = detail?.accounts.find((row) => row.account.id === accountId);
   const stockLocked = detail?.locks.stock ?? false;
 
   const countedCents = typeof counted === "number" ? counted : null;
@@ -290,12 +282,12 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
     reason = null;
     canClose = false;
   } else if (withStatement) {
-    reason = reconciliation.can_close.ok ? null : closeReason(reconciliation.can_close, reconciliation);
+    reason = reconciliation.can_close.ok ? null : closeReason(reconciliation.can_close, reconciliationFallback(reconciliation));
     canClose = reconciliation.can_close.ok;
   } else {
     const serverBlock =
       reconciliation.can_close.reason === "period_close_order" || reconciliation.can_close.reason === "first_close_month_missing";
-    if (serverBlock) reason = closeReason(reconciliation.can_close, reconciliation);
+    if (serverBlock) reason = closeReason(reconciliation.can_close, reconciliationFallback(reconciliation));
     else if (countedCents === null) reason = RECONCILIATION_TEXTS.countedMissing;
     else if (countedCents !== reconciliation.balances.system_cents) {
       reason = RECONCILIATION_TEXTS.countedDiffers(countedCents, reconciliation.balances.system_cents);
@@ -321,10 +313,16 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
     notify.error(errorMessage(error));
   };
 
+  const changeSelection = (next: (current: Selection) => Selection) => {
+    setMatchError(null);
+    setSelection(next);
+  };
+
   const match = async () => {
     if (!sums.canMatch) return;
     const lineIds = [...selection.lines];
     const transactionIds = [...selection.transactions];
+    setMatchError(null);
     try {
       const next = await createMatch.mutateAsync({ accountId, month, lineIds, transactionIds });
       setSelection(EMPTY_SELECTION);
@@ -337,7 +335,8 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
         (first ?? linesHeading.current)?.focus();
       }, 0);
     } catch (error) {
-      handleWriteError(error);
+      if (isApiError(error) && error.status === 422 && error.code !== "period_closed") setMatchError(error.message);
+      else handleWriteError(error);
     }
   };
 
@@ -355,8 +354,8 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
   };
 
   const showSuggestions = (line: StatementLine) => {
-    setSelection((current) => suggestionSelection(line, current));
-    const first = (line.suggestions ?? [])[0];
+    changeSelection((current) => suggestionSelection(line, current));
+    const first = line.suggestions[0];
     if (!isDesktop) void setPhoneParam("sistema");
     if (first) {
       window.setTimeout(() => {
@@ -385,10 +384,7 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
         type="button"
         variant={hasStatement ? "outline" : "default"}
         className="max-sm:h-11"
-        onClick={() => {
-          setExpectReplace(true);
-          openDialog("upload");
-        }}
+        onClick={() => openDialog("upload")}
       >
         <Upload aria-hidden="true" data-icon="inline-start" />
         {hasStatement ? RECONCILIATION_TEXTS.replace : RECONCILIATION_TEXTS.send}
@@ -464,7 +460,7 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
               total={reconciliation.missing_in_system_total}
               selection={selection}
               editable={editable}
-              onToggle={(id) => setSelection((current) => ({ ...current, lines: toggle(current.lines, id) }))}
+              onToggle={(id) => changeSelection((current) => ({ ...current, lines: toggle(current.lines, id) }))}
               onSuggestions={showSuggestions}
               headingRef={linesHeading}
             />
@@ -476,13 +472,13 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
               selection={selection}
               editable={editable}
               onToggle={(id) =>
-                setSelection((current) => ({ ...current, transactions: toggle(current.transactions, id) }))
+                changeSelection((current) => ({ ...current, transactions: toggle(current.transactions, id) }))
               }
             />
           ) : null}
         </div>
       )}
-      {editable && hasSelection ? <MatchBar sums={sums} pending={createMatch.isPending} onMatch={() => void match()} /> : null}
+      {editable && hasSelection ? <MatchBar sums={sums} apiReason={matchError} pending={createMatch.isPending} onMatch={() => void match()} /> : null}
       {showMatched ? (
         <MatchedSection
           matches={reconciliation.matched}
@@ -570,10 +566,7 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
               canUpload && !closed ? (
                 <Button
                   type="button"
-                  onClick={() => {
-                    setExpectReplace(true);
-                    openDialog("upload");
-                  }}
+                  onClick={() => openDialog("upload")}
                 >
                   <Upload aria-hidden="true" data-icon="inline-start" />
                   {RECONCILIATION_TEXTS.send}
@@ -592,10 +585,7 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
       {dialog === "upload" ? (
         <StatementUploadDialog
           open={dialogOpen}
-          onOpenChange={(next) => {
-            setDialogOpen(next);
-            if (!next) setExpectReplace(false);
-          }}
+          onOpenChange={setDialogOpen}
           accountId={accountId}
           accountName={accountName}
           month={month}
@@ -617,7 +607,6 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
           isLastAccount={isLastOpenAccount(detail, accountId)}
           withFunrural={withFunrural}
           stockLocked={stockLocked}
-          orderMonth={reconciliation.can_close.month ?? month}
           onClosed={() => {
             setCounted(null);
             setFocusHeading(true);
@@ -635,7 +624,8 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
           month={month}
           closedAt={reconciliation.close?.closed_at ?? null}
           closedByName={reconciliation.close?.closed_by_name ?? null}
-          lastClosedMonth={detailRow?.last_closed_month ?? null}
+          preview={reconciliation.reopen_preview}
+          ownerCount={reconciliation.owner_count}
           withFunrural={withFunrural}
           onReopened={() => {
             setLockMessage(null);

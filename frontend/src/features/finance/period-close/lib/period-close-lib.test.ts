@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { aMonthAccount, aReconciliation, aSampleLine, aSyntheticLine, aSystemRow } from "../test/factories";
-import { alsoReopens, orderBlock } from "./months";
+import { aReconciliation, aSampleLine, aSyntheticLine, aSystemRow } from "../test/factories";
+import { alsoReopens } from "./months";
 import {
   closeReason,
   memoOf,
+  reconciliationFallback,
   originLine,
   pruneSelection,
   selectionSums,
@@ -17,9 +18,8 @@ function text(value: string): string {
 }
 
 describe("memoOf", () => {
-  it("shows memo_display, or the memo without trailing spaces and hyphens", () => {
+  it("shows the API's memo_display", () => {
     expect(memoOf(aSampleLine())).toBe("CESTA DE RELACIONAMENTO");
-    expect(memoOf(aSampleLine({ memo_display: undefined }))).toBe("CESTA DE RELACIONAMENTO");
   });
 });
 
@@ -41,9 +41,24 @@ describe("selectionSums", () => {
     expect(sums).toMatchObject({ statement: 120000, system: 120000, equal: true, canMatch: true });
   });
 
-  it("refuses unequal totals and an empty side", () => {
-    expect(selectionSums(data, { lines: new Set([aSyntheticLine().id]), transactions: new Set(["t2"]) }).canMatch).toBe(false);
-    expect(selectionSums(data, { lines: new Set([aSampleLine().id]), transactions: new Set() }).canMatch).toBe(false);
+  it("gives the first reason that applies, in the spec's order (M4)", () => {
+    const reasonOf = (lines: string[], transactions: string[]) =>
+      text(selectionSums(data, { lines: new Set(lines), transactions: new Set(transactions) }).reason ?? "");
+    expect(reasonOf([aSampleLine().id], [])).toBe("Escolha também um lançamento do sistema.");
+    expect(reasonOf([], ["t2"])).toBe("Escolha também uma linha do extrato.");
+    expect(reasonOf([aSampleLine().id, aSyntheticLine().id], ["t2", "t3"])).toBe(
+      "Escolha uma linha de um lado e uma ou mais do outro. Não dá para conciliar várias com várias.",
+    );
+    expect(reasonOf([aSyntheticLine().id], ["t2"])).toBe("Os valores não batem: extrato R$ 1.200,00, sistema R$ 1.000,00.");
+    expect(reasonOf([aSyntheticLine().id], ["t2", "t3"])).toBe("");
+  });
+
+  it("refuses more than 50 on a side", () => {
+    const many = Array.from({ length: 51 }, (_, index) => aSystemRow({ transaction_id: `m${index}`, amount_cents: 1 }));
+    const big = aReconciliation({ missing_in_system: [aSyntheticLine({ amount_cents: 51 })], missing_in_statement: many });
+    const sums = selectionSums(big, { lines: new Set([aSyntheticLine().id]), transactions: new Set(many.map((row) => row.transaction_id)) });
+    expect(sums.reason).toBe("Dá para conciliar até 50 de cada vez. Você escolheu 51 no sistema.");
+    expect(sums.canMatch).toBe(false);
   });
 
   it("drops ids that left the lists", () => {
@@ -69,10 +84,10 @@ describe("closeReason", () => {
   const data = aReconciliation();
 
   it("says how many differences remain, in the singular too", () => {
-    expect(closeReason({ ok: false, reason: "period_not_reconciled", differences: 3, difference_cents: 0, month: null }, data)).toBe(
+    expect(closeReason({ ok: false, reason: "period_not_reconciled", differences: 3, difference_cents: 0, month: null }, reconciliationFallback(data))).toBe(
       "Ainda há 3 diferenças.",
     );
-    expect(closeReason({ ok: false, reason: "period_not_reconciled", differences: 1, difference_cents: 0, month: null }, data)).toBe(
+    expect(closeReason({ ok: false, reason: "period_not_reconciled", differences: 1, difference_cents: 0, month: null }, reconciliationFallback(data))).toBe(
       "Ainda há 1 diferença.",
     );
   });
@@ -80,17 +95,17 @@ describe("closeReason", () => {
   it("names the balance difference when no line is missing", () => {
     expect(
       text(
-        closeReason({ ok: false, reason: "period_not_reconciled", differences: 0, difference_cents: -120000, month: null }, data) ?? "",
+        closeReason({ ok: false, reason: "period_not_reconciled", differences: 0, difference_cents: -120000, month: null }, reconciliationFallback(data)) ?? "",
       ),
     ).toBe("O saldo do sistema difere do extrato em R$ 1.200,00.");
   });
 
   it("maps the other refusals to their texts", () => {
     const base = { ok: false, differences: null, difference_cents: null, month: null };
-    expect(closeReason({ ...base, reason: "statement_missing" }, data)).toBe("Envie o extrato para conciliar.");
-    expect(closeReason({ ...base, reason: "statement_balance_missing" }, data)).toBe("Informe o saldo do extrato.");
-    expect(closeReason({ ...base, reason: "period_close_order", month: "2026-06" }, data)).toBe("Feche 06/2026 desta conta antes.");
-    expect(closeReason({ ...base, reason: "first_close_month_missing" }, data)).toBe("Escolha o primeiro mês a fechar desta conta.");
+    expect(closeReason({ ...base, reason: "statement_missing" }, reconciliationFallback(data))).toBe("Envie o extrato para conciliar.");
+    expect(closeReason({ ...base, reason: "statement_balance_missing" }, reconciliationFallback(data))).toBe("Informe o saldo do extrato.");
+    expect(closeReason({ ...base, reason: "period_close_order", month: "2026-06" }, reconciliationFallback(data))).toBe("Feche 06/2026 desta conta antes.");
+    expect(closeReason({ ...base, reason: "first_close_month_missing" }, reconciliationFallback(data))).toBe("Escolha o primeiro mês a fechar desta conta.");
   });
 });
 
@@ -106,23 +121,13 @@ describe("originLine", () => {
   });
 });
 
-describe("orderBlock", () => {
-  it("asks for the first month, or the month to close before", () => {
-    expect(orderBlock(aMonthAccount({ first_close_month: null }), "2026-07")).toEqual({ kind: "first" });
-    expect(orderBlock(aMonthAccount({ last_closed_month: "2026-05" }), "2026-07")).toEqual({ kind: "order", month: "2026-06" });
-    expect(orderBlock(aMonthAccount(), "2026-07")).toBeNull();
-    expect(orderBlock(aMonthAccount({ first_close_month: "2026-07", last_closed_month: null }), "2026-07")).toBeNull();
-  });
-});
-
 describe("alsoReopens", () => {
   it("lists the account's later months and the company's closed months", () => {
     expect(
       alsoReopens({
         accountName: "Sicredi Principal",
         month: "2026-11",
-        lastClosedMonth: "2026-12",
-        closedCompanyMonths: new Set(["2026-11", "2026-12"]),
+        preview: { account_months: ["2026-11", "2026-12"], company_months: ["2026-11", "2026-12"] },
         withFunrural: true,
       }),
     ).toEqual([
@@ -137,8 +142,7 @@ describe("alsoReopens", () => {
       alsoReopens({
         accountName: "Caixa",
         month: "2026-11",
-        lastClosedMonth: "2026-11",
-        closedCompanyMonths: new Set(),
+        preview: { account_months: ["2026-11"], company_months: [] },
         withFunrural: false,
       }),
     ).toEqual([]);

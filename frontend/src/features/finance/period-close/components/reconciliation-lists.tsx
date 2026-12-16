@@ -1,8 +1,8 @@
 "use client";
 
-import { ArrowUpRight, ChevronDown, Hand, Lightbulb, Link2, Unlink, Wand2 } from "lucide-react";
+import { ArrowUpRight, ChevronDown, Hand, Info, Lightbulb, Link2, Unlink, Wand2 } from "lucide-react";
 import Link from "next/link";
-import type { MouseEvent, ReactNode, Ref } from "react";
+import { useId, type MouseEvent, type ReactNode, type Ref } from "react";
 
 import { PendingButton } from "@/components/shared/pending-button";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -19,7 +19,7 @@ import { usePoliteText } from "@/features/finance/lib/use-polite-text";
 import type { ListTotal, StatementLine, StatementMatch, SystemRow } from "../api/types";
 import { systemRowPath } from "../lib/paths";
 import { memoOf, originLine, rowTitle, type Selection, type SelectionSums } from "../lib/reconciliation";
-import { RECONCILIATION_TEXTS, formatShortDate } from "../lib/texts";
+import { RECONCILIATION_TEXTS, formatShortDate, formatShortInstant } from "../lib/texts";
 
 export function Signed({ value, className }: { value: number | null; className?: string }) {
   return <span className={cn("tabular-nums", className)}>{formatMoney(value)}</span>;
@@ -264,39 +264,48 @@ export function RowsPane({
 
 export function MatchBar({
   sums,
+  apiReason,
   pending,
   onMatch,
 }: {
   sums: SelectionSums;
+  apiReason: string | null;
   pending: boolean;
   onMatch: () => void;
 }) {
+  const reasonId = useId();
   const sumsText = RECONCILIATION_TEXTS.barSums(sums.statement, sums.system);
-  const politeSums = usePoliteText(sumsText);
-  const showMismatch = sums.lineCount > 0 && sums.transactionCount > 0 && !sums.equal;
+  const reason = apiReason ?? sums.reason;
+  const blocked = reason !== null;
+  const statusText = reason ?? RECONCILIATION_TEXTS.canMatch(sums.statement, sums.system);
+  const politeStatus = usePoliteText(statusText);
   return (
     <section
       aria-label={RECONCILIATION_TEXTS.barRegion}
       className="sticky bottom-0 z-10 -mx-4 flex flex-col gap-2 border-t bg-background px-4 py-3 sm:mx-0 sm:flex-row sm:items-center sm:justify-between sm:rounded-lg sm:border"
     >
       <div className="flex flex-col gap-1 text-sm">
-        <span aria-hidden="true" className="tabular-nums">
-          {sumsText}
-        </span>
-        <span className="sr-only" aria-live="polite">
-          {politeSums}
-        </span>
-        {showMismatch ? (
-          <span className="text-muted-foreground">{RECONCILIATION_TEXTS.totalsDiffer(sums.statement, sums.system)}</span>
+        <span className="tabular-nums">{sumsText}</span>
+        {reason ? (
+          <span id={reasonId} className="flex items-start gap-1.5 text-muted-foreground">
+            <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+            <span>{reason}</span>
+          </span>
         ) : null}
+        <span className="sr-only" role="status" aria-live="polite">
+          {politeStatus}
+        </span>
       </div>
       <PendingButton
         type="button"
         pending={pending}
         pendingLabel={RECONCILIATION_TEXTS.matching}
-        disabled={!sums.canMatch}
-        onClick={onMatch}
-        className="max-sm:h-11 max-sm:w-full"
+        aria-disabled={blocked || undefined}
+        aria-describedby={blocked ? reasonId : undefined}
+        onClick={() => {
+          if (!blocked) onMatch();
+        }}
+        className="max-sm:h-11 max-sm:w-full aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
       >
         <Link2 aria-hidden="true" data-icon="inline-start" />
         {RECONCILIATION_TEXTS.match}
@@ -314,7 +323,7 @@ function HowCell({ match }: { match: StatementMatch }) {
       <StatusBadge variant="outline" icon={Hand} label={RECONCILIATION_TEXTS.manual} />
       {match.created_at ? (
         <span className="text-sm text-muted-foreground">
-          {RECONCILIATION_TEXTS.manualBy(match.created_by_name, formatShortDate(match.created_at.slice(0, 10)))}
+          {RECONCILIATION_TEXTS.manualBy(match.created_by_name, formatShortInstant(match.created_at))}
         </span>
       ) : null}
     </span>

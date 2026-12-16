@@ -1,4 +1,4 @@
-import { formatCalendarDate, formatMoney } from "@/lib/formatters";
+import { formatCalendarDate, formatDate, formatMoney } from "@/lib/formatters";
 import { formatYearMonth, spokenMonth } from "@/lib/month";
 
 function plural(count: number, one: string, many: string): string {
@@ -223,6 +223,15 @@ export const RECONCILIATION_TEXTS = {
   allMatched: "Tudo conciliado. Saldos iguais.",
   barRegion: "Conciliação da seleção",
   barSums: (statement: number, system: number) => `Extrato ${formatMoney(statement)} · Sistema ${formatMoney(system)}`,
+  pickSystem: "Escolha também um lançamento do sistema.",
+  pickStatement: "Escolha também uma linha do extrato.",
+  manyToMany: "Escolha uma linha de um lado e uma ou mais do outro. Não dá para conciliar várias com várias.",
+  tooMany: (count: number, side: "statement" | "system") =>
+    `Dá para conciliar até 50 de cada vez. Você escolheu ${count} ${side === "statement" ? "no extrato" : "no sistema"}.`,
+  canMatch: (statement: number, system: number) =>
+    `Pode conciliar: extrato ${formatMoney(statement)}, sistema ${formatMoney(system)}.`,
+  noMovementsTitle: (month: string) => `Sem movimentos em ${spokenMonth(month)}`,
+  noMovementsText: "Nenhum lançamento nesta conta no mês. Se o saldo contado for igual ao saldo do sistema, você pode fechar.",
   totalsDiffer: (statement: number, system: number) =>
     `Os valores não batem: extrato ${formatMoney(statement)}, sistema ${formatMoney(system)}.`,
   match: "Conciliar",
@@ -336,6 +345,7 @@ export const DIALOG_TEXTS = {
   reopening: "Reabrindo…",
   accountReopened: "Conta reaberta.",
   alreadyReopened: "Essa conta já tinha sido reaberta.",
+  monthAlreadyReopened: "Esse mês já tinha sido reaberto.",
   closeMonthTitle: (month: string) => `Fechar o mês de ${spokenMonth(month)}?`,
   closeMonthBody: (withFunrural: boolean, withStock: boolean) =>
     `O mês volta a travar ${lockedList(withFunrural, withStock)}. As contas continuam fechadas.`,
@@ -351,6 +361,7 @@ export const DIALOG_TEXTS = {
   mode: "Como esta conta é conferida",
   withStatement: "Com extrato do banco",
   withStatementHint: "Você envia o extrato OFX todo mês.",
+  bankOnly: "Só contas bancárias recebem extrato.",
   withoutStatement: "Sem extrato",
   withoutStatementHint: "Você confere o saldo contado, como no caixa.",
   modeRequired: "Escolha como a conta é conferida.",
@@ -372,4 +383,8 @@ function lockedList(withFunrural: boolean, withStock: boolean): string {
 
 export function formatShortDate(date: string): string {
   return formatCalendarDate(date).slice(0, 5);
+}
+
+export function formatShortInstant(instant: string): string {
+  return formatDate(instant).slice(0, 5);
 }

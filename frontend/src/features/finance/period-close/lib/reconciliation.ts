@@ -2,13 +2,14 @@ import type { CanClose, Reconciliation, StatementLine, SystemRow } from "../api/
 import { RECONCILIATION_TEXTS } from "./texts";
 
 export const MAX_SUGGESTIONS = 10;
+export const MAX_MATCH_ITEMS = 50;
 
 export type Selection = { lines: ReadonlySet<string>; transactions: ReadonlySet<string> };
 
 export const EMPTY_SELECTION: Selection = { lines: new Set(), transactions: new Set() };
 
 export function memoOf(line: StatementLine): string {
-  return line.memo_display ?? line.memo.replace(/[\s-]+$/u, "").trimStart();
+  return line.memo_display;
 }
 
 export function byDateThenAmount<T>(dateOf: (row: T) => string, amountOf: (row: T) => number) {
@@ -37,21 +38,34 @@ export type SelectionSums = {
   system: number;
   equal: boolean;
   canMatch: boolean;
+  reason: string | null;
 };
+
+function matchReason(lineCount: number, transactionCount: number, statement: number, system: number): string | null {
+  if (lineCount === 0 || transactionCount === 0) {
+    return lineCount > 0 ? RECONCILIATION_TEXTS.pickSystem : RECONCILIATION_TEXTS.pickStatement;
+  }
+  if (lineCount > 1 && transactionCount > 1) return RECONCILIATION_TEXTS.manyToMany;
+  if (lineCount > MAX_MATCH_ITEMS) return RECONCILIATION_TEXTS.tooMany(lineCount, "statement");
+  if (transactionCount > MAX_MATCH_ITEMS) return RECONCILIATION_TEXTS.tooMany(transactionCount, "system");
+  if (statement !== system) return RECONCILIATION_TEXTS.totalsDiffer(statement, system);
+  return null;
+}
 
 export function selectionSums(data: Reconciliation, selection: Selection): SelectionSums {
   const lines = data.missing_in_system.filter((line) => selection.lines.has(line.id));
   const rows = data.missing_in_statement.filter((row) => selection.transactions.has(row.transaction_id));
   const statement = lines.reduce((sum, line) => sum + line.amount_cents, 0);
   const system = rows.reduce((sum, row) => sum + row.amount_cents, 0);
-  const equal = statement === system;
+  const reason = matchReason(lines.length, rows.length, statement, system);
   return {
     lineCount: lines.length,
     transactionCount: rows.length,
     statement,
     system,
-    equal,
-    canMatch: lines.length > 0 && rows.length > 0 && equal,
+    equal: statement === system,
+    canMatch: reason === null,
+    reason,
   };
 }
 
@@ -65,7 +79,7 @@ export function pruneSelection(data: Reconciliation, selection: Selection): Sele
 }
 
 export function suggestionSelection(line: StatementLine, selection: Selection): Selection {
-  const candidates = (line.suggestions ?? []).slice(0, MAX_SUGGESTIONS);
+  const candidates = line.suggestions.slice(0, MAX_SUGGESTIONS);
   return {
     lines: new Set([...selection.lines, line.id]),
     transactions: new Set([...selection.transactions, ...candidates]),
@@ -76,12 +90,19 @@ export function differenceCount(data: Reconciliation): number {
   return data.missing_in_system.length + data.missing_in_statement.length;
 }
 
-export function closeReason(canClose: CanClose, data: Reconciliation): string | null {
+export function reconciliationFallback(data: Reconciliation) {
+  return { differences: differenceCount(data), differenceCents: data.balances.difference_cents };
+}
+
+export function closeReason(
+  canClose: CanClose,
+  fallback: { differences: number; differenceCents: number | null },
+): string | null {
   switch (canClose.reason) {
     case "period_not_reconciled": {
-      const count = canClose.differences ?? differenceCount(data);
+      const count = canClose.differences ?? fallback.differences;
       if (count > 0) return RECONCILIATION_TEXTS.differences(count);
-      const cents = canClose.difference_cents ?? data.balances.difference_cents ?? 0;
+      const cents = canClose.difference_cents ?? fallback.differenceCents ?? 0;
       return RECONCILIATION_TEXTS.balanceDiffers(Math.abs(cents));
     }
     case "statement_missing":

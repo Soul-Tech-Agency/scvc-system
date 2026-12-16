@@ -7,24 +7,19 @@ import { isApiError } from "@/lib/api/api-error";
 import { formatDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 
-import {
-  useClosedCompanyMonths,
-  useOwnerCount,
-  useReopenAccount,
-  useReopenMonth,
-} from "../api/period-close";
+import { useReopenAccount, useReopenMonth } from "../api/period-close";
+import type { ReopenedMonths } from "../api/types";
 import { alsoReopens } from "../lib/months";
 import { DIALOG_TEXTS } from "../lib/texts";
 import { isConflict } from "./dialog-parts";
 import { ReasonDialog } from "./reason-dialog";
 
-function isAlreadyReopened(error: unknown): boolean {
-  return isApiError(error) && (error.status === 404 || error.code === "period_not_closed");
+export function isAlreadyReopened(error: unknown): boolean {
+  return isApiError(error) && error.status === 409 && error.code === "period_not_closed";
 }
 
-function OwnersLine({ open }: { open: boolean }) {
-  const owners = useOwnerCount({ enabled: open });
-  return <p>{owners.data === 1 ? DIALOG_TEXTS.onlyOwner : DIALOG_TEXTS.ownersTold}</p>;
+function OwnersLine({ ownerCount }: { ownerCount: number }) {
+  return <p>{ownerCount === 1 ? DIALOG_TEXTS.onlyOwner : DIALOG_TEXTS.ownersTold}</p>;
 }
 
 export type ReopenAccountDialogProps = {
@@ -35,7 +30,8 @@ export type ReopenAccountDialogProps = {
   month: string;
   closedAt: string | null;
   closedByName: string | null;
-  lastClosedMonth: string | null;
+  preview: ReopenedMonths | null;
+  ownerCount: number;
   withFunrural: boolean;
   onReopened: () => void;
   onRefresh: () => void;
@@ -50,7 +46,8 @@ export function ReopenAccountDialog({
   month,
   closedAt,
   closedByName,
-  lastClosedMonth,
+  preview,
+  ownerCount,
   withFunrural,
   onReopened,
   onRefresh,
@@ -58,9 +55,7 @@ export function ReopenAccountDialog({
 }: ReopenAccountDialogProps) {
   const reopen = useReopenAccount();
   const headingId = useId();
-  const last = lastClosedMonth && lastClosedMonth > month ? lastClosedMonth : month;
-  const closedCompanyMonths = useClosedCompanyMonths(month, last, { enabled: open });
-  const items = alsoReopens({ accountName, month, lastClosedMonth, closedCompanyMonths, withFunrural });
+  const items = alsoReopens({ accountName, month, preview, withFunrural });
 
   return (
     <ReasonDialog
@@ -99,7 +94,7 @@ export function ReopenAccountDialog({
           </div>
         </div>
       ) : null}
-      <OwnersLine open={open} />
+      <OwnersLine ownerCount={ownerCount} />
     </ReasonDialog>
   );
 }
@@ -109,6 +104,7 @@ export type ReopenMonthDialogProps = {
   onOpenChange: (open: boolean) => void;
   month: string;
   closedAt: string | null;
+  ownerCount: number;
   withFunrural: boolean;
   stockLocked: boolean;
   onReopened: () => void;
@@ -121,6 +117,7 @@ export function ReopenMonthDialog({
   onOpenChange,
   month,
   closedAt,
+  ownerCount,
   withFunrural,
   stockLocked,
   onReopened,
@@ -142,13 +139,18 @@ export function ReopenMonthDialog({
         onReopened();
       }}
       onFailure={(error) => {
-        if (isConflict(error) || (isApiError(error) && error.code === "period_not_closed")) onRefresh();
+        if (isAlreadyReopened(error)) {
+          notify.info(DIALOG_TEXTS.monthAlreadyReopened);
+          onRefresh();
+          return true;
+        }
+        if (isConflict(error)) onRefresh();
         return false;
       }}
       onCloseAutoFocus={onCloseAutoFocus}
     >
       <p>{DIALOG_TEXTS.reopenMonthBody(withFunrural, stockLocked)}</p>
-      <p>{DIALOG_TEXTS.ownersTold}</p>
+      <OwnersLine ownerCount={ownerCount} />
     </ReasonDialog>
   );
 }

@@ -10,7 +10,7 @@ export const periodCloseKeys = {
   reconciliations: () => [...all, "reconciliation"] as const,
   reconciliation: (accountId: string, month: string) => [...all, "reconciliation", accountId, month] as const,
   movements: (accountId: string, month: string) => [...all, "movements", accountId, month] as const,
-  account: (accountId: string) => [...all, "account", accountId] as const,
-  owners: () => [...all, "owners"] as const,
+  lastClosed: (fromYear: number) => [...all, "last-closed", fromYear] as const,
+  writes: () => [...all, "write"] as const,
   uploadOutcome: (accountId: string, month: string) => [...all, "upload-outcome", accountId, month] as const,
 };

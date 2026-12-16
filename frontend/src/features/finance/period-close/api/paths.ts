@@ -58,9 +58,6 @@ export type PeriodClosePaths = {
   "/accounts/{id}/close-settings": {
     patch: Operation<{ id: string }, never, Json<CloseSettingsBody>, { 200: Reply<Data<CloseSettingsAccount>> }>;
   };
-  "/accounts/{id}": {
-    get: Operation<{ id: string }, never, never, { 200: Reply<Data<CloseSettingsAccount>> }>;
-  };
   "/accounts/{id}/period-closes": {
     post: Operation<{ id: string }, never, Json<CloseAccountBody>, { 201: Reply<Data<AccountPeriodClose>> }>;
   };
