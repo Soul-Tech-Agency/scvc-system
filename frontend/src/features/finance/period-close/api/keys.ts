@@ -1,0 +1,16 @@
+import { FINANCE_SCOPE } from "@/features/finance/api/keys";
+
+const all = [FINANCE_SCOPE, "period-close"] as const;
+
+export const periodCloseKeys = {
+  all,
+  months: () => [...all, "months"] as const,
+  monthsOfYear: (year: number) => [...all, "months", year] as const,
+  month: (month: string) => [...all, "month", month] as const,
+  reconciliations: () => [...all, "reconciliation"] as const,
+  reconciliation: (accountId: string, month: string) => [...all, "reconciliation", accountId, month] as const,
+  movements: (accountId: string, month: string) => [...all, "movements", accountId, month] as const,
+  account: (accountId: string) => [...all, "account", accountId] as const,
+  owners: () => [...all, "owners"] as const,
+  uploadOutcome: (accountId: string, month: string) => [...all, "upload-outcome", accountId, month] as const,
+};

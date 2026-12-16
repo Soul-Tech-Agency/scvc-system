@@ -1,0 +1,323 @@
+import { configure, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { notify } from "@/lib/notify";
+import { seriousAxeViolations } from "@/test/axe";
+import { server } from "@/test/msw/server";
+import { restrictedTo } from "@/test/render";
+
+import { farmCompany, renderPage } from "@/features/finance/test/helpers";
+
+import {
+  ACCOUNT_ID,
+  CASH_ID,
+  MONTH,
+  aCashAccount,
+  aMonthAccount,
+  aMonthDetail,
+  aMonthSummary,
+  aMatchedReconciliation,
+} from "../test/factories";
+import { apiError, failWith, closeHttp, serveMonth, serveMonths, serveOwners, serveReconciliation } from "../test/serve";
+import { MonthPage } from "./month-page";
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+
+vi.setConfig({ testTimeout: 30_000 });
+configure({ asyncUtilTimeout: 5_000 });
+
+function text(element: Element | null | undefined): string {
+  return (element?.textContent ?? "").replace(/ /g, " ");
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("MonthPage", () => {
+  it("shows the accounts, what the month locks, and the history (AC-20, AC-29)", async () => {
+    serveMonth(() =>
+      aMonthDetail({
+        history: [
+          {
+            kind: "account_reopened",
+            at: "2026-08-10T13:32:00Z",
+            by_name: "Marco",
+            account_name: "Caixa da balança",
+            reason: "Nota de julho chegou depois.",
+            invoice_number: null,
+          },
+        ],
+      }),
+    );
+    renderPage(<MonthPage month={MONTH} />);
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Julho de 2026" })).toBeInTheDocument();
+    expect(screen.getByText("1 de 2 contas fechadas. O mês fecha sozinho quando a última conta fechar.")).toBeInTheDocument();
+    const table = screen.getByRole("table", { name: "Contas exigidas em julho de 2026" });
+    expect(within(table).getByRole("link", { name: "Conciliar Sicredi Principal em 07/2026" })).toHaveAttribute(
+      "href",
+      `/financeiro/fechamento/${MONTH}/${ACCOUNT_ID}`,
+    );
+    expect(within(table).getByText("Enviado em 03/08")).toBeInTheDocument();
+    expect(within(table).getByText("Sem extrato")).toBeInTheDocument();
+    expect(within(table).getByRole("link", { name: "Ver Caixa da balança em 07/2026" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "O que este mês trava" })).toBeInTheDocument();
+    expect(screen.getByText("Funrural")).toBeInTheDocument();
+    expect(screen.queryByText("Estoque")).not.toBeInTheDocument();
+    expect(screen.getByText("Neste mês o estoque ainda não fica travado.")).toBeInTheDocument();
+    expect(screen.getByText("Conta Caixa da balança reaberta")).toBeInTheDocument();
+    expect(screen.getByText("Motivo: “Nota de julho chegou depois.”")).toBeInTheDocument();
+    expect(await seriousAxeViolations()).toEqual([]);
+  });
+
+  it("closes a reconciled account from its row (AC-13, AC-14)", async () => {
+    let detail = aMonthDetail({ accounts: [aMonthAccount({ state: "reconciled" }), aCashAccount({ state: "closed", last_closed_month: MONTH })] });
+    serveMonth(() => detail);
+    serveReconciliation(() => aMatchedReconciliation());
+    server.use(
+      closeHttp.post("/accounts/{id}/period-closes", ({ response }) => {
+        detail = aMonthDetail({
+          state: "closed",
+          closed_at: "2026-08-04T12:00:00Z",
+          accounts: [aMonthAccount({ state: "closed", last_closed_month: MONTH }), aCashAccount({ state: "closed", last_closed_month: MONTH })],
+        });
+        return response(201).json({
+          data: {
+            id: "c1",
+            account_id: ACCOUNT_ID,
+            month: MONTH,
+            closed_at: "2026-08-04T12:00:00Z",
+            closed_by_name: "Marco",
+            system_balance_cents: 39500,
+            compared_balance_cents: 39500,
+            compared_source: "ledger",
+            month_closed: true,
+          },
+        });
+      }),
+    );
+    const success = vi.spyOn(notify, "success");
+    const user = userEvent.setup();
+    renderPage(<MonthPage month={MONTH} />);
+    await user.click(await screen.findByRole("button", { name: "Fechar Sicredi Principal em 07/2026" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Fechar Sicredi Principal em 07/2026?" });
+    expect(await within(dialog).findByText("Saldo do sistema e do extrato: R$ 395,00.", { normalizer: (v) => v.replace(/ /g, " ") })).toBeInTheDocument();
+    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Cancelar" }));
+    await user.click(within(dialog).getByRole("button", { name: "Fechar conta" }));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Conta fechada. O mês 07/2026 também foi fechado."));
+    expect(await screen.findByText("Conta Sicredi Principal fechada.")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Reabrir mês" })).toBeInTheDocument();
+  });
+
+  it("disables the close with the order reason, and a clerk sees who closes", async () => {
+    serveMonth(() =>
+      aMonthDetail({
+        accounts: [aMonthAccount({ state: "reconciled", last_closed_month: "2026-05" })],
+      }),
+    );
+    const owner = renderPage(<MonthPage month={MONTH} />);
+    const close = await screen.findByRole("button", { name: "Fechar Sicredi Principal em 07/2026" });
+    expect(close).toBeDisabled();
+    expect(close).toHaveAccessibleDescription("Feche 06/2026 desta conta antes.");
+    owner.unmount();
+
+    renderPage(<MonthPage month={MONTH} />, { membership: restrictedTo("account:read", "bank_statement:reconcile") });
+    expect(await screen.findByText("Falta o dono fechar.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Fechar/ })).not.toBeInTheDocument();
+  });
+
+  it("offers to choose the first month when there is none", async () => {
+    serveMonth(() => aMonthDetail({ accounts: [aMonthAccount({ state: "reconciled", first_close_month: null, last_closed_month: null })] }));
+    const user = userEvent.setup();
+    server.use(
+      closeHttp.get("/accounts/{id}", ({ response }) =>
+        response(200).json({
+          data: {
+            id: ACCOUNT_ID,
+            name: "Sicredi Principal",
+            kind: "bank",
+            statement_mode: "with_statement",
+            first_close_month: null,
+            last_closed_month: null,
+            close_settings_version: 0,
+          },
+        }),
+      ),
+    );
+    let body: unknown = null;
+    server.use(
+      closeHttp.patch("/accounts/{id}/close-settings", async ({ request, response }) => {
+        body = await request.json();
+        return response(200).json({
+          data: {
+            id: ACCOUNT_ID,
+            name: "Sicredi Principal",
+            kind: "bank",
+            statement_mode: "with_statement",
+            first_close_month: "2026-07",
+            last_closed_month: null,
+            close_settings_version: 1,
+          },
+        });
+      }),
+    );
+    const success = vi.spyOn(notify, "success");
+    renderPage(<MonthPage month={MONTH} />);
+    expect(await screen.findByText("Escolha o primeiro mês a fechar desta conta.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Configurar fechamento" }));
+    const dialog = await screen.findByRole("dialog", { name: "Configurar o fechamento de Sicredi Principal" });
+    expect(within(dialog).getByRole("radio", { name: "Com extrato do banco" })).toBeChecked();
+    await user.click(within(dialog).getByRole("button", { name: "Salvar" }));
+    expect(await within(dialog).findByText("Informe o mês.")).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText("Primeiro mês a fechar"), "072026");
+    await user.click(within(dialog).getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Configuração salva."));
+    expect(body).toEqual({ statement_mode: "with_statement", first_close_month: "2026-07", version: 0 });
+  });
+
+  it("locks the settings of an account with a closed month", async () => {
+    serveMonth(() => aMonthDetail());
+    server.use(
+      closeHttp.get("/accounts/{id}", ({ response }) =>
+        response(200).json({
+          data: {
+            id: CASH_ID,
+            name: "Caixa da balança",
+            kind: "cash",
+            statement_mode: "without_statement",
+            first_close_month: "2026-06",
+            last_closed_month: MONTH,
+            close_settings_version: 3,
+          },
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderPage(<MonthPage month={MONTH} />);
+    await user.click(await screen.findByRole("button", { name: "Ações da conta Caixa da balança" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Configurar fechamento" }));
+    const dialog = await screen.findByRole("dialog", { name: "Configurar o fechamento de Caixa da balança" });
+    expect(within(dialog).getByText("Não dá para mudar com meses fechados. Reabra a conta antes.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Salvar" })).toBeDisabled();
+  });
+
+  it("reopens a closed account with a reason and lists what else reopens (AC-18, AC-36)", async () => {
+    serveMonth(() =>
+      aMonthDetail({
+        state: "closed",
+        accounts: [aMonthAccount({ state: "closed", last_closed_month: "2026-08" })],
+        history: [
+          { kind: "account_closed", at: "2026-08-03T12:00:00Z", by_name: "Marco", account_name: "Sicredi Principal", reason: null, invoice_number: null },
+        ],
+      }),
+    );
+    serveMonths(() => [aMonthSummary({ month: "2026-08", state: "closed" }), aMonthSummary({ month: MONTH, state: "closed" })]);
+    serveOwners(2);
+    let body: unknown = null;
+    server.use(
+      closeHttp.post("/accounts/{id}/period-closes/{month}/reopen", async ({ request, response }) => {
+        body = await request.json();
+        return response(200).json({ data: { account_months: [MONTH, "2026-08"], company_months: [MONTH, "2026-08"] } });
+      }),
+    );
+    const success = vi.spyOn(notify, "success");
+    const user = userEvent.setup();
+    renderPage(<MonthPage month={MONTH} />);
+    await user.click(await screen.findByRole("button", { name: "Ações da conta Sicredi Principal" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Reabrir" }));
+    const dialog = await screen.findByRole("dialog", { name: "Reabrir Sicredi Principal em 07/2026?" });
+    expect(within(dialog).getByText("Fechada em 03/08/2026 por Marco.")).toBeInTheDocument();
+    expect(document.activeElement).toBe(within(dialog).getByLabelText("Motivo"));
+    expect(await within(dialog).findByText("O mês 07/2026 (notas fiscais, Funrural, folha)")).toBeInTheDocument();
+    expect(within(dialog).getByText("Sicredi Principal em 08/2026")).toBeInTheDocument();
+    expect(within(dialog).getByText("O mês 08/2026")).toBeInTheDocument();
+    expect(
+      await within(dialog).findByText("Os outros donos serão avisados por e-mail e WhatsApp, com o seu nome e o motivo."),
+    ).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText("Motivo"), "curto");
+    await user.click(within(dialog).getByRole("button", { name: "Reabrir conta" }));
+    expect(await within(dialog).findByText("O motivo precisa ter de 10 a 200 caracteres.")).toBeInTheDocument();
+    await user.clear(within(dialog).getByLabelText("Motivo"));
+    await user.type(within(dialog).getByLabelText("Motivo"), "  Nota de julho chegou depois.  ");
+    expect(within(dialog).getByText("28/200")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Reabrir conta" }));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Conta reaberta."));
+    expect(body).toEqual({ reason: "Nota de julho chegou depois." });
+  });
+
+  it("keeps the reason and shows the conflict message (409)", async () => {
+    serveMonth(() => aMonthDetail({ state: "closed", closed_at: "2026-08-04T12:00:00Z", accounts: [aMonthAccount({ state: "closed" })] }));
+    serveOwners(1);
+    failWith("post", "/period-closes/months/{month}/reopen", 409, apiError("conflict", "Conflito."));
+    const user = userEvent.setup();
+    renderPage(<MonthPage month={MONTH} />);
+    await user.click(await screen.findByRole("button", { name: "Reabrir mês" }));
+    const dialog = await screen.findByRole("dialog", { name: "Reabrir o mês de julho de 2026?" });
+    expect(within(dialog).getByText("Fechado em 04/08/2026.")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        "Só o mês reabre: notas fiscais, Funrural e folha deste mês voltam a aceitar alterações. As contas continuam fechadas.",
+      ),
+    ).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText("Motivo"), "Nota atrasada de julho.");
+    await user.click(within(dialog).getByRole("button", { name: "Reabrir mês" }));
+    expect(
+      await within(dialog).findByText("Outra pessoa mexeu neste fechamento ao mesmo tempo. Tente de novo."),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Motivo")).toHaveValue("Nota atrasada de julho.");
+  });
+
+  it("closes a month reopened alone, or says which accounts are missing (AC-37, AC-38)", async () => {
+    serveMonth(() => aMonthDetail({ state: "reopened", accounts: [aMonthAccount({ state: "closed" }), aCashAccount({ state: "open" })] }));
+    const first = renderPage(<MonthPage month={MONTH} />, { company: farmCompany });
+    const button = await screen.findByRole("button", { name: "Fechar mês" });
+    expect(button).toBeDisabled();
+    expect(text(document.getElementById(button.getAttribute("aria-describedby") ?? ""))).toBe("Falta fechar: Caixa da balança.");
+    expect(screen.getByText("Este mês está reaberto: notas e folha voltam a aceitar alterações.")).toBeInTheDocument();
+    expect(screen.queryByText("Funrural")).not.toBeInTheDocument();
+    first.unmount();
+
+    serveMonth(() => aMonthDetail({ state: "reopened", accounts: [aMonthAccount({ state: "closed" })] }));
+    failWith("post", "/period-closes/months/{month}/close", 422, apiError("month_accounts_open", "Ainda há contas abertas neste mês: Caixa da balança."));
+    const user = userEvent.setup();
+    renderPage(<MonthPage month={MONTH} />);
+    await user.click(await screen.findByRole("button", { name: "Fechar mês" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Fechar o mês de julho de 2026?" });
+    expect(within(dialog).getByText("O mês volta a travar notas fiscais, Funrural e folha. As contas continuam fechadas.")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Fechar mês" }));
+    expect(await within(dialog).findByText("Ainda há contas abertas neste mês: Caixa da balança.")).toBeInTheDocument();
+  });
+
+  it("shows the mark of a SEFAZ cancellation after the close (AC-39)", async () => {
+    serveMonth(() =>
+      aMonthDetail({
+        state: "closed",
+        changed_after_close: true,
+        locks: { stock: true },
+        marks: [{ kind: "sefaz_cancellation", invoice_id: "inv-1", invoice_number: 1234, occurred_at: "2026-08-20T12:00:00Z" }],
+        accounts: [aMonthAccount({ state: "closed" })],
+      }),
+    );
+    renderPage(<MonthPage month={MONTH} />);
+    expect(await screen.findByRole("link", { name: "20/08/2026 · Nota 1234 cancelada na SEFAZ" })).toHaveAttribute("href", "/fiscal/notas/inv-1");
+    expect(screen.getAllByText("Alterado após o fechamento").length).toBeGreaterThan(0);
+    expect(screen.getByText("Estoque")).toBeInTheDocument();
+    expect(screen.queryByText("Neste mês o estoque ainda não fica travado.")).not.toBeInTheDocument();
+  });
+
+  it("shows not found for a future or invalid month", () => {
+    const first = renderPage(<MonthPage month="2999-01" />);
+    expect(screen.getByRole("link", { name: "Voltar para Fechamento" })).toHaveAttribute("href", "/financeiro/fechamento");
+    first.unmount();
+    renderPage(<MonthPage month="2026-13" />);
+    expect(screen.getByRole("heading", { name: "Registro não encontrado" })).toBeInTheDocument();
+  });
+
+  it("shows no accounts required", async () => {
+    serveMonth(() => aMonthDetail({ accounts: [] }));
+    renderPage(<MonthPage month={MONTH} />);
+    expect(await screen.findByText("Nenhuma conta estava ativa em julho de 2026. Não há o que fechar.")).toBeInTheDocument();
+  });
+});
