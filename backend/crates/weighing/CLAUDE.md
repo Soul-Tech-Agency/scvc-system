@@ -108,4 +108,4 @@ A ticket's `register` record has no subjects when its participants are linked to
 
 ## Pending (do not implement until defined)
 
-- Manual ticket (#132), Q-21 (manual): whether the manual ticket's partner search shows a partner that is broker, employee, or supplier and also has a ticket type (blocks only that case of AC-28).
+None.
