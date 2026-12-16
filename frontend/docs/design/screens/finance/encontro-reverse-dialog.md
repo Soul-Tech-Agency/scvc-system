@@ -1,6 +1,6 @@
 # Encontro de contas: estornar (#126, E0-UX)
 
-**Route:** none of its own. A dialog opened by the button “Estornar” of an encontro on the conta's page (`title.md`, `encontro-title-marks.md`), from either of the two contas · **Layout:** App · **Users:** the **owner** only (Q-2 (encontro), user 2026-12-15). `settlement:delete` is not enough; the office clerk never sees the button · **Company kinds:** farm and grain merchant · **Status:** proposed; texts marked (proposed) wait for the user
+**Route:** none of its own. A dialog opened by the button “Estornar” of an encontro on the conta's page (`title.md`, `encontro-title-marks.md`), from either of the two contas · **Layout:** App · **Users:** the **owner** only (Q-2 (encontro), user 2026-12-15). `settlement:delete` is not enough; the office clerk never sees the button · **Company kinds:** farm and grain merchant · **Status:** specified; all texts approved by the user (2026-12-16)
 
 Feature: `docs/product/features/offset-settlement.md` (AC-17, AC-18, AC-21, AC-28, Q-2 and Q-3 (encontro)). Contract: ADR 0048 D3 and its `.openapi.yaml` (`finance_offset_reverse`, `POST /offsets/{id}/reverse`). It is the same dialog as the estorno of “Não cobrar” (`patterns-not-charged.md` section 6): the same field, the same rules, the same words; only the text about what reopens changes.
 
@@ -51,9 +51,9 @@ For anyone else the button is **not drawn** and nothing is said. There is no “
 +--------------------------------------------------------------+
 ```
 
-- Title: “Estornar o encontro de contas?” and the first sentence of the body are the approved text (“As baixas das duas contas serão estornadas.”). The rest of the body is proposed.
+- Title: “Estornar o encontro de contas?” and the first sentence of the body are the approved text (“As baixas das duas contas serão estornadas.”). The rest of the body was approved on 2026-12-16.
 - Description (`DialogDescription`): “{descrição da conta a pagar} × {descrição da conta a receber}” on one line, then “{data do acordo} · {R$}” (both from the encontro, the figures are the API's). Both contas are named so the owner sees that **both** reopen, whichever page he is on.
-- Body sentence: “As baixas das duas contas serão estornadas. As duas contas voltam a ficar em aberto em {R$}. O encontro continua no histórico, com o estorno.” (proposed, after the approved first sentence).
+- Body sentence: “As baixas das duas contas serão estornadas. As duas contas voltam a ficar em aberto em {R$}. O encontro continua no histórico, com o estorno.”
 - Initial focus: the field. Confirm “Estornar” (`destructive`; pending `Spinner` and “Estornando…”; field and both buttons disabled, Esc and `X` blocked).
 
 | Label | Type | Required | Validation message | API field |
@@ -67,19 +67,19 @@ Helper under the field: “Obrigatório, pelo menos 10 caracteres.”; with 1 to
 
 ### When the partner asked for his data to be deleted (Q-3 (encontro))
 
-The reversal still works (the owner may need to undo it). The typed reason is **validated and then discarded**: the system stores “Removido a pedido do titular” in its place (ADR 0048 D3.1). When the screen knows the partner was purged, it says so before the field, in an `Alert` `info`: “O parceiro pediu a exclusão dos dados. O motivo que você escrever não será guardado: o estorno fica registrado com “Removido a pedido do titular”.” (proposed). The field stays required (10 to 200). How the screen knows: **Shared change 1** (`partner_purged` on the encontro of the title read); without it the Alert is not drawn and the behavior is the same.
+The reversal still works (the owner may need to undo it). The typed reason is **validated and then discarded**: the system stores “Removido a pedido do titular” in its place (ADR 0048 D3.1). When the screen knows the partner was purged, it says so before the field, in an `Alert` `info`: “O parceiro pediu a exclusão dos dados. O motivo que você escrever não será guardado: o estorno fica registrado com “Removido a pedido do titular”.” The field stays required (10 to 200). How the screen knows: **Shared change 1** (`partner_purged` on the encontro of the title read); without it the Alert is not drawn and the behavior is the same.
 
 ## 3. Calls and answers
 
-`POST /offsets/{id}/reverse` with `{ reason, title_id, version }`. Success is 200 with the acting conta: the dialog closes, toast “Encontro de contas estornado. As duas contas voltaram a ficar em aberto.” (proposed; no figures, no reason), the page reads the conta again (and, when it came from the review list, that list), focus goes to the heading “Baixas”.
+`POST /offsets/{id}/reverse` with `{ reason, title_id, version }`. Success is 200 with the acting conta: the dialog closes, toast “Encontro de contas estornado. As duas contas voltaram a ficar em aberto.” (no figures, no reason), the page reads the conta again (and, when it came from the review list, that list), focus goes to the heading “Baixas”.
 
 | Answer | Where | Text |
 |---|---|---|
 | 422 `invalid` on `reason` | under the field | “Escreva o motivo do estorno (pelo menos 10 caracteres).” |
-| 422 `period_closed` (the month of the encontro's date is closed, Q-18) | `Alert` destructive at the top; the dialog stays open | the API's message, and under it: “O encontro é de {mês/ano}. Um dono precisa reabrir o mês antes de estornar.” (proposed); the link “Reabrir mês” goes to the month-close screen when the person may reopen (`period-close`, not specified here; **Shared change 2**). After the month is reopened the same dialog works |
+| 422 `period_closed` (the month of the encontro's date is closed, Q-18) | `Alert` destructive at the top; the dialog stays open | the API's message, and under it: “O encontro é de {mês/ano}. Um dono precisa reabrir o mês antes de estornar.”; the link “Reabrir mês” goes to the month-close screen when the person may reopen (`period-close`, not specified here; **Shared change 2**). After the month is reopened the same dialog works |
 | 409 `conflict` | `Alert` destructive | “Esta conta mudou desde que você abriu. Atualize e tente de novo.” with `Atualizar` (closes the dialog and reads the conta) |
-| 404 | the dialog closes | toast “Este encontro de contas já foi estornado.” (proposed); the page reads again |
-| 403 `forbidden` | `Alert` destructive | “Só o dono da companhia pode estornar o encontro de contas.” (proposed) or the API's message; permissions refreshed; the button disappears |
+| 404 | the dialog closes | toast “Este encontro de contas já foi estornado.”; the page reads again |
+| 403 `forbidden` | `Alert` destructive | “Só o dono da companhia pode estornar o encontro de contas.” or the API's message; permissions refreshed; the button disappears |
 | 422 `offset_is_shareholder_ledger`, `offset_is_intercompany` (stale screen) | `Alert` destructive | the API's message; “Fechar” |
 | Network failure | `Alert` destructive | “Sem conexão com o servidor. Confira a internet e tente de novo.” |
 
@@ -95,7 +95,7 @@ The screen does not know in advance that the month is closed (no field says so),
 +--------------------------------------------------------------+
 ```
 
-The API's own message goes first when it carries one; the wording above is the screen's complement (proposed). The word is “mês”, never “período”.
+The API's own message goes first when it carries one; the wording above is the screen's complement. The word is “mês”, never “período”.
 
 ## 5. States
 
@@ -124,12 +124,12 @@ The API's own message goes first when it carries one; the wording above is the s
 
 AC-17 (owner only: the button is not drawn, 403 text; the reason 10 to 200; both sides reopen; “Estornado” with who, when, why; stale version 409; second reversal 404; closed month refused until “Reabrir mês”), AC-18 (no edit), AC-21 (the audit records who and the reason: seen in “Ver o histórico desta conta”), AC-28 and Q-3 (the purged partner's reversal), AC-23's last part (the assistant never reverses: nothing here is offered to it).
 
-## 9. Texts marked “proposed”
+## 9. Texts approved
 
-“Estornando…” and the body's second and third sentences · “Encontro de contas estornado. As duas contas voltaram a ficar em aberto.” · “Este encontro de contas já foi estornado.” · “Só o dono da companhia pode estornar o encontro de contas.” · “O encontro é de {mês/ano}. Um dono precisa reabrir o mês antes de estornar.” · the purged-partner `Alert`. Approved or taken from “Não cobrar”: “Estornar o encontro de contas? As baixas das duas contas serão estornadas.” (the spec), “Motivo do estorno”, “Escreva o motivo do estorno (pelo menos 10 caracteres).” (#140).
+All approved (the user, 2026-12-16, list T-23 to T-30): “Estornando…” and the body's second and third sentences · “Encontro de contas estornado. As duas contas voltaram a ficar em aberto.” · “Este encontro de contas já foi estornado.” · “Só o dono da companhia pode estornar o encontro de contas.” · “O encontro é de {mês/ano}. Um dono precisa reabrir o mês antes de estornar.” · the purged-partner `Alert` · the audit label. Earlier approved or taken from “Não cobrar”: “Estornar o encontro de contas? As baixas das duas contas serão estornadas.” (the spec), “Motivo do estorno”, “Escreva o motivo do estorno (pelo menos 10 caracteres).” (#140).
 
 ## 10. Shared changes and gaps
 
 1. **`partner_purged`** (boolean) on the encontro of the title's settlement (`offset`), so the screen warns the owner that the typed reason will not be kept. Without it, no warning.
 2. **Month close screen**: the link “Reabrir mês” needs the route of `period-close`, not specified on this branch. Until then the Alert shows the sentence only, without the link.
-3. **Audit labels** for `change-records.md` (`audit/`): `finance.offset.create` “Encontro de contas”, `finance.offset.reverse` “Estorno de encontro de contas”; the partner-purge action is `finance.partner_purged` (label “Dados de parceiro excluídos a pedido do titular”, proposed): a record of the company with counts only, no reason text, and no entry on the conta.
+3. **Audit labels** for `change-records.md` (`audit/`): `finance.offset.create` “Encontro de contas”, `finance.offset.reverse` “Estorno de encontro de contas”; the partner-purge action is `finance.partner_purged` (label “Dados de parceiro excluídos a pedido do titular”): a record of the company with counts only, no reason text, and no entry on the conta.

@@ -1,6 +1,6 @@
 # Encontros de contas: a lista e “Encontros por autor” (#126, E0-UX)
 
-**Route:** `/financeiro/encontros` · **Layout:** App · **Users:** the owner (follows who recorded what and who created the payable) and the finance office; not for the scale operator or the farm manager · **Permission to open:** owner, or `settlement:read` **and** `title:read` (ADR 0048 D4.3; without `title:read` the API answers 403) · **Company kinds:** farm and grain merchant · **Sidebar:** group Financeiro, entry **Encontros de contas** (icon `ArrowLeftRight`), after “Lançamentos” (**Shared change 1**) · **Status:** proposed; texts marked (proposed) wait for the user
+**Route:** `/financeiro/encontros` · **Layout:** App · **Users:** the owner (follows who recorded what and who created the payable) and the finance office; not for the scale operator or the farm manager · **Permission to open:** owner, or `settlement:read` **and** `title:read` (ADR 0048 D4.3; without `title:read` the API answers 403) · **Company kinds:** farm and grain merchant · **Sidebar:** group Financeiro, entry **Encontros de contas** (icon `ArrowLeftRight`), after “Lançamentos” (**Shared change 1**) · **Status:** specified; all texts approved by the user (2026-12-16)
 
 Feature: `docs/product/features/offset-settlement.md` (AC-16, AC-22b, AC-28, AC-22). Contract: ADR 0048 D4.3 and its `.openapi.yaml` (`finance_offset_list`, `finance_offset_list_export`, `EncontroListItem`). Patterns: `patterns-lists.md` 6.1, `patterns-filters.md` 6.26, `patterns-states.md` 6.6 and 6.7. The second tab is `encontro-reviews.md`.
 
@@ -53,14 +53,14 @@ Defaults: no date range, “Encontros por autor: Todos”, “Situação: Todos�
 |---|---|---|---|---|
 | Main | Data do acordo | two `DateInput`s, “de” and “até” (the label says “Data do acordo”; it is the date typed on the agreement, not the date of the record) | | `from`, `to` (on `settled_on`) |
 | Main | Parceiro | partner picker, one | | `partner_id` |
-| Main | **Encontros por autor** | `Select` “Encontros por autor: Todos” | Todos · Conta a pagar lançada por outra pessoa · Conta a pagar lançada pela mesma pessoa que fez o encontro · Autor desconhecido · Sistema · Integração (proposed names) | `payable_author` = `different`, `same`, `unknown`, `system`, `integration` |
+| Main | **Encontros por autor** | `Select` “Encontros por autor: Todos” | Todos · Conta a pagar lançada por outra pessoa · Conta a pagar lançada pela mesma pessoa que fez o encontro · Autor desconhecido · Sistema · Integração | `payable_author` = `different`, `same`, `unknown`, `system`, `integration` |
 | Mais filtros | Quem fez o encontro | member picker (6.12) | | `created_by` |
 | Mais filtros | Quem lançou a conta a pagar | member picker (6.12) | | `payable_created_by` |
 | Mais filtros | Situação | `Select` | Todos · Em vigor · Estornados | `status` = `all`, `live`, `reversed` |
 
 Notes:
 
-- **What the options mean** is under the select in a helper line (proposed): “Mesma pessoa: só um dono pode fazer este encontro. Autor desconhecido: a conta é anterior ao registro de quem a lançou.” The words are the spec's (AC-22b).
+- **What the options mean** is under the select in a helper line: “Mesma pessoa: só um dono pode fazer este encontro. Autor desconhecido: a conta é anterior ao registro de quem a lançou.” The words are the spec's (AC-22b).
 - The two member pickers answer “who recorded the encontro” and “who created the payable”, and can be combined with the author select.
 - “Sistema” and “Integração” are the author of a conta created automatically or by an integration key, shown as such; “Sistema” does not trigger the owner rule; “Integração” does (Q-21 (encontro), decided 2026-12-15), and the filter shows it.
 - Chips: “Encontros por autor: {opção}” and one per other active filter, each a `secondary` button named “{Nome do filtro} (remover filtro)”; “Limpar filtros” (6.26).
@@ -91,17 +91,17 @@ Rows are not links as a whole; the two contas are links (a link is never nested 
 
 ### The CSV
 
-“Exportar CSV” (`outline`, `Download`; named “Exportar os encontros de contas em CSV”), for whoever can open the page. It calls `GET /offsets/export.csv` with the filters in force (not the page): the file name is `encontros-de-contas-{AAAA-MM-DD}.csv` (proposed), with `;` and UTF-8 BOM as the module's CSVs. The columns are the list's, plus both contas, the author columns and the reversal's, as the filter (AC-22b). Pending: the button shows `Spinner` and “Exportando…”; success: the browser downloads, toast “Arquivo exportado.” (proposed); failure: toast with “Não foi possível exportar. Tente de novo.” (proposed). The file may end with a “truncado” line when the company has more rows than the cap; the page says nothing about it (the API owns it). Texts that begin with a formula sign are exported as plain text (the API's rule); the screen does nothing.
+“Exportar CSV” (`outline`, `Download`; named “Exportar os encontros de contas em CSV”), for whoever can open the page. It calls `GET /offsets/export.csv` with the filters in force (not the page): the file name is `encontros-de-contas-{AAAA-MM-DD}.csv`, with `;` and UTF-8 BOM as the module's CSVs. The columns are the list's, plus both contas, the author columns and the reversal's, as the filter (AC-22b). Pending: the button shows `Spinner` and “Exportando…”; success: the browser downloads, toast “Arquivo exportado.”; failure: toast with “Não foi possível exportar. Tente de novo.”. The file may end with a “truncado” line when the company has more rows than the cap; the page says nothing about it (the API owns it). Texts that begin with a formula sign are exported as plain text (the API's rule); the screen does nothing.
 
 ## 5. States
 
 | State | What the user sees |
 |---|---|
 | Loading | the header and tabs at once; the filter bar and 8 `Skeleton` rows with their second lines; hidden text “Carregando…”; the count says “Carregando…” |
-| Empty, no encontro at all | `Empty` (`ArrowLeftRight`): title “Nenhum encontro de contas ainda”, text “Quando um parceiro deve e tem a receber da companhia, você pode acertar uma conta contra a outra, sem mexer em conta bancária. Abra a conta do parceiro e escolha Mais ações, Encontro de contas.” (proposed), button “Ir para contas a pagar” (link) |
+| Empty, no encontro at all | `Empty` (`ArrowLeftRight`): title “Nenhum encontro de contas ainda”, text “Quando um parceiro deve e tem a receber da companhia, você pode acertar uma conta contra a outra, sem mexer em conta bancária. Abra a conta do parceiro e escolha Mais ações, Encontro de contas.”, button “Ir para contas a pagar” (link) |
 | Empty with filters | `Empty` (`SearchX`): “Nenhum encontro de contas com estes filtros”, button “Limpar filtros” |
 | Error | `Alert` destructive with the API's message and “Tentar de novo”; the filters stay |
-| No permission | `ForbiddenState` (“Você não tem permissão para ver os encontros de contas.” (proposed)); the sidebar entry is not drawn |
+| No permission | `ForbiddenState` (“Você não tem permissão para ver os encontros de contas.”); the sidebar entry is not drawn |
 | Partner purged | the partner reads “Parceiro removido”, the reason “Removido a pedido do titular”; rows stay in the list with the same amounts and dates |
 | Closed month | no effect on this list (read only); the reversal's refusal is on the conta |
 | Success | none (nothing is written here) |
@@ -125,9 +125,9 @@ Rows are not links as a whole; the two contas are links (a link is never nested 
 
 AC-22b (the list, the filter “Encontros por autor”, the columns and the CSV, with “Autor desconhecido”, “Sistema” and “Integração”), AC-16 (the CSV of the list; the `baixas.csv` and `compensacoes.csv` of the company's export are the export screen's), AC-22 (permission: `settlement:read` and `title:read`; titles the member cannot read never appear), AC-28 (the stored text), AC-17 (the reversed row with who, when and why).
 
-## 9. Texts marked “proposed”
+## 9. Texts approved
 
-The nav label “Encontros de contas” (the spec names the feature, not the entry) · the options of “Encontros por autor” and their helper · “Mesma pessoa” and its name · the empty states · “Exportando…”, “Arquivo exportado.”, “Não foi possível exportar. Tente de novo.”, the file name · “Você não tem permissão para ver os encontros de contas.”.
+All approved by the user on 2026-12-16 (list T-49 to T-57): the nav label “Encontros de contas” (the spec names the feature, not the entry) · the options of “Encontros por autor” and their helper · “Mesma pessoa” and its name · the empty states · “Exportando…”, “Arquivo exportado.”, “Não foi possível exportar. Tente de novo.”, the file name · “Você não tem permissão para ver os encontros de contas.”.
 
 ## 10. Shared changes and gaps
 

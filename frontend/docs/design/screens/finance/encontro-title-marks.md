@@ -1,6 +1,6 @@
 # Encontro de contas: as marcas na conta (#126, E0-UX)
 
-**Route:** none of its own. It changes the conta's page (`title.md`, `/financeiro/contas-a-pagar/{id}` and `/financeiro/contas-a-receber/{id}`), whose “Parcelas” and “Baixas” are the only places a parcela is shown (there is no page of a parcela) · **Layout:** App · **Users:** everyone who can open the conta reads the marks; the owner also reverses; the clerk with `settlement:create` opens the dialog · **Company kinds:** farm and grain merchant · **Status:** proposed; texts marked (proposed) wait for the user
+**Route:** none of its own. It changes the conta's page (`title.md`, `/financeiro/contas-a-pagar/{id}` and `/financeiro/contas-a-receber/{id}`), whose “Parcelas” and “Baixas” are the only places a parcela is shown (there is no page of a parcela) · **Layout:** App · **Users:** everyone who can open the conta reads the marks; the owner also reverses; the clerk with `settlement:create` opens the dialog · **Company kinds:** farm and grain merchant · **Status:** specified; all texts approved by the user (2026-12-16)
 
 Feature: `docs/product/features/offset-settlement.md` (AC-14, AC-17, AC-18, AC-19, AC-20, AC-20c, AC-26, AC-28). Contract: ADR 0048 D10.2 (each settlement answers `kind` and `offset`) and `.openapi.yaml` (`SettlementOffset`). Related: `encontro-dialog.md`, `encontro-reverse-dialog.md`, `contract-barter.md` (“Compensado na troca” is unchanged), `not-charged-dialog.md` (the same page gets its own section there; the two do not mix).
 
@@ -50,18 +50,18 @@ Anyone reading a conta must see, without a question, that part of it was settled
 
 | Part | Content |
 |---|---|
-| Selo | `Badge` `secondary` with `ArrowLeftRight`: “Encontro de contas: {R$}” (proposed), the sum of the **live** encontros of the conta, from `settlements[]` where `kind` is `offset`, `offset.purpose` is `encontro` and `offset.reversed` is null. It comes after the situation badge and before the mark Vencida. No selo when there is no live encontro. The reason is never in the selo |
+| Selo | `Badge` `secondary` with `ArrowLeftRight`: “Encontro de contas: {R$}”, the sum of the **live** encontros of the conta, from `settlements[]` where `kind` is `offset`, `offset.purpose` is `encontro` and `offset.reversed` is null. It comes after the situation badge and before the mark Vencida. No selo when there is no live encontro. The reason is never in the selo |
 | Menu “Mais ações” | the item “Encontro de contas” (`encontro-dialog.md` section 1) |
 
 The situation badge is the API's (`Paga`, `Parcial`, `Em aberto`); a conta settled only by an encontro reads `Paga` (receivable: `Recebida`), because the encontro is a real baixa (AC-1, AC-19). The `Não cobrado` status of #140 does not apply.
 
 ### 2.2 “A conta”
 
-Under “Pago” (a receivable: “Recebido”) a muted line “dos quais por encontro de contas: {R$}” (proposed), only when the live sum is above 0, so the figures “Pago” and “Em aberto” stay the API's, and the part that was not money is visible. The same words in the reports are “Pago por encontro de contas” and “Recebido por encontro de contas” (`category-report.md` and `expense-report.md` change in the report's own slice, E5; not here).
+Under “Pago” (a receivable: “Recebido”) a muted line “dos quais por encontro de contas: {R$}”, only when the live sum is above 0, so the figures “Pago” and “Em aberto” stay the API's, and the part that was not money is visible. The same words in the reports are “Pago por encontro de contas” and “Recebido por encontro de contas” (`category-report.md` and `expense-report.md` change in the report's own slice, E5; not here).
 
 ### 2.3 “Parcelas” (there is no page of a parcela: this is the place)
 
-The “Pago” cell keeps `settled` right-aligned and tabular. When a live encontro settled that parcela, a second line, muted and also right-aligned: “inclui {R$} por encontro” (proposed), the sum of the live encontros whose `installment_number` is the parcela's. On the phone, each parcela block gains the line “Pago por encontro de contas: {R$}” under “Pago”. The “Situação” badge stays the parcela's. “Dar baixa” on the parcela stays as today.
+The “Pago” cell keeps `settled` right-aligned and tabular. When a live encontro settled that parcela, a second line, muted and also right-aligned: “inclui {R$} por encontro”, the sum of the live encontros whose `installment_number` is the parcela's. On the phone, each parcela block gains the line “Pago por encontro de contas: {R$}” under “Pago”. The “Situação” badge stays the parcela's. “Dar baixa” on the parcela stays as today.
 
 ### 2.4 “Baixas”
 
@@ -79,7 +79,7 @@ The table lists each baixa by date as today. For an encontro:
 
 Under each encontro row, a second full-width row (the pattern of the “Comprovante” row, `title.md`), with:
 
-1. **The line (Q-10, approved):** “Compensado com a conta a receber “{descrição}”, parcela {n}” (on the receivable: “a conta a pagar”). The description is a link to the other conta (`/financeiro/contas-a-receber/{id}` or `/contas-a-pagar/{id}`) when the member may open it (`title:read`); plain text otherwise. Data: `offset.counterpart` (`title_id`, `kind`, `description`, `installment_number`). When `counterpart` is null (the other conta is not readable by the member) the line is “Compensado com outra conta” (proposed), with no link.
+1. **The line (Q-10, approved):** “Compensado com a conta a receber “{descrição}”, parcela {n}” (on the receivable: “a conta a pagar”). The description is a link to the other conta (`/financeiro/contas-a-receber/{id}` or `/contas-a-pagar/{id}`) when the member may open it (`title:read`); plain text otherwise. Data: `offset.counterpart` (`title_id`, `kind`, `description`, `installment_number`). When `counterpart` is null (the other conta is not readable by the member) the line is “Compensado com outra conta”, with no link.
 2. **The reason:** “Motivo: {motivo}” (`offset.reason`), shown to whoever can read the conta; plain text, never as HTML. After a partner's data-deletion request it reads exactly “Removido a pedido do titular” (see section 6), shown as stored.
 3. **When reversed:** the row keeps its text, gains the badge “Estornado” (`secondary`, `Undo2`) in place of the button, and a second line (never struck through, never joined by “—”): “Estornado por {quem} em {dd/MM/yyyy}: {motivo do estorno}” (`offset.reversed.by_name`, `.at`, `.reason`).
 
@@ -89,7 +89,7 @@ The row has `id="encontro-{offset_id}"` so the review list and the notice of sec
 
 Reversed encontros **are listed** in this table, unlike a plain reversed baixa, because the owner's estorno with its reason must be readable on both contas (AC-17). **Shared change 1** confirms that `GET /titles/{id}` returns them.
 
-Under the table, in addition to the existing note: “Encontro de contas não movimenta conta bancária nem caixa.” (proposed), only when the table has at least one encontro.
+Under the table, in addition to the existing note: “Encontro de contas não movimenta conta bancária nem caixa.”, only when the table has at least one encontro.
 
 On the phone, and below 1280 px, each baixa is a block as today: first row “Encontro de contas” badge and `Money`; then the date and parcela; then the line, the reason and, when reversed, the second line; “Estornar” full width, 44 px.
 
@@ -111,7 +111,7 @@ Q-22 (encontro), decided 2026-12-15: the text is “Estorne o encontro de contas
 
 The conta of an operation that the stock undid in a race keeps its encontro. In the notices above “A conta” (`title.md`, “Operation undone”), when the conta has a live encontro, the text is:
 
-“Operação desfeita no estoque com encontro de contas ativo: confira o encontro.” (proposed, the spec's)
+“Operação desfeita no estoque com encontro de contas ativo: confira o encontro.” (the spec's)
 
 as an `Alert` `warning`, `role="status"`, followed by the link “Ver o encontro” (anchor `#encontro-{offset_id}`) and, for an owner, nothing more: the owner reverses from the row. The existing text “…mas esta conta já tinha baixa e foi mantida. Estorne as baixas dela para fechar a conta.” is **not** used when the baixa is an encontro (it tells the person to estornar baixas, which the clerk cannot do for an encontro). The notice is also listed in `encontro-reviews.md`.
 
@@ -149,9 +149,9 @@ as an `Alert` `warning`, `role="status"`, followed by the link “Ver o encontro
 
 AC-14 (the label, the line, the date, the amount, the reason, no account), AC-15 (the agreement link; no comprovante row), AC-17 (reversed rows with who, when, why; the button owner only), AC-18 (no “Editar”), AC-19 (the guards: “Remover”, “Editar”), AC-20 (the origin's refusal text), AC-20c (the notice), AC-26 (barter unchanged), AC-28 (the stored text).
 
-## 10. Texts marked “proposed”
+## 10. Texts approved
 
-“Encontro de contas: {R$}” (selo) · “dos quais por encontro de contas: {R$}” · “inclui {R$} por encontro” · “Pago por encontro de contas: {R$}” · “Compensado com outra conta” · “Encontro de contas não movimenta conta bancária nem caixa.” · “Anexar acordo”, “Acordo: ver ({n})” · the notice's text comes from the spec (proposed there). Approved: the line “Compensado com a conta a receber “{descrição}”, parcela {n}” and “Motivo: {motivo}” (Q-10), “Encontro de contas” (the label), “Removido a pedido do titular”, and (Q-22) “Estorne o encontro de contas antes.” in the “Remover” line and in the origin screens.
+All approved by the user on 2026-12-16 (list T-31 to T-38): “Encontro de contas: {R$}” (selo) · “dos quais por encontro de contas: {R$}” · “inclui {R$} por encontro” · “Pago por encontro de contas: {R$}” · “Compensado com outra conta” · “Encontro de contas não movimenta conta bancária nem caixa.” · “Anexar acordo”, “Acordo: ver ({n})” · the notice's text comes from the spec. Approved earlier: the line “Compensado com a conta a receber “{descrição}”, parcela {n}” and “Motivo: {motivo}” (Q-10), “Encontro de contas” (the label), “Removido a pedido do titular”, and (Q-22) “Estorne o encontro de contas antes.” in the “Remover” line and in the origin screens.
 
 ## 11. Shared changes and gaps
 

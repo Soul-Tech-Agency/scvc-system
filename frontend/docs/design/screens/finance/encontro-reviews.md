@@ -1,12 +1,12 @@
 # Encontros de contas: operações desfeitas no estoque para conferir (#126, E0-UX)
 
-**Route:** `/financeiro/encontros/para-conferir` (the second tab of `encontros.md`) · **Layout:** App · **Users:** the owner and the finance office, whoever follows the stock and the finance together · **Permission to open:** owner, or `settlement:read` **and** `title:read` (ADR 0048 D6.4) · **Company kinds:** farm and grain merchant · **Status:** proposed; texts marked (proposed) wait for the user
+**Route:** `/financeiro/encontros/para-conferir` (the second tab of `encontros.md`) · **Layout:** App · **Users:** the owner and the finance office, whoever follows the stock and the finance together · **Permission to open:** owner, or `settlement:read` **and** `title:read` (ADR 0048 D6.4) · **Company kinds:** farm and grain merchant · **Status:** specified; all texts approved by the user (2026-12-16)
 
 Feature: `docs/product/features/offset-settlement.md` (AC-20c, Q-16, Q-20 (encontro)). Contract: ADR 0048 D6.4 and its `.openapi.yaml` (`finance_offset_encontro_review_list`, `GET /offsets/encontro-reviews`). Related: `encontro-title-marks.md` (the notice on the conta, section 4), `encontro-reverse-dialog.md`, `scale-review.md` (a different review: tickets of the scale).
 
 ## Where it lives (the designer's decision, AC-20c)
 
-A tab of the encontros page: **“Para conferir”**, beside “Encontros”, with the count in its name (“Para conferir (2)”). Reasons: the item is an encontro that needs a person's look, so it belongs with the encontros; it is rare (a race), so it takes no entry of its own in the sidebar; the count in the tab is how the owner finds out. The count is read on the “Encontros” tab too (one `GET`, `meta` or the length of `data`), and the tab shows no number while loading or on error. When the count is above 0, the “Encontros” tab also carries a small `Alert` `warning` above the table: “{n} operação desfeita no estoque tem encontro de contas ativo. Veja em Para conferir.” (“{n} operações desfeitas no estoque têm encontro de contas ativo.”) (proposed), a link, `role="status"`. No banner on the other finance screens.
+A tab of the encontros page: **“Para conferir”**, beside “Encontros”, with the count in its name (“Para conferir (2)”). Reasons: the item is an encontro that needs a person's look, so it belongs with the encontros; it is rare (a race), so it takes no entry of its own in the sidebar; the count in the tab is how the owner finds out. The count is read on the “Encontros” tab too (one `GET`, `meta` or the length of `data`), and the tab shows no number while loading or on error. When the count is above 0, the “Encontros” tab also carries a small `Alert` `warning` above the table: “{n} operação desfeita no estoque tem encontro de contas ativo. Veja em Para conferir.” (“{n} operações desfeitas no estoque têm encontro de contas ativo.”), a link, `role="status"`. No banner on the other finance screens.
 
 ## Purpose
 
@@ -56,7 +56,7 @@ flowchart TD
 | Conta | “{descrição} · parcela {n}” as a link to the conta, and under it “a pagar” or “a receber” | left | `title.description`, `.installment_number`, `.kind`, `.title_id` |
 | Encontro | “{data do acordo} · {R$}” (`Money`, right-aligned in its own cell on desktop) and “Motivo: {motivo}” (two lines at most) | left / right | `encontro.settled_on`, `.amount`, `.reason` |
 
-Second row of each item (muted, full width): the text of the spec, **“Operação desfeita no estoque com encontro de contas ativo: confira o encontro.”** (proposed). Actions at the end of that row: **“Ver o encontro”** (`outline`, `sm`; named “Ver o encontro de 25/09/2026 na conta {descrição}”) goes to the conta of the item with the anchor `#encontro-{encontro.id}`.
+Second row of each item (muted, full width): the text of the spec, **“Operação desfeita no estoque com encontro de contas ativo: confira o encontro.”**. Actions at the end of that row: **“Ver o encontro”** (`outline`, `sm`; named “Ver o encontro de 25/09/2026 na conta {descrição}”) goes to the conta of the item with the anchor `#encontro-{encontro.id}`.
 
 “Estornar” is **not** offered here: the reversal needs the conta's version and goes through its page, where the owner sees both contas (`encontro-reverse-dialog.md`). The list leaves the item by itself when the encontro is reversed (the read is derived, nothing to dismiss).
 
@@ -67,7 +67,7 @@ Order: the API's. The reason after a partner's data-deletion request reads “Re
 The derived list also shows cases that are not races (an operation already undone whose conta was settled and then received an encontro). So an item leaves the list in two ways: when its encontro is reversed, or when an owner marks it “Conferido”. Each item has the button **“Conferido”**, and the page has the `Select` “Situação: Para conferir / Conferidos / Todos” (default “Para conferir”). A marked item moves to “Conferidos” with “Conferido por {nome} em {dd/MM/yyyy}”; the count of the tab counts only “Para conferir”.
 
 - **Who may mark (Q-23 (encontro), decided 2026-12-15):** only the owner. The button is not drawn for anyone else; they still read the list and “Conferidos”.
-- **The dialog** (`ConfirmDialog` `simple`, no field): title “Marcar como conferido?”, body “Fica registrado com o seu nome e a data. A operação sai desta lista. O encontro e as contas não mudam.” (proposed), buttons “Cancelar” and **“Marcar como conferido”** (`default`, pending “Marcando…”). Success toast “Operação marcada como conferida.” (proposed); focus goes to the next item's button, or to the heading when none remains.
+- **The dialog** (`ConfirmDialog` `simple`, no field): title “Marcar como conferido?”, body “Fica registrado com o seu nome e a data. A operação sai desta lista. O encontro e as contas não mudam.”, buttons “Cancelar” and **“Marcar como conferido”** (`default`, pending “Marcando…”). Success toast “Operação marcada como conferida.”; focus goes to the next item's button, or to the heading when none remains.
 - **Conferidos**: the row keeps its text, loses the button, gains the badge “Conferido” (`outline`, `Check`) and the line “Conferido por {nome} em {data}.”; no undo in this slice.
 - **If the encontro is reversed later** the item leaves every view (the derived rule).
 - **API gap** (**Shared change 1**): the contract has no “checked” write or field; the Architect adds them (`checked_by`, `checked_at` on the item and an owner-only write such as `POST /offsets/encontro-reviews/{operation_id}/checked`). Names are provisional.
@@ -77,8 +77,8 @@ The derived list also shows cases that are not races (an operation already undon
 | State | What the user sees |
 |---|---|
 | Loading | header and tabs at once; 3 `Skeleton` rows; hidden text “Carregando…”; the tab's count absent |
-| Empty | `Empty` (`CircleCheck`): title “Nada para conferir”, text “Quando o estoque desfizer uma operação cuja conta tem encontro de contas ativo, ela aparece aqui.” (proposed); no button |
-| Empty, “Conferidos” | “Nenhuma operação conferida ainda.” (proposed) |
+| Empty | `Empty` (`CircleCheck`): title “Nada para conferir”, text “Quando o estoque desfizer uma operação cuja conta tem encontro de contas ativo, ela aparece aqui.”; no button |
+| Empty, “Conferidos” | “Nenhuma operação conferida ainda.” |
 | Error | `Alert` destructive with the API's message and “Tentar de novo” |
 | No permission | `ForbiddenState`; the tab and the entry are not drawn |
 | Partner purged | the reason reads “Removido a pedido do titular”; everything else as usual |
@@ -101,9 +101,9 @@ The derived list also shows cases that are not races (an operation already undon
 
 AC-20c (the list and its sentence; where it lives), AC-20a and AC-20b are screens of `weighing` and `inventory` that show the API's “Estorne o encontro de contas antes.” (`encontro-title-marks.md` section 2.6). Q-16 (a), Q-20 and Q-23 (encontro).
 
-## 9. Texts marked “proposed”
+## 9. Texts approved
 
-The sentence of each item (the spec's) · the page description · the `Alert` about the count and its singular and plural · “Nada para conferir” and its text · “Ver o encontro” · “Conferido”, “Marcar como conferido?”, its body, “Marcar como conferido”, “Marcando…”, “Operação marcada como conferida.”, “Conferido por {nome} em {data}.”, “Nenhuma operação conferida ainda.”.
+All approved by the user on 2026-12-16 (list T-38 to T-48): the sentence of each item (the spec's) · the page description · the `Alert` about the count and its singular and plural · “Nada para conferir” and its text · “Ver o encontro” · “Conferido”, “Marcar como conferido?”, its body, “Marcar como conferido”, “Marcando…”, “Operação marcada como conferida.”, “Conferido por {nome} em {data}.”, “Nenhuma operação conferida ainda.”.
 
 ## 10. Shared changes and gaps
 
