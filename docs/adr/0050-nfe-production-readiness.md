@@ -2,7 +2,7 @@
 
 **Status:** **proposed (2026-12-16, America/Sao_Paulo)**, Software Architect. Track **Full** (migrations, permissions, the fiscal engine, a dependency). Reviews needed: Database Architect (D2, D3, D4), QA [Security] (D1.6 dependency, D5 permissions, D4 SEFAZ parsing), Code Reviewer on each slice.
 **Design reviews (2026-12-16, folded in this revision):** Database Architect: approved with required changes R1–R19, all folded; second review approved at `bf9d1deb` with F-a, F-b and nits, folded; each is marked "(R*n*)" where it applies. QA [Security]: changes required F1–F10, all folded, then approved at `bf9d1deb`; each is marked "(F*n*)". See the review record at the end.
-**User decisions (2026-12-16, `docs/delivery/decisions.md` on `agent/delivery-1210`):** Q-5, Q-13 to Q-19 (nfe). **The unique-index swap for tax rules is approved (Q-17)**; D2 does not need it (see D2.1). **The invoice-number index swap of D3.3 is NOT approved yet**: it needs the user's approval.
+**User decisions (2026-12-16, `docs/delivery/decisions.md` on `agent/delivery-1210`):** Q-5, Q-13 to Q-19 (nfe). **The unique-index swap for tax rules is approved (Q-17)**; D2 does not need it (see D2.1). **The invoice-number index swap of D3.3 (N2) is approved** (user, 2026-12-16, option (a): one counter per environment; notes already issued are never renumbered). Decision 21 (b): the patched fiscal-core is a copy inside this repository (D1.6). Decisions 22 and 23 (b): the fiscal owner-granted list and the removal of those permissions from integration keys (D5).
 **Specs (read-only inputs, branch `agent/po-nfe` `ab0f8f5f`):** [accountant-tax-rules](../product/features/accountant-tax-rules.md) (#142 slices 1-3, #143), [nfe-number-voiding](../product/features/nfe-number-voiding.md) (#17, slice 0 AC-18..AC-23), [nfe-correction-letter](../product/features/nfe-correction-letter.md) (#16), [nfe-contingency](../product/features/nfe-contingency.md) (#18, only its place in the order).
 **Module docs:** `backend/crates/fiscal/CLAUDE.md`, `docs/tax-rules.md`, `docs/profile-and-certificate.md`, `docs/issuing.md`, `docs/invoices.md`, `docs/integration.md`, `docs/pending.md`; `backend/docs/production-data.md`.
 
@@ -60,7 +60,7 @@ The values above illustrate the format only; tax values are always the accountan
 | `icms.cst` | `CST` | one of `00`, `20`, `40`, `41`, `50`, `51`, `90` (Q-16); any other is `invalid` |
 | `icms.origin` | `orig` | one digit `0`-`8` |
 | `icms.base_mode` | `modBC` | one digit `0`-`3` |
-| `icms.base_reduction` | `pRedBC` | percent, 2 decimals (`Rate`), above 0 and below 100 |
+| `icms.base_reduction` | `pRedBC` | percent, 2 decimals (`Rate`), above 0 and below 100; goes to the crate's existing `InvoiceItemData::icms_red_bc` (`pRedBC`), and the engine also computes from it the reduced base sent in the new `icms_v_bc` (D1.6) |
 | `icms.rate` | `pICMS` | percent, 2 decimals (`Rate`) |
 | `icms.deferral` | `pDif` | percent, 4 decimals, above 0 |
 | `icms.relief` | `motDesICMS`, `vICMSDeson`, `indDeduzDeson` | `{ reason, rate, deducted }`: `reason` a code of the layout's list for that CST; `rate` percent, 2 decimals, the rate the relieved ICMS is computed at; `deducted` boolean |
@@ -116,16 +116,35 @@ ALTER TABLE fiscal.profiles
 
 Every existing row has both `NULL`, which every check accepts. The list is the layout's codes that need no card group (dinheiro, cheque, boleto, depósito, transferência, PIX estático, sem pagamento, outros); a card or PIX dinâmico needs the acquirer's group and is added if the accountant asks (A-14). `PATCH /fiscal-profile` takes both (owner only); `99` without a description, or a description with another code, is `invalid`. `GET` and the audit's `profile_json` (`profile/mod.rs:29-45`) carry them; `perfil_fiscal.csv` gets "Meio de pagamento na nota" and "Descrição do meio de pagamento".
 
-**D1.6 The engine crate's gaps (Context 7).** Decision: a **patched fiscal-core**, pinned by `[patch.crates-io]` to an exact git revision of a fork owned by the organization, adding to `InvoiceItemData` `icms_v_bc: Option<Cents>`, `icms_v_icms_op: Option<Cents>`, `icms_p_dif: Option<Rate4>` and `icms_v_icms_dif: Option<Cents>`, used by CST 20, 51 and 90 when set; the same change offered upstream, and the patch dropped when a release carries it. This is a dependency change, allowed only under these conditions (QA [Security] F4):
-- the fork lives in the **Soul-Tech-Agency** GitHub organization, with branch protection and at least 2 maintainers; **the user creates it** (it is outward-facing; the Maestro asks);
-- `[patch.crates-io]` pins it by a full **40-character `rev`**, never a branch or a tag;
-- the fork is upstream's `v0.7.3` tag plus **only** the four fields and their use in `icms_variant.rs`; the slice's PR body carries that diff, and QA [Security] and the Code Reviewer review it;
-- `deny.toml`'s `allow-git` gets that single URL, with the reason; `cargo deny` and `cargo audit` pass;
-- the license gate reports MIT, and the notices keep upstream's copyright;
-- the upstream PR is opened in the same slice, with a follow-up item to drop the patch when a release carries the fields, and a test asserts that `Cargo.lock`'s `fiscal-core` source is exactly that git URL and rev;
-- no other change to the fork without a new review.
+**D1.6 The engine crate's gaps (Context 7): a vendored copy of fiscal-core (user decision 21 (b), 2026-12-16).**
 
-Rejected: editing the XML text between `build` and `sign` (bypasses the builder's order and escaping, breaks silently on the next crate release); keeping CST 51 without `pDif` (the deferral of corn would not appear on the note). If the fork is refused, CST 20 and 51 with reduction or deferral answer `nfe_not_buildable` until the crate supports them, and the user is told. The calls into fiscal-sefaz that `assert!` or `expect` (Context 7) run only with inputs checked before (a non-empty text, a valid UF), so they never panic.
+**What changes, checked against fiscal-core 0.7.3 (user condition 1): four fields, solving two problems, plus one call that needs no crate change.**
+
+| Problem | Today in the crate | Field added to `InvoiceItemData` (`types/item.rs`) | Used by (`xml_builder/det/icms_variant.rs`) |
+|---|---|---|---|
+| 1. **Reduced base** | CST 20, 51 and 90 write `vBC` = `item.total_price`, ignoring `pRedBC` (`icms_variant.rs:240`, `:304`, `:378`) | `icms_v_bc: Option<Cents>`: the base after the reduction | CST 20 (`:233-249`), 51 (`:299-316`), 90 (`:375-379`): `vBC` = `icms_v_bc` when set, else today's value |
+| 2. **Deferral** | CST 51 and 90 write `vICMSOp`, `pDif`, `vICMSDif` as `None` (`:306-308`, `:382-384`) | `icms_v_icms_op: Option<Cents>`, `icms_p_dif: Option<Rate4>`, `icms_v_icms_dif: Option<Cents>` | CST 51 and 90: those three tags from the fields when set, else `None` as today |
+| IBS/CBS (not a crate change) | the item already takes `ibs_cbs: Option<IbsCbsData>` (`types/item.rs:226`), written only with schema `PL010` (`xml_builder/det/mod.rs:410`); the default is `PL009` (`types/enums.rs:80-86`) | none | our gateway calls the existing `InvoiceBuilder::schema_version(SchemaVersion::PL010)` (`xml_builder/builder.rs:212`) when any item has `ibs_cbs` (D1.3) |
+
+**`pRedBC` is already written by the crate: no fifth field (checked 2026-12-16 at the coordinator's request).**
+- The item has a public, settable field `icms_red_bc: Option<Rate>`, documented as "ICMS base reduction rate (`pRedBC`)" (`types/item.rs:98-99`), with the builder method `icms_red_bc(v: Rate)` (`types/item.rs:482-485`).
+- `icms_variant.rs` passes it to the three CSTs: CST 20 `p_red_bc: item.icms_red_bc.unwrap_or(Rate(0))` (`:239`), CST 51 `p_red_bc: item.icms_red_bc` (`:302`), CST 90 `p_red_bc: item.icms_red_bc` (`:379`).
+- The XML writer emits the tag: CST 20 always (`tax_icms/cst_xml.rs:202`, inside the `Cst20` arm that starts at `:177`), CST 51 when set (`:330`, `optional_field`, arm at `:305`), CST 90 when set (`:560`, arm at `:513`). This matches the layout: required on 20, optional on 51 and 90.
+- Precision: `Rate` holds hundredths of a percent and is written with 4 decimals (`fc4`, `tax_icms/mod.rs:45-47`, through `format_utils.rs:104`), so `pRedBC` carries at most 2 significant decimals (e.g. `33.33` is written `33.3300`). The layout allows up to 4. D1.1 already limits `base_reduction` to 2 decimals. If the accountant needs 4 (e.g. `33.3333`), that becomes a crate change of its own, with a new review.
+- What is missing is only the base computed with that reduction (`vBC`, problem 1 above). So the field list stays at **four**, and the vendored diff stays within `types/item.rs` and `icms_variant.rs`.
+- The engine sets `icms_red_bc` from `icms.base_reduction` and sets `icms_v_bc` to the reduced base, for CST 20 (always, since D1.2 requires the reduction) and for 51 and 90 when the rule has a reduction.
+
+**Where and how.**
+- The copy lives at **`backend/vendor/fiscal-core/`**: upstream's published 0.7.3 source (the crates.io package, checksum `8e1e6157…3d66` in `Cargo.lock`), plus only the four fields above and their use in `icms_variant.rs`. Cargo uses it through `[patch.crates-io] fiscal-core = { path = "vendor/fiscal-core" }` in `backend/Cargo.toml` (a shared file: the integration task applies it). It is a path dependency, so no `allow-git` entry is needed.
+- It keeps upstream's MIT license and copyright. The published 0.7.3 package has no `LICENSE` file (its `Cargo.toml` says `license = "MIT"`, repository `https://github.com/JoaoHenriqueBarbosa/fiscal-rs`), so the `LICENSE` is copied from that repository at the `v0.7.3` tag. A `README.md` in the folder states the origin: the crate, the version 0.7.3, the crates.io checksum, the upstream URL and tag, and the exact diff applied.
+- **Integrity test.** `backend/vendor/fiscal-core/UPSTREAM.sha256` lists the SHA-256 of every file of the published 0.7.3 package that the copy leaves unchanged. A test (in the fiscal crate's tests, run by `cargo test -p fiscal`) checks every listed file against its hash, and checks that the only files not listed are `src/types/item.rs`, `src/xml_builder/det/icms_variant.rs`, `LICENSE`, `README.md` and `UPSTREAM.sha256`. `pRedBC` needs no change (above), so `tax_icms/cst_xml.rs` stays unchanged and in the list. The PR also carries the diff of those two source files against the published 0.7.3, and QA [Security] and the Code Reviewer review it.
+- **Gates.** The license gate classifies the copy as MIT. `cargo deny` and `cargo audit` pass.
+- **Upstream.** The same change is offered upstream in a PR opened in the same slice. A follow-up item drops the copy, and the `[patch]`, when a release carries the fields.
+- **No other change** to the copy without a new review by QA [Security] and the Code Reviewer.
+- **Release gate (user condition 3).** Before production, one note authorized by SEFAZ in homologation for each change: (1) CST 20 with a reduced base, whose XML carries `pRedBC` and the reduced `vBC`; (2) CST 51 with deferral (`vICMSOp`, `pDif`, `vICMSDif`), and with a base reduction if the accountant's grid has one (`pRedBC` and the reduced `vBC`); (3) a note carrying the IBS/CBS group (schema `PL010`). Each authorized XML is kept as the gate's evidence in the slice's delivery log entry. Production issuing stays off until the three pass.
+- **Fallback.** If the copy is not accepted, CST 20 and 51 with a reduction or a deferral answer `nfe_not_buildable` until a crate release supports them, and the user is told.
+
+Rejected: editing the XML text between `build` and `sign` (it bypasses the builder's order and escaping, and breaks silently on the next crate release); keeping CST 51 without `pDif` (the deferral of corn would not appear on the note); a fork in a separate repository (the user chose the copy, 21 (b)). The calls into fiscal-sefaz that `assert!` or `expect` (Context 7) run only with inputs checked before (a non-empty text, a valid UF), so they never panic.
 
 **D1.7 API.** `POST /tax-rules` and the version routes (D2.5) take `taxes` in the D1.1 shape; the OpenAPI schema describes it as an object (`RuleTaxesDto`), not free JSON. `RuleTaxes` and every nested struct (`icms`, `relief`, `pis`, `cofins`, `ibs_cbs`) are `#[serde(deny_unknown_fields)]`, so an unknown key at any level answers `invalid` on save; the 16 KB limit of `MAX_TAXES_BYTES` (`tax_rule.rs:11`) stays, checked before parsing (F10). Reading stored JSON doesn't use `deny_unknown_fields` to refuse anything: an object it can't read is `NotFilled` (D1.4). Responses return `taxes` as stored plus `taxes_filled: bool`.
 
@@ -241,13 +260,13 @@ Then `TaxRule::choose` as today: among the rules with a version in force, the NC
 
 **D3.2 The note's environment on `fiscal.invoices`.** The unique index can only use columns of one table, so `fiscal.invoices` gains `environment TEXT NULL CHECK (environment IN ('homologation', 'production'))`, written by `insert_invoice` for issued notes together with `issued_invoices.environment` (a note's environment never changes). Received notes leave it `NULL`.
 
-**D3.3 The unique index per environment — needs the user's approval.** Replace `invoices_number_key` `(company_id, series, number) WHERE direction = 'issued'` with `invoices_environment_number_key` `(company_id, environment, series, number) WHERE direction = 'issued'`. Dropping an index, and adding a `CHECK` and a unique index over existing rows, need the user's explicit approval (`production-data.md:10`). The new key is looser than the old: every set of rows the old allows, the new allows, so it can't fail where the old held; the risk is only the window and the `NULL` environment, both closed below.
+**D3.3 The unique index per environment — approved by the user (2026-12-16, option (a)).** Replace `invoices_number_key` `(company_id, series, number) WHERE direction = 'issued'` with `invoices_environment_number_key` `(company_id, environment, series, number) WHERE direction = 'issued'`. Dropping an index, and adding a `CHECK` and a unique index over existing rows, need the user's explicit approval (`production-data.md:10`), **given on 2026-12-16**. Notes already issued keep their numbers: N2 changes only the index, never a row. The new key is looser than the old: every set of rows the old allows, the new allows, so it can't fail where the old held; the risk is only the window and the `NULL` environment, both closed below.
 
 **D3.4 Migrations.**
 - **N1 (additive, no approval).** `SET LOCAL lock_timeout = '5s'`; a `DO` block raises `'AC-22: production notes exist; the release stops and the Maestro asks the user'` when any `issued_invoices.environment = 'production'` exists; add `next_production_number` (D3.1); add `invoices.environment` (D3.2); `UPDATE fiscal.invoices i SET environment = s.environment FROM fiscal.issued_invoices s WHERE s.invoice_id = i.id`; a `DO` block raises when the issued notes and the issued notes with an environment differ in count.
   - **Stop-then-start deploy (R9).** The previous release writes notes without `invoices.environment` and takes every number from `next_number`, so it must not run beside the new one after N1.
   - Down (development only) refuses (R8) while any production note exists (`issued_invoices.environment = 'production'`) or any profile has `next_production_number <> 1` (`RAISE EXCEPTION 'production numbering is in use; N1 cannot be reverted'`); otherwise drops both columns.
-- **N2 (needs the user's approval).** One transactional migration, in this order:
+- **N2 (approved by the user, 2026-12-16).** It runs only after `docs/ops/checks/nfe-numbering-before-n2.sql` was run on production with every guard line at 0, and its row count recorded in the N2 task (R10). One transactional migration, in this order:
   1. `SET LOCAL lock_timeout = '5s'`;
   2. `DO` guard: raise when any issued note has `environment IS NULL`, when any differs from its `issued_invoices.environment`, when any received note has one, or when two issued notes share `(company_id, environment, series, number)`;
   3. `ALTER TABLE fiscal.invoices ADD CONSTRAINT invoices_issued_environment CHECK ((direction = 'issued') = (environment IS NOT NULL))`;
@@ -261,7 +280,7 @@ Then `TaxRule::choose` as today: among the rules with a version in force, the NC
 - `nfe-numbering-before-n2.sql`, **before N2** (after N1 ran): the row counts for R10, and N2's guards: issued notes without `invoices.environment`, notes whose environment differs from `issued_invoices.environment`, received notes with one, duplicates under the new key, and the same series and number in both environments.
 - `invoices.series` and `invoices.number` are `TEXT` (R12): every numeric comparison casts through a guard (`CASE WHEN number ~ '^[0-9]{1,9}$' THEN number::bigint END`, `CASE WHEN series ~ '^[0-9]{1,3}$' THEN series::int END`), never a bare cast and never a text comparison with an integer turned to text.
 
-**D3.6 Without N2's approval.** N1 and the counters can ship, but a production note whose number equals a homologation note's of the same series is refused by the old index. The profile would then have to refuse a production counter at or below the highest homologation number of the series (a new error, `next_number_taken`), or the company would use another series in production. AC-19 is not met until N2.
+**D3.6 Without N2's approval (not taken: N2 approved).** Kept for the record: N1 and the counters can ship, but a production note whose number equals a homologation note's of the same series is refused by the old index. The profile would then have to refuse a production counter at or below the highest homologation number of the series (a new error, `next_number_taken`), or the company would use another series in production. AC-19 is not met until N2.
 
 ### D4. CC-e and inutilização tables (#16, #17 slice 1)
 
@@ -409,15 +428,41 @@ CREATE TABLE fiscal.number_voiding_files (
 - **Company purge (R16).** Voidings have no link to a note, so the purge deletes them explicitly: `DELETE FROM fiscal.number_voidings WHERE company_id = $1` in `company_fiscal_repository.rs`'s transaction, with their files going through `number_voiding_files_voiding_id_fkey` (`ON DELETE CASCADE`). A test purges a company holding a registered voiding with both files and a `sending` one, and finds no row left in either table, while another company's voiding stays.
 - **Export:** `inutilizacoes.csv` on page 1. Voidings are paged in one stream with the notes, by `created_at, id`, each with a fixed weight of 16 KB, so an item added at the end moves no earlier edge.
 
-### D5. The "Contador" shortcut (#142 slice 2, Q-13..Q-15)
+### D5. The "Contador" shortcut and the owner-granted fiscal permissions (#142 slice 2, Q-13..Q-15; user decisions 22 and 23 (b))
 
 - **No new role.** The members screen (frontend, `party`'s member form) gets a "Contador" button when adding or editing a `Restricted` member. It ticks exactly `tax_rule:read`, `tax_rule:create`, `tax_rule:update`, `tax_profile:read`, `tax_profile:create`, `tax_profile:update`, `product_tax:read`, `product_tax:update` and `fiscal_profile:read`, stored as plain permissions (AC-5). The set is a frontend constant; the backend doesn't know it. Since it holds owner-granted permissions, the button is shown only to an owner.
-- **`fiscal_profile:read` is new** (AC-7): added to fiscal's `PERMISSIONS` (`fiscal/src/lib.rs:46-64`) and its test; `GET /fiscal-profile` becomes owner or `fiscal_profile:read`; `PATCH`, the certificate and the environment stay owner only. The response is unchanged (the certificate's owner and expiry, never the file). It carries the company's document and address and the certificate holder's name, which are **personal data when the company is a rural producer issuing with a CPF**; Q-14 grants them to the accountant as the company's operator. So `fiscal_profile:read` is **owner-granted** too (QA [Security] F5, consistent with Q-14 and Q-15): only an owner grants it, and integration keys never carry it. The spec is corrected accordingly (`accountant-tax-rules.md`, LGPD paragraph and AC-7).
-- **Owner-only grant (Q-15, AC-8):** `tax_rule:create`, `tax_rule:update`, `tax_rule:delete` and `fiscal_profile:read` join `OWNER_GRANTED_PERMISSIONS` (`shared_kernel/.../permission.rs:10-14`); `party`'s `ensure_can_grant` already enforces the list (`member/mod.rs:47-70`), and removing stays open.
-- **Existing grants stay for now (F5).** Members and keys that already hold `tax_rule:create`, `:update` or `:delete` keep them after the release (the grant check runs only when a permission is added; a stored key is not re-checked). Revoking them is the user's decision, asked by the Maestro with the counts of `docs/ops/checks/fiscal-owner-granted-holders.sql` (read-only; per company, the restricted members and the active keys holding each permission, ids only), run on production before the release.
-- **Side effects of using that list:** (a) integration keys can no longer get these permissions (`integration_key.rs:205-215` refuses the whole list). Accepted: a program changing every note's taxes, or reading the producer's data, is the risk Q-15 and F5 close. The message chooser needs a third branch: "Chaves de integração não acessam as regras fiscais nem o perfil fiscal." (**for the PO**). (b) `finance`'s test that every listed permission is finance's (`finance/src/lib.rs:274-284`) filters to its own prefixes, and fiscal gets the twin test.
-- **Open for the user (F6):** `product_tax:update` (changes the NCM of every note of a product) and `tax_profile:create`, `:update`, `:delete` (the kinds of customer that pick a note's rule) stay grantable by any member with `member:update` who holds them. The question is whether they become owner-granted too, or stay as an accepted residual risk. Recommendation: owner-granted for `product_tax:update`; `tax_profile:*` as accepted risk (a profile changes no tax by itself; the rule does). The same check SQL counts their holders.
-- Shared files: `shared_kernel` and `finance/src/lib.rs` go to one backend integration task; `auth` to its owner; the members screen to the frontend owner of `party`.
+- **`fiscal_profile:read` is new** (AC-7): added to fiscal's `PERMISSIONS` (`fiscal/src/lib.rs:46-64`) and its test; `GET /fiscal-profile` becomes owner or `fiscal_profile:read`; `PATCH`, the certificate and the environment stay owner only. The response is unchanged (the certificate's owner and expiry, never the file). It carries the company's document and address and the certificate holder's name, which are **personal data when the company is a rural producer issuing with a CPF**; Q-14 grants them to the accountant as the company's operator. So it is owner-granted (QA [Security] F5).
+
+**D5.1 The owner-granted list.** These join `OWNER_GRANTED_PERMISSIONS` (`shared_kernel/src/value_objects/permission.rs:10-14`):
+
+| Permission | Why | Decided |
+|---|---|---|
+| `tax_rule:create`, `tax_rule:update`, `tax_rule:delete` | change every note's taxes | Q-15 |
+| `fiscal_profile:read` | the producer's personal data | QA [Security] F5 |
+| `product_tax:update` | changes the NCM and unit of every note of a product | user 23 (b) |
+| `tax_profile:create`, `tax_profile:update`, `tax_profile:delete` | the kinds of customer that pick a note's rule | user 23 (b) |
+| `partner_tax_profile:update` | changes a partner's kind of customer (`PATCH /partner-tax-profiles/{partner_id}`, `docs/tax-rules.md:91`, `:100`), so the rule of that partner's notes | user 23 (b) |
+
+- `party`'s `ensure_can_grant` already enforces the list (`member/mod.rs:47-70`): only an owner adds them; removing stays open to whoever may update the member.
+- Integration keys can never get them: `integration_key.rs:205-215` refuses the whole list. The message chooser gets a third branch for the fiscal ones: "Chaves de integração não alteram dados fiscais nem leem o perfil fiscal." (**for the PO**).
+- `finance`'s test that every listed permission is finance's (`finance/src/lib.rs:274-284`) filters to its own prefixes, and fiscal gets the twin test for its own.
+
+**D5.2 Existing grants on integration keys are removed (user 22 and 23 (b), data change approved by the user on 2026-12-16).**
+- **Chosen: a migration in `auth`**, `remove_fiscal_owner_granted_from_keys`, in the same release as the code that adds the permissions to the list (so a key can't get them back). Rejected: a manual release step (it depends on someone running it, and leaves no trace in the migration history).
+- It touches only active keys (`revoked_at IS NULL`). A revoked key can't act, and its stored permissions stay as they were.
+- Steps, in one transaction:
+  1. `SET LOCAL lock_timeout = '5s'`.
+  2. **Count before:** the number of active keys holding any of the nine permissions of D5.1, the number of (key, permission) pairs to remove, and the total of `cardinality(permissions)` over active keys.
+  3. **Guard:** raise, changing nothing, when an active key would be left with no permission (`auth.integration_keys` requires `cardinality(permissions) > 0`, `auth/migrations/20261014213349_create_auth_tables.up.sql:42`). Such a key is the user's decision (revoke it or give it another permission); the holders check reports it before the release.
+  4. **Update:** `UPDATE auth.integration_keys SET permissions = ARRAY(SELECT p FROM unnest(permissions) AS p WHERE p <> ALL ($list) ORDER BY p) WHERE revoked_at IS NULL AND permissions && $list`, with `$list` the nine permissions written in the migration.
+  5. **Check after:** raise when any active key still holds one of them, when the number of rows updated differs from the count of step 2, or when the new total of `cardinality` differs from the old total minus the pairs removed.
+  6. `RAISE NOTICE` with **ids only**: each key's id and the permissions removed from it. Never the key's name, its secret hash or its last four characters.
+- The migration writes no `ActionPerformed` (migrations don't); the delivery log of the release records the notice's list as the trace.
+- Down (development only): does nothing (`SELECT 1`), with a comment: the removed permissions are not restored, by the user's decision.
+- **Members are decided by the user, case by case.** Nothing is removed from a member automatically. Before the release, two read-only checks run:
+  - `docs/ops/checks/fiscal-owner-granted-holders.sql` (shareable output): per company, the count of restricted members and active keys holding each permission of D5.1, with ids only, and the count of active keys the D5.2 guard would stop.
+  - `docs/ops/checks/fiscal-owner-granted-holders-names.sql` (**personal data**): per company, each restricted member's name and e-mail with the permissions of D5.1 they hold, for the user to decide. **It runs only on the user's own machine, and its output is never pasted into a chat, a PR, an issue, a delivery record, or any shared place.**
+- The user removes a member's permission through the members screen; that change is audited as usual.
 
 ### D6. Slices
 
@@ -425,10 +470,10 @@ Production issuing needs **P1, P2 and P3**, plus the accountant's values (Part A
 
 | Slice | Scope | Size | Migrations | Gates | Production prerequisite |
 |---|---|---|---|---|---|
-| **P1** | #17 slice 0: counters per environment, API, lock per environment, audit, export (D3) | M | N1 (additive); **N2 (needs approval)** | DBA (N1, N2, both pre-check runs, stop-then-start deploy, N2's row count recorded), Code Reviewer, backend-qa, frontend-qa (profile counters, switch dialog) | **yes** (N2 or the D3.6 fallback) |
-| **P2** | #142 slice 1: `RuleTaxes`, engine wiring, payment means, fiscal-core patch (D1); `tax-rule-form.md` by ux-ui-designer | L | profile payment columns (additive) | QA [Security] (the fork's diff and the F4 conditions, license gate, `cargo deny`, `cargo audit`), DBA (light), Code Reviewer, backend-qa + homologation AC-4 | **yes** |
+| **P1** | #17 slice 0: counters per environment, API, lock per environment, audit, export (D3) | M | N1 (additive); N2 (approved 2026-12-16) | DBA (N1, N2, both pre-check runs, stop-then-start deploy, N2's row count recorded), Code Reviewer, backend-qa, frontend-qa (profile counters, switch dialog) | **yes** |
+| **P2** | #142 slice 1: `RuleTaxes`, engine wiring, payment means, fiscal-core patch (D1); `tax-rule-form.md` by ux-ui-designer | L | profile payment columns (additive) | QA [Security] (the vendored copy's diff and the D1.6 conditions, license gate, `cargo deny`, `cargo audit`); **release gate: the three homologation notes of D1.6**, DBA (light), Code Reviewer, backend-qa + homologation AC-4 | **yes** |
 | **P3** | #143: versions, choosing by date, version routes, audit, export (D2) | L | T1 (additive) | DBA (T1, pre-check run, stop-then-start deploy), Code Reviewer, backend-qa (race test of D2.3, purge test), frontend-qa (grid, "Muda em", "Nova vigência") | **yes** (CBS 2027) |
-| A1 | #142 slice 2: `fiscal_profile:read`, owner-granted list, key message, "Contador" (D5) | S + S | none | **QA [Security]** (authorization), Code Reviewer, backend-qa, frontend-qa; `fiscal-owner-granted-holders.sql` run before release | no (lets the accountant fill the grid himself) |
+| A1 | #142 slice 2: `fiscal_profile:read`, owner-granted list, key message, "Contador" (D5) | S + S | none | **QA [Security]** (authorization), Code Reviewer, backend-qa, frontend-qa; both holders checks run before release; the `auth` key migration of D5.2 (count guard) | no (lets the accountant fill the grid himself) |
 | A2 | #142 slice 3: history route and audit query (D2.5) | S-M | none | QA [Security] (audit read), Code Reviewer, QA | no |
 | C1 | #16 slice 1: CC-e (D4.1), check job, export, MCP `write_s` | L | corrections tables | DBA, QA [Security] (SEFAZ parsing, assistant), Integration & E2E (assistant), Code Reviewer | no |
 | V1 | #17 slice 1: voidings (D4.2), `voided` status, check job, export, MCP | L | voiding tables, status `CHECK` widened | same as C1 | no |
@@ -440,17 +485,14 @@ Production issuing needs **P1, P2 and P3**, plus the accountant's values (Part A
 
 - Production issuing has a defined path: taxes in a checked shape, versions dated by the accountant, and numbering that doesn't carry homologation's numbers into production.
 - The approved tax-rule index swap is not used; nothing in `fiscal.tax_rules` is dropped or narrowed in this release. Three legacy columns of `fiscal.tax_rules` stay until a contract release.
-- A forked fiscal-core is a maintenance cost until upstream releases the fields.
-- Integration keys lose the ability to receive tax-rule writes and `fiscal_profile:read`; existing grants stay until the user decides.
+- A vendored fiscal-core is a maintenance cost until upstream releases the fields.
+- Integration keys lose, and can no longer receive, the nine fiscal permissions of D5.1 (user-approved data change, D5.2). Members keep theirs until the user decides each case.
 - T1 and N1 are forward-only in production and ship in stop-then-start deploys.
 
 ## Open items
 
-- **User:** approve N2 (the invoice-number index swap, D3.3-D3.4), or choose the D3.6 fallback.
-- **User (F4):** create the fiscal-core fork in the Soul-Tech-Agency organization, with branch protection and 2 maintainers.
-- **User (F5):** whether to revoke the existing `tax_rule:create/update/delete` grants of members and keys, with the counts of `fiscal-owner-granted-holders.sql`.
-- **User (F6):** `product_tax:update` and `tax_profile:*`: owner-granted, or accepted residual risk (recommended: owner-granted for `product_tax:update`).
-- **PO (texts and readings):** the D1.2 message templates; the two `nfe_data_pending` texts (D1.3); `tax_rule_version_in_use`, `tax_rule_last_version` and the issue's conflict text (D2.3); "on or after today" as AC-12's "later date" (D2.3); the integration-key text (D5); the state `confirmed_without_protocol` and its texts (D4.2); the stop-rule text (D4.0).
+- **User:** decided 2026-12-16: N2 approved (a); fiscal-core vendored (21 (b)); keys lose the fiscal owner-granted permissions (22); `product_tax:update`, `tax_profile:*` and `partner_tax_profile:update` owner-granted (23 (b)). Still open: each member who holds them (case by case, with `fiscal-owner-granted-holders-names.sql` on the user's machine), and any active key the D5.2 guard would stop.
+- **PO (texts and readings):** the D1.2 message templates; the two `nfe_data_pending` texts (D1.3); `tax_rule_version_in_use`, `tax_rule_last_version` and the issue's conflict text (D2.3); "on or after today" as AC-12's "later date" (D2.3); the integration-key text (D5.1); the state `confirmed_without_protocol` and its texts (D4.2); the stop-rule text (D4.0).
 - **Accountant:** A-12 (whether IBS/CBS is required, and from when), A-14 (payment means), A-15 (regime and the relief formula), A-8 (production counter).
 - **Homologation (before production):** the D1.3 formulas against SEFAZ's answers; the relief reason lists; the voiding resend codes (D4.2); SEFAZ's length count of escaped texts (D4.0).
 
@@ -478,10 +520,11 @@ Production issuing needs **P1, P2 and P3**, plus the accountant's values (Part A
 | Security F1 | D4.0 (escaping, control characters, lengths, tests) |
 | Security F2 | D4.1 (lost answer matching, mismatch, query before rejecting a resend) |
 | Security F3 | D4.2 (echoed fields, 563 only on a resend, `company_id` filters) |
-| Security F4 | D1.6 (fork conditions) |
+| Security F4 | D1.6 (conditions, rewritten for the vendored copy after user decision 21 (b)) |
 | Security F5 | D5, spec `accountant-tax-rules.md` (LGPD paragraph, AC-7), `fiscal-owner-granted-holders.sql` |
-| Security F6 | D5, Open items |
+| Security F6 | D5.1 (decided by the user, 23 (b)) |
 | Security F7 | D2.5 (history route) |
 | Security F8 | D2.1, D2.2, D2.5 (version routes) |
 | Security F9 | D4.0 (check job limits) |
 | Security F10 | D1.7 (`deny_unknown_fields`, 16 KB); serde_json is 1.0.157 in production (`79928e63`) |
+| User decisions of 2026-12-16 (N2 (a), 21 (b), 22, 23 (b)) | header; D1.6 (vendored copy, four fields, release gate); D3.3, D3.4 (N2 approved, run after the before-N2 check); D5.1, D5.2; D6; holders checks |
