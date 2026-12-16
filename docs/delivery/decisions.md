@@ -1154,3 +1154,16 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 ## 2026-12-16 (America/Sao_Paulo), #140 assistant preview delivery (Architect, for the user to know)
 
 - ADR 0042 amendment A15 (agent/arch-alloc 95f44ac6): the user's Z-4 rule (the assistant may build the Não cobrar preview) is unchanged, but its delivery moves from N1 to a new slice N1-M (MCP catalog allow-list for POST reads). In N1 the assistant cannot reach the preview; the screen flow is unaffected. The preview key is HKDF-SHA256 of AUTH_CODE_SECRET, label "not-charged-preview" (A15.2); rotating the secret invalidates open previews (15 min, 409 preview_stale). To be told to the user.
+
+## 2026-12-16 (America/Sao_Paulo), merges and answers
+
+- **PR #15 and PR #16:** "pode mergear". Merged by the Maestro: #15 → a7e5e765; #16 → 580d931c (a docs-only conflict in docs/ops/delivery-and-resources.md resolved in b91446e7, keeping both e2e notes; no code changed after the verified revision e92acba1). **Before the deploy:** run the full e2e matrix on main.
+- **PRODUCTION_REF:** the user changes it only after confirming in Easypanel which SHA is running; the Maestro must not assume 3c31c945.
+- **Q-36 (fech.) (a):** the period-close screens open for the owner or `account:read`; `bank_statement:*` only adds actions.
+- **R14-Q1 (b):** for integration keys, the grain-debt history's reason, reversal reason and names are always null; only people see them.
+- **Q-16 (manual) (a):** the manual ticket's discount kinds are managed by whoever may mark scale discount codes as moisture (`discount_alias:update`).
+- **Q-17 (manual):** "Estoque da companhia" (not "Estoque próprio").
+- **Q-18 (manual):** the producer/participant search hides broker, employee and supplier partners.
+- **Q-19 (manual):** "Nº do documento de origem" has at most 60 characters.
+- **#140, a title moved into withheld taxes with a live "Perdoado pelo credor":** not blocked; the move shows a warning, and the expense report marks that row.
+- **Proposed texts:** the user wants them all in one list to approve.
