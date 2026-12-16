@@ -118,7 +118,34 @@ The **result** of a note that SEFAZ rejected or denied replaces the dialog's con
 
 The dialog has no other field: the sale is the one the dialog was opened from (`sale_id` or the sale in the route).
 
-**What the note does not carry yet.** When the sale came from a ticket (`ticket_id` is set), a plain line under the field says "A placa do caminhão ainda não vai na nota." The module reads the ticket's plates and leaves them out of the XML until the source of the vehicle's UF is defined (its Pending 4); the line says only that, and does not suggest a workaround (see the report's questions).
+**Delta #104 (plates on the NF-e; proposed, not built; supersedes the earlier line "A placa do caminhão ainda não vai na nota.").** When the sale came from a ticket that has plates, the dialog gets the block "Placas do caminhão" between "Informações adicionais" and the line about the tax rule. Without a ticket, or a ticket without plates, there is no block and nothing else changes (Q5 below).
+
+```
+| Placas do caminhão                                           |
+| Cada placa vai na nota com a UF do veículo. Informe a UF     |
+| de cada uma.                                                 |
+|  ABC1D23   UF [ SP v ]  UF da última nota com esta placa.    |
+|  XYZ-9876  UF [ UF v ]  Informe a UF da placa XYZ-9876.      |
+```
+
+- One row per plate, in the ticket's order. The plate is read-only text in the font of codes, shown as the ticket has it (the module normalizes it for the XML). Fixing a wrong plate means correcting the ticket; the dialog has no way to edit or leave out a plate (user, N-104 (a)).
+- The UF is a `Select` with the 27 states (a long fixed list searched by typing, as the UF of `AddressFields`; on phones it opens as a bottom `Sheet`, 6.12), narrow (`max-w-32`, patterns-forms), no default but the suggestion.
+- The suggestion is `suggested_uf` of the plate in the preview answer (`POST /invoices/issue/preview`), the last UF used with that plate on a note of the company. It pre-fills the select and a hint says where it came from; the clerk can change it. The hint goes away when the clerk changes the value. Without a suggestion, the select is empty with the placeholder "UF".
+- The dialog calls the preview when it opens, to read the plates and the suggestions; while it loads, the block shows one `Skeleton` row per plate and "Emitir nota" stays disabled. If the preview fails, the block shows an `Alert` with the API's message and "Tentar de novo"; "Emitir nota" stays disabled, since the plates cannot be sent without it.
+- Submit: with any empty UF, no call is made; focus goes to the first empty select and each shows its error (F-3), tied by `aria-describedby`. The submit announces F-8 in the polite status. The error of a row clears when its UF is chosen.
+- The issue sends `vehicles: [{ plate, uf }]`, one item per row, in the same order. If the API still refuses, 422 `vehicle_uf_missing` (field `vehicles`) shows as the refusal `Alert` F-7 at the top, with no number taken, and the block marks the empty rows.
+- A plate that is blank on the ticket (F-9) shows in the `Alert`, with no select; "Emitir nota" stays disabled until the ticket is corrected.
+
+| Label | Type | Mask | Required | Default | Validation message | API field |
+|---|---|---|---|---|---|---|
+| UF da placa {placa} | `Select`, 27 states | none | yes, for every plate | `suggested_uf` or empty | F-3 | `vehicles[].uf` |
+| Placa | read-only text | as on the ticket | n/a | from the ticket | none | `vehicles[].plate` |
+
+States of the block: loading (skeleton rows), ready, suggested (hint F-4), error in a row (F-3), refused by the API (F-7), blank plate (F-9), preview error (the API's message and "Tentar de novo").
+
+Responsive and accessibility: at 360 px each row stacks (plate above, UF select full width at 44 px, the hint and error under it). The select is named "UF da placa {placa}" (F-6); the block is a `fieldset` with `legend` "Placas do caminhão" (F-1); the hint is plain text, not color; the first error takes focus; the refusal is `role="alert"`. On retry of a rejected note there is no new screen: the UFs of the first issue are kept (backend default).
+
+Proposed texts (not approved; the user has not seen them): F-1 "Placas do caminhão"; F-2 "Cada placa vai na nota com a UF do veículo. Informe a UF de cada uma."; F-3 "Informe a UF da placa {placa}."; F-4 "UF da última nota com esta placa."; F-5 placeholder "UF"; F-6 "UF da placa {placa}"; F-7 "A placa {placa} está sem UF. Informe a UF do veículo antes de emitir a nota."; F-8 "Falta informar a UF de {n} placa(s)." (shorter alternative: "Informe a UF de todas as placas."); F-9 "A placa do ticket está em branco. Corrija o ticket antes de emitir a nota."
 
 ## Actions
 
@@ -155,6 +182,7 @@ The module checks, in order, and the first failure answers 422 with a code and a
 | `tax_rule_missing` | "Não há regra fiscal para {operação} a {perfil} {dentro do estado / fora do estado}. Cadastre-a com o seu contador." | the link "Abrir as regras fiscais" (`/fiscal/regras`, with `tax_rule:read`); the empty cell in the grid shows the missing rule |
 | `nfe_data_pending` | "Os impostos da regra fiscal (CST ou CSOSN, alíquotas de ICMS, PIS, COFINS, IBS e CBS) e o meio de pagamento das parcelas ainda não foram definidos com o contador. A nota não pode ser montada." | no link: it is not something the person can fix here. The line under it says "Enquanto os impostos não forem definidos com o contador, nenhuma nota pode ser emitida." The same refusal answers every sale while the module's Pending 1 is open (the accountant's tax data), and it comes **before** a number is taken, so no number is lost |
 | `nfe_not_buildable` | one of: "O {texto} passa de {n} caracteres, o limite da NF-e. Corrija antes de emitir a nota." (the API names the text and its limit: the client's name or address, the product's name or unit, the natureza da operação, the additional information); "O motor de NF-e ainda não emite pelo regime MEI (CRT 4)."; "Não foi possível montar a nota com estes dados." | for the first, the link to where the text lives (the buyer's cadastro, the product, the rule, or the field of this dialog, by what the message names; without the permission, "Peça a quem cuida desse cadastro para corrigir."); for the MEI sentence and the generic one, no link ("Fale com o seu contador" for the MEI one) |
+| `vehicle_uf_missing` (#104, proposed) | F-7: "A placa {placa} está sem UF. Informe a UF do veículo antes de emitir a nota." | no link: the dialog's own block marks the empty rows |
 | `series_exhausted` | "A série chegou ao último número. Mude a série no perfil fiscal." | for an owner, the link "Abrir o perfil fiscal"; for anyone else, "Peça a um dono da companhia para mudar a série no perfil fiscal." |
 
 Other answers: 404 `not_found` (the sale, the product, or the profile was not found) is an `Alert` with the API's message and the button "Conferir as notas"; 409 `conflict` (another note took the number three times in a row) is an `Alert` with the API's message and, under it, the line "Tente de novo.", and the button stays enabled; 502 `gateway_error` (finance, party, inventory, or weighing could not be read, or the note could not be signed) is the same case as a network failure below, because a note already numbered stays Processando and is signed again by the module's 5-minute check.
@@ -203,5 +231,5 @@ Derived from the module: the sale must exist and be Priced; no issued note Proce
 - The environment and the certificate's validity are not visible to a member who is not an owner (Q53).
 - The route and body of the issue (`POST /invoices/issue` with `sale_id`, `additional_info`) and the filters `operation` and `operation_id` are the API's as built. A freight has no detail page of its own: its block is in the freight form (edit mode).
 - "The sale is not Precificada" is the code `sale_not_priced` (with the state in its message); the block already keeps the button disabled then, so the refusal only shows for a page that was out of date.
-- The plates: the note does not carry the ticket's plates yet (the module's Pending 4). The line under "Informações adicionais" says only that; whether it should also tell the clerk to write the plate in the additional information is the product owner's call (it is the accountant's field, and the screen does not advise on tax content).
+- Plates (#104, delta above): Q3, whether a ticket has one plate or several (the design is written for several); Q5, whether a sale without a ticket needs plates (assumed no block). Both are product points. The vehicle registry "later" is not designed. `suggested_uf` in the preview and the code `vehicle_uf_missing` are the backend's defaults, to be confirmed.
 - The block steers away from a second note while one is Rejeitada, though the API only refuses a second one while another is Processando or Autorizada (Q50).
