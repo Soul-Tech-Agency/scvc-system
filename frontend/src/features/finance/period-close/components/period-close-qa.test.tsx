@@ -197,8 +197,8 @@ describe("period close dialogs: errors and states", () => {
   it.fails("links the order error to the month the API names, not to the open month (AC-13)", async () => {
     serveReconciliationPage(() => aMatchedReconciliation());
     server.use(
-      closeHttp.post("/accounts/{id}/period-closes", ({ response }) =>
-        response(422 as never).json(apiError("period_close_order", "Feche 06/2026 desta conta antes.", { month: "2026-06" }) as never),
+      rawHttp.post(`${API_URL}/accounts/:id/period-closes`, () =>
+        HttpResponse.json(apiError("period_close_order", "Feche 06/2026 desta conta antes.", { month: "2026-06" }), { status: 422 }),
       ),
     );
     const user = userEvent.setup();
