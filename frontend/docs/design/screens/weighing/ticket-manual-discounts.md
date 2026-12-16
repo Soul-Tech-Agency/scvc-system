@@ -32,7 +32,8 @@ Desktop, an inbound ticket with two discounts:
 | Peso líquido 18.000 kg · Descontos −540 kg · Peso final 17.460 kg (291,00 sc)    |
 |                                                                                  |
 | Descontos                                                                        |
-| Digite os quilos descontados que estão no ticket. O sistema não calcula nada.    |
+| Digite os quilos descontados que estão no ticket de papel. O sistema só         |
+| subtrai do peso líquido.                                                         |
 |                                                                                  |
 | Desconto 1                                                        [ Remover ]    |
 | Tipo de desconto                       Peso descontado                           |
@@ -93,9 +94,9 @@ No field is computed from another: typing the percentage never fills the kilogra
 
 | Part | Content |
 |---|---|
-| Group "Descontos" (after "As pesagens", with "Editar", inbound only) | one line per discount: the kind's name at the left, "−540 kg" at the right, `tabular-nums`; with measured or percentage: "Umidade · medido 18,5 · 3%" in `text-muted-foreground`. With none: "Nenhum desconto" |
+| Group "Descontos" (after "As pesagens", with "Editar", inbound only) | one line per discount, `tabular-nums`; the text of each line is D-43 (open): "{tipo} · {x} kg ({y}%)", the percentage and its parentheses left out when none was typed; with a measurement, D-43b (proposed): "{tipo} · {x} kg ({y}%) · Medido {m}", for example "Umidade · 540 kg (3%) · Medido 18,5". "Medido" is the label of the form's field; the value is the analysis result the paper shows (for moisture, the reading of the meter). The kilograms of the line are the same as the right-hand figure, so the line is the whole text and the right-hand figure is not repeated. With none: "Nenhum desconto" |
 | "As pesagens" group | gains "Descontos −540 kg" and "Peso final 17.460 kg" beside "Peso líquido" |
-| Consequence (`Alert` `info`, `role="status"`) | with discounts: "Ao registrar, o estoque lança a entrada de 17.460 kg de Soja (o peso final, depois dos descontos). O ticket recebe o número na hora." Without: S1's text. Final weight 0: "O peso final é 0 kg: o ticket é registrado, mas não vai para o estoque." (S1's net-0 text with "final") |
+| Consequence (`Alert` `info`, `role="status"`) | with discounts: "Ao registrar, o estoque lança a entrada de {peso final} kg de {produto} (o peso final, depois dos descontos). O ticket recebe o número na hora." (D-44, approved with this form; the weight and the product name are the form's values, and the sentence still names no partner) Without: S1's text. Final weight 0: "O peso final é 0 kg: o ticket é registrado, mas não vai para o estoque." (S1's net-0 text with "final") |
 | The 60 t confirmation | unchanged: it is about the gross weight |
 
 The sentence names no partner and no kind (it is a live region).
@@ -118,7 +119,7 @@ The section "Descontos" of `ticket-correction.md` with these differences for a m
 | Part | Manual ticket |
 |---|---|
 | Picker | `DiscountKindCombobox` in place of `AliasCombobox`; the rows read "Tipo de desconto", "Peso descontado", "Medido", "Percentual" as above (same order and messages as the form) |
-| Existing rows | filled from the ticket: the kind by the **name the discount was saved with**, which may differ from the kind's name today (a rename); the picker's trigger shows the current kind name, and the summary of "O que vai mudar" uses the current name |
+| Existing rows | filled from the ticket: the kind, by its **current name**: a rename changes the name on every ticket, past ones included (decided 2026-12-16, D-19); the picker's trigger and the summary of "O que vai mudar" use that name |
 | Locked | as for a scale ticket: free only while the ticket is out of the stock; in the stock each discount is a read-only `LabeledValue` with `Lock` and the hidden text "bloqueado: desfaça o lançamento para corrigir", and the line "Bloqueado enquanto o ticket está no estoque: Descontos." (both are the correction's own texts) |
 | Outbound ticket | no section (a manual correction cannot change the direction to one that makes discounts invalid: if the person changes Entrada to Saída with discounts, the section behaves as in the form: kept, not sent, and the line "Ticket de saída não tem desconto. Os descontos digitados não serão registrados." under Sentido) |
 | Summary | "Descontos: de 1 desconto para 2 descontos." and "Peso final: de 17.460 kg para 17.160 kg." as the scale ticket |
@@ -126,7 +127,7 @@ The section "Descontos" of `ticket-correction.md` with these differences for a m
 
 ## The ticket page
 
-The table "Descontos" of `ticket.md` for a manual ticket: the column "Desconto" is the kind's name as saved (never "Código 1": a kind always has a name); "Medido", "Percentual" and "Peso descontado" as there. The line under the table about the stock is `ticket.md`'s own. The table is shown only when the ticket has discounts.
+The table "Descontos" of `ticket.md` for a manual ticket: the column "Desconto" is the kind's current name (never "Código 1": a kind always has a name); "Medido", "Percentual" and "Peso descontado" as there. The line under the table about the stock is `ticket.md`'s own. The table is shown only when the ticket has discounts.
 
 ## States and texts
 
@@ -169,11 +170,11 @@ Q-16 (a): the owner or `discount_alias:update` registers the kinds (`manual-disc
 
 ## Proposed texts
 
-Every pt-BR text of this file that is new is **proposed**: it counts as approved only when the user has seen that exact text. Numbers are those of the design report of 2026-12-16 (`D-n`; D-1 to D-32 are in `manual-discount-kinds.md`). Texts reused from `ticket-correction.md` and the other specs are not numbered.
+D-33 to D-42 and D-44 to D-51 were **approved by the user on 2026-12-16** (D-33 and D-44 with his changes, shown below). **D-43 is open** and **D-43b is proposed**: they count as approved only when the user has seen that exact text. Numbers are those of the design report of 2026-12-16 (`D-n`; D-1 to D-32 are in `manual-discount-kinds.md`). Texts reused from `ticket-correction.md` and the other specs are not numbered.
 
 | D | Where | Text |
 |---|---|---|
-| D-33 | helper of the block | Digite os quilos descontados que estão no ticket. O sistema não calcula nada. |
+| D-33 | helper of the block | Digite os quilos descontados que estão no ticket de papel. O sistema só subtrai do peso líquido. |
 | D-34 | label, placeholder, row error, phone sheet title | Tipo de desconto · Escolha o tipo de desconto · Escolha o tipo de desconto. |
 | D-35 | picker | Buscar tipo de desconto · Nenhum tipo de desconto cadastrado. · Nenhum tipo encontrado. · 1 tipo / {n} tipos |
 | D-36 | option, second line | Umidade |
@@ -183,17 +184,19 @@ Every pt-BR text of this file that is new is **proposed**: it counts as approved
 | D-40 | outbound, in step 2 | Ticket de saída não tem desconto. |
 | D-41 | outbound, under Sentido, with discounts kept | Ticket de saída não tem desconto. Os descontos digitados não serão registrados. |
 | D-42 | polite status | Campos dos descontos mostrados · Campos dos descontos ocultos |
-| D-43 | review | Nenhum desconto · {tipo} · medido {x} · {y}% |
-| D-44 | consequence, with discounts | Ao registrar, o estoque lança a entrada de 17.460 kg de Soja (o peso final, depois dos descontos). O ticket recebe o número na hora. |
+| D-43 (open) | review, a discount without a measurement | Nenhum desconto · {tipo} · {x} kg ({y}%) |
+| D-43b (proposed) | review, a discount with a measurement | {tipo} · {x} kg ({y}%) · Medido {m} |
+| D-44 | consequence, with discounts | Ao registrar, o estoque lança a entrada de {peso final} kg de {produto} (o peso final, depois dos descontos). O ticket recebe o número na hora. |
 | D-45 | consequence, final weight 0 | O peso final é 0 kg: o ticket é registrado, mas não vai para o estoque. |
 | D-46 | disabled "Adicionar desconto" | Todos os tipos já foram usados neste ticket. |
 | D-47 | polite status | Desconto {n} removido. |
 | D-48 | no kind, manager | Ainda não há tipo de desconto cadastrado. (and the button "Cadastrar tipo de desconto", D-10) |
 | D-49 | no kind, sees only | Ainda não há tipo de desconto cadastrado. Peça a um dono da companhia ou a quem pode editar os descontos para cadastrar. Você pode registrar o ticket sem descontos. |
 | D-50 | kind removed meanwhile | Algum tipo de desconto deixou de existir. Escolha de novo. |
-| D-51 | closed safra, not an owner (S1 files too) | A safra {safra} está fechada. Um dono precisa reabrir a safra para lançar um ticket nela. |
+| D-51 | closed safra, for everyone (S1 files too) | A safra {safra} está fechada. Um dono precisa reabrir a safra para lançar um ticket nela. |
 
 ## Open points
 
 - **Q-S2-3.** Whether the ticket page marks a discount whose kind counts as moisture (a badge "Umidade" in the table). It needs the API to send the kind's mark with each discount; the screen does not draw it until it does.
+- The moisture mark and the name of a kind now follow the user's texts D-2 and D-19; they contradict ADR 0049 D6 (see `manual-discount-kinds.md`, Open points).
 - The names of the API fields are ADR 0049's (`kind_id` and the rest) and are confirmed against `schema.ts`.

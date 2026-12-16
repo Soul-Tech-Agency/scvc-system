@@ -8,11 +8,11 @@ Rules: `docs/product/features/manual-ticket.md` (#132, slice S2: AC-12, Q-16), A
 
 A manual ticket has no scale, so nobody sends it the names of its discounts. The company keeps its own short list: Umidade, Impureza, Quebra and whatever its paper tickets carry. Each kind is typed here once; the clerk then **picks** it when she types the discounts of an inbound manual ticket.
 
-One kind can be marked **É umidade**. It counts exactly as a scale code marked moisture: the ticket's grain counts as grain that went through the dryer (`screens/drying/cost.md`) and the drying and cleaning fee reads it. The mark is read at the moment a report is computed, so changing it also changes tickets already saved.
+One kind can be marked **É umidade**. It counts exactly as a scale code marked moisture: the ticket's grain counts as grain that went through the dryer (`screens/drying/cost.md`) and the drying and cleaning fee reads it. Changing the mark counts only for the next tickets; tickets already saved do not change (decided 2026-12-16, D-2; see the contradiction in Open points).
 
 Two jobs, one page: **managing** (who may) and **seeing** (everyone else). Everyone who can open the page sees the same list; the difference is only that the controls to change it are absent for those who may not, and the page says so in words (Q-16 (a), decided).
 
-Not on this page: the scale's discount codes (`discount-aliases.md`; they arrive with the scale's tickets and are never edited by name), which tickets use a kind (the API does not say), and an "inactive" state (open question Q-S2-1).
+Not on this page: the scale's discount codes (`discount-aliases.md`; they arrive with the scale's tickets and are never edited by name), which tickets use a kind (the API does not say), and an "inactive" state (decided 2026-12-16: a kind is only renamed, never deactivated).
 
 ## Who sees what
 
@@ -37,8 +37,8 @@ Desktop, a manager:
 | 3 tipos                                                                      |
 | Os tipos de desconto que você escolhe ao digitar um ticket manual de         |
 | entrada. O que está marcado como umidade conta para a secagem e para a       |
-| cobrança de secagem e limpeza, como na balança. Mudar a marca vale também    |
-| para os tickets já lançados.                                                 |
+| cobrança de secagem e limpeza, como na balança. Mudar a marca vale só para   |
+| os próximos tickets; os já lançados não mudam.                               |
 |                                                                              |
 | (i) Nenhum tipo está marcado como umidade.                                   |
 |     Sem isso, a secagem não conta nenhum ticket manual.                      |
@@ -151,11 +151,11 @@ As on `discount-aliases.md`, a row turned on while the list is filtered to "Só 
 
 ### Rename dialog
 
-Title "Renomear tipo de desconto"; description "Os tickets já lançados mantêm o nome que tinham. Vale para os próximos."; the same "Nome do tipo" field filled with the current name, the same rules and messages; buttons "Cancelar" and "Salvar" (pending "Salvando…"). `PATCH /manual-discount-kinds/{id}` with `{ name }`; on 200 the toast "Tipo de desconto renomeado." "Salvar" is disabled while the name is unchanged. The "É umidade" mark is not in this dialog: it has its switch.
+Title "Renomear tipo de desconto"; description "O nome novo aparece em todos os tickets, inclusive nos já lançados."; the same "Nome do tipo" field filled with the current name, the same rules and messages; buttons "Cancelar" and "Salvar" (pending "Salvando…"). `PATCH /manual-discount-kinds/{id}` with `{ name }`; on 200 the toast "Tipo de desconto renomeado." "Salvar" is disabled while the name is unchanged. The "É umidade" mark is not in this dialog: it has its switch.
 
 ### Remove confirmation (`simple`, 6.5)
 
-Title "Remover o tipo {nome}?"; body "Ele sai da lista de tipos. Só dá para remover um tipo que nenhum ticket usou. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover" (`destructive`; pending "Removendo…"). `DELETE /manual-discount-kinds/{id}`; on success the toast "Tipo de desconto removido." The API refuses a kind used by a ticket: 422 `manual_discount_kind_in_use`, shown as an `Alert` inside the dialog with the API's message, "Este tipo de desconto está em tickets e não pode ser apagado."; the dialog stays open, and "Remover" is disabled for that kind until the page is read again. A 404 (someone removed it first) closes the dialog and refreshes the list.
+Title "Remover o tipo {nome}?"; body "Ele sai da lista de tipos. Só dá para remover um tipo que nenhum ticket usou. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover" (`destructive`; pending "Removendo…"). `DELETE /manual-discount-kinds/{id}`; on success the toast "Tipo de desconto removido." The API refuses a kind used by a ticket: 422 `manual_discount_kind_in_use`, shown as an `Alert` inside the dialog with the API's message, "Este tipo de desconto está em tickets e não pode ser removido."; the dialog stays open, and "Remover" is disabled for that kind until the page is read again. A 404 (someone removed it first) closes the dialog and refreshes the list.
 
 ## States and texts
 
@@ -191,12 +191,12 @@ Title "Remover o tipo {nome}?"; body "Ele sai da lista de tipos. Só dá para re
 
 ## Proposed texts
 
-Every pt-BR text of this file that is new is **proposed**: it counts as approved only when the user has seen that exact text. Numbers are those of the design report of 2026-12-16 (`D-n`); texts reused from `discount-aliases.md` and the other specs are not numbered.
+D-1 to D-32 were **approved by the user on 2026-12-16**; D-2, D-19, and D-32 carry the user's changes, shown below. Numbers are those of the design report of 2026-12-16 (`D-n`); texts reused from `discount-aliases.md` and the other specs are not numbered.
 
 | D | Where | Text |
 |---|---|---|
 | D-1 | title, table caption | Tipos de desconto do ticket manual |
-| D-2 | description | Os tipos de desconto que você escolhe ao digitar um ticket manual de entrada. O que está marcado como umidade conta para a secagem e para a cobrança de secagem e limpeza, como na balança. Mudar a marca vale também para os tickets já lançados. |
+| D-2 | description | Os tipos de desconto que você escolhe ao digitar um ticket manual de entrada. O que está marcado como umidade conta para a secagem e para a cobrança de secagem e limpeza, como na balança. Mudar a marca vale só para os próximos tickets; os já lançados não mudam. |
 | D-3 | count under the title | {n} tipos / 1 tipo |
 | D-4 | read-only notice, title | Você só pode ver esta lista |
 | D-5 | read-only notice, text | Para cadastrar, renomear, marcar ou remover um tipo, peça a um dono da companhia ou a quem tem a permissão Editar em Descontos da balança. |
@@ -213,7 +213,7 @@ Every pt-BR text of this file that is new is **proposed**: it counts as approved
 | D-16 | field error | Informe o nome do tipo. |
 | D-17 | toast | Tipo de desconto cadastrado. |
 | D-18 | rename dialog, title | Renomear tipo de desconto |
-| D-19 | rename dialog, description | Os tickets já lançados mantêm o nome que tinham. Vale para os próximos. |
+| D-19 | rename dialog, description | O nome novo aparece em todos os tickets, inclusive nos já lançados. |
 | D-20 | toast | Tipo de desconto renomeado. |
 | D-21 | toasts of the switch | Tipo marcado como umidade. · Tipo desmarcado. |
 | D-22 | remove, title | Remover o tipo {nome}? |
@@ -226,10 +226,11 @@ Every pt-BR text of this file that is new is **proposed**: it counts as approved
 | D-29 | accessible names | É umidade: {tipo} · Ações de {tipo} |
 | D-30 | sidebar entry | Tipos de desconto |
 | D-31 | API 409, shown as it comes | Já existe um tipo de desconto com este nome. |
-| D-32 | API 422, shown as it comes | Este tipo de desconto está em tickets e não pode ser apagado. |
+| D-32 | API 422, shown as it comes | Este tipo de desconto está em tickets e não pode ser removido. |
 
 ## Open points
 
-- **Q-S2-1.** A kind that a ticket uses can never be removed, so a misspelled or abandoned kind stays in every picker. See the report for the options.
+- Decided 2026-12-16: a kind is only renamed, with no "deactivate" (Q-S2-1 closed); the page does not list who holds the permission to edit (Q-S2-5 closed).
+- **Contradiction with ADR 0049 D6 (for the Architect, not decided by design):** D6 says a change of the moisture mark counts for every ticket with that kind, past ones included, and that tickets keep the name they were saved with. The user's texts D-2 and D-19 say the opposite: the mark counts only for the next tickets, and a new name shows on every ticket. D-19 is simple (read the kind's current name). D-2 needs the moisture mark kept per discount (or a date), which the ADR does not have.
 - **Q-S2-2.** Whether the API gives the page a count of tickets per kind (to say "Em uso" and to disable "Remover" before the refusal).
 - The API's pagination and item fields are confirmed against `schema.ts` when the contract is built.
