@@ -170,8 +170,8 @@ The pickers never say "código", "Sem vínculo", or "Vincular": they pick record
 |---|---|
 | Gross weight above 100.000 kg | error under Peso bruto: "O peso bruto não pode passar de 100.000 kg."; the save does not go |
 | Gross weight from 60.000 kg inclusive, **when the weight is one of the fields the person changed** | on "Salvar correção" (or "Salvar e relançar") the same `ConfirmDialog` as the form: title "Confirmar o peso bruto de 62.300 kg?", text "O peso bruto é de 60.000 kg ou mais. Confira se você não digitou um número a mais. O limite é 100.000 kg.", buttons "Voltar" and "Confirmar e salvar"; the request carries `weight_confirmed: true`. A correction that leaves the gross weight alone (a plate, a driver) never asks and never sends it (ADR 0049 D7.3). If the API answers 422 `weight_confirmation_required` anyway, the dialog opens |
-| A weighing after now | "A data da pesagem não pode ser depois de agora." under the field (same rule as creating; the ADR states it for creating, so this is Q-M6) |
-| Closed safra (decided, Q-20 (a), 2026-12-16) | the refusal holds for **a person's correction that changes the date, the product, or the direction**, and for **a person's repost** ("Relançar" and "Salvar e relançar"). Automatic reposts are not refused and have no screen. The API's 422 `manual_ticket_harvest_closed` shows an `Alert` `destructive` (`role="alert"`) at the top of the page with the text of the form, "A safra {safra} está fechada. Reabra a safra para lançar um ticket nela."; when the date is among the changed fields it has the button "Mudar a data" (focuses the 2ª pesagem), otherwise the `Alert` has no button. A correction of other fields (a plate, a driver, the document number) is never refused for this reason |
+| A weighing after now | "A data da pesagem não pode ser depois de agora." under the field (same rule and same text as creating; decided, Q-M6, 2026-12-16) |
+| Closed safra (decided, Q-20 (a), 2026-12-16) | the refusal holds for **a person's correction that changes the date, the product, or the direction**, and for **a person's repost** ("Relançar" and "Salvar e relançar"). Automatic reposts are not refused and have no screen. The API's 422 `manual_ticket_harvest_closed` shows an `Alert` `destructive` (`role="alert"`) at the top of the page with the text of the form, "A safra {safra} está fechada. Reabra a safra para lançar um ticket nela."; when the date is among the changed fields it has the button "Mudar a data" (focuses the 2ª pesagem), otherwise the `Alert` has no button (decided, Q-M7, 2026-12-16). A correction of other fields (a plate, a driver, the document number) is never refused for this reason |
 | Duplicate warning | not on a correction: the spec puts it on creating only |
 
 ### What stays as it is
@@ -198,6 +198,6 @@ Not a screen: AC-19 (other modules read it as a ticket), AC-20 (audit), AC-21 (e
 
 ## Open points
 
-- Q-M6: whether the no-future-date rule holds on a correction.
+- No open point remains (Q-M6 and Q-M7 decided 2026-12-16).
 - The API names of this file are the ADR's (proposed) and wait for the built contract.
 - Slices S2 (discounts: the section "Descontos" in the ticket, the correction and the form), S3 (the attachment: a block "Foto ou PDF do ticket" in "Lançamento manual" and an optional field in step 3 of the form), and S4 (the mark "Possível duplicado") add to these places and are not designed.

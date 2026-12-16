@@ -359,4 +359,5 @@ Not designed here (later slices): AC-12 discounts (S2), AC-25 attachment (S3), A
 - Settled by ADR 0049: the confirmation field (`weight_confirmed`), who finds the duplicate (the API), the roles of partners, and the length of the document (60, Q-19).
 - Decided 2026-12-16: Q-17 (the option is "Estoque da companhia"; Q-M3 closed), Q-18 + Q-21 (a) (the producer search hides a partner only when all its types are broker, employee or supplier), Q-19 (60 characters), Q-20 (a) (the closed-safra refusal holds on a person's correction of date, product or direction and on a person's repost; automatic reposts are not refused; Q-A1 closed, see `ticket-manual.md`).
 - Q-16 (a), for S2 (not designed here): the manual discount kinds are managed by the owner or by `discount_alias:update`; everyone else only picks from the list in step 2's "Descontos" block.
+- Q-M6 (the no-future-date rule also holds on a correction, same text) and Q-M7 (the closed-harvest alert of a correction that changes only product or direction has no button) are decided, 2026-12-16.
 - No open point remains in S1.
