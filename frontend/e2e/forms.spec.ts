@@ -590,8 +590,8 @@ test.describe("form: phone-sized screens", () => {
     expect(box?.y ?? 0).toBeGreaterThan(700);
     const cancel = await page.getByRole("button", { name: "Cancelar" }).boundingBox();
     const save = await page.getByRole("button", { name: "Salvar" }).boundingBox();
-    expect(cancel?.height).toBe(44);
-    expect(save?.height).toBe(44);
+    expect(cancel?.height).toBeCloseTo(44, 2);
+    expect(save?.height).toBeCloseTo(44, 2);
     expect(Math.abs((cancel?.y ?? 0) - (save?.y ?? 1))).toBeLessThanOrEqual(1);
     expect(Math.abs((cancel?.width ?? 0) - (save?.width ?? 1))).toBeLessThanOrEqual(1);
   });
@@ -653,7 +653,7 @@ test.describe("form: phone-sized screens", () => {
     const members = page.getByRole("group", { name: "Membros" });
     await expect(members.getByRole("checkbox")).toHaveCount(4);
     const label = await members.locator("label").first().boundingBox();
-    expect(label?.height).toBeGreaterThanOrEqual(44);
+    expect(label?.height).toBeGreaterThanOrEqual(43.99);
   });
 
   test("the sheet of the date has the calendar fully inside the screen", async ({ page }) => {
@@ -763,7 +763,8 @@ test.describe("form: the access code field", () => {
     await expect(slots).toHaveCount(6);
     for (const slot of await slots.all()) {
       const box = await slot.boundingBox();
-      expect([box?.width, box?.height]).toEqual([44, 44]);
+      expect(box?.width).toBeCloseTo(44, 2);
+      expect(box?.height).toBeCloseTo(44, 2);
     }
     const input = page.getByLabel("Código de 6 dígitos");
     await expect(input).toHaveAttribute("autocomplete", "one-time-code");

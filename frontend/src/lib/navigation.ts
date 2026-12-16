@@ -183,6 +183,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
   },
   {
     group: "weighing",
+    label: "Para revisar",
+    href: "/balanca/revisao",
+    icon: ListChecks,
+    kinds: WEIGHING_KINDS,
+    requires: "ticket:read",
+  },
+  {
+    group: "weighing",
     label: "Códigos da balança",
     href: "/balanca/codigos",
     icon: Link2,

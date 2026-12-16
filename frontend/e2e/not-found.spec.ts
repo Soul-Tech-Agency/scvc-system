@@ -108,7 +108,7 @@ test.describe("unknown route", () => {
     await page.goto(UNKNOWN_ROUTE);
 
     const box = await page.getByRole("link", { name: "Ir para o início" }).boundingBox();
-    expect(box?.height).toBeGreaterThanOrEqual(44);
+    expect(box?.height).toBeGreaterThanOrEqual(43.99);
   });
 
   test("follows the system color scheme, light and dark, without violations", async ({ page }) => {

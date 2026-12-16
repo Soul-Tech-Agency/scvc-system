@@ -62,9 +62,10 @@ pub use staff::{
     ScheduledSalarySettled,
 };
 pub use weighing::{
-    AwaitingSummaryReason, MissingProducer, MissingProduct, TicketAwaitingLinkDetected,
-    TicketStockRequested, TicketStockReversalRequested, TicketsAwaitingLinkSummarized,
-    TicketsAwaitingStockDetected,
+    AwaitingSummaryReason, MissingProducer, MissingProduct, ScaleAutoReversalCapReached,
+    ScaleAutoReversalsSummarized, ScaleReviewKind, TicketAwaitingLinkDetected,
+    TicketScaleRemovalToReview, TicketStockRequested, TicketStockReversalRequested,
+    TicketsAwaitingLinkSummarized, TicketsAwaitingStockDetected,
 };
 
 pub trait Event: Serialize + DeserializeOwned {
@@ -564,10 +565,17 @@ mod tests {
                 company_id: id(),
                 movement_id: id(),
                 negative_balance: None,
+                harvest_id: None,
             },
             "TicketStockPosted",
             false,
-            &["ticket_id", "company_id", "movement_id", "negative_balance"],
+            &[
+                "ticket_id",
+                "company_id",
+                "movement_id",
+                "negative_balance",
+                "harvest_id",
+            ],
         );
         assert_event(
             &TicketStockRejected {

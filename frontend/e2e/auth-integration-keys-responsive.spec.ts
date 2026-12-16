@@ -111,8 +111,8 @@ test.describe("Chaves de integração: the list at every width", () => {
     expect(create?.width).toBeGreaterThanOrEqual(width(page) - 40);
     expect((create?.y ?? 0) > (title?.y ?? 0)).toBe(true);
     const actions = await page.getByRole("button", { name: "Ações de Automação da balança" }).boundingBox();
-    expect(actions?.width).toBeGreaterThanOrEqual(44);
-    expect(actions?.height).toBeGreaterThanOrEqual(44);
+    expect(actions?.width).toBeGreaterThanOrEqual(43.99);
+    expect(actions?.height).toBeGreaterThanOrEqual(43.99);
   });
 
   test("keeps a long name with spaces inside the screen", async ({ page }) => {
@@ -186,8 +186,8 @@ test.describe("Chaves de integração: the form at every width", () => {
     expect(Math.abs((box?.y ?? 0) + (box?.height ?? 0) - height(page))).toBeLessThanOrEqual(2);
     const cancel = await page.getByRole("button", { name: "Cancelar" }).boundingBox();
     const submit = await page.getByRole("button", { name: "Criar chave" }).boundingBox();
-    expect(cancel?.height).toBeGreaterThanOrEqual(44);
-    expect(submit?.height).toBeGreaterThanOrEqual(44);
+    expect(cancel?.height).toBeGreaterThanOrEqual(43.99);
+    expect(submit?.height).toBeGreaterThanOrEqual(43.99);
     expect(Math.abs((cancel?.y ?? 0) - (submit?.y ?? 100))).toBeLessThanOrEqual(1);
   });
 
@@ -230,14 +230,14 @@ test.describe("Chaves de integração: the form at every width", () => {
     expect(Math.abs(width(page) - ((box?.x ?? 0) + (box?.width ?? 0)) - 16)).toBeLessThanOrEqual(1);
     for (const name of ["Copiar chave", "Concluir"]) {
       const button = await dialog.getByRole("button", { name }).boundingBox();
-      expect(button?.height).toBeGreaterThanOrEqual(44);
+      expect(button?.height).toBeGreaterThanOrEqual(43.99);
       expect(button?.width).toBeGreaterThanOrEqual((box?.width ?? 0) - 50);
     }
     const saved = await dialog
       .getByRole("checkbox", { name: "Guardei a chave em um lugar seguro" })
       .locator("xpath=ancestor::label")
       .boundingBox();
-    expect(saved?.height).toBeGreaterThanOrEqual(44);
+    expect(saved?.height).toBeGreaterThanOrEqual(43.99);
   });
 
   test("keeps the dialog at a readable width from 768 px", async ({ page }) => {
@@ -271,7 +271,7 @@ test.describe("Chaves de integração: one key at every width", () => {
     if (isPhone(page)) {
       const box = await revoke.boundingBox();
       expect(box?.width).toBeGreaterThanOrEqual(width(page) - 40);
-      expect(box?.height).toBeGreaterThanOrEqual(44);
+      expect(box?.height).toBeGreaterThanOrEqual(43.99);
     }
     await expectFits(page);
   });

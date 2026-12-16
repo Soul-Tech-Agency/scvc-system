@@ -124,6 +124,7 @@ pub fn request(scale_id: Uuid) -> RegisterTicketRequest {
         third_party: false,
         event_id: None,
         catch_up_id: None,
+        changed_at_scale_at: None,
     }
 }
 
@@ -309,6 +310,29 @@ impl World {
             let step = ticket
                 .report_presence(&report, &ReviewGates::default(), Utc::now())
                 .unwrap();
+            ticket.apply_presence(&step);
+        });
+        self.store.forget_writes();
+    }
+
+    pub fn detect_open_removal(&self, id: Uuid) {
+        self.store.update_ticket(id, |ticket| {
+            let report = PresenceReport::new(
+                Some(false),
+                Some(&(Utc::now() - chrono::Duration::seconds(30)).to_rfc3339()),
+                None,
+                false,
+            )
+            .unwrap()
+            .settle(Utc::now())
+            .unwrap();
+            let gates = ReviewGates {
+                auto_resolve_since: Some(
+                    ticket.second_weighing_at().min(Utc::now()) - chrono::Duration::hours(1),
+                ),
+                first_accepted_at: Some(Utc::now() - chrono::Duration::days(2)),
+            };
+            let step = ticket.report_presence(&report, &gates, Utc::now()).unwrap();
             ticket.apply_presence(&step);
         });
         self.store.forget_writes();

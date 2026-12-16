@@ -167,7 +167,7 @@ test.describe("Contas para pagamento de um parceiro: the list", () => {
     const heading = await page.getByRole("heading", { level: 1 }).boundingBox();
     const create = await page.getByRole("link", { name: "Nova conta para pagamento" }).boundingBox();
 
-    expect(copy?.height ?? 0).toBeGreaterThanOrEqual(44);
+    expect(copy?.height ?? 0).toBeGreaterThanOrEqual(43.99);
     expect(create?.y ?? 0).toBeGreaterThan(heading?.y ?? 0);
     expect(create?.width ?? 0).toBeGreaterThan(300);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);

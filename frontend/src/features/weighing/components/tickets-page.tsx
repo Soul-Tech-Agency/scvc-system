@@ -76,6 +76,20 @@ export const FILTERED_EMPTY_TEXT =
 export const TICKET_GONE = "Esse ticket não existe mais.";
 const DEFAULT_PERIOD = "7d";
 const BOOLEAN_VALUES = ["true", "false"] as const;
+const SCALE_STATUSES = ["excluidos", "revisar", "mantidos", "sem-motivo"] as const;
+type ScaleStatusFilter = (typeof SCALE_STATUSES)[number];
+const SCALE_STATUS_OPTIONS: { value: ScaleStatusFilter; label: string }[] = [
+  { value: "excluidos", label: "Excluídos na balança" },
+  { value: "revisar", label: "Para revisar" },
+  { value: "mantidos", label: "Mantidos no sistema" },
+  { value: "sem-motivo", label: "Motivo pendente" },
+];
+const SCALE_STATUS_PARAMS: Readonly<Record<ScaleStatusFilter, TicketListParams>> = {
+  excluidos: { removed_at_scale: true },
+  revisar: { scale_review: "removal" },
+  mantidos: { scale_kept: true },
+  "sem-motivo": { scale_review: "reason_pending" },
+};
 const NOT_FOUND_TEXT = "não encontrado";
 const CHIP_NAME_LOADING = "…";
 
@@ -89,11 +103,12 @@ const ticketFilters = {
   papel: parseAsStringLiteral(PARTNER_TYPES),
   avulsa: parseAsStringLiteral(BOOLEAN_VALUES),
   corrigido: parseAsStringLiteral(BOOLEAN_VALUES),
+  balanca_status: parseAsStringLiteral(SCALE_STATUSES),
   produto_balanca: parseAsString,
   participante: parseAsString,
 };
 
-const SHEET_KEYS = ["situacao", "sentido", "balanca", "produto", "parceiro", "papel", "avulsa", "corrigido"] as const;
+const SHEET_KEYS = ["situacao", "sentido", "balanca_status", "balanca", "produto", "parceiro", "papel", "avulsa", "corrigido"] as const;
 
 const periodKeys = { periodo: parseAsString, de: parseAsString, ate: parseAsString };
 
@@ -121,6 +136,7 @@ type FilterValues = {
   papel: PartnerType | null;
   avulsa: Bool | null;
   corrigido: Bool | null;
+  balanca_status: ScaleStatusFilter | null;
 };
 
 function pick<T extends string>(values: readonly T[], value: string | null): T | null {
@@ -145,6 +161,21 @@ function ProducerText({ ticket }: { ticket: Ticket }) {
       {customer ? (
         <span className="text-muted-foreground">
           {customer.name === null ? `Cliente: código ${customer.external_id ?? ""}` : `Cliente: ${customer.name}`}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+function PlateText({ ticket }: { ticket: Ticket }) {
+  const driver = participantOf(ticket, "driver");
+  const name = driver ? (driver.name ?? `Código ${driver.external_id ?? ""}`) : null;
+  return (
+    <span className="flex max-w-40 flex-col">
+      {ticket.tractor_plate ?? <EmptyValue />}
+      {name ? (
+        <span className="truncate text-sm text-muted-foreground" title={name}>
+          {name}
         </span>
       ) : null}
     </span>
@@ -229,6 +260,7 @@ function TicketsList() {
     ...(filters.parceiro && filters.papel ? { partner_type: filters.papel } : {}),
     ...(filters.avulsa ? { third_party: filters.avulsa === "true" } : {}),
     ...(filters.corrigido ? { corrected: filters.corrigido === "true" } : {}),
+    ...(filters.balanca_status ? SCALE_STATUS_PARAMS[filters.balanca_status] : {}),
     ...(filters.produto_balanca ? { product_alias_id: filters.produto_balanca } : {}),
     ...(filters.participante ? { participant_alias_id: filters.participante } : {}),
   };
@@ -341,8 +373,8 @@ function TicketsList() {
     helper.display({
       id: "plate",
       header: "Placa",
-      meta: { className: "tabular-nums max-xl:hidden" },
-      cell: (info) => info.row.original.tractor_plate ?? <EmptyValue />,
+      meta: { className: "tabular-nums max-lg:hidden" },
+      cell: (info) => <PlateText ticket={info.row.original} />,
     }),
     helper.display({
       id: "net",
@@ -436,9 +468,10 @@ function TicketsList() {
     papel: filters.papel,
     avulsa: filters.avulsa,
     corrigido: filters.corrigido,
+    balanca_status: filters.balanca_status,
   };
-  const filterCount = 6 + (showScaleFilter ? 1 : 0) + (filters.parceiro ? 1 : 0);
-  const moreKeys = ["balanca", "produto", "parceiro", "papel", "avulsa", "corrigido"] as const;
+  const filterCount = 7 + (showScaleFilter ? 1 : 0) + (filters.parceiro ? 1 : 0);
+  const moreKeys = ["balanca_status", "balanca", "produto", "parceiro", "papel", "avulsa", "corrigido"] as const;
   const moreActive = moreKeys.filter((key) => key !== "papel" || filters.parceiro).filter((key) => filters[key] !== null).length;
   const chipOf = (key: string, label: string, value: string, patch: Partial<FilterValues>): FilterChip => ({
     key,
@@ -460,6 +493,10 @@ function TicketsList() {
       label: chipText("Só este participante", chips.participant),
       onRemove: () => setFilters({ participante: null }),
     });
+  }
+  if (filters.balanca_status) {
+    const text = SCALE_STATUS_OPTIONS.find((option) => option.value === filters.balanca_status)?.label ?? "";
+    filterChips.push(chipOf("balanca_status", "Na balança", text, { balanca_status: null }));
   }
   if (filters.balanca) {
     const name = scaleList.find((scale) => scale.id === filters.balanca)?.name ?? NOT_FOUND_TEXT;
@@ -544,6 +581,15 @@ function TicketsList() {
           )}
           renderMore={(draft, change) => (
             <>
+              <FilterField kind="select">
+                <FilterSelect
+                  label="Na balança"
+                  allLabel="Todos"
+                  options={SCALE_STATUS_OPTIONS}
+                  value={draft.balanca_status}
+                  onChange={(next) => change({ balanca_status: pick(SCALE_STATUSES, next) })}
+                />
+              </FilterField>
               {showScaleFilter ? (
                 <FilterField kind="select">
                   <FilterSelect

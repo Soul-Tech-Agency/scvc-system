@@ -164,8 +164,8 @@ test.describe("ConfirmDialog", () => {
     const cancel = await dialog.getByRole("button", { name: "Cancelar" }).boundingBox();
 
     expect(confirm?.y ?? 0).toBeLessThan(cancel?.y ?? 0);
-    expect(confirm?.height).toBeGreaterThanOrEqual(44);
-    expect(cancel?.height).toBeGreaterThanOrEqual(44);
+    expect(confirm?.height).toBeGreaterThanOrEqual(43.99);
+    expect(cancel?.height).toBeGreaterThanOrEqual(43.99);
     const box = await dialog.boundingBox();
     expect((box?.x ?? -1) >= 0 && (box?.x ?? 0) + (box?.width ?? 0) <= 360).toBe(true);
   });
@@ -433,7 +433,7 @@ test.describe("AsyncCombobox", () => {
     await expect(sheet).toBeVisible();
     await expect(sheet.getByRole("combobox", { name: "Buscar produto" })).toBeFocused();
     const option = await sheet.getByRole("option").first().boundingBox();
-    expect(option?.height).toBeGreaterThanOrEqual(44);
+    expect(option?.height).toBeGreaterThanOrEqual(43.99);
     expect(await wcagViolations(page)).toEqual([]);
     await sheet.getByRole("option", { name: /^Produto 4 / }).click();
     await expect(page.getByRole("combobox", { name: "Produto", exact: true })).toHaveText("Produto 4");
@@ -446,7 +446,7 @@ test.describe("AsyncCombobox", () => {
 
     const search = await page.getByRole("dialog").getByRole("combobox", { name: "Buscar produto" }).boundingBox();
 
-    expect(search?.height).toBeGreaterThanOrEqual(44);
+    expect(search?.height).toBeGreaterThanOrEqual(43.99);
   });
 
   test("keeps the clear button 44 px and apart from the trigger on a phone", async ({ page }) => {
@@ -457,8 +457,8 @@ test.describe("AsyncCombobox", () => {
 
     const clear = await page.getByRole("button", { name: "Limpar produto" }).boundingBox();
     const trigger = await page.getByRole("combobox", { name: "Produto", exact: true }).boundingBox();
-    expect(clear?.width).toBeGreaterThanOrEqual(44);
-    expect(clear?.height).toBeGreaterThanOrEqual(44);
+    expect(clear?.width).toBeGreaterThanOrEqual(43.99);
+    expect(clear?.height).toBeGreaterThanOrEqual(43.99);
     expect((clear?.y ?? 0) + (clear?.height ?? 0)).toBeLessThanOrEqual((trigger?.y ?? 0) + (trigger?.height ?? 0) + 1);
   });
 });

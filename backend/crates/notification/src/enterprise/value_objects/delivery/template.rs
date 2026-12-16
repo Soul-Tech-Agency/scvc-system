@@ -16,6 +16,10 @@ pub enum Template {
     TicketsAwaitingStock,
     TicketAwaitingLink,
     TicketsAwaitingLinkSummary,
+    TicketRemovedAtScale,
+    TicketChangedAtScale,
+    ScaleAutoReversalCapReached,
+    ScaleAutoReversalsSummary,
     CertificateExpiring,
     MemberAdded,
     CompanyPurgeScheduled,
@@ -35,6 +39,10 @@ impl Template {
         Template::TicketsAwaitingStock,
         Template::TicketAwaitingLink,
         Template::TicketsAwaitingLinkSummary,
+        Template::TicketRemovedAtScale,
+        Template::TicketChangedAtScale,
+        Template::ScaleAutoReversalCapReached,
+        Template::ScaleAutoReversalsSummary,
         Template::CertificateExpiring,
         Template::MemberAdded,
         Template::CompanyPurgeScheduled,
@@ -54,6 +62,10 @@ impl Template {
             Template::TicketsAwaitingStock => "tickets_awaiting_stock",
             Template::TicketAwaitingLink => "ticket_awaiting_link",
             Template::TicketsAwaitingLinkSummary => "tickets_awaiting_link_summary",
+            Template::TicketRemovedAtScale => "ticket_removed_at_scale",
+            Template::TicketChangedAtScale => "ticket_changed_at_scale",
+            Template::ScaleAutoReversalCapReached => "scale_auto_reversal_cap_reached",
+            Template::ScaleAutoReversalsSummary => "scale_auto_reversals_summary",
             Template::CertificateExpiring => "certificate_expiring",
             Template::MemberAdded => "member_added",
             Template::CompanyPurgeScheduled => "company_purge_scheduled",
@@ -69,7 +81,11 @@ impl Template {
         match self {
             Template::TicketsAwaitingStock
             | Template::TicketAwaitingLink
-            | Template::TicketsAwaitingLinkSummary => WHATSAPP_ONLY,
+            | Template::TicketsAwaitingLinkSummary
+            | Template::TicketRemovedAtScale
+            | Template::TicketChangedAtScale
+            | Template::ScaleAutoReversalCapReached
+            | Template::ScaleAutoReversalsSummary => WHATSAPP_ONLY,
             _ => EMAIL_AND_WHATSAPP,
         }
     }
@@ -118,6 +134,10 @@ mod tests {
                 "tickets_awaiting_stock",
                 "ticket_awaiting_link",
                 "tickets_awaiting_link_summary",
+                "ticket_removed_at_scale",
+                "ticket_changed_at_scale",
+                "scale_auto_reversal_cap_reached",
+                "scale_auto_reversals_summary",
                 "certificate_expiring",
                 "member_added",
                 "company_purge_scheduled",
@@ -157,6 +177,10 @@ mod tests {
             Template::TicketsAwaitingStock,
             Template::TicketAwaitingLink,
             Template::TicketsAwaitingLinkSummary,
+            Template::TicketRemovedAtScale,
+            Template::TicketChangedAtScale,
+            Template::ScaleAutoReversalCapReached,
+            Template::ScaleAutoReversalsSummary,
         ] {
             assert!(template.supports(Channel::WhatsApp), "{template}");
             assert!(!template.supports(Channel::Email), "{template}");
@@ -171,6 +195,10 @@ mod tests {
                 Template::TicketsAwaitingStock
                     | Template::TicketAwaitingLink
                     | Template::TicketsAwaitingLinkSummary
+                    | Template::TicketRemovedAtScale
+                    | Template::TicketChangedAtScale
+                    | Template::ScaleAutoReversalCapReached
+                    | Template::ScaleAutoReversalsSummary
             )
         }) {
             assert!(template.supports(Channel::Email), "{template}");

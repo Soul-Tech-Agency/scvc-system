@@ -83,9 +83,9 @@ Frontend (`frontend/`), what `frontend.yml` runs:
 1. `pnpm install --frozen-lockfile`
 2. `pnpm lint`
 3. `pnpm typecheck`
-4. `pnpm test -- --maxWorkers=2`
-5. `pnpm build`
-6. End-to-end (user, 2026-12-15; it builds into `.next`: one run at a time on the server; check `pgrep -f playwright` first):
+4. `pnpm test --maxWorkers=2` (not `pnpm test -- --maxWorkers=2`: pnpm passes the literal `--` on and Vitest ignores the worker limit)
+5. `NEXT_PUBLIC_API_URL=http://localhost:8080 pnpm build` (the build needs it, as in CI)
+6. End-to-end (user, 2026-12-15; it builds into `.next`: one run at a time on the server; check `pgrep -f playwright` first). Build first (`NEXT_PUBLIC_API_URL=http://localhost:8080 pnpm build`), start it (`pnpm start --port <E2E_PORT>`) so Playwright reuses that server, then run with `E2E_PORT=<E2E_PORT>`, and stop the server at the end: a cold build on this server takes longer than Playwright's 240 s webServer timeout.
    - **Per PR:** `pnpm e2e --workers=2 --project=desktop`, plus every spec the PR adds or changes and every spec of the routes the PR touches, in all projects (`pnpm e2e --workers=2 <spec files>`). The PR body lists which specs ran in all projects and why.
    - **Before a production deploy:** the full matrix (`pnpm e2e --workers=2`, every project: desktop, desktop-dark, tablet, mobile) once on the exact `main` revision to deploy, by the integration or QA agent, recorded in the delivery log. A failure blocks the deploy, not the merges already done; the fix goes in through a PR as usual.
 
@@ -93,6 +93,8 @@ License gate, what `license-gate.yml` runs:
 1. `node --test .github/scripts/license-gate.test.mjs`
 2. In `backend/` and `desktop/scale-app/`: `cargo deny --config ../backend/deny.toml check licenses` (path to `backend/deny.toml` from that folder), then `cargo metadata --format-version 1 --locked > /tmp/<label>-metadata.json` and `node .github/scripts/license-gate.mjs cargo /tmp/<label>-metadata.json backend/deny.toml <label>` from the repository root.
 3. In `frontend/` and `desktop/scale-app/app/ui/`: `pnpm install --frozen-lockfile --ignore-scripts`, then `node <root>/.github/scripts/license-gate.mjs pnpm node_modules <root>/backend/deny.toml <label>`.
+
+On this server, the `desktop/scale-app/` cargo steps of the license gate need `RUSTUP_TOOLCHAIN=1.99.1`.
 
 Run only the parts the change touches during development (§6); the full list runs once, before the merge, and its results (command, revision, pass/fail counts) go in the PR body and in the delivery log entry.
 

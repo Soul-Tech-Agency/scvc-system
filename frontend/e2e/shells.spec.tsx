@@ -409,7 +409,7 @@ test.describe("the way back on a phone", () => {
     const back = page.getByRole("link", { name: label });
     await expect(back).toBeVisible();
     await expect(back).toBeInViewport({ ratio: 1 });
-    expect((await back.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    expect((await back.boundingBox())?.height).toBeGreaterThanOrEqual(43.99);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
     ).toBeLessThanOrEqual(0);

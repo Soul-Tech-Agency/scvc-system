@@ -33,4 +33,7 @@ export const handlers = [
   http.get("/harvest-closings", ({ response }) =>
     response(200).json({ data: [], meta: { page: 1, per_page: 25, total: 0 } }),
   ),
+  http.get("/scale-reviews/summary", ({ response }) =>
+    response(200).json({ data: { removals: 0, changes: 0, reasons_pending: 0, can_decide: true } }),
+  ),
 ];

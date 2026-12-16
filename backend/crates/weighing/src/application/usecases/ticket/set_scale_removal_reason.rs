@@ -4,6 +4,7 @@ use chrono::Utc;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::redo::{pair_manually, save_removal_with_redos};
 use super::{TicketAliasMap, TicketLabels, TicketSources, chosen_reason, set_chosen_reason};
 use crate::application::repositories::traits::ticket_repository::{Recorded, TicketRepository};
 use crate::enterprise::entities::ticket::Ticket;
@@ -13,6 +14,7 @@ pub struct SetScaleRemovalReasonRequest {
     pub id: Uuid,
     pub reason: Option<String>,
     pub note: Option<String>,
+    pub redo_ticket_id: Option<Uuid>,
 }
 
 pub struct SetScaleRemovalReasonResponse {
@@ -52,19 +54,24 @@ impl SetScaleRemovalReasonUseCase {
             .ok_or(UseCaseError::NotFound("ticket"))?;
         let aliases =
             TicketAliasMap::load(&self.sources.aliases, actor.company_id(), &[&ticket]).await?;
-        let action = set_chosen_reason(
+        let now = moment(Utc::now());
+        let action = set_chosen_reason(actor, &mut ticket, reason, user_id, now, &aliases)?;
+        let (writes, redos) = pair_manually(
+            self.ticket_repository.as_ref(),
             actor,
-            &mut ticket,
-            reason,
+            &ticket,
+            request.redo_ticket_id,
             user_id,
-            moment(Utc::now()),
-            &aliases,
-        )?;
-        if let (Some(action), Some(removal)) = (action, ticket.pending_scale_removal()) {
-            self.ticket_repository
-                .save_scale_removal(&ticket, removal, &[Recorded::action(action)])
-                .await?;
-        }
+            now,
+        )
+        .await?;
+        let records: Vec<Recorded> = action
+            .map(Recorded::action)
+            .into_iter()
+            .chain(redos)
+            .collect();
+        save_removal_with_redos(self.ticket_repository.as_ref(), &ticket, &records, &writes)
+            .await?;
 
         let labels = TicketLabels::load(&self.sources, actor.company_id(), &[&ticket]).await?;
         Ok(SetScaleRemovalReasonResponse {
@@ -90,6 +97,7 @@ mod tests {
             id,
             reason: Some(code.to_string()),
             note: note.map(str::to_string),
+            redo_ticket_id: None,
         }
     }
 
@@ -218,7 +226,8 @@ mod tests {
                         SetScaleRemovalReasonRequest {
                             id,
                             reason: None,
-                            note: None
+                            note: None,
+                            redo_ticket_id: None,
                         }
                     )
                     .await

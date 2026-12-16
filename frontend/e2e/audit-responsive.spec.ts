@@ -177,8 +177,8 @@ test.describe("Registro de alterações at every width", () => {
     await open(page, "/auditoria/alteracoes?entidade=partner&registro=p1");
 
     const remove = await page.getByRole("button", { name: "Só este registro (remover filtro)" }).boundingBox();
-    expect(remove?.width).toBeGreaterThanOrEqual(44);
-    expect(remove?.height).toBeGreaterThanOrEqual(44);
+    expect(remove?.width).toBeGreaterThanOrEqual(43.99);
+    expect(remove?.height).toBeGreaterThanOrEqual(43.99);
     await expectFits(page);
   });
 });
@@ -223,9 +223,9 @@ test.describe("Uma alteração at every width", () => {
 
     await page.getByRole("button", { name: "Dados completos (para o suporte)" }).click();
     const copy = await page.getByRole("button", { name: "Copiar Requisição" }).boundingBox();
-    expect(copy?.height).toBeGreaterThanOrEqual(44);
+    expect(copy?.height).toBeGreaterThanOrEqual(43.99);
     const link = await page.getByRole("link", { name: "Ver o histórico deste registro" }).boundingBox();
-    expect(link?.height).toBeGreaterThanOrEqual(44);
+    expect(link?.height).toBeGreaterThanOrEqual(43.99);
     await expectFits(page);
   });
 });

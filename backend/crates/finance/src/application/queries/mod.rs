@@ -5,3 +5,4 @@ pub mod planting;
 pub mod sale;
 pub mod scheduled_salary;
 pub mod settings;
+pub mod ticket_link;

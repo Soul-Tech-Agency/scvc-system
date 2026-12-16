@@ -12,6 +12,8 @@ mod invoice_import_expiry;
 mod invoice_import_zips;
 mod notes_in_processing;
 mod salary_launch;
+mod scale_auto_reversal_summaries;
+mod scale_removals;
 mod scheduled_company_purges;
 mod stream_event_cleanup;
 mod stream_watch;
@@ -162,6 +164,9 @@ pub fn all(
         auth_clean_up::job(),
         ticket_stock::job(),
         ticket_reposts::job(),
+        scale_removals::job(),
+        scale_auto_reversal_summaries::job(chrono::Utc::now()),
+        scale_auto_reversal_summaries::at_startup(),
         match awaiting_alert_mode {
             weighing::AwaitingAlertMode::Hourly => ticket_alerts::job(),
             weighing::AwaitingAlertMode::Immediate => awaiting_alerts::job(),
@@ -370,6 +375,9 @@ mod tests {
                 ("auth_clean_up", DAY),
                 ("ticket_stock", MINUTE),
                 ("ticket_reposts", MINUTE),
+                ("scale_removals", MINUTE),
+                ("scale_auto_reversal_summaries", DAY),
+                ("scale_auto_reversal_summaries_startup", DAY),
                 ("ticket_alerts", HOUR),
                 ("certificate_expiry", DAY),
                 ("scheduled_company_purges", MINUTE),
@@ -402,6 +410,7 @@ mod tests {
             match job.name {
                 "audit_partitions" => assert_eq!(job.first_run_after, Duration::ZERO),
                 "certificate_expiry"
+                | "scale_auto_reversal_summaries"
                 | "salary_launch"
                 | "expired_documents"
                 | "stream_event_cleanup" => {

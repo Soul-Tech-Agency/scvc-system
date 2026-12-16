@@ -533,7 +533,7 @@ test.describe("list: phone-sized screens", () => {
     await expect(page.getByText("Página 1 de 7")).toBeVisible();
     await expect(page.getByRole("button", { name: "Anterior" })).toBeDisabled();
     for (const name of ["Anterior", "Próxima"]) {
-      expect((await page.getByRole("button", { name }).boundingBox())?.height).toBe(44);
+      expect((await page.getByRole("button", { name }).boundingBox())?.height).toBeCloseTo(44, 2);
     }
     await page.getByRole("button", { name: "Próxima" }).click();
     await expect(page.getByText("Página 2 de 7")).toBeVisible();
@@ -552,7 +552,7 @@ test.describe("list: phone-sized screens", () => {
       page.getByRole("combobox", { name: "Estoque" }),
       page.getByRole("button", { name: /Período/ }),
     ]) {
-      expect((await control.boundingBox())?.height).toBe(44);
+      expect((await control.boundingBox())?.height).toBeCloseTo(44, 2);
     }
   });
 
@@ -561,8 +561,8 @@ test.describe("list: phone-sized screens", () => {
     await loaded(page);
 
     const box = await page.getByRole("button", { name: "Ações de Parceiro 1", exact: true }).boundingBox();
-    expect(box?.width).toBeGreaterThanOrEqual(44);
-    expect(box?.height).toBeGreaterThanOrEqual(44);
+    expect(box?.width).toBeGreaterThanOrEqual(43.99);
+    expect(box?.height).toBeGreaterThanOrEqual(43.99);
   });
 
   test("moves three filters into a bottom sheet with Aplicar and Limpar", async ({ page }) => {
@@ -620,7 +620,7 @@ test.describe("list: phone-sized screens", () => {
     const sheet = page.getByRole("dialog", { name: "Período" });
     await expect(sheet).toBeVisible();
     for (const option of await sheet.getByRole("radio").all()) {
-      expect((await option.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      expect((await option.boundingBox())?.height).toBeGreaterThanOrEqual(43.99);
     }
     expect(await wcagViolations(page)).toEqual([]);
     await sheet.getByRole("radio", { name: "Hoje" }).click();

@@ -19,6 +19,8 @@ pub struct TicketStockPosted {
     /// below zero (ADR 0013). Absent in events written before the rule.
     #[serde(default)]
     pub negative_balance: Option<TicketNegativeBalance>,
+    #[serde(default)]
+    pub harvest_id: Option<Uuid>,
 }
 
 /// The balance an outbound ticket left below zero: the harvest it landed on
@@ -177,6 +179,20 @@ mod tests {
     }
 
     #[test]
+    fn a_ticket_stock_posted_written_before_the_harvest_pin_has_no_harvest() {
+        let payload = serde_json::json!({
+            "ticket_id": Uuid::now_v7(),
+            "company_id": Uuid::now_v7(),
+            "movement_id": Uuid::now_v7(),
+            "negative_balance": null,
+        });
+
+        let event: TicketStockPosted = serde_json::from_value(payload).unwrap();
+
+        assert_eq!(event.harvest_id, None);
+    }
+
+    #[test]
     fn every_inventory_event_round_trips_through_an_envelope() {
         let id = Uuid::now_v7;
         let company_id = id();
@@ -190,6 +206,7 @@ mod tests {
             company_id,
             movement_id: id(),
             negative_balance: None,
+            harvest_id: None,
         });
         assert_round_trip(TicketStockPosted {
             ticket_id: id(),
@@ -199,6 +216,7 @@ mod tests {
                 harvest_id: Some(id()),
                 quantity: -1_500,
             }),
+            harvest_id: Some(id()),
         });
         assert_round_trip(TicketStockRejected {
             ticket_id: id(),

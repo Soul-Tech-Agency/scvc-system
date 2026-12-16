@@ -20,6 +20,7 @@ use crate::application::usecases::ticket::repost_surplus::RepostSurplusTicketsUs
 use crate::infra::database::company_data_repository::PgCompanyDataRepository;
 use crate::infra::database::participant_alias_repository::PgParticipantAliasRepository;
 use crate::infra::database::product_alias_repository::PgProductAliasRepository;
+use crate::infra::database::scale_repository::PgScaleRepository;
 use crate::infra::database::ticket_repository::PgTicketRepository;
 use company_purged::CompanyPurgedSubscriber;
 use harvest_surplus_recorded::HarvestSurplusRecordedSubscriber;
@@ -35,20 +36,21 @@ pub fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {
     let participant_aliases = Arc::new(PgParticipantAliasRepository::new(pool.clone()));
     let product_aliases = Arc::new(PgProductAliasRepository::new(pool.clone()));
     let aliases = super::alias_readers(&pool);
+    let scales = Arc::new(PgScaleRepository::new(pool.clone()));
     let company_data = Arc::new(PgCompanyDataRepository::new(pool));
 
     vec![
         Arc::new(TicketStockPostedSubscriber::new(
-            ApplyStockResultUseCase::new(tickets.clone(), aliases.clone()),
+            ApplyStockResultUseCase::new(tickets.clone(), aliases.clone(), scales.clone()),
         )),
         Arc::new(TicketStockRejectedSubscriber::new(
-            ApplyStockResultUseCase::new(tickets.clone(), aliases.clone()),
+            ApplyStockResultUseCase::new(tickets.clone(), aliases.clone(), scales.clone()),
         )),
         Arc::new(TicketStockReversedSubscriber::new(
-            ApplyStockResultUseCase::new(tickets.clone(), aliases.clone()),
+            ApplyStockResultUseCase::new(tickets.clone(), aliases.clone(), scales.clone()),
         )),
         Arc::new(TicketStockReversalRejectedSubscriber::new(
-            ApplyStockResultUseCase::new(tickets.clone(), aliases.clone()),
+            ApplyStockResultUseCase::new(tickets.clone(), aliases.clone(), scales.clone()),
         )),
         Arc::new(HarvestSurplusRecordedSubscriber::new(
             RepostSurplusTicketsUseCase::new(tickets, aliases),
@@ -193,6 +195,7 @@ mod tests {
                     company_id: self.pg.company_id(),
                     movement_id,
                     negative_balance: None,
+                    harvest_id: None,
                 })
                 .await;
                 (ticket, movement_id)
@@ -246,6 +249,7 @@ mod tests {
                         harvest_id: Some(harvest_id),
                         quantity: -2_540_500,
                     }),
+                    harvest_id: Some(harvest_id),
                 })
                 .await;
 
@@ -303,6 +307,7 @@ mod tests {
                         harvest_id: None,
                         quantity: 0,
                     }),
+                    harvest_id: None,
                 })
                 .await;
 
@@ -513,6 +518,7 @@ mod tests {
                     company_id,
                     movement_id: second_movement,
                     negative_balance: None,
+                    harvest_id: None,
                 })
                 .await;
 

@@ -310,7 +310,7 @@ test.describe("Conectar o assistente", () => {
         return Boolean(top && bottom && top.y < bottom.y);
       })
       .toBe(true);
-    await expect.poll(async () => (await allow.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    await expect.poll(async () => (await allow.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(43.99);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 });

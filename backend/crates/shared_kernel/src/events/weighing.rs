@@ -1,6 +1,6 @@
 use std::fmt;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -115,11 +115,53 @@ pub struct TicketsAwaitingLinkSummarized {
     pub ceiling_window_start: Option<DateTime<Utc>>,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScaleReviewKind {
+    #[default]
+    Removal,
+    Change,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TicketScaleRemovalToReview {
+    pub company_id: Uuid,
+    pub scale_id: Uuid,
+    pub scale_name: String,
+    pub responsible_user_id: Uuid,
+    pub ticket_id: Uuid,
+    pub scale_code: String,
+    #[serde(default)]
+    pub kind: ScaleReviewKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScaleAutoReversalCapReached {
+    pub company_id: Uuid,
+    pub scale_id: Uuid,
+    pub scale_name: String,
+    pub daily_cap: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScaleAutoReversalsSummarized {
+    pub company_id: Uuid,
+    pub scale_id: Uuid,
+    pub scale_name: String,
+    pub responsible_user_id: Uuid,
+    pub day: NaiveDate,
+    pub ticket_count: i64,
+    pub scale_codes: Vec<String>,
+}
+
 impl_event!(
     TicketStockRequested,
     TicketStockReversalRequested,
     TicketsAwaitingStockDetected,
     TicketsAwaitingLinkSummarized,
+    TicketScaleRemovalToReview,
+    ScaleAutoReversalCapReached,
+    ScaleAutoReversalsSummarized,
 );
 
 #[cfg(test)]
@@ -150,6 +192,21 @@ mod tests {
     }
 
     #[test]
+    fn a_review_notice_without_a_kind_is_a_removal() {
+        let notice: TicketScaleRemovalToReview = serde_json::from_value(serde_json::json!({
+            "company_id": Uuid::now_v7(),
+            "scale_id": Uuid::now_v7(),
+            "scale_name": "Balança 1",
+            "responsible_user_id": Uuid::now_v7(),
+            "ticket_id": Uuid::now_v7(),
+            "scale_code": "1148",
+        }))
+        .unwrap();
+
+        assert_eq!(notice.kind, ScaleReviewKind::Removal);
+    }
+
+    #[test]
     fn every_weighing_event_round_trips_through_an_envelope() {
         let id = Uuid::now_v7;
 
@@ -177,6 +234,30 @@ mod tests {
             ticket_count: 3,
         });
         assert_round_trip(ticket_awaiting_link_detected());
+        assert_round_trip(TicketScaleRemovalToReview {
+            company_id: id(),
+            scale_id: id(),
+            scale_name: "Balança 1".to_string(),
+            responsible_user_id: id(),
+            ticket_id: id(),
+            scale_code: "1148".to_string(),
+            kind: ScaleReviewKind::Change,
+        });
+        assert_round_trip(ScaleAutoReversalCapReached {
+            company_id: id(),
+            scale_id: id(),
+            scale_name: "Balança 1".to_string(),
+            daily_cap: 3,
+        });
+        assert_round_trip(ScaleAutoReversalsSummarized {
+            company_id: id(),
+            scale_id: id(),
+            scale_name: "Balança 1".to_string(),
+            responsible_user_id: id(),
+            day: NaiveDate::from_ymd_opt(2026, 12, 13).unwrap(),
+            ticket_count: 2,
+            scale_codes: vec!["1148".to_string(), "1149".to_string()],
+        });
         assert_round_trip(TicketAwaitingLinkDetected {
             producer_name: None,
             missing_product: None,

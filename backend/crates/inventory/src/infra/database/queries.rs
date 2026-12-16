@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
+use chrono_tz::America::Sao_Paulo;
 use shared_kernel::RepositoryError;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -8,6 +9,10 @@ use uuid::Uuid;
 use crate::application::queries::balance::{BalanceKey, GrainBalanceSummary};
 use crate::application::queries::harvest::HarvestSummary;
 use crate::application::queries::product::ProductSummary;
+use crate::application::repositories::traits::harvest_repository::HarvestRepository;
+use crate::application::repositories::traits::product_repository::ProductRepository;
+use crate::infra::database::harvest_repository::PgHarvestRepository;
+use crate::infra::database::product_repository::PgProductRepository;
 
 pub async fn find_products(
     pool: &PgPool,
@@ -62,6 +67,33 @@ pub async fn find_harvests(
             },
         )
         .collect())
+}
+
+pub async fn find_entry_harvest_at(
+    pool: &PgPool,
+    company_id: Uuid,
+    product_id: Uuid,
+    at: DateTime<Utc>,
+) -> Result<Option<Option<Uuid>>, RepositoryError> {
+    let Some(product) = PgProductRepository::new(pool.clone())
+        .find_by_id(company_id, product_id)
+        .await?
+    else {
+        return Ok(None);
+    };
+    let Some(crop) = product.category().grain_crop() else {
+        return Ok(Some(None));
+    };
+    let date = at.min(Utc::now()).with_timezone(&Sao_Paulo).date_naive();
+    let harvests = PgHarvestRepository::new(pool.clone())
+        .of_crop(company_id, crop)
+        .await?;
+    Ok(Some(
+        harvests
+            .iter()
+            .find(|harvest| harvest.contains(date))
+            .map(|harvest| harvest.id()),
+    ))
 }
 
 pub async fn find_balances(

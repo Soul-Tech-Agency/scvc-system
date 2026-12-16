@@ -164,7 +164,7 @@ test.describe("Tickets", () => {
 
     await expect(page).toHaveTitle("Ticket 48213 · SCVC Sistemas");
     await expect(page.getByRole("heading", { level: 2, name: "Situação no estoque: No estoque" })).toBeVisible();
-    await expect(page.getByRole("heading", { level: 2, name: "Correções" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "Histórico (1)" })).toBeVisible();
     await expectAccessible(page);
 
     await page.getByRole("button", { name: "Desfazer lançamento" }).click();
