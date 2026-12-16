@@ -1,6 +1,6 @@
 # Fechamento: lista dos meses
 
-**Route:** `/financeiro/fechamento` · **Layout:** App · **Users:** the owner (closes, reopens), the finance clerk (uploads and reconciles), anyone who reads accounts (state only) · **Permission to open:** owner or `account:read` (ADR 0045 R5.3, AC-29; **pending user Q-36 (fech.), recommended (a)**); `bank_statement:create` and `bank_statement:reconcile` add actions only, never the page · **Company kinds:** farm and grain merchant (the Funrural line appears only for a grain merchant)
+**Route:** `/financeiro/fechamento` · **Layout:** App · **Users:** the owner (closes, reopens), the finance clerk (uploads and reconciles), anyone who reads accounts (state only) · **Permission to open:** owner or `account:read` (ADR 0045 R5.3, AC-29; **decided by the user 2026-12-16, Q-36 (fech.) (a)**); `bank_statement:create` and `bank_statement:reconcile` add actions only, never the page · **Company kinds:** farm and grain merchant (the Funrural line appears only for a grain merchant)
 
 Rules: `backend/crates/finance/docs/period-close.md` (Required accounts and the month, Who does what). Feature: `docs/product/features/period-close.md`, slices 1 and 2, AC-20, AC-29. Patterns: `design-system.md` 6.1, 6.6, 6.9, 6.28, 7.5, 8. Routes and fields named here are proposed; the Architect decides the contract (usecase names in parentheses).
 
@@ -33,7 +33,7 @@ Sidebar entry (navigation, section 4): group Financeiro, after "Lançamentos": *
 
 Phone (360 px): each month is a list item: "11/2026" and the state badge on the first line; "2 de 4 contas fechadas" below; the mark on its own line; the whole item is a link. No button column.
 
-The description line is `Último mês fechado no financeiro: {mês por extenso}` (S), or "Nenhum mês fechado ainda." when none. It comes from the status read (AC-29: the finance home shows the same sentence in its own spec).
+The description line is `Último mês fechado no financeiro: {mês por extenso}`, or "Nenhum mês fechado ainda." when none. It comes from the status read (AC-29: the finance home shows the same sentence in its own spec).
 
 ## Components
 
@@ -68,7 +68,7 @@ There are no write actions on this page: closing and reopening start from the mo
 | State | What the user sees |
 |---|---|
 | Loading, first | the real header; 6 skeleton rows (4 list items on a phone) |
-| Empty | `Empty`, icon `CalendarCheck`, title "Nenhuma conta para fechar" (S), text "O fechamento confere cada conta com o extrato do banco, mês a mês. Cadastre as contas da companhia para começar." (S), button "Cadastrar conta" (only with `account:create`, goes to `/financeiro/contas/nova`) |
+| Empty | `Empty`, icon `CalendarCheck`, title "Nenhuma conta para fechar", text "O fechamento confere cada conta com o extrato do banco, mês a mês. Cadastre as contas da companhia para começar.", button "Cadastrar conta" (only with `account:create`, goes to `/financeiro/contas/nova`) |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | No permission | `ForbiddenState` |
 | Month with the mark | the badge "Alterado após o fechamento" beside the state |
@@ -79,9 +79,9 @@ As above. The year `Select` is full width on a phone, 44 px.
 
 ## Accessibility
 
-- Table `caption` "Meses do fechamento, do mais recente para o mais antigo" (S); the month link has the accessible name "Abrir novembro de 2026" (S).
+- Table `caption` "Meses do fechamento, do mais recente para o mais antigo"; the month link has the accessible name "Abrir novembro de 2026".
 - State is a word with an icon; "2 de 4" is read as "2 de 4 contas fechadas" through hidden text.
-- Focus after changing the year goes to the table's first row link; a polite status says "{n} meses." (singular: "1 mês.") (S).
+- Focus after changing the year goes to the table's first row link; a polite status says "{n} meses." (singular: "1 mês.").
 
 ## Acceptance criteria covered
 
