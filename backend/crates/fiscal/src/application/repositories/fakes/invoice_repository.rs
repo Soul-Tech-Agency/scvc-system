@@ -346,6 +346,21 @@ impl InvoiceRepository for FakeInvoiceRepository {
             .collect())
     }
 
+    async fn unanswered_cancellations(
+        &self,
+        company_id: Uuid,
+    ) -> Result<Vec<Invoice>, RepositoryError> {
+        Ok(self
+            .all()
+            .into_iter()
+            .filter(|invoice| {
+                invoice.company_id() == company_id
+                    && invoice.status() == Some(IssueStatus::Authorized)
+                    && invoice.unanswered_cancellation().is_some()
+            })
+            .collect())
+    }
+
     async fn has_issued(&self, company_id: Uuid) -> Result<bool, RepositoryError> {
         Ok(self.all().iter().any(|invoice| {
             invoice.company_id() == company_id && invoice.direction() == InvoiceDirection::Issued
@@ -501,6 +516,27 @@ impl InvoiceRepository for FakeInvoiceRepository {
         self.store_files(invoice.id(), files);
         self.actions.lock().unwrap().push(action.clone());
         Ok(())
+    }
+
+    async fn save_with_mark(
+        &self,
+        invoice: &Invoice,
+        previous: Option<IssueStatus>,
+        marked_at: Option<DateTime<Utc>>,
+        files: &[NewFile],
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let stored = self
+            .invoices
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|stored| stored.id() == invoice.id())
+            .and_then(|stored| stored.unanswered_cancellation().map(|mark| mark.sent_at));
+        if stored != marked_at {
+            return Err(RepositoryError::Conflict("fiscal.invoices".to_string()));
+        }
+        self.save(invoice, previous, files, action).await
     }
 
     async fn save_link(

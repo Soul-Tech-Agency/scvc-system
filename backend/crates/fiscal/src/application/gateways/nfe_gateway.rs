@@ -128,6 +128,21 @@ pub struct CancelReply {
     pub event_xml: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegisteredCancellation {
+    pub code: String,
+    pub message: String,
+    pub protocol: String,
+    pub registered_at: DateTime<Utc>,
+    pub event_xml: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CancellationStatus {
+    Registered(RegisteredCancellation),
+    NotCanceled,
+}
+
 pub struct CancelRequest<'a> {
     pub issuer_document: &'a Document,
     pub access_key: &'a AccessKey,
@@ -167,6 +182,14 @@ pub trait NfeGateway: Send + Sync {
         environment: NfeEnvironment,
         request: CancelRequest<'_>,
     ) -> Result<CancelReply, UseCaseError>;
+
+    async fn cancellation_status(
+        &self,
+        certificate: &CertificateSecret,
+        environment: NfeEnvironment,
+        access_key: &AccessKey,
+        protocol: &str,
+    ) -> Result<CancellationStatus, UseCaseError>;
 
     async fn danfe(&self, authorized_xml: &str) -> Result<Vec<u8>, UseCaseError>;
 }

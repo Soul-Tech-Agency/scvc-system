@@ -67,6 +67,12 @@ impl Cancellation {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnansweredCancellation {
+    pub reason: String,
+    pub sent_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IssueData {
     pub status: IssueStatus,
     pub environment: NfeEnvironment,
@@ -75,6 +81,7 @@ pub struct IssueData {
     pub answers: Vec<SefazAnswer>,
     pub cancellation: Option<Cancellation>,
     pub additional_info: Option<String>,
+    pub unanswered_cancellation: Option<UnansweredCancellation>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -230,6 +237,7 @@ impl Invoice {
                 answers: Vec::new(),
                 cancellation: None,
                 additional_info: draft.additional_info,
+                unanswered_cancellation: None,
             }),
             created_at: Utc::now(),
             deleted_at: None,
@@ -391,6 +399,32 @@ impl Invoice {
         }
         issue.status = IssueStatus::Canceled;
         issue.cancellation = Some(cancellation);
+        issue.unanswered_cancellation = None;
+        Ok(())
+    }
+
+    pub fn unanswered_cancellation(&self) -> Option<&UnansweredCancellation> {
+        self.issue
+            .as_ref()
+            .and_then(|issue| issue.unanswered_cancellation.as_ref())
+    }
+
+    pub fn mark_cancellation_unanswered(
+        &mut self,
+        reason: &str,
+        sent_at: DateTime<Utc>,
+    ) -> Result<(), DomainError> {
+        let reason = Cancellation::check_reason(reason)?;
+        let issue = self.issue_mut()?;
+        if issue.status != IssueStatus::Authorized {
+            return Err(not_authorized());
+        }
+        issue.unanswered_cancellation = Some(UnansweredCancellation { reason, sent_at });
+        Ok(())
+    }
+
+    pub fn clear_unanswered_cancellation(&mut self) -> Result<(), DomainError> {
+        self.issue_mut()?.unanswered_cancellation = None;
         Ok(())
     }
 
@@ -660,6 +694,70 @@ mod tests {
                 .protocol(),
             "135260000000001"
         );
+    }
+
+    #[test]
+    fn only_an_authorized_note_keeps_the_mark_of_an_unanswered_cancellation() {
+        let mut invoice = issued();
+        let sent_at = Utc::now();
+
+        assert!(matches!(
+            invoice.mark_cancellation_unanswered("Venda desfeita pelo comprador", sent_at),
+            Err(DomainError::Rule {
+                code: "invoice_not_authorized",
+                ..
+            })
+        ));
+        invoice
+            .record_answer(answer(
+                SefazStep::Transmission,
+                IssueStatus::Authorized,
+                Some("1"),
+            ))
+            .unwrap();
+        invoice
+            .mark_cancellation_unanswered("Venda desfeita pelo comprador", sent_at)
+            .unwrap();
+
+        assert_eq!(invoice.status(), Some(IssueStatus::Authorized));
+        assert_eq!(
+            invoice.unanswered_cancellation(),
+            Some(&UnansweredCancellation {
+                reason: "Venda desfeita pelo comprador".to_string(),
+                sent_at,
+            })
+        );
+        invoice.clear_unanswered_cancellation().unwrap();
+        assert!(invoice.unanswered_cancellation().is_none());
+    }
+
+    #[test]
+    fn a_cancellation_clears_the_mark_of_an_unanswered_one() {
+        let mut invoice = issued();
+        invoice
+            .record_answer(answer(
+                SefazStep::Transmission,
+                IssueStatus::Authorized,
+                Some("1"),
+            ))
+            .unwrap();
+        invoice
+            .mark_cancellation_unanswered("Venda desfeita pelo comprador", Utc::now())
+            .unwrap();
+
+        invoice
+            .cancel(
+                Cancellation::new(
+                    "Venda desfeita pelo comprador",
+                    "135260000000001",
+                    Utc::now(),
+                )
+                .unwrap(),
+            )
+            .unwrap();
+
+        assert_eq!(invoice.status(), Some(IssueStatus::Canceled));
+        assert!(invoice.unanswered_cancellation().is_none());
     }
 
     #[test]

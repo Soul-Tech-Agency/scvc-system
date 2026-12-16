@@ -20,7 +20,7 @@ use crate::application::repositories::traits::invoice_repository::{
     ReceivedDetails, StoredFile,
 };
 use crate::enterprise::entities::invoice::{
-    Cancellation, Invoice, InvoiceRecord, IssueData, SefazAnswer,
+    Cancellation, Invoice, InvoiceRecord, IssueData, SefazAnswer, UnansweredCancellation,
 };
 use crate::enterprise::value_objects::access_key::AccessKey;
 use crate::enterprise::value_objects::invoice::{
@@ -39,7 +39,7 @@ macro_rules! select_invoices {
                 i.issuer_document, i.issuer_name, i.recipient_document, i.issued_on, i.total,
                 i.created_at, i.deleted_at, o.operation, o.operation_id, s.status, s.environment,
                 s.tax_rule_id, s.processing_since, s.additional_info, c.reason, c.protocol,
-                c.canceled_at
+                c.canceled_at, s.unanswered_cancel_reason, s.unanswered_cancel_sent_at
          FROM fiscal.invoices i
          LEFT JOIN fiscal.invoice_operations o ON o.invoice_id = i.id
          LEFT JOIN fiscal.issued_invoices s ON s.invoice_id = i.id
@@ -87,6 +87,8 @@ struct InvoiceRow {
     reason: Option<String>,
     protocol: Option<String>,
     canceled_at: Option<DateTime<Utc>>,
+    unanswered_cancel_reason: Option<String>,
+    unanswered_cancel_sent_at: Option<DateTime<Utc>>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -143,6 +145,15 @@ impl InvoiceRow {
                     answers,
                     cancellation,
                     additional_info: self.additional_info,
+                    unanswered_cancellation: match (
+                        self.unanswered_cancel_reason,
+                        self.unanswered_cancel_sent_at,
+                    ) {
+                        (Some(reason), Some(sent_at)) => {
+                            Some(UnansweredCancellation { reason, sent_at })
+                        }
+                        _ => None,
+                    },
                 })
             }
             _ => None,
@@ -212,6 +223,83 @@ pub struct PgInvoiceRepository {
 impl PgInvoiceRepository {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
+    }
+
+    async fn store(
+        &self,
+        invoice: &Invoice,
+        previous: Option<IssueStatus>,
+        marked_at: Option<Option<DateTime<Utc>>>,
+        files: &[NewFile],
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let locked: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM fiscal.invoices
+             WHERE id = $1 AND company_id = $2
+             FOR UPDATE",
+        )
+        .bind(invoice.id())
+        .bind(invoice.company_id())
+        .fetch_optional(&mut *tx)
+        .await?;
+        if locked.is_none() {
+            return Err(conflict(TABLE));
+        }
+        let stored: Option<(String, Option<DateTime<Utc>>)> = sqlx::query_as(
+            "SELECT status, unanswered_cancel_sent_at FROM fiscal.issued_invoices
+             WHERE invoice_id = $1
+             FOR UPDATE",
+        )
+        .bind(invoice.id())
+        .fetch_optional(&mut *tx)
+        .await?;
+        if stored.as_ref().map(|(status, _)| status.as_str())
+            != previous.map(|status| status.as_str())
+        {
+            return Err(conflict(TABLE));
+        }
+        if let Some(marked_at) = marked_at
+            && stored.and_then(|(_, stored)| stored) != marked_at
+        {
+            return Err(conflict(TABLE));
+        }
+        sqlx::query(
+            "UPDATE fiscal.invoices SET
+               kind = $3, access_key = $4, number = $5, series = $6, issuer_document = $7,
+               issuer_name = $8, recipient_document = $9, issued_on = $10, total = $11,
+               deleted_at = $12
+             WHERE id = $1 AND company_id = $2",
+        )
+        .bind(invoice.id())
+        .bind(invoice.company_id())
+        .bind(invoice.kind().as_str())
+        .bind(invoice.access_key().map(AccessKey::as_str))
+        .bind(invoice.number())
+        .bind(invoice.series())
+        .bind(invoice.issuer_document().as_str())
+        .bind(invoice.issuer_name())
+        .bind(invoice.recipient_document().map(Document::as_str))
+        .bind(invoice.issued_on())
+        .bind(invoice.total())
+        .bind(invoice.deleted_at())
+        .execute(&mut *tx)
+        .await?;
+        write_operation(&mut tx, invoice).await?;
+        write_issue(&mut tx, invoice).await?;
+        write_files(&mut tx, invoice.id(), files).await?;
+        let event = note_changed(
+            &mut tx,
+            &caller_of(action),
+            invoice.company_id(),
+            invoice.id(),
+            false,
+            false,
+        )
+        .await?;
+        outbox::enqueue(&mut tx, action, &[event]).await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     async fn assemble(&self, rows: Vec<InvoiceRow>) -> Result<Vec<Invoice>, RepositoryError> {
@@ -328,12 +416,14 @@ async fn write_issue(conn: &mut PgConnection, invoice: &Invoice) -> Result<(), R
     sqlx::query(
         "INSERT INTO fiscal.issued_invoices
            (invoice_id, sale_id, status, environment, tax_rule_id, processing_since,
-            additional_info)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+            additional_info, unanswered_cancel_reason, unanswered_cancel_sent_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          ON CONFLICT (invoice_id) DO UPDATE SET
            status = EXCLUDED.status, environment = EXCLUDED.environment,
            tax_rule_id = EXCLUDED.tax_rule_id, processing_since = EXCLUDED.processing_since,
-           additional_info = EXCLUDED.additional_info",
+           additional_info = EXCLUDED.additional_info,
+           unanswered_cancel_reason = EXCLUDED.unanswered_cancel_reason,
+           unanswered_cancel_sent_at = EXCLUDED.unanswered_cancel_sent_at",
     )
     .bind(invoice.id())
     .bind(sale_of(invoice)?)
@@ -342,6 +432,18 @@ async fn write_issue(conn: &mut PgConnection, invoice: &Invoice) -> Result<(), R
     .bind(issue.tax_rule_id)
     .bind(issue.processing_since)
     .bind(issue.additional_info.as_deref())
+    .bind(
+        issue
+            .unanswered_cancellation
+            .as_ref()
+            .map(|mark| mark.reason.as_str()),
+    )
+    .bind(
+        issue
+            .unanswered_cancellation
+            .as_ref()
+            .map(|mark| mark.sent_at),
+    )
     .execute(&mut *conn)
     .await?;
     if !issue.answers.is_empty() {
@@ -550,6 +652,22 @@ impl InvoiceRepository for PgInvoiceRepository {
         ))
         .bind(company_id)
         .bind(processing_before)
+        .fetch_all(&self.pool)
+        .await?;
+        self.assemble(rows).await
+    }
+
+    async fn unanswered_cancellations(
+        &self,
+        company_id: Uuid,
+    ) -> Result<Vec<Invoice>, RepositoryError> {
+        let rows = sqlx::query_as::<_, InvoiceRow>(concat!(
+            select_invoices!(),
+            " WHERE i.company_id = $1 AND s.status = 'authorized'
+                AND s.unanswered_cancel_sent_at IS NOT NULL
+              ORDER BY s.unanswered_cancel_sent_at, i.id"
+        ))
+        .bind(company_id)
         .fetch_all(&self.pool)
         .await?;
         self.assemble(rows).await
@@ -789,66 +907,19 @@ impl InvoiceRepository for PgInvoiceRepository {
         files: &[NewFile],
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
-        let mut tx = self.pool.begin().await?;
-        let locked: Option<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM fiscal.invoices
-             WHERE id = $1 AND company_id = $2
-             FOR UPDATE",
-        )
-        .bind(invoice.id())
-        .bind(invoice.company_id())
-        .fetch_optional(&mut *tx)
-        .await?;
-        if locked.is_none() {
-            return Err(conflict(TABLE));
-        }
-        let stored: Option<String> = sqlx::query_scalar(
-            "SELECT status FROM fiscal.issued_invoices
-             WHERE invoice_id = $1
-             FOR UPDATE",
-        )
-        .bind(invoice.id())
-        .fetch_optional(&mut *tx)
-        .await?;
-        if stored.as_deref() != previous.map(|status| status.as_str()) {
-            return Err(conflict(TABLE));
-        }
-        sqlx::query(
-            "UPDATE fiscal.invoices SET
-               kind = $3, access_key = $4, number = $5, series = $6, issuer_document = $7,
-               issuer_name = $8, recipient_document = $9, issued_on = $10, total = $11,
-               deleted_at = $12
-             WHERE id = $1 AND company_id = $2",
-        )
-        .bind(invoice.id())
-        .bind(invoice.company_id())
-        .bind(invoice.kind().as_str())
-        .bind(invoice.access_key().map(AccessKey::as_str))
-        .bind(invoice.number())
-        .bind(invoice.series())
-        .bind(invoice.issuer_document().as_str())
-        .bind(invoice.issuer_name())
-        .bind(invoice.recipient_document().map(Document::as_str))
-        .bind(invoice.issued_on())
-        .bind(invoice.total())
-        .bind(invoice.deleted_at())
-        .execute(&mut *tx)
-        .await?;
-        write_operation(&mut tx, invoice).await?;
-        write_issue(&mut tx, invoice).await?;
-        write_files(&mut tx, invoice.id(), files).await?;
-        let event = note_changed(
-            &mut tx,
-            &caller_of(action),
-            invoice.company_id(),
-            invoice.id(),
-            false,
-            false,
-        )
-        .await?;
-        outbox::enqueue(&mut tx, action, &[event]).await?;
-        tx.commit().await?;
-        Ok(())
+        self.store(invoice, previous, None, files, action).await
+    }
+
+    async fn save_with_mark(
+        &self,
+        invoice: &Invoice,
+        previous: Option<IssueStatus>,
+        marked_at: Option<DateTime<Utc>>,
+        files: &[NewFile],
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        self.store(invoice, previous, Some(marked_at), files, action)
+            .await
     }
 
     async fn notes_by_keys(

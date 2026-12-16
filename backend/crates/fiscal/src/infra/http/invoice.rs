@@ -17,7 +17,9 @@ use crate::application::usecases::invoice::InvoiceLabels;
 use crate::application::usecases::invoice::attach::{
     AttachInvoiceRequest, AttachOutcome, TypedFields,
 };
-use crate::application::usecases::invoice::cancel::CancelInvoiceRequest;
+use crate::application::usecases::invoice::cancel::{
+    CANCEL_STATUS_UNKNOWN, CANCEL_STATUS_UNKNOWN_MESSAGE, CancelInvoiceRequest, is_status_unknown,
+};
 use crate::application::usecases::invoice::detail::{InvoiceDetail, TitleView};
 use crate::application::usecases::invoice::download::{DownloadFormat, DownloadInvoiceRequest};
 use crate::application::usecases::invoice::get::GetInvoiceRequest;
@@ -1002,7 +1004,7 @@ pub async fn retry(
         (status = 404, description = "No such note in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "Changed at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "A reason outside 15 to 255 characters (`invalid`), a note not authorized (`invoice_not_authorized`), no valid certificate (`fiscal_profile_incomplete`), or SEFAZ refused it (`cancel_rejected`, with SEFAZ's message; the note stays authorized with the refusal in its answers)", body = ErrorBody),
-        (status = 502, description = "SEFAZ could not be reached (`gateway_error`)", body = ErrorBody),
+        (status = 502, description = "SEFAZ could not be reached (`gateway_error`; the note keeps a mark that a cancellation was sent without an answer, and the next cancellation asks SEFAZ first), or SEFAZ could not say whether an earlier unanswered cancellation was registered (`cancel_status_unknown`; nothing was sent)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -1011,8 +1013,8 @@ pub async fn cancel(
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<CancelInvoiceBody>,
-) -> Result<Json<InvoiceBody>, UseCaseError> {
-    let response = usecases
+) -> Response {
+    match usecases
         .cancel_invoice
         .handle(
             &actor,
@@ -1021,8 +1023,19 @@ pub async fn cancel(
                 reason: body.reason,
             },
         )
-        .await?;
-    Ok(Json(InvoiceBody::new(&response.data)))
+        .await
+    {
+        Ok(response) => Json(InvoiceBody::new(&response.data)).into_response(),
+        Err(error) if is_status_unknown(&error) => (
+            StatusCode::BAD_GATEWAY,
+            Json(ErrorBody::new(
+                CANCEL_STATUS_UNKNOWN,
+                CANCEL_STATUS_UNKNOWN_MESSAGE,
+            )),
+        )
+            .into_response(),
+        Err(error) => error.into_response(),
+    }
 }
 
 #[utoipa::path(

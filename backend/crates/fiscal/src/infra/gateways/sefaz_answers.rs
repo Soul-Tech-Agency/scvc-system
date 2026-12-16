@@ -5,7 +5,12 @@ use fiscal_sefaz::response_parsers::{
     parse_autorizacao_response, parse_cancellation_response, parse_consulta_situacao_response,
 };
 
-use crate::application::gateways::nfe_gateway::{CancelReply, QueryReply, SefazReply};
+use roxmltree::{Document as Xml, Node};
+
+use crate::application::gateways::nfe_gateway::{
+    CancelReply, CancellationStatus, QueryReply, RegisteredCancellation, SefazReply,
+};
+use crate::application::usecases::invoice::xml_depth;
 use crate::enterprise::value_objects::invoice::IssueStatus;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -163,6 +168,99 @@ pub fn cancellation(
         answered_at: now,
         event_xml,
     })
+}
+
+const CANCELLATION_EVENT: &str = "110111";
+
+fn text_of<'a>(node: Node<'a, 'a>, name: &str) -> Option<&'a str> {
+    node.descendants()
+        .find(|child| child.is_element() && child.tag_name().name() == name)
+        .and_then(|child| child.text())
+        .map(str::trim)
+}
+
+fn child<'a>(node: Node<'a, 'a>, name: &str) -> Option<Node<'a, 'a>> {
+    node.children()
+        .find(|child| child.is_element() && child.tag_name().name() == name)
+}
+
+fn registered_cancellation(
+    raw: &str,
+    access_key: &str,
+    code: &str,
+    message: &str,
+    now: DateTime<Utc>,
+) -> Result<Option<RegisteredCancellation>, String> {
+    if !xml_depth::within_limit(raw.as_bytes()) {
+        return Err("SEFAZ's answer is nested too deep".to_string());
+    }
+    let document = Xml::parse(raw).map_err(|error| error.to_string())?;
+    let found = document
+        .descendants()
+        .filter(|node| node.is_element() && node.tag_name().name() == "procEventoNFe")
+        .find_map(|node| {
+            let event = child(node, "evento")?;
+            let answer = child(node, "retEvento")?;
+            let accepted = matches!(text_of(answer, "cStat"), Some("135" | "155"));
+            let same_note = text_of(answer, "chNFe").is_none_or(|key| key == access_key);
+            let protocol = text_of(answer, "nProt").filter(|protocol| !protocol.is_empty())?;
+            (text_of(event, "tpEvento") == Some(CANCELLATION_EVENT) && accepted && same_note).then(
+                || RegisteredCancellation {
+                    code: code.to_string(),
+                    message: message.to_string(),
+                    protocol: protocol.to_string(),
+                    registered_at: text_of(answer, "dhRegEvento")
+                        .and_then(|at| DateTime::parse_from_rfc3339(at).ok())
+                        .map_or(now, |at| at.with_timezone(&Utc)),
+                    event_xml: raw[node.range()].to_string(),
+                },
+            )
+        });
+    Ok(found)
+}
+
+pub fn cancellation_status(
+    raw: &str,
+    access_key: &str,
+    protocol: &str,
+    now: DateTime<Utc>,
+) -> Result<CancellationStatus, String> {
+    let answer = parse_consulta_situacao_response(raw).map_err(|error| error.to_string())?;
+    let code = answer.c_stat;
+    let message = answer.x_motivo;
+    if classify(&code) == Outcome::Transient {
+        return Err(transient(&code, &message));
+    }
+    if answer
+        .ch_nfe
+        .as_deref()
+        .is_some_and(|key| key != access_key)
+    {
+        return Err("SEFAZ answered about another note".to_string());
+    }
+    let authorization = answer
+        .protocol_xml
+        .as_deref()
+        .and_then(|xml| extract_xml_tag_value(xml, "nProt"));
+    if authorization
+        .as_deref()
+        .is_some_and(|found| found != protocol)
+    {
+        return Err("SEFAZ answered with another authorization protocol".to_string());
+    }
+    if let Some(registered) = registered_cancellation(raw, access_key, &code, &message, now)? {
+        return Ok(CancellationStatus::Registered(registered));
+    }
+    match classify(&code) {
+        Outcome::Settled(IssueStatus::Authorized) => Ok(CancellationStatus::NotCanceled),
+        Outcome::Settled(IssueStatus::Canceled) => {
+            tracing::warn!(code = %code, "SEFAZ shows the note canceled without its event");
+            Err("SEFAZ shows the note canceled without the cancellation event".to_string())
+        }
+        _ => Err(format!(
+            "SEFAZ's answer does not say the note's state ({code})"
+        )),
+    }
 }
 
 #[cfg(test)]
@@ -401,5 +499,84 @@ mod tests {
         assert!(!reply.accepted);
         assert_eq!(reply.code, "501");
         assert!(reply.event_xml.is_none());
+    }
+
+    const KEY: &str = "41261011222333000181550010000000421123456784";
+    const AUTHORIZATION: &str = "141260000000001";
+
+    fn consulta(code: &str, motivo: &str, events: &str) -> String {
+        soap(&format!(
+            "<retConsSitNFe versao=\"4.00\"><tpAmb>2</tpAmb><cStat>{code}</cStat><xMotivo>{motivo}</xMotivo><cUF>41</cUF><chNFe>{KEY}</chNFe><protNFe versao=\"4.00\"><infProt><chNFe>{KEY}</chNFe><nProt>{AUTHORIZATION}</nProt><cStat>100</cStat></infProt></protNFe>{events}</retConsSitNFe>"
+        ))
+    }
+
+    fn cancellation_event(event_code: &str, answer_code: &str) -> String {
+        format!(
+            "<procEventoNFe versao=\"1.00\" xmlns=\"http://www.portalfiscal.inf.br/nfe\"><evento versao=\"1.00\"><infEvento Id=\"ID{event_code}{KEY}01\"><chNFe>{KEY}</chNFe><tpEvento>{event_code}</tpEvento><detEvento><nProt>{AUTHORIZATION}</nProt><xJust>Venda desfeita a pedido do comprador</xJust></detEvento></infEvento></evento><retEvento versao=\"1.00\"><infEvento><cStat>{answer_code}</cStat><xMotivo>Evento registrado e vinculado a NF-e</xMotivo><chNFe>{KEY}</chNFe><tpEvento>{event_code}</tpEvento><dhRegEvento>2026-11-27T10:30:00-03:00</dhRegEvento><nProt>141260000000099</nProt></infEvento></retEvento></procEventoNFe>"
+        )
+    }
+
+    #[test]
+    fn a_registered_cancellation_found_by_the_query_keeps_its_protocol_and_event_xml() {
+        let event = cancellation_event("110111", "135");
+        let raw = consulta("101", "Cancelamento de NF-e homologado", &event);
+
+        let status = cancellation_status(&raw, KEY, AUTHORIZATION, Utc::now()).unwrap();
+
+        let CancellationStatus::Registered(registered) = status else {
+            panic!("expected a registered cancellation, got {status:?}");
+        };
+        assert_eq!(registered.code, "101");
+        assert_eq!(registered.protocol, "141260000000099");
+        assert_eq!(
+            registered.registered_at,
+            DateTime::parse_from_rfc3339("2026-11-27T13:30:00Z").unwrap()
+        );
+        assert_eq!(registered.event_xml, event);
+    }
+
+    #[test]
+    fn an_authorized_note_without_a_cancellation_is_not_canceled() {
+        let raw = consulta(
+            "100",
+            "Autorizado o uso da NF-e",
+            &cancellation_event("110110", "135"),
+        );
+
+        assert_eq!(
+            cancellation_status(&raw, KEY, AUTHORIZATION, Utc::now()).unwrap(),
+            CancellationStatus::NotCanceled
+        );
+    }
+
+    #[test]
+    fn a_cancellation_status_that_cannot_be_trusted_is_a_failure() {
+        let without_event = consulta("101", "Cancelamento de NF-e homologado", "");
+        let refused_event = consulta(
+            "101",
+            "Cancelamento de NF-e homologado",
+            &cancellation_event("110111", "573"),
+        );
+        let unavailable = soap(
+            "<retConsSitNFe><cStat>656</cStat><xMotivo>Consumo Indevido</xMotivo></retConsSitNFe>",
+        );
+        let unknown = soap(
+            "<retConsSitNFe><cStat>217</cStat><xMotivo>NF-e não consta na base de dados da SEFAZ</xMotivo></retConsSitNFe>",
+        );
+        let other_protocol = consulta("100", "Autorizado o uso da NF-e", "");
+
+        for raw in [without_event, refused_event, unavailable, unknown] {
+            assert!(cancellation_status(&raw, KEY, AUTHORIZATION, Utc::now()).is_err());
+        }
+        assert!(cancellation_status(&other_protocol, KEY, "141260000000002", Utc::now()).is_err());
+        assert!(
+            cancellation_status(
+                &other_protocol,
+                "41261011222333000181550010000000431123456785",
+                AUTHORIZATION,
+                Utc::now()
+            )
+            .is_err()
+        );
     }
 }

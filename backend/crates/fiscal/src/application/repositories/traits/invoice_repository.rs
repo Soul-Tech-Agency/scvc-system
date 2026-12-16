@@ -101,6 +101,11 @@ pub trait InvoiceRepository: Send + Sync {
         processing_before: DateTime<Utc>,
     ) -> Result<Vec<Invoice>, RepositoryError>;
 
+    async fn unanswered_cancellations(
+        &self,
+        company_id: Uuid,
+    ) -> Result<Vec<Invoice>, RepositoryError>;
+
     async fn has_issued(&self, company_id: Uuid) -> Result<bool, RepositoryError>;
 
     async fn details(
@@ -146,6 +151,15 @@ pub trait InvoiceRepository: Send + Sync {
         &self,
         invoice: &Invoice,
         previous: Option<IssueStatus>,
+        files: &[NewFile],
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError>;
+
+    async fn save_with_mark(
+        &self,
+        invoice: &Invoice,
+        previous: Option<IssueStatus>,
+        marked_at: Option<DateTime<Utc>>,
         files: &[NewFile],
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;

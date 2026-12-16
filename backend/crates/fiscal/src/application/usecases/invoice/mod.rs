@@ -92,6 +92,10 @@ pub fn invoice_json(invoice: &Invoice) -> Value {
                 "protocol": cancellation.protocol(),
                 "canceled_at": cancellation.canceled_at(),
             })),
+            "unanswered_cancellation": issue.unanswered_cancellation.as_ref().map(|mark| json!({
+                "reason": mark.reason,
+                "sent_at": mark.sent_at,
+            })),
         })),
         "created_at": invoice.created_at(),
         "deleted_at": invoice.deleted_at(),

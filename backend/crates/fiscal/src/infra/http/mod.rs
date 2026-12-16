@@ -1824,6 +1824,79 @@ mod tests {
         assert_eq!(rows, 1);
     }
 
+    #[sqlx::test(migrations = false)]
+    async fn a_lost_cancellation_answer_is_kept_and_sefaz_is_asked_before_the_next_cancellation(
+        pool: PgPool,
+    ) {
+        let gateway = Arc::new(
+            FakeNfeGateway::authorizing()
+                .failing_cancellation()
+                .failing_cancellation_status()
+                .answering_cancellation_status(
+                    crate::application::gateways::fakes::nfe_gateway::registered_cancellation(),
+                ),
+        );
+        let api = api_with(&pool, gateway.clone()).await;
+        ready_to_issue(&api).await;
+        let id = issued_id(&api).await;
+        let uri = format!("/invoices/{id}/cancel");
+
+        let (lost, lost_body) = api
+            .owner(Method::POST, &uri, Some(json!({ "reason": CANCEL_REASON })))
+            .await;
+        assert_eq!(lost, StatusCode::BAD_GATEWAY, "{lost_body}");
+        assert_eq!(lost_body["error"]["code"], "gateway_error");
+        assert_eq!(
+            unanswered_reason(&pool, &id).await.as_deref(),
+            Some(CANCEL_REASON)
+        );
+
+        let (unknown, unknown_body) = api
+            .owner(Method::POST, &uri, Some(json!({ "reason": CANCEL_REASON })))
+            .await;
+        assert_eq!(unknown, StatusCode::BAD_GATEWAY, "{unknown_body}");
+        assert_eq!(unknown_body["error"]["code"], "cancel_status_unknown");
+        assert_eq!(
+            unknown_body["error"]["message"],
+            "Não foi possível confirmar com a SEFAZ se o cancelamento anterior foi registrado. Tente de novo em alguns minutos."
+        );
+        assert_eq!(
+            unanswered_reason(&pool, &id).await.as_deref(),
+            Some(CANCEL_REASON)
+        );
+
+        let (settled, settled_body) = api
+            .owner(Method::POST, &uri, Some(json!({ "reason": CANCEL_REASON })))
+            .await;
+        assert_eq!(settled, StatusCode::OK, "{settled_body}");
+        assert_eq!(settled_body["data"]["issue"]["status"], "canceled");
+        assert_eq!(
+            settled_body["data"]["issue"]["cancellation"]["reason"],
+            CANCEL_REASON
+        );
+        assert_eq!(unanswered_reason(&pool, &id).await, None);
+        assert_eq!(
+            files_of(&pool, &id).await,
+            ["authorized_xml", "cancellation_xml", "danfe", "signed_xml"]
+        );
+        let cancels = gateway
+            .calls()
+            .iter()
+            .filter(|call| matches!(call, Call::Cancel { .. }))
+            .count();
+        assert_eq!(cancels, 1);
+    }
+
+    async fn unanswered_reason(pool: &PgPool, id: &str) -> Option<String> {
+        sqlx::query_scalar(
+            "SELECT unanswered_cancel_reason FROM fiscal.issued_invoices WHERE invoice_id = $1",
+        )
+        .bind(Uuid::parse_str(id).unwrap())
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
+
     fn cancel_answer(accepted: bool) -> CancelReply {
         CancelReply {
             accepted,
