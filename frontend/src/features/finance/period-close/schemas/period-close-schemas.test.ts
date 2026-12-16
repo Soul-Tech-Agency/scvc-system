@@ -10,7 +10,7 @@ describe("reasonSchema", () => {
   });
 
   it("refuses short, long and control characters with one message", () => {
-    for (const reason of ["curto", "x".repeat(201), "Nota atrasada\nde julho"]) {
+    for (const reason of ["curto", "x".repeat(201), "Nota atrasada\nde julho", "Nota atrasada\u202Ede julho", "Nota atrasada\u2028de julho", "Nota atrasada\u2029de julho"]) {
       const result = reasonSchema.safeParse({ reason });
       expect(result.success).toBe(false);
       expect(result.error?.issues[0]?.message).toBe(REASON_MESSAGE);
