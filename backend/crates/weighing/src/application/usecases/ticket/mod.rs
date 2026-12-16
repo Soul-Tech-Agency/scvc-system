@@ -39,6 +39,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::unique;
+use crate::application::ports::closed_harvests::ClosedHarvests;
 use crate::application::ports::harvest_catalog::HarvestCatalog;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
@@ -79,6 +80,7 @@ pub struct TicketSources {
     pub products: Arc<dyn ProductCatalog>,
     pub harvests: Arc<dyn HarvestCatalog>,
     pub memberships: Arc<dyn MembershipDirectory>,
+    pub closed_harvests: Arc<dyn ClosedHarvests>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -678,6 +680,38 @@ pub fn set_chosen_reason(
                 aliases,
             )
         }))
+}
+
+pub const MANUAL_TICKET_HARVEST_CLOSED: &str = "manual_ticket_harvest_closed";
+
+/// Refuses a manual ticket whose date (`at`, read in Brasília) falls in a
+/// harvest of its product with a closing in force: the chosen harvest, or
+/// the product's harvest of that date (ADR 0049 D8, Q-20 (manual) (a)).
+pub async fn ensure_harvest_open(
+    closed_harvests: &dyn ClosedHarvests,
+    company_id: Uuid,
+    product_id: Uuid,
+    harvest_id: Option<Uuid>,
+    at: DateTime<Utc>,
+) -> Result<(), UseCaseError> {
+    let on = at
+        .with_timezone(&chrono_tz::America::Sao_Paulo)
+        .date_naive();
+    match closed_harvests
+        .closed(company_id, product_id, harvest_id, on)
+        .await?
+    {
+        Some(harvest) => Err(UseCaseError::Refused {
+            code: MANUAL_TICKET_HARVEST_CLOSED,
+            message: format!(
+                "A safra {} está fechada. Reabra a safra para lançar um ticket nela.",
+                harvest.name
+            ),
+            reason: None,
+            harvest_id: Some(harvest.id),
+        }),
+        None => Ok(()),
+    }
 }
 
 pub fn sees_title_amounts(actor: &Actor) -> bool {

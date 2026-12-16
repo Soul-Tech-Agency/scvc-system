@@ -1,7 +1,6 @@
 use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Utc};
-use chrono_tz::America::Sao_Paulo;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{Actor, DomainError, UseCaseError};
@@ -9,7 +8,8 @@ use uuid::Uuid;
 
 use super::awaiting_alert::{Clock, system_clock};
 use super::{
-    TicketAliasMap, TicketLabels, TicketSources, personal_fields, stock_requested, ticket_json,
+    TicketAliasMap, TicketLabels, TicketSources, ensure_harvest_open, personal_fields,
+    stock_requested, ticket_json,
 };
 use crate::application::ports::closed_harvests::ClosedHarvests;
 use crate::application::repositories::traits::ticket_repository::{
@@ -416,26 +416,14 @@ impl RegisterManualTicketUseCase {
         company_id: Uuid,
         draft: &ManualDraft,
     ) -> Result<(), UseCaseError> {
-        let on = draft
-            .second_weighing_at
-            .with_timezone(&Sao_Paulo)
-            .date_naive();
-        match self
-            .closed_harvests
-            .closed(company_id, draft.product_id, draft.harvest_id, on)
-            .await?
-        {
-            Some(harvest) => Err(UseCaseError::Refused {
-                code: "manual_ticket_harvest_closed",
-                message: format!(
-                    "A safra {} está fechada. Reabra a safra para lançar um ticket nela.",
-                    harvest.name
-                ),
-                reason: None,
-                harvest_id: Some(harvest.id),
-            }),
-            None => Ok(()),
-        }
+        ensure_harvest_open(
+            self.closed_harvests.as_ref(),
+            company_id,
+            draft.product_id,
+            draft.harvest_id,
+            draft.second_weighing_at,
+        )
+        .await
     }
 }
 

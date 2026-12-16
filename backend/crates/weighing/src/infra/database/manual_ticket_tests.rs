@@ -347,6 +347,15 @@ async fn the_down_file_refuses_while_a_manual_scale_exists_and_is_clean_without_
     ] {
         sqlx::query(statement).execute(&pool).await.unwrap();
     }
+    assert!(
+        sqlx::migrate!()
+            .undo(&pool, MANUAL_VERSION - 1)
+            .await
+            .is_err()
+    );
+    for statement in ["DELETE FROM weighing.manual_ticket_counters"] {
+        sqlx::query(statement).execute(&pool).await.unwrap();
+    }
     sqlx::migrate!()
         .undo(&pool, MANUAL_VERSION - 1)
         .await
