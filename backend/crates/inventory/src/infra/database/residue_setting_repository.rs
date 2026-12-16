@@ -380,4 +380,40 @@ mod tests {
                 .is_some()
         );
     }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_removed_grain_no_longer_blocks_the_removal_of_its_residue_product_but_still_blocks_the_purge(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let (grain, residue) = (soybean(company_id), meal(company_id));
+        store(&pool, &[&grain, &residue]).await;
+        PgResidueSettingRepository::new(pool.clone())
+            .save(company_id, &[change(&grain, Some(&residue), None)], &[])
+            .await
+            .unwrap();
+        let products = PgProductRepository::new(pool.clone());
+        let mut removed_grain = grain.clone();
+        removed_grain.remove();
+        products
+            .save(&removed_grain, &action(grain.id()))
+            .await
+            .unwrap();
+
+        let held = products.residue_of(company_id, residue.id()).await.unwrap();
+        let mut removed_residue = residue.clone();
+        removed_residue.remove();
+        let removal = products.save(&removed_residue, &action(residue.id())).await;
+        let purge = products
+            .purge(&removed_residue, &action(residue.id()), &[])
+            .await;
+
+        assert_eq!(held, None);
+        assert!(removal.is_ok(), "{removal:?}");
+        assert!(
+            matches!(purge, Err(RepositoryError::Conflict(_))),
+            "{purge:?}"
+        );
+    }
 }

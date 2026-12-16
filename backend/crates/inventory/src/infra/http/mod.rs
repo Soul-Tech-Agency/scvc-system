@@ -452,6 +452,58 @@ mod tests {
             self.call(None, method, uri, body).await
         }
 
+        async fn call_as(
+            &self,
+            actor: Actor,
+            method: Method,
+            uri: &str,
+            body: Option<Value>,
+        ) -> (StatusCode, Value) {
+            let mut request = Request::builder()
+                .method(method)
+                .uri(uri)
+                .header("content-type", "application/json")
+                .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))
+                .unwrap();
+            let extensions = request.extensions_mut();
+            extensions.insert(actor.caller().clone());
+            extensions.insert(actor);
+            let response = self.router.clone().oneshot(request).await.unwrap();
+            let status = response.status();
+            let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            (
+                status,
+                serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+            )
+        }
+
+        async fn seeded_debt(&self, pool: &PgPool, own: i64, owed: i64) -> (Uuid, Uuid) {
+            let soybean = self
+                .created("/products", json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" }))
+                .await;
+            let harvest = self
+                .created("/harvests", json!({ "name": "Soja 2025/26", "crop": "soybean", "starts_on": "2025-09-01", "ends_on": "2026-04-30" }))
+                .await;
+            let product_id: Uuid = soybean["id"].as_str().unwrap().parse().unwrap();
+            let harvest_id: Uuid = harvest["id"].as_str().unwrap().parse().unwrap();
+            for (owner_id, quantity) in [(Some(self.joao), -owed), (None, own)] {
+                sqlx::query(
+                    "INSERT INTO inventory.stock_balances
+                       (company_id, product_id, owner_id, harvest_id, quantity, value)
+                     VALUES ($1, $2, $3, $4, $5, 0)",
+                )
+                .bind(self.company_id)
+                .bind(product_id)
+                .bind(owner_id)
+                .bind(harvest_id)
+                .bind(quantity)
+                .execute(pool)
+                .await
+                .unwrap();
+            }
+            (product_id, harvest_id)
+        }
+
         async fn created(&self, uri: &str, body: Value) -> Value {
             let (status, body) = self.owner(Method::POST, uri, Some(body)).await;
             assert_eq!(status, StatusCode::CREATED, "{body}");
@@ -1947,5 +1999,388 @@ mod tests {
                 json!([null, null, null, null, null]),
             ]
         );
+    }
+
+    async fn counts(pool: &PgPool) -> (i64, i64, i64) {
+        let actions: i64 = sqlx::query_scalar("SELECT count(*) FROM inventory.grain_debt_actions")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        let movements: i64 = sqlx::query_scalar("SELECT count(*) FROM inventory.movements")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        let events: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM outbox.events WHERE event_type = 'MovementRegistered'",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        (actions, movements, events)
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn every_refused_charge_answers_its_rule_and_writes_nothing(pool: PgPool) {
+        let api = api(&pool).await;
+        let (product_id, harvest_id) = api.seeded_debt(&pool, 6_000_000, 6_000_000).await;
+        let diesel = api
+            .created("/products", json!({ "name": "Diesel S10", "category": "fuel", "subcategory": "diesel_s10", "unit": "liter" }))
+            .await;
+        let before = counts(&pool).await;
+        let ask = |changes: Value| {
+            let mut body = json!({
+                "owner_id": api.joao, "product_id": product_id, "harvest_id": harvest_id,
+                "quantity": 600_000, "price_per_sack": 6_000, "expected_open_quantity": 6_000_000,
+                "confirmed": true
+            });
+            for (key, value) in changes.as_object().unwrap() {
+                body[key] = value.clone();
+            }
+            body
+        };
+        let today = chrono::Utc::now().date_naive();
+
+        let mut answers = Vec::new();
+        for changes in [
+            json!({ "price_per_sack": 0 }),
+            json!({ "quantity": 29_999, "price_per_sack": 1 }),
+            json!({ "due_on": today - chrono::Duration::days(2) }),
+            json!({ "confirmed": false }),
+            json!({ "expected_open_quantity": 5_000_000 }),
+            json!({ "quantity": 6_000_001 }),
+            json!({ "owner_id": Uuid::now_v7() }),
+            json!({ "product_id": Uuid::now_v7() }),
+            json!({ "harvest_id": Uuid::now_v7() }),
+            json!({ "product_id": diesel["id"], "harvest_id": null }),
+        ] {
+            let (status, body) = api
+                .owner(Method::POST, "/grain-debts/charge", Some(ask(changes)))
+                .await;
+            answers.push((
+                status.as_u16(),
+                body["error"]["code"].as_str().unwrap_or("").to_string(),
+            ));
+        }
+        let mut without_confirmed = ask(json!({}));
+        without_confirmed
+            .as_object_mut()
+            .unwrap()
+            .remove("confirmed");
+        let (missing_status, missing) = api
+            .owner(Method::POST, "/grain-debts/charge", Some(without_confirmed))
+            .await;
+        let (unknown_status, _) = api
+            .owner(
+                Method::POST,
+                "/grain-debts/charge",
+                Some(ask(json!({ "board_price_shown": 6_500 }))),
+            )
+            .await;
+
+        assert_eq!(answers[0].0, 422, "{answers:?}");
+        assert_eq!(answers[0].1, "invalid");
+        assert_eq!(
+            answers[1],
+            (422, "grain_debt_charge_value_too_small".into())
+        );
+        assert_eq!(answers[2], (422, "invalid".into()));
+        assert_eq!(answers[3], (422, "grain_debt_charge_unconfirmed".into()));
+        assert_eq!(answers[4], (409, "grain_debt_changed".into()));
+        assert_eq!(answers[5], (422, "grain_debt_exceeded".into()));
+        assert_eq!(answers[6], (404, "not_found".into()));
+        assert_eq!(answers[7], (404, "not_found".into()));
+        assert_eq!(answers[8], (404, "not_found".into()));
+        assert_eq!(answers[9], (422, "grain_debt_charge_not_grain".into()));
+        assert_eq!(missing_status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(missing["error"]["code"], "grain_debt_charge_unconfirmed");
+        assert_eq!(unknown_status, StatusCode::BAD_REQUEST);
+        assert_eq!(counts(&pool).await, before);
+        let balances: Vec<(Option<Uuid>, i64)> = sqlx::query_as(
+            "SELECT owner_id, quantity FROM inventory.stock_balances
+             WHERE company_id = $1 AND product_id = $2 ORDER BY owner_id NULLS FIRST",
+        )
+        .bind(api.company_id)
+        .bind(product_id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(balances, [(None, 6_000_000), (Some(api.joao), -6_000_000)]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_charge_of_a_residue_product_or_with_a_short_own_stock_writes_nothing(pool: PgPool) {
+        let api = api(&pool).await;
+        let (product_id, harvest_id) = api.seeded_debt(&pool, 60_000, 6_000_000).await;
+        let body = json!({
+            "owner_id": api.joao, "product_id": product_id, "harvest_id": harvest_id,
+            "quantity": 600_000, "price_per_sack": 6_000, "expected_open_quantity": 6_000_000,
+            "confirmed": true
+        });
+        let before = counts(&pool).await;
+
+        let (short_status, short) = api
+            .owner(Method::POST, "/grain-debts/charge", Some(body.clone()))
+            .await;
+        sqlx::query("UPDATE inventory.products SET is_residue = true WHERE id = $1")
+            .bind(product_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let (residue_status, residue) = api
+            .owner(Method::POST, "/grain-debts/charge", Some(body))
+            .await;
+
+        assert_eq!(short_status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(short["error"]["code"], "insufficient_stock");
+        assert_eq!(
+            short["error"]["message"],
+            "O estoque da companhia não tem 10,00 sc de Soja em Soja 2025/26 para cobrir esta dívida. Registre as entradas que faltam ou compre o grão antes de cobrar."
+        );
+        assert_eq!(residue_status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            residue["error"],
+            json!({ "code": "residue_debt_grain_only", "message": "A quirera é cobrada em grão, nunca em dinheiro." })
+        );
+        assert_eq!(counts(&pool).await, before);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn only_the_owner_charges_and_only_the_owner_is_offered_the_charge(pool: PgPool) {
+        let api = api(&pool).await;
+        let (product_id, harvest_id) = api.seeded_debt(&pool, 6_000_000, 6_000_000).await;
+        let body = json!({
+            "owner_id": api.joao, "product_id": product_id, "harvest_id": harvest_id,
+            "quantity": 600_000, "price_per_sack": 6_000, "expected_open_quantity": 6_000_000,
+            "confirmed": true
+        });
+        let key = || {
+            Actor::integration(
+                None,
+                Uuid::now_v7(),
+                api.company_id,
+                ["movement:create", "stock_balance:read"]
+                    .map(String::from)
+                    .into_iter()
+                    .collect(),
+            )
+        };
+        let before = counts(&pool).await;
+
+        let (key_status, _) = api
+            .call_as(
+                key(),
+                Method::POST,
+                "/grain-debts/charge",
+                Some(body.clone()),
+            )
+            .await;
+        let (assistant_status, _) = api
+            .call_as(
+                Actor::user(None, api.user_id, api.company_id, true, BTreeSet::new())
+                    .with_assistant_connection(Uuid::now_v7()),
+                Method::POST,
+                "/grain-debts/charge",
+                Some(body.clone()),
+            )
+            .await;
+        let (member_status, _) = api
+            .call(
+                Some(&["movement:create", "stock_balance:read", "title:create"]),
+                Method::POST,
+                "/grain-debts/charge",
+                Some(body),
+            )
+            .await;
+        let (_, member_list) = api
+            .call(
+                Some(&["movement:create", "stock_balance:read"]),
+                Method::GET,
+                "/grain-debts",
+                None,
+            )
+            .await;
+        let (_, key_list) = api.call_as(key(), Method::GET, "/grain-debts", None).await;
+        let (_, owner_list) = api.owner(Method::GET, "/grain-debts", None).await;
+
+        assert_eq!(key_status, StatusCode::FORBIDDEN);
+        assert_eq!(assistant_status, StatusCode::FORBIDDEN);
+        assert_eq!(member_status, StatusCode::FORBIDDEN);
+        assert_eq!(counts(&pool).await, before);
+        assert_eq!(
+            member_list["data"][0]["actions"],
+            json!({ "charge": false, "offset": true, "waive": false })
+        );
+        assert_eq!(
+            key_list["data"][0]["actions"],
+            json!({ "charge": false, "offset": false, "waive": false })
+        );
+        assert_eq!(owner_list["data"][0]["actions"]["charge"], true);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_integration_key_reads_the_history_without_names_or_reasons_but_with_the_partner(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let (product_id, _) = api.seeded_debt(&pool, 6_000_000, 6_000_000).await;
+        let original = Uuid::now_v7();
+        let reversal = Uuid::now_v7();
+        for (id, kind, origin, origin_id, purpose) in [
+            (
+                original,
+                "transfer",
+                "grain_debt",
+                Uuid::now_v7(),
+                Some("debt_waived"),
+            ),
+            (reversal, "reversal", "reversal", original, None),
+        ] {
+            sqlx::query(
+                "INSERT INTO inventory.movements
+                   (id, company_id, kind, origin, origin_id, transfer_purpose, occurred_at,
+                    created_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, now(), now())",
+            )
+            .bind(id)
+            .bind(api.company_id)
+            .bind(kind)
+            .bind(origin)
+            .bind(origin_id)
+            .bind(purpose)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        sqlx::query(
+            "INSERT INTO inventory.grain_debt_actions
+               (id, company_id, kind, owner_id, product_id, quantity, reason, movement_id,
+                created_by, created_at, reversal_movement_id, reversed_by, reversed_at,
+                reversal_reason)
+             VALUES ($1, $2, 'waive', $3, $4, 6000000, 'Acordo com o produtor', $5, $6, now(),
+                     $7, $6, now(), 'Lançado por engano')",
+        )
+        .bind(Uuid::now_v7())
+        .bind(api.company_id)
+        .bind(api.joao)
+        .bind(product_id)
+        .bind(original)
+        .bind(api.user_id)
+        .bind(reversal)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let key = Actor::integration(
+            None,
+            Uuid::now_v7(),
+            api.company_id,
+            ["stock_balance:read"]
+                .map(String::from)
+                .into_iter()
+                .collect(),
+        );
+
+        let (key_status, by_key) = api
+            .call_as(key, Method::GET, "/grain-debts/history", None)
+            .await;
+        let (_, by_member) = api
+            .call(
+                Some(&["stock_balance:read"]),
+                Method::GET,
+                "/grain-debts/history",
+                None,
+            )
+            .await;
+
+        assert_eq!(key_status, StatusCode::OK);
+        let entry = &by_key["data"][0];
+        assert_eq!(entry["owner_name"], "João da Silva");
+        assert_eq!(entry["category"], "grain");
+        assert_eq!(entry["unit"], "kilogram");
+        assert_eq!(entry["user_name"], Value::Null);
+        assert_eq!(entry["reason"], Value::Null);
+        assert_eq!(entry["reversed"]["by_name"], Value::Null);
+        assert_eq!(entry["reversed"]["reason"], Value::Null);
+        assert_ne!(entry["reversed"]["at"], Value::Null);
+        assert_eq!(by_member["data"][0]["reason"], "Acordo com o produtor");
+        assert_eq!(
+            by_member["data"][0]["reversed"]["reason"],
+            "Lançado por engano"
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_residue_settings_need_their_permissions_and_ignore_other_companies(pool: PgPool) {
+        let api = api(&pool).await;
+        let settings = Api {
+            router: residue_settings_router(pool.clone()),
+            company_id: api.company_id,
+            user_id: api.user_id,
+            joao: api.joao,
+        };
+        let corn = api
+            .created("/products", json!({ "name": "Milho", "category": "grain", "subcategory": "corn", "unit": "kilogram" }))
+            .await;
+        let quirera = api
+            .created("/products", json!({ "name": "Resíduo de Milho", "category": "animal_feed", "subcategory": "cracked_corn", "unit": "kilogram" }))
+            .await;
+        let other = Api {
+            router: residue_settings_router(pool.clone()),
+            company_id: Uuid::now_v7(),
+            user_id: api.user_id,
+            joao: api.joao,
+        };
+        let row = json!([{ "grain_product_id": corn["id"], "residue_product_id": quirera["id"], "expected_residue_product_id": null }]);
+
+        let mut denied = Vec::new();
+        for granted in [
+            &["product:read"][..],
+            &["product:create", "product:delete"][..],
+            &[][..],
+        ] {
+            let (status, _) = settings
+                .call(
+                    Some(granted),
+                    Method::PUT,
+                    "/residue-settings",
+                    Some(row.clone()),
+                )
+                .await;
+            denied.push(status);
+        }
+        let (no_read, _) = settings
+            .call(
+                Some(&["product:update"]),
+                Method::GET,
+                "/residue-settings",
+                None,
+            )
+            .await;
+        let key = Actor::integration(
+            None,
+            Uuid::now_v7(),
+            api.company_id,
+            ["product:read"].map(String::from).into_iter().collect(),
+        );
+        let (key_put, _) = settings
+            .call_as(key, Method::PUT, "/residue-settings", Some(row.clone()))
+            .await;
+        let (foreign_status, _) = other
+            .owner(Method::PUT, "/residue-settings", Some(row))
+            .await;
+        let (_, foreign_read) = other.owner(Method::GET, "/residue-settings", None).await;
+        let set: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM inventory.products
+             WHERE residue_product_id IS NOT NULL OR is_residue",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+        assert_eq!(denied, [StatusCode::FORBIDDEN; 3]);
+        assert_eq!(no_read, StatusCode::FORBIDDEN);
+        assert_eq!(key_put, StatusCode::FORBIDDEN);
+        assert_eq!(foreign_status, StatusCode::NOT_FOUND);
+        assert_eq!(foreign_read, json!({ "data": [] }));
+        assert_eq!(set, 0);
     }
 }

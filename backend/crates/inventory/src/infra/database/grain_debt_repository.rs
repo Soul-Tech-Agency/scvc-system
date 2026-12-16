@@ -1569,4 +1569,256 @@ mod tests {
         assert_eq!(quantity(&pool, &stock, None).await, 700 * SACK);
         assert_eq!(written(&pool).await.0, 1);
     }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_charge_never_reads_or_moves_the_balances_of_another_company(pool: PgPool) {
+        let stock = stock(&pool).await;
+        let other = stock_in_other_company(&pool).await;
+        let ana = Uuid::now_v7();
+        let harvest = Some(stock.harvest.id());
+        balance(
+            &pool,
+            stock.company_id,
+            stock.soybean.id(),
+            None,
+            harvest,
+            500 * SACK,
+        )
+        .await;
+        balance(
+            &pool,
+            other.company_id(),
+            other.id(),
+            Some(ana),
+            None,
+            -300 * SACK,
+        )
+        .await;
+        let (action, movement) = charge_of(&stock, ana, 100 * SACK);
+        let before = written(&pool).await;
+
+        let outcome = PgGrainDebtRepository::new(pool.clone())
+            .charge(&action, &movement, 300 * SACK, &charge_records)
+            .await
+            .unwrap();
+
+        assert_eq!(outcome, ChargeOutcome::DebtNotFound);
+        assert_eq!(written(&pool).await, before);
+        assert_eq!(quantity(&pool, &stock, None).await, 500 * SACK);
+        let foreign: i64 = sqlx::query_scalar(
+            "SELECT quantity FROM inventory.stock_balances WHERE company_id = $1 AND owner_id = $2",
+        )
+        .bind(other.company_id())
+        .bind(ana)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(foreign, -300 * SACK);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn charges_of_two_debts_at_once_never_take_the_own_stock_below_zero(pool: PgPool) {
+        let stock = stock(&pool).await;
+        let (ana, bia) = (Uuid::now_v7(), Uuid::now_v7());
+        let harvest = Some(stock.harvest.id());
+        balance(
+            &pool,
+            stock.company_id,
+            stock.soybean.id(),
+            None,
+            harvest,
+            150 * SACK,
+        )
+        .await;
+        for partner in [ana, bia] {
+            balance(
+                &pool,
+                stock.company_id,
+                stock.soybean.id(),
+                Some(partner),
+                harvest,
+                -100 * SACK,
+            )
+            .await;
+        }
+
+        let before = total(&pool, &stock).await;
+        let attempts: Vec<_> = [ana, bia, ana, bia]
+            .into_iter()
+            .map(|partner| {
+                let pool = pool.clone();
+                let (action, movement) = charge_of(&stock, partner, 100 * SACK);
+                tokio::spawn(async move {
+                    PgGrainDebtRepository::new(pool)
+                        .charge(&action, &movement, 100 * SACK, &charge_records)
+                        .await
+                        .unwrap()
+                })
+            })
+            .collect();
+        let (mut charged, mut short) = (0, 0);
+        for attempt in attempts {
+            match attempt.await.unwrap() {
+                ChargeOutcome::Charged(_) => charged += 1,
+                ChargeOutcome::InsufficientStock(_) => short += 1,
+                ChargeOutcome::DebtChanged | ChargeOutcome::DebtNotFound => {}
+                other => panic!("unexpected {other:?}"),
+            }
+        }
+
+        assert_eq!(charged, 1);
+        assert!(short >= 1);
+        assert_eq!(quantity(&pool, &stock, None).await, 50 * SACK);
+        assert_eq!(written(&pool).await.0, 1);
+        assert_eq!(total(&pool, &stock).await, before);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn charges_racing_a_manual_correction_on_the_same_balances_keep_them_consistent(
+        pool: PgPool,
+    ) {
+        let stock = stock(&pool).await;
+        let ana = Uuid::now_v7();
+        let harvest = Some(stock.harvest.id());
+        balance(
+            &pool,
+            stock.company_id,
+            stock.soybean.id(),
+            None,
+            harvest,
+            1_000 * SACK,
+        )
+        .await;
+        balance(
+            &pool,
+            stock.company_id,
+            stock.soybean.id(),
+            Some(ana),
+            harvest,
+            -300 * SACK,
+        )
+        .await;
+        let before = total(&pool, &stock).await;
+
+        let mut handles = Vec::new();
+        for _ in 0..3 {
+            let (action, movement) = charge_of(&stock, ana, 300 * SACK);
+            let charging = pool.clone();
+            handles.push(tokio::spawn(async move {
+                matches!(
+                    PgGrainDebtRepository::new(charging)
+                        .charge(&action, &movement, 300 * SACK, &charge_records)
+                        .await
+                        .unwrap(),
+                    ChargeOutcome::Charged(_)
+                )
+            }));
+            let pool = pool.clone();
+            let correction = draft(
+                MovementKind::Transfer,
+                MovementOrigin::Manual,
+                Some(TransferPurpose::Correction),
+                vec![
+                    line(&stock.soybean, None, harvest, -300 * SACK),
+                    line(&stock.soybean, Some(ana), harvest, 300 * SACK),
+                ],
+            );
+            handles.push(tokio::spawn(async move {
+                matches!(
+                    PgMovementRepository::new(pool)
+                        .register(std::slice::from_ref(&correction), None, &records)
+                        .await
+                        .unwrap(),
+                    Registration::Registered(..)
+                )
+            }));
+        }
+        let mut moved = 0;
+        let mut charged_ok = 0;
+        for (index, handle) in handles.into_iter().enumerate() {
+            if handle.await.unwrap() {
+                moved += 1;
+                if index % 2 == 0 {
+                    charged_ok += 1;
+                }
+            }
+        }
+
+        assert!(charged_ok <= 1);
+        assert_eq!(total(&pool, &stock).await, before);
+        assert_eq!(
+            quantity(&pool, &stock, None).await,
+            (1_000 - 300 * moved) * SACK
+        );
+        assert_eq!(
+            quantity(&pool, &stock, Some(ana)).await,
+            (-300 + 300 * moved) * SACK
+        );
+        assert_eq!(written(&pool).await.0, charged_ok);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_delivery_committed_while_the_charge_waits_makes_it_a_conflict(pool: PgPool) {
+        let stock = stock(&pool).await;
+        let ana = Uuid::now_v7();
+        let harvest = Some(stock.harvest.id());
+        balance(
+            &pool,
+            stock.company_id,
+            stock.soybean.id(),
+            None,
+            harvest,
+            1_000 * SACK,
+        )
+        .await;
+        balance(
+            &pool,
+            stock.company_id,
+            stock.soybean.id(),
+            Some(ana),
+            harvest,
+            -300 * SACK,
+        )
+        .await;
+        let mut delivery = pool.begin().await.unwrap();
+        sqlx::query(
+            "UPDATE inventory.stock_balances SET quantity = quantity + $3
+             WHERE company_id = $1 AND owner_id = $2",
+        )
+        .bind(stock.company_id)
+        .bind(ana)
+        .bind(100 * SACK)
+        .execute(&mut *delivery)
+        .await
+        .unwrap();
+        let (action, movement) = charge_of(&stock, ana, 100 * SACK);
+        let waiting = {
+            let pool = pool.clone();
+            tokio::spawn(async move {
+                PgGrainDebtRepository::new(pool)
+                    .charge(&action, &movement, 300 * SACK, &charge_records)
+                    .await
+                    .unwrap()
+            })
+        };
+        loop {
+            let blocked: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'
+                   AND datname = current_database()",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            if blocked > 0 {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        delivery.commit().await.unwrap();
+
+        assert_eq!(waiting.await.unwrap(), ChargeOutcome::DebtChanged);
+        assert_eq!(written(&pool).await.0, 0);
+        assert_eq!(quantity(&pool, &stock, None).await, 1_000 * SACK);
+        assert_eq!(quantity(&pool, &stock, Some(ana)).await, -200 * SACK);
+    }
 }

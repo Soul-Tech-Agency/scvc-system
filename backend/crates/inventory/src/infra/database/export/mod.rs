@@ -1683,4 +1683,164 @@ mod tests {
             [urea.to_string()]
         );
     }
+
+    #[sqlx::test(migrations = false)]
+    async fn exports_each_grain_debt_action_with_its_reversal_and_none_of_another_company(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let seed = Seed { pool: &pool };
+        let (company, other) = (Uuid::now_v7(), Uuid::now_v7());
+        let (partner, user, reverser) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let soy = seed
+            .product(
+                company,
+                "Soja",
+                ("grain", Some("soybean"), "kilogram"),
+                "2026-03-01T12:00:00Z",
+                None,
+            )
+            .await;
+        let harvest = seed
+            .harvest(
+                company,
+                "Soja 2025/26",
+                ("2025-09-01", "2026-04-30"),
+                "2026-03-01T12:00:00Z",
+                None,
+            )
+            .await;
+        let other_soy = seed
+            .product(
+                other,
+                "Soja",
+                ("grain", Some("soybean"), "kilogram"),
+                "2026-03-01T12:00:00Z",
+                None,
+            )
+            .await;
+        let charge_action = Uuid::now_v7();
+        let waive_action = Uuid::now_v7();
+        let foreign_action = Uuid::now_v7();
+        let mut movements = Vec::new();
+        for (company_id, product, origin_id, purpose, at_text) in [
+            (company, soy, charge_action, "sale", "2026-03-05T12:00:00Z"),
+            (
+                company,
+                soy,
+                waive_action,
+                "debt_waived",
+                "2026-03-06T12:00:00Z",
+            ),
+            (
+                other,
+                other_soy,
+                foreign_action,
+                "sale",
+                "2026-03-05T12:00:00Z",
+            ),
+        ] {
+            let harvest_id = (company_id == company).then_some(harvest);
+            movements.push(
+                seed.movement(MovementSeed {
+                    company_id,
+                    kind: "transfer",
+                    origin: "grain_debt",
+                    origin_id: Some(origin_id),
+                    transfer_purpose: Some(purpose),
+                    occurred_at: at_text,
+                    lines: vec![
+                        (company_id, product, None, harvest_id, -600_000, 0),
+                        (company_id, product, Some(partner), harvest_id, 600_000, 0),
+                    ],
+                    ..MovementSeed::default()
+                })
+                .await,
+            );
+        }
+        let waive_reversal = seed
+            .movement(MovementSeed {
+                company_id: company,
+                kind: "reversal",
+                origin: "reversal",
+                origin_id: Some(movements[1]),
+                occurred_at: "2026-03-07T12:00:00Z",
+                lines: vec![
+                    (company, soy, None, Some(harvest), 600_000, 0),
+                    (company, soy, Some(partner), Some(harvest), -600_000, 0),
+                ],
+                ..MovementSeed::default()
+            })
+            .await;
+        sqlx::query(
+            "INSERT INTO inventory.grain_debt_actions
+               (id, company_id, kind, owner_id, product_id, harvest_id, quantity, price_per_sack,
+                due_on, reference_board_price_id, reference_price_per_sack, reason, movement_id,
+                created_by, created_at, reversal_movement_id, reversed_by, reversed_at,
+                reversal_reason)
+             VALUES
+               ($1, $4, 'charge', $5, $6, $7, 600000, 6000, '2026-04-10', $16, 6500, NULL, $8,
+                $9, '2026-03-05T12:01:00Z', NULL, NULL, NULL, NULL),
+               ($2, $4, 'waive', $5, $6, $7, 600000, NULL, NULL, $16, 6500,
+                '=Acordo com o produtor', $10, $9, '2026-03-06T12:01:00Z', $11, $12,
+                '2026-03-07T12:01:00Z', '+Lançado por engano'),
+               ($3, $13, 'charge', $5, $14, NULL, 600000, 6000, NULL, NULL, NULL, NULL, $15, $9,
+                '2026-03-05T12:01:00Z', NULL, NULL, NULL, NULL)",
+        )
+        .bind(charge_action)
+        .bind(waive_action)
+        .bind(foreign_action)
+        .bind(company)
+        .bind(partner)
+        .bind(soy)
+        .bind(harvest)
+        .bind(movements[0])
+        .bind(user)
+        .bind(movements[1])
+        .bind(waive_reversal)
+        .bind(reverser)
+        .bind(other)
+        .bind(other_soy)
+        .bind(movements[2])
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let files = export_company(&pool, company).await.unwrap();
+        let foreign_files = export_company(&pool, other).await.unwrap();
+
+        assert_eq!(
+            file(&files, "estoque/acoes_dividas_de_grao.csv"),
+            csv(&[
+                "Id;Ação;Id do parceiro;Id do produto;Id da safra;Id da safra de origem;\
+                 Quantidade (kg);Preço por saca;Vencimento;Preço da lousa;Motivo;\
+                 Id de quem registrou;Registrado em;Id do movimento;Id do estorno;\
+                 Id de quem estornou;Estornado em;Motivo do estorno"
+                    .to_string(),
+                format!(
+                    "{charge_action};Cobrada;{partner};{soy};{harvest};;600;60,00;\
+                     10/04/2026;65,00;;{user};05/03/2026 09:01;{};;;;",
+                    movements[0]
+                ),
+                format!(
+                    "{waive_action};Não cobrada;{partner};{soy};{harvest};;600;;;65,00;\
+                     '=Acordo com o produtor;{user};06/03/2026 09:01;{};{waive_reversal};\
+                     {reverser};07/03/2026 09:01;'+Lançado por engano",
+                    movements[1]
+                ),
+            ])
+        );
+        let movimentos = file(&files, "estoque/movimentos.csv");
+        assert!(movimentos.contains("Dívida de grão;"));
+        assert!(movimentos.contains("Dívida de grão não cobrada;"));
+        assert_eq!(
+            first_column(&file(&foreign_files, "estoque/acoes_dividas_de_grao.csv")),
+            [foreign_action.to_string()]
+        );
+        assert!(files.iter().all(|entry| {
+            let text = String::from_utf8_lossy(entry.bytes());
+            !text.contains(&foreign_action.to_string()) && !text.contains(&other_soy.to_string())
+        }));
+    }
 }
