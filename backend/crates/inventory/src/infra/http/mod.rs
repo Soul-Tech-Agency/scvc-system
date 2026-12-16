@@ -13,6 +13,7 @@ use sqlx::PgPool;
 use utoipa::openapi::{Ref, RefOr};
 use utoipa::{Modify, OpenApi};
 
+use crate::application::ports::board_price_directory::BoardPriceDirectory;
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::harvest_closing_directory::HarvestClosingDirectory;
 use crate::application::ports::membership_directory::MembershipDirectory;
@@ -26,6 +27,7 @@ use crate::application::repositories::traits::movement_repository::MovementRepos
 use crate::application::repositories::traits::product_repository::ProductRepository;
 use crate::application::repositories::traits::residue_setting_repository::ResidueSettingRepository;
 use crate::application::repositories::traits::stock_balance_repository::StockBalanceRepository;
+use crate::application::usecases::grain_debt::charge::ChargeGrainDebtUseCase;
 use crate::application::usecases::grain_debt::history::GrainDebtHistoryUseCase;
 use crate::application::usecases::grain_debt::list::ListGrainDebtsUseCase;
 use crate::application::usecases::grain_debt::summary::GrainDebtSummaryUseCase;
@@ -78,12 +80,14 @@ struct UseCases {
     list_grain_debts: ListGrainDebtsUseCase,
     grain_debt_summary: GrainDebtSummaryUseCase,
     grain_debt_history: GrainDebtHistoryUseCase,
+    charge_grain_debt: ChargeGrainDebtUseCase,
 }
 
 pub struct GrainDebtDirectories {
     pub shareholders: Arc<dyn ShareholderDirectory>,
     pub sales: Arc<dyn SaleDirectory>,
     pub users: Arc<dyn UserDirectory>,
+    pub board_prices: Arc<dyn BoardPriceDirectory>,
 }
 
 type InventoryState = axum::extract::State<Arc<UseCases>>;
@@ -161,7 +165,7 @@ pub fn router(
             products.clone(),
             harvests.clone(),
             partners.clone(),
-            grain_debts.shareholders,
+            grain_debts.shareholders.clone(),
         ),
         grain_debt_summary: GrainDebtSummaryUseCase::new(
             debts.clone(),
@@ -169,12 +173,21 @@ pub fn router(
             harvests.clone(),
         ),
         grain_debt_history: GrainDebtHistoryUseCase::new(
+            debts.clone(),
+            products.clone(),
+            harvests.clone(),
+            partners.clone(),
+            grain_debts.users.clone(),
+            grain_debts.sales,
+        ),
+        charge_grain_debt: ChargeGrainDebtUseCase::new(
             debts,
             products,
             harvests,
             partners,
+            grain_debts.shareholders,
+            grain_debts.board_prices,
             grain_debts.users,
-            grain_debts.sales,
         ),
     };
 
@@ -205,6 +218,7 @@ pub fn router(
         .route("/grain-debts", get(grain_debt::list))
         .route("/grain-debts/summary", get(grain_debt::summary))
         .route("/grain-debts/history", get(grain_debt::history))
+        .route("/grain-debts/charge", post(grain_debt::charge))
         .with_state(Arc::new(usecases))
 }
 
@@ -249,6 +263,7 @@ pub fn residue_settings_router(pool: PgPool) -> Router {
         grain_debt::list,
         grain_debt::summary,
         grain_debt::history,
+        grain_debt::charge,
         residue_setting::get,
         residue_setting::update,
     ),
@@ -299,6 +314,8 @@ pub fn residue_settings_router(pool: PgPool) -> Router {
         grain_debt::GrainDebtReversedData,
         grain_debt::GrainDebtHistoryEntryData,
         grain_debt::GrainDebtHistoryBody,
+        grain_debt::ChargeGrainDebtBody,
+        grain_debt::GrainDebtActionBody,
         residue_setting::ResidueSettingItemBody,
         residue_setting::ResidueSettingData,
         residue_setting::ResidueSettingListBody,
@@ -344,6 +361,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+    use crate::application::ports::fakes::board_price_directory::FakeBoardPriceDirectory;
     use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
     use crate::application::ports::fakes::harvest_closing_directory::FakeHarvestClosingDirectory;
     use crate::application::ports::fakes::membership_directory::FakeMembershipDirectory;
@@ -358,6 +376,7 @@ mod tests {
             shareholders: Arc::new(FakeShareholderDirectory::default()),
             sales: Arc::new(FakeSaleDirectory::default()),
             users: Arc::new(FakeUserDirectory::default()),
+            board_prices: Arc::new(FakeBoardPriceDirectory::default()),
         }
     }
 
@@ -1564,6 +1583,7 @@ mod tests {
             json!({ "data": [{
                 "product_id": product_id,
                 "product_name": "Soja",
+                "category": "grain",
                 "unit": "kilogram",
                 "open_quantity": 600_000,
                 "system_total_quantity": -500_000
@@ -1573,6 +1593,98 @@ mod tests {
         assert_eq!(history["data"], json!([]));
         assert_eq!(bad_status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(bad["error"]["field"], "to");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_owner_charges_a_grain_debt_once_and_its_reversal_is_unavailable(pool: PgPool) {
+        let api = api(&pool).await;
+        let soybean = api
+            .created("/products", json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" }))
+            .await;
+        let harvest = api
+            .created("/harvests", json!({ "name": "Soja 2025/26", "crop": "soybean", "starts_on": "2025-09-01", "ends_on": "2026-04-30" }))
+            .await;
+        let product_id: Uuid = soybean["id"].as_str().unwrap().parse().unwrap();
+        let harvest_id: Uuid = harvest["id"].as_str().unwrap().parse().unwrap();
+        for (owner_id, quantity) in [(Some(api.joao), -600_000_i64), (None, 6_000_000)] {
+            sqlx::query(
+                "INSERT INTO inventory.stock_balances
+                   (company_id, product_id, owner_id, harvest_id, quantity, value)
+                 VALUES ($1, $2, $3, $4, $5, 0)",
+            )
+            .bind(api.company_id)
+            .bind(product_id)
+            .bind(owner_id)
+            .bind(harvest_id)
+            .bind(quantity)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let body = |confirmed: bool| {
+            json!({
+                "owner_id": api.joao, "product_id": product_id, "harvest_id": harvest_id,
+                "quantity": 600_000, "price_per_sack": 6_000, "expected_open_quantity": 600_000,
+                "confirmed": confirmed
+            })
+        };
+
+        let (member_status, _) = api
+            .call(
+                Some(&["movement:create", "stock_balance:read"]),
+                Method::POST,
+                "/grain-debts/charge",
+                Some(body(true)),
+            )
+            .await;
+        let (unconfirmed_status, unconfirmed) = api
+            .owner(Method::POST, "/grain-debts/charge", Some(body(false)))
+            .await;
+        let (status, charged) = api
+            .owner(Method::POST, "/grain-debts/charge", Some(body(true)))
+            .await;
+        let (again_status, again) = api
+            .owner(Method::POST, "/grain-debts/charge", Some(body(true)))
+            .await;
+        let movement_id = charged["data"]["movement_id"].as_str().unwrap().to_string();
+        let (reverse_status, reverse) = api
+            .owner(
+                Method::POST,
+                &format!("/movements/{movement_id}/reverse"),
+                Some(json!({})),
+            )
+            .await;
+
+        assert_eq!(member_status, StatusCode::FORBIDDEN);
+        assert_eq!(unconfirmed_status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            unconfirmed["error"],
+            json!({ "code": "grain_debt_charge_unconfirmed", "message": "Por enquanto esta cobrança não pode ser estornada. Confira quantidade e preço.", "field": "confirmed" })
+        );
+        assert_eq!(status, StatusCode::CREATED, "{charged}");
+        assert_eq!(charged["data"]["action"], "charged");
+        assert_eq!(charged["data"]["price_per_sack"], 6_000);
+        assert_eq!(charged["data"]["value"], 60_000);
+        assert_eq!(charged["data"]["owner_name"], "João da Silva");
+        assert_eq!(charged["data"]["category"], "grain");
+        assert_eq!(charged["data"]["unit"], "kilogram");
+        let (_, history) = api.owner(Method::GET, "/grain-debts/history", None).await;
+        assert_eq!(history["data"][0]["category"], "grain");
+        assert_eq!(history["data"][0]["unit"], "kilogram");
+        assert_eq!(again_status, StatusCode::NOT_FOUND);
+        assert_eq!(again["error"]["code"], "grain_debt_not_found");
+        assert_eq!(reverse_status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            reverse["error"]["code"],
+            "grain_debt_charge_reversal_unavailable"
+        );
+        assert_eq!(
+            reverse["error"]["message"],
+            "Estornar a cobrança ainda não está disponível."
+        );
+        let (_, balances) = api.owner(Method::GET, "/stock-balances", None).await;
+        assert_eq!(balances["data"][0]["quantity"], 5_400_000);
+        assert_eq!(balances["meta"]["total"], 1);
     }
 
     #[sqlx::test(migrations = false)]

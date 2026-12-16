@@ -3,17 +3,23 @@ use std::collections::HashSet;
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::{Page, PageRequest, RepositoryError};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::corrupt;
+use super::movement_repository::{lock_references, stage};
 use super::queries::find_negative_partner_balances;
 use crate::application::repositories::traits::grain_debt_repository::{
-    GrainDebtHistoryFilter, GrainDebtRepository, OpenDebt, OpenDebtFilter, ProductDebtTotals,
+    ChargeOutcome, GrainDebtHistoryFilter, GrainDebtRepository, OpenDebt, OpenDebtFilter,
+    ProductDebtTotals,
+};
+use crate::application::repositories::traits::movement_repository::{
+    Confirmation, RecordMovements, Registration, Shortfall,
 };
 use crate::enterprise::entities::grain_debt_action::{
     GrainDebtAction, GrainDebtActionRecord, GrainDebtActionReversal,
 };
+use crate::enterprise::entities::movement::Movement;
 
 macro_rules! filter_actions {
     () => {
@@ -99,8 +105,171 @@ impl PgGrainDebtRepository {
     }
 }
 
+async fn insert_action(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    action: &GrainDebtAction,
+) -> Result<(), RepositoryError> {
+    let reference = action.reference();
+    sqlx::query(
+        "INSERT INTO inventory.grain_debt_actions
+           (id, company_id, kind, owner_id, product_id, harvest_id, from_harvest_id, quantity,
+            price_per_sack, due_on, reference_board_price_id, reference_price_per_sack, reason,
+            movement_id, created_by, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
+    )
+    .bind(action.id())
+    .bind(company_id)
+    .bind(action.kind().as_str())
+    .bind(action.owner_id())
+    .bind(action.product_id())
+    .bind(action.harvest_id())
+    .bind(action.source_harvest_id())
+    .bind(action.quantity())
+    .bind(action.price_per_sack())
+    .bind(action.due_on())
+    .bind(reference.board_price_id)
+    .bind(reference.price_per_sack)
+    .bind(action.reason())
+    .bind(action.movement_id())
+    .bind(action.created_by())
+    .bind(action.created_at())
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+async fn is_residue(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    product_id: Uuid,
+) -> Result<bool, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT p.is_residue OR EXISTS (
+           SELECT 1 FROM inventory.products g
+           WHERE g.company_id = p.company_id AND g.residue_product_id = p.id)
+         FROM inventory.products p
+         WHERE p.company_id = $1 AND p.id = $2",
+    )
+    .bind(company_id)
+    .bind(product_id)
+    .fetch_optional(&mut *conn)
+    .await?
+    .unwrap_or(false))
+}
+
+fn shortfall_of(action: &GrainDebtAction, company_id: Uuid, current: i64) -> Shortfall {
+    Shortfall {
+        index: 0,
+        line: 0,
+        company_id,
+        product_id: action.product_id(),
+        owner_id: None,
+        harvest_id: action.harvest_id(),
+        current,
+        resulting: current.saturating_sub(action.quantity()),
+    }
+}
+
 #[async_trait]
 impl GrainDebtRepository for PgGrainDebtRepository {
+    async fn charge(
+        &self,
+        action: &GrainDebtAction,
+        movement: &Movement,
+        expected_open_quantity: i64,
+        records: RecordMovements<'_>,
+    ) -> Result<ChargeOutcome, RepositoryError> {
+        let company_id = movement.company_id();
+        let mut tx = self.pool.begin().await?;
+        if let Err(entity) = lock_references(&mut tx, std::slice::from_ref(movement)).await? {
+            return Ok(ChargeOutcome::Unavailable(entity));
+        }
+        if is_residue(&mut tx, company_id, action.product_id()).await? {
+            return Ok(ChargeOutcome::Residue);
+        }
+        let locked: Vec<(Option<Uuid>, i64)> = sqlx::query_as(
+            "SELECT owner_id, quantity FROM inventory.stock_balances
+             WHERE company_id = $1 AND product_id = $2 AND harvest_id IS NOT DISTINCT FROM $3
+               AND (owner_id IS NULL OR owner_id = $4)
+             ORDER BY company_id, product_id, owner_id NULLS FIRST, harvest_id NULLS FIRST
+             FOR UPDATE",
+        )
+        .bind(company_id)
+        .bind(action.product_id())
+        .bind(action.harvest_id())
+        .bind(action.owner_id())
+        .fetch_all(&mut *tx)
+        .await?;
+        let quantity_of = |owner: Option<Uuid>| {
+            locked
+                .iter()
+                .find(|(locked_owner, _)| *locked_owner == owner)
+                .map(|(_, quantity)| *quantity)
+        };
+        let Some(open_quantity) = quantity_of(Some(action.owner_id()))
+            .filter(|quantity| *quantity < 0)
+            .map(|quantity| -quantity)
+        else {
+            return Ok(ChargeOutcome::DebtNotFound);
+        };
+        if open_quantity != expected_open_quantity {
+            return Ok(ChargeOutcome::DebtChanged);
+        }
+        if action.quantity() > open_quantity {
+            return Ok(ChargeOutcome::DebtExceeded { open_quantity });
+        }
+        let own = quantity_of(None).unwrap_or_default();
+        if own < action.quantity() {
+            return Ok(ChargeOutcome::InsufficientStock(shortfall_of(
+                action, company_id, own,
+            )));
+        }
+        let (settled, _, _) = match stage(
+            &mut tx,
+            std::slice::from_ref(movement),
+            records,
+            Confirmation::AsSent,
+        )
+        .await?
+        {
+            Ok(staged) => staged,
+            Err(Registration::InsufficientStock(shortfall))
+            | Err(Registration::NegativeUnconfirmed(shortfall)) => {
+                return Ok(ChargeOutcome::InsufficientStock(shortfall));
+            }
+            Err(Registration::Overflow(_, line)) => return Ok(ChargeOutcome::Overflow(line)),
+            Err(Registration::Unavailable(entity)) => {
+                return Ok(ChargeOutcome::Unavailable(entity));
+            }
+            Err(Registration::Registered(..)) | Err(Registration::AlreadyProcessed) => {
+                return Err(RepositoryError::Unexpected(
+                    "a staged charge reported an unexpected registration".into(),
+                ));
+            }
+        };
+        let partner_after: i64 = sqlx::query_scalar(
+            "SELECT quantity FROM inventory.stock_balances
+             WHERE company_id = $1 AND product_id = $2 AND owner_id = $3
+               AND harvest_id IS NOT DISTINCT FROM $4",
+        )
+        .bind(company_id)
+        .bind(action.product_id())
+        .bind(action.owner_id())
+        .bind(action.harvest_id())
+        .fetch_one(&mut *tx)
+        .await?;
+        if partner_after > 0 {
+            return Ok(ChargeOutcome::DebtExceeded { open_quantity });
+        }
+        insert_action(&mut tx, company_id, action).await?;
+        tx.commit().await?;
+        let movement = settled.into_iter().next().ok_or_else(|| {
+            RepositoryError::Unexpected("the staged charge registered no movement".into())
+        })?;
+        Ok(ChargeOutcome::Charged(movement))
+    }
+
     async fn open_debts(
         &self,
         company_id: Uuid,
@@ -233,8 +402,9 @@ mod tests {
     };
     use crate::application::repositories::traits::product_repository::ProductRepository;
     use crate::application::usecases::fixtures::{inbox, soybean, soybean_harvest, urea};
+    use crate::enterprise::entities::grain_debt_action::{BoardPriceReference, ChargeDraft};
     use crate::enterprise::entities::harvest::Harvest;
-    use crate::enterprise::entities::movement::{Movement, MovementDraft, MovementLine};
+    use crate::enterprise::entities::movement::{MovementDraft, MovementLine};
     use crate::enterprise::entities::product::Product;
     use crate::enterprise::value_objects::grain_debt_action_kind::GrainDebtActionKind;
     use crate::enterprise::value_objects::movement::line_cost::LineCost;
@@ -1071,5 +1241,332 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(left, 0);
+    }
+
+    const SACK: i64 = 60_000;
+
+    fn charge_of(stock: &Stock, owner_id: Uuid, quantity: i64) -> (GrainDebtAction, Movement) {
+        let action_id = Uuid::now_v7();
+        let line = |owner: Option<Uuid>, quantity: i64, cost: LineCost| {
+            MovementLine::new(
+                stock.company_id,
+                stock.soybean.id(),
+                owner,
+                Some(stock.harvest.id()),
+                quantity,
+                cost,
+            )
+        };
+        let movement = Movement::new(MovementDraft {
+            company_id: stock.company_id,
+            kind: MovementKind::Transfer,
+            origin: MovementOrigin::GrainDebtAction(action_id),
+            transfer_purpose: Some(TransferPurpose::Sale),
+            reason: None,
+            counterparty_id: None,
+            used_in_harvest_id: None,
+            occurred_at: Utc::now(),
+            lines: vec![
+                line(None, -quantity, LineCost::Average),
+                line(Some(owner_id), quantity, LineCost::FromOrigin),
+            ],
+        })
+        .unwrap();
+        let action = GrainDebtAction::charge(
+            ChargeDraft {
+                id: action_id,
+                owner_id,
+                product_id: stock.soybean.id(),
+                harvest_id: Some(stock.harvest.id()),
+                quantity,
+                price_per_sack: 6_000,
+                due_on: None,
+                charged_on: Utc::now().date_naive(),
+                reference: BoardPriceReference::default(),
+                movement_id: movement.id(),
+                created_by: Uuid::now_v7(),
+            },
+            movement.created_at(),
+        )
+        .unwrap();
+        (action, movement)
+    }
+
+    fn charge_records(settled: &[Movement], _: &[NegativeBalance]) -> MovementRecords {
+        MovementRecords {
+            actions: settled
+                .iter()
+                .map(|movement| action(movement.id()))
+                .collect(),
+            events: Vec::new(),
+        }
+    }
+
+    async fn quantity(pool: &PgPool, stock: &Stock, owner_id: Option<Uuid>) -> i64 {
+        sqlx::query_scalar(
+            "SELECT quantity FROM inventory.stock_balances
+             WHERE company_id = $1 AND product_id = $2 AND owner_id IS NOT DISTINCT FROM $3
+               AND harvest_id = $4",
+        )
+        .bind(stock.company_id)
+        .bind(stock.soybean.id())
+        .bind(owner_id)
+        .bind(stock.harvest.id())
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
+
+    async fn written(pool: &PgPool) -> (i64, i64) {
+        let actions: i64 = sqlx::query_scalar("SELECT count(*) FROM inventory.grain_debt_actions")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        let movements: i64 = sqlx::query_scalar("SELECT count(*) FROM inventory.movements")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        (actions, movements)
+    }
+
+    async fn total(pool: &PgPool, stock: &Stock) -> i64 {
+        sqlx::query_scalar(
+            "SELECT sum(quantity)::bigint FROM inventory.stock_balances
+             WHERE company_id = $1 AND product_id = $2",
+        )
+        .bind(stock.company_id)
+        .bind(stock.soybean.id())
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_charge_moves_own_stock_to_the_partner_and_records_the_action_keeping_the_total(
+        pool: PgPool,
+    ) {
+        let stock = stock(&pool).await;
+        let ana = Uuid::now_v7();
+        let harvest = Some(stock.harvest.id());
+        balance(
+            &pool,
+            stock.company_id,
+            stock.soybean.id(),
+            None,
+            harvest,
+            500 * SACK,
+        )
+        .await;
+        balance(
+            &pool,
+            stock.company_id,
+            stock.soybean.id(),
+            Some(ana),
+            harvest,
+            -300 * SACK,
+        )
+        .await;
+        let before = total(&pool, &stock).await;
+        let (action, movement) = charge_of(&stock, ana, 100 * SACK);
+        let repository = PgGrainDebtRepository::new(pool.clone());
+
+        let outcome = repository
+            .charge(&action, &movement, 300 * SACK, &charge_records)
+            .await
+            .unwrap();
+
+        assert!(
+            matches!(outcome, ChargeOutcome::Charged(ref charged) if charged.id() == movement.id())
+        );
+        assert_eq!(quantity(&pool, &stock, None).await, 400 * SACK);
+        assert_eq!(quantity(&pool, &stock, Some(ana)).await, -200 * SACK);
+        assert_eq!(total(&pool, &stock).await, before);
+        let history = repository
+            .history(
+                stock.company_id,
+                &GrainDebtHistoryFilter::default(),
+                &PageRequest::new(None, None).unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(history.items, vec![action]);
+        let audits: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM outbox.events WHERE event_type = 'ActionPerformed'
+               AND payload::text LIKE '%' || $1 || '%'",
+        )
+        .bind(movement.id().to_string())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(audits, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_charge_refused_under_the_locks_writes_nothing(pool: PgPool) {
+        let stock = stock(&pool).await;
+        let (ana, paid) = (Uuid::now_v7(), Uuid::now_v7());
+        let harvest = Some(stock.harvest.id());
+        balance(
+            &pool,
+            stock.company_id,
+            stock.soybean.id(),
+            None,
+            harvest,
+            50 * SACK,
+        )
+        .await;
+        balance(
+            &pool,
+            stock.company_id,
+            stock.soybean.id(),
+            Some(ana),
+            harvest,
+            -300 * SACK,
+        )
+        .await;
+        balance(
+            &pool,
+            stock.company_id,
+            stock.soybean.id(),
+            Some(paid),
+            harvest,
+            0,
+        )
+        .await;
+        let repository = PgGrainDebtRepository::new(pool.clone());
+        let before = written(&pool).await;
+
+        let (action, movement) = charge_of(&stock, ana, 100 * SACK);
+        assert!(matches!(
+            repository.charge(&action, &movement, 300 * SACK, &charge_records).await.unwrap(),
+            ChargeOutcome::InsufficientStock(Shortfall { current, .. }) if current == 50 * SACK
+        ));
+        assert_eq!(
+            repository
+                .charge(&action, &movement, 200 * SACK, &charge_records)
+                .await
+                .unwrap(),
+            ChargeOutcome::DebtChanged
+        );
+        let (larger, larger_movement) = charge_of(&stock, ana, 301 * SACK);
+        assert_eq!(
+            repository
+                .charge(&larger, &larger_movement, 300 * SACK, &charge_records)
+                .await
+                .unwrap(),
+            ChargeOutcome::DebtExceeded {
+                open_quantity: 300 * SACK
+            }
+        );
+        let (settled, settled_movement) = charge_of(&stock, paid, SACK);
+        assert_eq!(
+            repository
+                .charge(&settled, &settled_movement, SACK, &charge_records)
+                .await
+                .unwrap(),
+            ChargeOutcome::DebtNotFound
+        );
+
+        assert_eq!(written(&pool).await, before);
+        assert_eq!(quantity(&pool, &stock, None).await, 50 * SACK);
+        assert_eq!(quantity(&pool, &stock, Some(ana)).await, -300 * SACK);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_product_marked_as_residue_is_never_charged(pool: PgPool) {
+        let stock = stock(&pool).await;
+        let ana = Uuid::now_v7();
+        let harvest = Some(stock.harvest.id());
+        balance(
+            &pool,
+            stock.company_id,
+            stock.soybean.id(),
+            None,
+            harvest,
+            500 * SACK,
+        )
+        .await;
+        balance(
+            &pool,
+            stock.company_id,
+            stock.soybean.id(),
+            Some(ana),
+            harvest,
+            -300 * SACK,
+        )
+        .await;
+        sqlx::query("UPDATE inventory.products SET is_residue = true WHERE id = $1")
+            .bind(stock.soybean.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+        let (action, movement) = charge_of(&stock, ana, 100 * SACK);
+        let before = written(&pool).await;
+
+        assert_eq!(
+            PgGrainDebtRepository::new(pool.clone())
+                .charge(&action, &movement, 300 * SACK, &charge_records)
+                .await
+                .unwrap(),
+            ChargeOutcome::Residue
+        );
+        assert_eq!(written(&pool).await, before);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn charges_of_one_debt_at_once_never_take_the_partner_above_zero(pool: PgPool) {
+        let stock = stock(&pool).await;
+        let ana = Uuid::now_v7();
+        let harvest = Some(stock.harvest.id());
+        balance(
+            &pool,
+            stock.company_id,
+            stock.soybean.id(),
+            None,
+            harvest,
+            1_000 * SACK,
+        )
+        .await;
+        balance(
+            &pool,
+            stock.company_id,
+            stock.soybean.id(),
+            Some(ana),
+            harvest,
+            -300 * SACK,
+        )
+        .await;
+
+        for _ in 0..5 {
+            let open = -quantity(&pool, &stock, Some(ana)).await;
+            if open == 0 {
+                break;
+            }
+            let attempts: Vec<_> = (0..4)
+                .map(|_| {
+                    let pool = pool.clone();
+                    let (action, movement) = charge_of(&stock, ana, open);
+                    tokio::spawn(async move {
+                        PgGrainDebtRepository::new(pool)
+                            .charge(&action, &movement, open, &charge_records)
+                            .await
+                            .unwrap()
+                    })
+                })
+                .collect();
+            let mut charged = 0;
+            for attempt in attempts {
+                match attempt.await.unwrap() {
+                    ChargeOutcome::Charged(_) => charged += 1,
+                    ChargeOutcome::DebtChanged | ChargeOutcome::DebtNotFound => {}
+                    other => panic!("unexpected {other:?}"),
+                }
+            }
+            assert_eq!(charged, 1);
+        }
+
+        assert_eq!(quantity(&pool, &stock, Some(ana)).await, 0);
+        assert_eq!(quantity(&pool, &stock, None).await, 700 * SACK);
+        assert_eq!(written(&pool).await.0, 1);
     }
 }

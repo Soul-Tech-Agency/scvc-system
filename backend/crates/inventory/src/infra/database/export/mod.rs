@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use super::corrupt;
 use crate::enterprise::value_objects::crop::Crop;
+use crate::enterprise::value_objects::grain_debt_action_kind::GrainDebtActionKind;
 use crate::enterprise::value_objects::harvest_season::HarvestSeason;
 use crate::enterprise::value_objects::movement::origin::OriginKind;
 use crate::enterprise::value_objects::product::category::ProductCategory;
@@ -19,6 +20,7 @@ const HARVESTS: &str = "estoque/safras.csv";
 const MOVEMENTS: &str = "estoque/movimentos.csv";
 const MOVEMENT_LINES: &str = "estoque/linhas_dos_movimentos.csv";
 const BALANCES: &str = "estoque/saldos.csv";
+const GRAIN_DEBT_ACTIONS: &str = "estoque/acoes_dividas_de_grao.csv";
 
 pub async fn export_company(
     pool: &PgPool,
@@ -34,6 +36,7 @@ pub async fn export_company(
         movements(&mut tx, company_id).await?,
         movement_lines(&mut tx, company_id).await?,
         balances(&mut tx, company_id).await?,
+        grain_debt_actions(&mut tx, company_id).await?,
     ];
     tx.commit().await?;
     Ok(files)
@@ -364,6 +367,95 @@ async fn balances(
         ]);
     }
     csv.finish(BALANCES).map_err(corrupt)
+}
+
+#[derive(sqlx::FromRow)]
+struct GrainDebtActionRow {
+    id: Uuid,
+    kind: String,
+    owner_id: Uuid,
+    product_id: Uuid,
+    harvest_id: Option<Uuid>,
+    from_harvest_id: Option<Uuid>,
+    quantity: i64,
+    price_per_sack: Option<i64>,
+    due_on: Option<NaiveDate>,
+    reference_price_per_sack: Option<i64>,
+    reason: Option<String>,
+    movement_id: Uuid,
+    created_by: Uuid,
+    created_at: DateTime<Utc>,
+    reversal_movement_id: Option<Uuid>,
+    reversed_by: Option<Uuid>,
+    reversed_at: Option<DateTime<Utc>>,
+    reversal_reason: Option<String>,
+}
+
+async fn grain_debt_actions(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let rows: Vec<GrainDebtActionRow> = sqlx::query_as(
+        "SELECT id, kind, owner_id, product_id, harvest_id, from_harvest_id, quantity,
+                price_per_sack, due_on, reference_price_per_sack, reason, movement_id,
+                created_by, created_at, reversal_movement_id, reversed_by, reversed_at,
+                reversal_reason
+         FROM inventory.grain_debt_actions
+         WHERE company_id = $1
+         ORDER BY created_at, id",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Ação",
+        "Id do parceiro",
+        "Id do produto",
+        "Id da safra",
+        "Id da safra de origem",
+        "Quantidade (kg)",
+        "Preço por saca",
+        "Vencimento",
+        "Preço da lousa",
+        "Motivo",
+        "Id de quem registrou",
+        "Registrado em",
+        "Id do movimento",
+        "Id do estorno",
+        "Id de quem estornou",
+        "Estornado em",
+        "Motivo do estorno",
+    ]);
+    for row in rows {
+        let kind: GrainDebtActionKind = row.kind.parse().map_err(corrupt)?;
+        csv.row([
+            CsvField::uuid(row.id),
+            CsvField::text(labels::grain_debt_action(kind)),
+            CsvField::uuid(row.owner_id),
+            CsvField::uuid(row.product_id),
+            row.harvest_id.map(CsvField::uuid).unwrap_or_default(),
+            row.from_harvest_id.map(CsvField::uuid).unwrap_or_default(),
+            CsvField::quantity(row.quantity, 3),
+            row.price_per_sack.map(CsvField::money).unwrap_or_default(),
+            row.due_on.map(CsvField::date).unwrap_or_default(),
+            row.reference_price_per_sack
+                .map(CsvField::money)
+                .unwrap_or_default(),
+            row.reason.map(CsvField::text).unwrap_or_default(),
+            CsvField::uuid(row.created_by),
+            CsvField::date_time(row.created_at),
+            CsvField::uuid(row.movement_id),
+            row.reversal_movement_id
+                .map(CsvField::uuid)
+                .unwrap_or_default(),
+            row.reversed_by.map(CsvField::uuid).unwrap_or_default(),
+            row.reversed_at.map(CsvField::date_time).unwrap_or_default(),
+            row.reversal_reason.map(CsvField::text).unwrap_or_default(),
+        ]);
+    }
+    csv.finish(GRAIN_DEBT_ACTIONS).map_err(corrupt)
 }
 
 struct Measure {
@@ -1181,6 +1273,13 @@ mod tests {
                 (
                     "estoque/saldos.csv",
                     "Id do produto;Id do dono;Id da safra;Unidade;Quantidade;Valor;Custo médio",
+                ),
+                (
+                    "estoque/acoes_dividas_de_grao.csv",
+                    "Id;Ação;Id do parceiro;Id do produto;Id da safra;Id da safra de origem;\
+                     Quantidade (kg);Preço por saca;Vencimento;Preço da lousa;Motivo;\
+                     Id de quem registrou;Registrado em;Id do movimento;Id do estorno;\
+                     Id de quem estornou;Estornado em;Motivo do estorno",
                 ),
             ]
             .map(|(path, header)| (path.to_string(), csv(&[header.to_string()])))

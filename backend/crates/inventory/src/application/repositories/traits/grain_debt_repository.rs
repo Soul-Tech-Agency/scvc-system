@@ -4,7 +4,9 @@ use async_trait::async_trait;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
+use super::movement_repository::{RecordMovements, Shortfall};
 use crate::enterprise::entities::grain_debt_action::GrainDebtAction;
+use crate::enterprise::entities::movement::Movement;
 use crate::enterprise::value_objects::grain_debt_action_kind::GrainDebtActionKind;
 use crate::enterprise::value_objects::period::Period;
 
@@ -38,6 +40,18 @@ pub struct GrainDebtHistoryFilter {
     pub kind: Option<GrainDebtActionKind>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChargeOutcome {
+    Charged(Movement),
+    DebtNotFound,
+    DebtChanged,
+    DebtExceeded { open_quantity: i64 },
+    Residue,
+    InsufficientStock(Shortfall),
+    Overflow(usize),
+    Unavailable(&'static str),
+}
+
 #[async_trait]
 pub trait GrainDebtRepository: Send + Sync {
     async fn open_debts(
@@ -60,4 +74,12 @@ pub trait GrainDebtRepository: Send + Sync {
         filter: &GrainDebtHistoryFilter,
         page: &PageRequest,
     ) -> Result<Page<GrainDebtAction>, RepositoryError>;
+
+    async fn charge(
+        &self,
+        action: &GrainDebtAction,
+        movement: &Movement,
+        expected_open_quantity: i64,
+        records: RecordMovements<'_>,
+    ) -> Result<ChargeOutcome, RepositoryError>;
 }

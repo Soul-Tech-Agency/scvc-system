@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, HashSet};
+use std::sync::Mutex;
 
 use async_trait::async_trait;
 use shared_kernel::{Page, PageRequest, RepositoryError};
@@ -6,9 +7,14 @@ use uuid::Uuid;
 
 use super::paginate;
 use crate::application::repositories::traits::grain_debt_repository::{
-    GrainDebtHistoryFilter, GrainDebtRepository, OpenDebt, OpenDebtFilter, ProductDebtTotals,
+    ChargeOutcome, GrainDebtHistoryFilter, GrainDebtRepository, OpenDebt, OpenDebtFilter,
+    ProductDebtTotals,
+};
+use crate::application::repositories::traits::movement_repository::{
+    MovementRecords, RecordMovements, Shortfall,
 };
 use crate::enterprise::entities::grain_debt_action::GrainDebtAction;
+use crate::enterprise::entities::movement::Movement;
 
 type Balance = (Uuid, Uuid, Option<Uuid>, Option<Uuid>, i64);
 
@@ -17,6 +23,8 @@ pub struct FakeGrainDebtRepository {
     balances: Vec<Balance>,
     residues: HashSet<(Uuid, Uuid)>,
     actions: Vec<(Uuid, GrainDebtAction)>,
+    charges: Mutex<Vec<(GrainDebtAction, Movement)>>,
+    records: Mutex<Vec<MovementRecords>>,
 }
 
 impl FakeGrainDebtRepository {
@@ -33,6 +41,23 @@ impl FakeGrainDebtRepository {
     pub fn with_residue(mut self, company_id: Uuid, product_id: Uuid) -> Self {
         self.residues.insert((company_id, product_id));
         self
+    }
+
+    pub fn charges(&self) -> Vec<(GrainDebtAction, Movement)> {
+        self.charges.lock().unwrap().clone()
+    }
+
+    pub fn records(&self) -> std::sync::MutexGuard<'_, Vec<MovementRecords>> {
+        self.records.lock().unwrap()
+    }
+
+    fn quantity_of(&self, key: (Uuid, Uuid, Option<Uuid>, Option<Uuid>)) -> Option<i64> {
+        self.balances
+            .iter()
+            .find(|(company, product, owner, harvest, _)| {
+                (*company, *product, *owner, *harvest) == key
+            })
+            .map(|balance| balance.4)
     }
 
     pub fn with_action(mut self, company_id: Uuid, action: GrainDebtAction) -> Self {
@@ -125,5 +150,64 @@ impl GrainDebtRepository for FakeGrainDebtRepository {
             .collect();
         found.sort_by_key(|action| std::cmp::Reverse((action.created_at(), action.id())));
         Ok(paginate(found, page))
+    }
+
+    async fn charge(
+        &self,
+        action: &GrainDebtAction,
+        movement: &Movement,
+        expected_open_quantity: i64,
+        records: RecordMovements<'_>,
+    ) -> Result<ChargeOutcome, RepositoryError> {
+        let company_id = movement.company_id();
+        if self.residues.contains(&(company_id, action.product_id())) {
+            return Ok(ChargeOutcome::Residue);
+        }
+        let partner = self.quantity_of((
+            company_id,
+            action.product_id(),
+            Some(action.owner_id()),
+            action.harvest_id(),
+        ));
+        let Some(open_quantity) = partner
+            .filter(|quantity| *quantity < 0)
+            .map(|quantity| -quantity)
+        else {
+            return Ok(ChargeOutcome::DebtNotFound);
+        };
+        if open_quantity != expected_open_quantity {
+            return Ok(ChargeOutcome::DebtChanged);
+        }
+        if action.quantity() > open_quantity {
+            return Ok(ChargeOutcome::DebtExceeded { open_quantity });
+        }
+        let own = self
+            .quantity_of((company_id, action.product_id(), None, action.harvest_id()))
+            .unwrap_or_default();
+        if own < action.quantity() {
+            return Ok(ChargeOutcome::InsufficientStock(Shortfall {
+                index: 0,
+                line: 0,
+                company_id,
+                product_id: action.product_id(),
+                owner_id: None,
+                harvest_id: action.harvest_id(),
+                current: own,
+                resulting: own - action.quantity(),
+            }));
+        }
+        let settled = movement
+            .clone()
+            .settle(&vec![0; movement.lines().len()])
+            .map_err(|error| RepositoryError::Unexpected(Box::new(error)))?;
+        self.records
+            .lock()
+            .unwrap()
+            .push(records(std::slice::from_ref(&settled), &[]));
+        self.charges
+            .lock()
+            .unwrap()
+            .push((action.clone(), settled.clone()));
+        Ok(ChargeOutcome::Charged(settled))
     }
 }

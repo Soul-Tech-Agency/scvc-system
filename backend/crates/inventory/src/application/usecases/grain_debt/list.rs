@@ -163,7 +163,11 @@ impl ListGrainDebtsUseCase {
                     owner_is_shareholder,
                     is_residue,
                     actions: GrainDebtActions {
-                        charge: may_move && is_grain && !is_residue && !owner_is_shareholder,
+                        charge: in_person
+                            && actor.is_owner()
+                            && is_grain
+                            && !is_residue
+                            && !owner_is_shareholder,
                         offset: may_move && is_grain,
                         waive: in_person && actor.is_owner(),
                     },
@@ -390,7 +394,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_member_who_moves_stock_may_charge_and_offset_but_never_waive() {
+    async fn a_member_who_moves_stock_may_offset_but_never_charge_or_waive() {
         let debts = debts();
 
         let mover = debts
@@ -413,7 +417,7 @@ mod tests {
         assert_eq!(
             mover.data[1].actions,
             GrainDebtActions {
-                charge: true,
+                charge: false,
                 offset: true,
                 waive: false
             }

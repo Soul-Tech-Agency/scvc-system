@@ -1,14 +1,17 @@
 use axum::Json;
 use axum::extract::State;
-use chrono::{DateTime, Utc};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiQuery, ErrorBody, error_response};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::InventoryState;
 use crate::application::usecases::Labels;
+use crate::application::usecases::grain_debt::charge::{ChargeGrainDebtRequest, GRAIN_DEBT};
 use crate::application::usecases::grain_debt::history::{
     GrainDebtHistoryAction, GrainDebtHistoryRequest, GrainDebtHistoryResponse,
 };
@@ -162,6 +165,8 @@ pub struct GrainDebtSummaryData {
     product_id: Uuid,
     #[schema(example = "Milho")]
     product_name: String,
+    #[schema(example = "grain")]
+    category: String,
     #[schema(example = "kilogram")]
     unit: String,
     #[schema(minimum = 0, example = 18_000_000)]
@@ -182,7 +187,7 @@ pub struct GrainDebtSummaryBody {
     tag = "inventory",
     security(("session" = []), ("integration_key" = [])),
     responses(
-        (status = 200, description = "One row per product of the active company with an open debt or a negative company-wide total, by product name, ignoring the list filters: `open_quantity` is the sum of the partners' balances below zero (grams, positive or 0) and `system_total_quantity` the signed sum of every balance of the product (the company's own and every partner's, every harvest)", body = GrainDebtSummaryBody),
+        (status = 200, description = "One row per product of the active company with an open debt or a negative company-wide total, by product name, ignoring the list filters, with the product's `category` as stored (`grain` is shown in sacks): `open_quantity` is the sum of the partners' balances below zero (grams, positive or 0) and `system_total_quantity` the signed sum of every balance of the product (the company's own and every partner's, every harvest)", body = GrainDebtSummaryBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `stock_balance:read` (`forbidden`)", body = ErrorBody),
@@ -204,6 +209,11 @@ pub async fn summary(
             .map(|totals| GrainDebtSummaryData {
                 product_id: totals.product_id,
                 product_name: product_name(&response.labels, totals.product_id),
+                category: response
+                    .labels
+                    .product(totals.product_id)
+                    .map(|product| product.category().category().to_string())
+                    .unwrap_or_default(),
                 unit: response
                     .labels
                     .product(totals.product_id)
@@ -279,6 +289,10 @@ pub struct GrainDebtHistoryEntryData {
     product_id: Uuid,
     #[schema(example = "Milho")]
     product_name: String,
+    #[schema(example = "grain")]
+    category: String,
+    #[schema(example = "kilogram")]
+    unit: String,
     #[schema(required = true)]
     harvest_id: Option<Uuid>,
     #[schema(required = true)]
@@ -336,6 +350,14 @@ impl GrainDebtHistoryEntryData {
             owner_name: labels.partner(action.owner_id()).map(str::to_string),
             product_id: action.product_id(),
             product_name: product_name(labels, action.product_id()),
+            category: labels
+                .product(action.product_id())
+                .map(|product| product.category().category().to_string())
+                .unwrap_or_default(),
+            unit: labels
+                .product(action.product_id())
+                .map(|product| product.unit().as_str().to_string())
+                .unwrap_or_default(),
             harvest_id: action.harvest_id(),
             harvest_name: harvest_name(labels, action.harvest_id()),
             from_harvest_id: action.source_harvest_id(),
@@ -369,6 +391,97 @@ impl GrainDebtHistoryEntryData {
     }
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ChargeGrainDebtBody {
+    owner_id: Uuid,
+    product_id: Uuid,
+    #[schema(required = true)]
+    harvest_id: Option<Uuid>,
+    #[schema(minimum = 1, example = 6_000_000)]
+    quantity: i64,
+    #[schema(minimum = 1, example = 6_000)]
+    price_per_sack: i64,
+    #[schema(minimum = 1, example = 18_000_000)]
+    expected_open_quantity: i64,
+    #[serde(default)]
+    #[schema(example = "2026-12-16")]
+    due_on: Option<NaiveDate>,
+    #[serde(default)]
+    #[schema(example = true)]
+    confirmed: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct GrainDebtActionBody {
+    data: GrainDebtHistoryEntryData,
+}
+
+#[utoipa::path(
+    post,
+    path = "/grain-debts/charge",
+    operation_id = "inventory_grain_debt_charge",
+    tag = "inventory",
+    security(("session" = [])),
+    request_body(
+        content = ChargeGrainDebtBody,
+        description = "Charges part or all of one open grain debt in money (\"Cobrar\"): `quantity` in grams, at most the open quantity; `price_per_sack` in cents per 60 kg sack; `expected_open_quantity` is the open quantity the screen showed; `due_on` (optional, from the charge date to a year after) is the receivable's due date, the charge date when absent; `confirmed` must be `true`: the charge cannot be reversed for now. Any other field answers 400"
+    ),
+    responses(
+        (status = 201, description = "The charge, as a history entry: one `Sale` transfer of the company's own stock to the partner (same product and harvest), which `finance` prices at `price_per_sack` with no markup; the board price in effect, if any, is recorded as `reference_price_per_sack`", body = GrainDebtActionBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Only the company's owner charges a grain debt, in person: a member, an integration key or an assistant connection gets `forbidden`", body = ErrorBody),
+        (status = 404, description = "The partner, the product or the harvest (of the product's crop) is not in the company (`not_found`), or the balance is no longer below zero (`grain_debt_not_found`)", body = ErrorBody),
+        (status = 409, description = "The open quantity is no longer `expected_open_quantity` (`grain_debt_changed`)", body = ErrorBody),
+        (status = 422, description = "`invalid` (with `field`); `grain_debt_charge_unconfirmed` without `confirmed: true`; `grain_debt_charge_value_too_small` when quantity × price is under R$ 0,01; `residue_debt_grain_only` for a residue product; `grain_debt_charge_not_grain`; `shareholder_debt_in_account` for a sócio; `grain_debt_exceeded` (field `quantity`); `insufficient_stock` when the company's own stock of the product in the harvest is short (with `balance`). Nothing is written", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn charge(
+    State(usecases): InventoryState,
+    actor: Actor,
+    ApiJson(body): ApiJson<ChargeGrainDebtBody>,
+) -> Response {
+    let result = usecases
+        .charge_grain_debt
+        .handle(
+            &actor,
+            ChargeGrainDebtRequest {
+                owner_id: body.owner_id,
+                product_id: body.product_id,
+                harvest_id: body.harvest_id,
+                quantity: body.quantity,
+                price_per_sack: body.price_per_sack,
+                expected_open_quantity: body.expected_open_quantity,
+                due_on: body.due_on,
+                confirmed: body.confirmed,
+            },
+        )
+        .await;
+    let response = match result {
+        Ok(response) => response,
+        Err(UseCaseError::NotFound(GRAIN_DEBT)) => {
+            return error_response(
+                StatusCode::NOT_FOUND,
+                "grain_debt_not_found",
+                "Esta dívida já foi resolvida.",
+            );
+        }
+        Err(other) => return other.into_response(),
+    };
+    match response.data.data.first() {
+        Some(action) => (
+            StatusCode::CREATED,
+            Json(GrainDebtActionBody {
+                data: GrainDebtHistoryEntryData::new(action, &response.data),
+            }),
+        )
+            .into_response(),
+        None => UseCaseError::NotFound("grain_debt_action").into_response(),
+    }
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct GrainDebtHistoryBody {
     data: Vec<GrainDebtHistoryEntryData>,
@@ -399,7 +512,7 @@ pub struct GrainDebtHistoryQuery {
     security(("session" = []), ("integration_key" = [])),
     params(GrainDebtHistoryQuery),
     responses(
-        (status = 200, description = "The grain-debt actions of the active company, newest first, `from` and `to` included: a charge is `charged`, a waiver `waived` (with its `reason`), an offset `paid_with_grain` with `source` `offset`; the entries that covered a debt with a delivery or another movement are not listed yet, so `covered` answers none. `price_per_sack`, `value` (the charge's receivable in cents, rounded half up per 60 kg sack) and `title_id` (null until finance applies the charge) are null unless the caller is the owner or has `title:read`. `reference_price_per_sack` is the board price read when the action was registered; `reference_value` values a grain waiver at it (null without one); both are null unless the caller is the owner or has `board_price:read` or `title:read`. `reversed` is null until the action is reversed. `user_name`, `reason`, `reversed.by_name` and `reversed.reason` are null for an integration key: only people see them", body = GrainDebtHistoryBody),
+        (status = 200, description = "The grain-debt actions of the active company, newest first, `from` and `to` included, each with the product's `category` and `unit` as stored (only `grain` is counted in sacks): a charge is `charged`, a waiver `waived` (with its `reason`), an offset `paid_with_grain` with `source` `offset`; the entries that covered a debt with a delivery or another movement are not listed yet, so `covered` answers none. `price_per_sack`, `value` (the charge's receivable in cents, rounded half up per 60 kg sack) and `title_id` (null until finance applies the charge) are null unless the caller is the owner or has `title:read`. `reference_price_per_sack` is the board price read when the action was registered; `reference_value` values a grain waiver at it (null without one); both are null unless the caller is the owner or has `board_price:read` or `title:read`. `reversed` is null until the action is reversed. `user_name`, `reason`, `reversed.by_name` and `reversed.reason` are null for an integration key: only people see them", body = GrainDebtHistoryBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `stock_balance:read` (`forbidden`)", body = ErrorBody),

@@ -1,10 +1,12 @@
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Days, NaiveDate, Utc};
 use shared_kernel::DomainError;
+use shared_kernel::value_objects::capped_money;
 use uuid::Uuid;
 
 use crate::enterprise::value_objects::grain_debt_action_kind::GrainDebtActionKind;
 
 const SACK_GRAMS: i128 = 60_000;
+const DUE_DAYS_AHEAD: u64 = 365;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct BoardPriceReference {
@@ -82,7 +84,102 @@ pub fn sacks_value(quantity: i64, price_per_sack: i64) -> Option<i64> {
     i64::try_from((cents + SACK_GRAMS / 2).div_euclid(SACK_GRAMS)).ok()
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChargeDraft {
+    pub id: Uuid,
+    pub owner_id: Uuid,
+    pub product_id: Uuid,
+    pub harvest_id: Option<Uuid>,
+    pub quantity: i64,
+    pub price_per_sack: i64,
+    pub due_on: Option<NaiveDate>,
+    pub charged_on: NaiveDate,
+    pub reference: BoardPriceReference,
+    pub movement_id: Uuid,
+    pub created_by: Uuid,
+}
+
+pub fn check_charge(
+    quantity: i64,
+    price_per_sack: i64,
+    due_on: Option<NaiveDate>,
+    charged_on: NaiveDate,
+) -> Result<(), DomainError> {
+    if quantity <= 0 {
+        return Err(invalid("quantity", "A quantidade deve ser maior que zero."));
+    }
+    if price_per_sack <= 0 {
+        return Err(invalid("price_per_sack", "Informe o preço por saca."));
+    }
+    capped_money("price_per_sack", price_per_sack)?;
+    let value = sacks_value(quantity, price_per_sack).ok_or_else(|| {
+        invalid(
+            "price_per_sack",
+            "O valor da cobrança passa do limite que o sistema comporta.",
+        )
+    })?;
+    capped_money("price_per_sack", value)?;
+    if value < 1 {
+        return Err(DomainError::Rule {
+            code: "grain_debt_charge_value_too_small",
+            message: "O valor da cobrança da dívida de grão fica abaixo de R$ 0,01.".to_string(),
+        });
+    }
+    if let Some(due_on) = due_on {
+        if due_on < charged_on {
+            return Err(invalid(
+                "due_on",
+                "O vencimento não pode ser antes da data da cobrança.",
+            ));
+        }
+        let last = charged_on
+            .checked_add_days(Days::new(DUE_DAYS_AHEAD))
+            .unwrap_or(charged_on);
+        if due_on > last {
+            return Err(invalid(
+                "due_on",
+                &format!("O vencimento pode ser até {}.", last.format("%d/%m/%Y")),
+            ));
+        }
+    }
+    Ok(())
+}
+
 impl GrainDebtAction {
+    pub fn charge(draft: ChargeDraft, created_at: DateTime<Utc>) -> Result<Self, DomainError> {
+        check_charge(
+            draft.quantity,
+            draft.price_per_sack,
+            draft.due_on,
+            draft.charged_on,
+        )?;
+        Self::restore(GrainDebtActionRecord {
+            id: draft.id,
+            kind: GrainDebtActionKind::Charge,
+            owner_id: draft.owner_id,
+            product_id: draft.product_id,
+            harvest_id: draft.harvest_id,
+            from_harvest_id: None,
+            quantity: draft.quantity,
+            price_per_sack: Some(draft.price_per_sack),
+            due_on: draft.due_on,
+            reference_board_price_id: draft.reference.board_price_id,
+            reference_price_per_sack: draft.reference.price_per_sack,
+            reason: None,
+            movement_id: draft.movement_id,
+            created_by: draft.created_by,
+            created_at,
+            reversal: None,
+        })
+    }
+
+    pub fn due_on(&self) -> Option<NaiveDate> {
+        match self.terms {
+            GrainDebtActionTerms::Charge { due_on, .. } => due_on,
+            _ => None,
+        }
+    }
+
     pub fn restore(record: GrainDebtActionRecord) -> Result<Self, DomainError> {
         if record.quantity <= 0 {
             return Err(invalid("quantity", "A quantidade deve ser maior que zero."));
@@ -402,6 +499,120 @@ mod tests {
             })
             .is_err()
         );
+    }
+
+    fn draft(quantity: i64, price_per_sack: i64, due_on: Option<&str>) -> ChargeDraft {
+        ChargeDraft {
+            id: Uuid::now_v7(),
+            owner_id: Uuid::now_v7(),
+            product_id: Uuid::now_v7(),
+            harvest_id: None,
+            quantity,
+            price_per_sack,
+            due_on: due_on.map(|text| text.parse().unwrap()),
+            charged_on: "2026-12-16".parse().unwrap(),
+            reference: BoardPriceReference::default(),
+            movement_id: Uuid::now_v7(),
+            created_by: Uuid::now_v7(),
+        }
+    }
+
+    fn field_of(result: Result<GrainDebtAction, DomainError>) -> &'static str {
+        match result {
+            Err(DomainError::Invalid { field, .. }) => field,
+            other => panic!("expected invalid, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_charge_keeps_its_price_due_date_and_reference() {
+        let reference = BoardPriceReference {
+            board_price_id: Some(Uuid::now_v7()),
+            price_per_sack: Some(6_500),
+        };
+        let action = GrainDebtAction::charge(
+            ChargeDraft {
+                reference,
+                ..draft(6_000_000, 6_000, Some("2027-01-15"))
+            },
+            Utc::now(),
+        )
+        .unwrap();
+
+        assert_eq!(action.kind(), GrainDebtActionKind::Charge);
+        assert_eq!(action.price_per_sack(), Some(6_000));
+        assert_eq!(action.value(), Some(600_000));
+        assert_eq!(action.due_on(), "2027-01-15".parse().ok());
+        assert_eq!(action.reference(), reference);
+    }
+
+    #[test]
+    fn a_charge_needs_a_quantity_and_a_price_above_zero() {
+        assert_eq!(
+            field_of(GrainDebtAction::charge(draft(0, 6_000, None), Utc::now())),
+            "quantity"
+        );
+        assert_eq!(
+            field_of(GrainDebtAction::charge(draft(60_000, 0, None), Utc::now())),
+            "price_per_sack"
+        );
+        assert_eq!(
+            field_of(GrainDebtAction::charge(draft(60_000, -1, None), Utc::now())),
+            "price_per_sack"
+        );
+    }
+
+    #[test]
+    fn a_charge_price_is_capped_and_its_value_never_overflows() {
+        assert_eq!(
+            field_of(GrainDebtAction::charge(
+                draft(60_000, 10_000_000_000_001, None),
+                Utc::now()
+            )),
+            "price_per_sack"
+        );
+        assert_eq!(
+            field_of(GrainDebtAction::charge(
+                draft(i64::MAX, 10_000_000_000_000, None),
+                Utc::now()
+            )),
+            "price_per_sack"
+        );
+    }
+
+    #[test]
+    fn a_charge_worth_less_than_a_cent_is_refused() {
+        assert!(matches!(
+            GrainDebtAction::charge(draft(29_999, 1, None), Utc::now()),
+            Err(DomainError::Rule {
+                code: "grain_debt_charge_value_too_small",
+                ..
+            })
+        ));
+        assert!(GrainDebtAction::charge(draft(30_000, 1, None), Utc::now()).is_ok());
+    }
+
+    #[test]
+    fn the_due_date_goes_from_the_charge_date_to_a_year_after() {
+        assert!(
+            GrainDebtAction::charge(draft(60_000, 6_000, Some("2026-12-16")), Utc::now()).is_ok()
+        );
+        assert!(
+            GrainDebtAction::charge(draft(60_000, 6_000, Some("2027-12-16")), Utc::now()).is_ok()
+        );
+        assert_eq!(
+            field_of(GrainDebtAction::charge(
+                draft(60_000, 6_000, Some("2026-12-15")),
+                Utc::now()
+            )),
+            "due_on"
+        );
+        let Err(DomainError::Invalid { message, .. }) =
+            GrainDebtAction::charge(draft(60_000, 6_000, Some("2027-12-17")), Utc::now())
+        else {
+            panic!("expected invalid");
+        };
+        assert_eq!(message, "O vencimento pode ser até 16/12/2027.");
     }
 
     #[test]

@@ -35,6 +35,7 @@ pub const MOVEMENT_NOT_FOUND: &str = "movement_not_found";
 pub const INSUFFICIENT_STOCK: &str = "insufficient_stock";
 pub const NEGATIVE_BALANCE_UNCONFIRMED: &str = "negative_balance_unconfirmed";
 pub const INVALID: &str = "invalid";
+pub const ORIGIN_GRAIN_DEBT: &str = "grain_debt";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
@@ -44,7 +45,7 @@ pub enum Outcome {
     Duplicate,
 }
 
-fn movement_json(movement: &Movement) -> serde_json::Value {
+pub(super) fn movement_json(movement: &Movement) -> serde_json::Value {
     json!({
         "id": movement.id(),
         "company_id": movement.company_id(),
@@ -129,6 +130,17 @@ fn movement_registered(
     category: &str,
     reversed: Option<&Movement>,
 ) -> EventEnvelope {
+    EventEnvelope::new(
+        actor,
+        &movement_registered_payload(movement, category, reversed),
+    )
+}
+
+pub(super) fn movement_registered_payload(
+    movement: &Movement,
+    category: &str,
+    reversed: Option<&Movement>,
+) -> MovementRegistered {
     let source = reversed.map_or(movement.origin(), Movement::origin);
     let (source_ticket_id, input_purchase_id, purchase_id) = match source {
         MovementOrigin::Ticket(id) => (Some(id), None, None),
@@ -151,41 +163,39 @@ fn movement_registered(
         _ => None,
     };
 
-    EventEnvelope::new(
-        actor,
-        &MovementRegistered {
-            reverses_transfer_purpose: None,
-            origin: None,
-            price_per_sack: None,
-            residue_of_ticket_id,
-            actor_user_id: None,
-            due_on: None,
-            grain_debt_action_id,
-            movement_id: movement.id(),
-            company_id: movement.company_id(),
-            product_id: movement.first_line().product_id(),
-            category: category.to_string(),
-            kind: movement.kind(),
-            transfer_purpose: movement.transfer_purpose(),
-            counterparty_id: movement.counterparty_id(),
-            source_ticket_id,
-            input_purchase_id,
-            purchase_id,
-            reverses_id,
-            occurred_at: movement.occurred_at(),
-            changes: movement
-                .lines()
-                .iter()
-                .map(|line| BalanceChange {
-                    company_id: line.company_id(),
-                    product_id: line.product_id(),
-                    owner_id: line.owner_id(),
-                    harvest_id: line.harvest_id(),
-                    delta: line.quantity(),
-                })
-                .collect(),
-        },
-    )
+    MovementRegistered {
+        reverses_transfer_purpose: None,
+        origin: matches!(movement.origin(), MovementOrigin::GrainDebtAction(_))
+            .then(|| ORIGIN_GRAIN_DEBT.to_string()),
+        price_per_sack: None,
+        residue_of_ticket_id,
+        actor_user_id: None,
+        due_on: None,
+        grain_debt_action_id,
+        movement_id: movement.id(),
+        company_id: movement.company_id(),
+        product_id: movement.first_line().product_id(),
+        category: category.to_string(),
+        kind: movement.kind(),
+        transfer_purpose: movement.transfer_purpose(),
+        counterparty_id: movement.counterparty_id(),
+        source_ticket_id,
+        input_purchase_id,
+        purchase_id,
+        reverses_id,
+        occurred_at: movement.occurred_at(),
+        changes: movement
+            .lines()
+            .iter()
+            .map(|line| BalanceChange {
+                company_id: line.company_id(),
+                product_id: line.product_id(),
+                owner_id: line.owner_id(),
+                harvest_id: line.harvest_id(),
+                delta: line.quantity(),
+            })
+            .collect(),
+    }
 }
 
 fn unavailable_code(entity: &str) -> &'static str {
@@ -204,7 +214,7 @@ fn unexpected(message: &str) -> UseCaseError {
     UseCaseError::Repository(RepositoryError::Unexpected(message.to_string().into()))
 }
 
-fn balance_overflow(line: usize) -> UseCaseError {
+pub(super) fn balance_overflow(line: usize) -> UseCaseError {
     UseCaseError::Domain(DomainError::Invalid {
         field: if line == 0 {
             "lines.0.quantity"
@@ -238,7 +248,7 @@ fn single(movements: Vec<Movement>) -> Result<Movement, UseCaseError> {
         .ok_or_else(|| unexpected("the repository registered no movement"))
 }
 
-fn brasilia_date(moment: DateTime<Utc>) -> NaiveDate {
+pub(super) fn brasilia_date(moment: DateTime<Utc>) -> NaiveDate {
     moment.with_timezone(&Sao_Paulo).date_naive()
 }
 
@@ -282,6 +292,16 @@ mod tests {
 
     use super::*;
     use crate::application::usecases::fixtures::{decode, diesel, entry, member};
+
+    #[test]
+    fn the_grain_debt_origin_is_the_stored_origin_text() {
+        assert_eq!(
+            MovementOrigin::GrainDebtAction(Uuid::now_v7())
+                .kind()
+                .as_str(),
+            ORIGIN_GRAIN_DEBT
+        );
+    }
 
     #[test]
     fn the_business_date_is_in_brasilia_time() {
