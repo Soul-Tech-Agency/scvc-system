@@ -44,10 +44,10 @@ Regions, top to bottom: breadcrumb (Fechamento > month); header with the month's
 
 | Month state | Button | Behavior |
 |---|---|---|
-| Aberto | none; the description says "O mês fecha sozinho quando a última conta fechar." (P, AC-20) | the month closes with the last account's close |
+| Aberto | none; the description says "O mês fecha sozinho quando a última conta fechar." (AC-20) | the month closes with the last account's close |
 | Fechado no financeiro | "Reabrir mês" (`outline`, `LockOpen`) | opens `ReopenMonthDialog` |
 | Reaberto, every required account closed | "Fechar mês" (`default`, `Lock`) | opens `CloseMonthDialog` |
-| Reaberto, some required account open | "Fechar mês" disabled; under it the visible line "Falta fechar: {conta}, {conta}." with each name a link to its reconciliation (P, AC-38) | none |
+| Reaberto, some required account open | "Fechar mês" disabled; under it the visible line "Falta fechar: {conta}, {conta}." with each name a link to its reconciliation (AC-38) | none |
 
 A non-owner sees no button. For a month that is Aberto and whose accounts are all conciliated, nothing more is shown here: the close of the accounts is in the table.
 
@@ -56,7 +56,7 @@ A non-owner sees no button. For a month that is Aberto and whose accounts are al
 | Notice | When | Component and text |
 |---|---|---|
 | Stock (Q-21, optional) | month Fechado or about to close, and `locks.stock` false | `Alert` info: "Neste mês o estoque ainda não fica travado." (S, Q-21). Disappears when `locks.stock` is true (6.28) |
-| After the close | `changed_after_close` true | `Alert` warning, `TriangleAlert`, title "Alterado após o fechamento" (P), text "Depois do fechamento de {mm/aaaa}, uma nota deste mês foi cancelada na SEFAZ. O mês continua fechado. Avise o contador se a apuração dele precisa mudar." (S), and under it the list of what changed, each with a link: "{dd/mm/aaaa} · Nota {número} cancelada na SEFAZ" → the note |
+| After the close | `changed_after_close` true | `Alert` warning, `TriangleAlert`, title "Alterado após o fechamento", text "Depois do fechamento de {mm/aaaa}, uma nota deste mês foi cancelada na SEFAZ. O mês continua fechado. Avise o contador se a apuração dele precisa mudar." (S), and under it the list of what changed, each with a link: "{dd/mm/aaaa} · Nota {número} cancelada na SEFAZ" → the note |
 | Reopened | state Reaberto | `Alert` warning, `LockOpen`: "Este mês está reaberto: notas, Funrural e folha voltam a aceitar alterações." (S; "Funrural" only for a grain merchant) |
 | Why it is not closed | none: each account's state says it |
 
@@ -72,13 +72,13 @@ How the mark clears (Q-26) is the API's: the page shows the mark when `changed_a
 |---|---|---|---|
 | Conta | name as a link to `/financeiro/fechamento/{aaaa-mm}/{conta_id}` and the type badge (Banco, Caixa, Cartão) under it on phones | left | `account.name`, `account.kind` |
 | Extrato | "Enviado em {dd/mm}" (with `FileText`), or "Falta enviar" (`warning`, `Clock`), or the badge "Sem extrato" for an account without a statement | left | `statement.uploaded_at`, `statement_mode` |
-| Diferença | `Money`, "—" when no statement or no balance yet; "R$ 0,00" with `CheckCircle2` when equal | right, `tabular-nums` | `difference` |
-| Estado | the account badge (6.28); for an account not required in this month: "Ainda não exigida" and, in the next line, "Entra no fechamento a partir de {mm/aaaa}." (S; only under Q-23 (a)) | left | `state`, `required`, `first_month` |
+| Diferença | `Money`, "—" when no statement or no balance yet; "R$ 0,00" with `CheckCircle2` when equal | right, `tabular-nums` | `difference_cents` (null: "—") |
+| Estado | the account badge (6.28); for an account not required in this month: "Ainda não exigida" and, in the next line, "Entra no fechamento a partir de {mm/aaaa}." (S; only under Q-23 (a)) | left | `state`, `required`, `first_close_month` |
 | (Ação) | one `outline` `sm` button by state | right | none |
 
 The button by state: Aberta with statement: "Conciliar"; Aberta without statement ("com extrato"): "Enviar extrato" (needs `bank_statement:create`); Aberta "sem extrato": "Conferir saldo"; Conciliada: "Fechar" (owner) or the line "Falta o dono fechar." (others, S); Fechada: "Ver"; Reaberta: "Conciliar" or "Conferir saldo". A removed account that is required (it had movement) shows its name with "(removida)" (S) and the same buttons. The row menu (`MoreHorizontal`, "Ações da conta {nome}") has: "Ver lançamentos do mês" (`transaction:read`, to `/financeiro/lancamentos?conta={id}&periodo=...` of that month), "Configurar fechamento" (owner), and, for a Fechada account, "Reabrir" (owner; `ReopenAccountDialog`).
 
-"Fechar" in the row opens `CloseAccountDialog` with the checks done there; the row's button is disabled with the reason on a second line when the pre-check fails (6.28): "Feche {mm/aaaa} desta conta antes." (P, AC-13) with the link to that month; "Escolha o primeiro mês a fechar desta conta." (S) with "Configurar fechamento"; "Ainda há {n} diferenças." / "O saldo do sistema difere do extrato em {valor}." (P, AC-11).
+"Fechar" in the row opens `CloseAccountDialog` with the checks done there; the row's button is disabled with the reason on a second line when the pre-check fails (6.28): "Feche {mm/aaaa} desta conta antes." (AC-13) with the link to that month; "Escolha o primeiro mês a fechar desta conta." (S) with "Configurar fechamento"; "Ainda há {n} diferenças." (singular: "Ainda há 1 diferença.") / "O saldo do sistema difere do extrato em {valor}." (AC-11).
 
 Phone: each account is a list item: name and state badge on the first line; "Extrato enviado em 03/12" or "Sem extrato" and "Diferença R$ 0,00" below; the button full width at 44 px.
 
@@ -130,6 +130,8 @@ None on the page. The month comes from the route; an invalid `{aaaa-mm}` shows "
 | No accounts required | `Empty` "Nenhuma conta exigida neste mês" (S), text "Nenhuma conta estava ativa em {mês por extenso}. Não há o que fechar." (S) |
 | Success | toasts of 6.28; the page shows the new state |
 | 422 `period_not_reconciled`, `period_close_order` | `Alert` destructive in the dialog with the API's message |
+| 409 `conflict` on a close or reopen (someone else changed the same month or account at the same time) | the dialog stays open, `Alert` destructive with the generic message "Outra pessoa mexeu neste fechamento ao mesmo tempo. Tente de novo."; the page refetches the month in the background, and the reason typed stays. A second press of the button sends the request again |
+| More than 20 bank accounts in a month | the API answers `difference_cents: null` and state Aberta for accounts it did not reconcile; the cell shows "—" and the button "Conciliar" (the account's own page has the figure) |
 
 ## Responsive
 

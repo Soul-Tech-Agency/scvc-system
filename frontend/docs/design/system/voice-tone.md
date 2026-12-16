@@ -18,6 +18,16 @@ The reader is a clerk, a scale operator, an owner, or a farm manager. They know 
 - **Two alarm texts are written in capitals, exactly as the owners asked (Q149):** "SEM CAIXA — NÃO RECEBA" and "RISCO — você paga antes de receber" (the receiving-capacity panel, 6.25). They are the only strings of the system in capitals; every other label, title, and button keeps sentence case (2.2). They are typed in capitals in the source, not made capital by CSS, and each stands for an action to stop or a risk to avoid.
 - **A message that a screen starts is promised, not delivered.** A screen that starts a message says it **will be sent** ("Quem aprova vai receber um aviso.") and never that it arrived; it names the recipient only when the response says who it is.
 
+### Rules from the screen-text review of 2026-12-15 (user)
+
+They hold for every text, current and future.
+
+1. **"Não cobrado" is the record or status name; "Não cobrar" is the action** (button, dialog, permission). Always written with the capital N.
+2. **"antes", not "primeiro",** when a text asks for a prior action: "Estorne o Não cobrado antes.", "Feche 10/2026 desta conta antes." ("Primeiro mês a fechar" is a label, not a request for a prior action, and stays).
+3. **"mês", not "período",** in every text of the period close: "O mês está fechado em uma das companhias."
+4. **Quotes inside a text the user reads are curly, “ ”,** never « » (the docs' straight quotes only delimit a text in a spec).
+5. **Every text with a number {n} has a singular form:** "1 diferença" / "3 diferenças", "1 ticket" / "3 tickets", "1 lançamento lido" / "5 lançamentos lidos".
+
 ### Glossary
 
 | Use | Do not use | Notes |

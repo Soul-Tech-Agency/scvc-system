@@ -28,7 +28,6 @@ Sidebar entry (navigation, section 4): group Financeiro, after "Lançamentos": *
 | | 08/2026    4 de 4            [Fechado no financeiro]                     | |
 | |                              [Alterado após o fechamento]    [ Ver ]     | |
 | +--------------------------------------------------------------------------+ |
-| 1–12 de 24                                       < Anterior 1 2 Próxima >    |
 +------------------------------------------------------------------------------+
 ```
 
@@ -38,14 +37,14 @@ The description line is `Último mês fechado no financeiro: {mês por extenso}`
 
 ## Components
 
-`PageHeader`, `DataTable` with `mobileRow` and the pager, `Select` (year), `Badge` (6.28), `Button`, `Empty`, `Alert`, `Skeleton`, `RequirePermission`.
+`PageHeader`, `DataTable` with `mobileRow` (no pager), `Select` (year), `Badge` (6.28), `Button`, `Empty`, `Alert`, `Skeleton`, `RequirePermission`.
 
 ## Columns
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
 | Mês | `mm/aaaa` as a link to `/financeiro/fechamento/{aaaa-mm}`; hidden text "novembro de 2026" | left, `tabular-nums` | `month` |
-| Contas fechadas | "{n} de {total}" (accounts required for that month) | right, `tabular-nums` | `closed_accounts`, `required_accounts` |
+| Contas fechadas | "{n} de {total}" (accounts required for that month) | right, `tabular-nums` | `closed_accounts`, `required_accounts` (names as in the ADR's month list read) |
 | Estado | the month badge and, beside it, the mark when present (6.28) | left | `state`, `changed_after_close` |
 | (Ação) | `outline` `sm` button "Abrir" (month not closed) or "Ver" (closed or reopened): same link as the first column, for a mouse; hidden on phones | right | none |
 
@@ -53,7 +52,7 @@ Order: newest first; the list starts at the last ended calendar month plus the c
 
 ## Filters
 
-Only "Ano" (`Select`, default: the year of the month to close next; "Todos" is not offered). URL `ano`. 12 rows per page; the year and the pager are enough for 5 years. No search.
+Only "Ano" (`Select`, default: the year of the month to close next; "Todos" is not offered). URL `ano`. There is no pager: a year holds at most 12 rows, so the year filter is enough (ADR 0045, R3.6). No search.
 
 ## Actions
 
@@ -82,7 +81,7 @@ As above. The year `Select` is full width on a phone, 44 px.
 
 - Table `caption` "Meses do fechamento, do mais recente para o mais antigo" (S); the month link has the accessible name "Abrir novembro de 2026" (S).
 - State is a word with an icon; "2 de 4" is read as "2 de 4 contas fechadas" through hidden text.
-- Focus after changing the year goes to the table's first row link; a polite status says "{n} meses." (S).
+- Focus after changing the year goes to the table's first row link; a polite status says "{n} meses." (singular: "1 mês.") (S).
 
 ## Acceptance criteria covered
 
