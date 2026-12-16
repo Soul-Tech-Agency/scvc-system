@@ -1,5 +1,8 @@
 SET LOCAL lock_timeout = '5s';
 
+LOCK TABLE fiscal.invoices IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE fiscal.issued_invoices IN SHARE MODE;
+
 DO $$
 BEGIN
   IF EXISTS (
