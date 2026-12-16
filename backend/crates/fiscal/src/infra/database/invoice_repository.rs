@@ -1004,11 +1004,16 @@ impl InvoiceRepository for PgInvoiceRepository {
                  WHERE company_id = $1 AND next_production_number = $2",
                 "fiscal.profiles.next_production_number",
             ),
-            _ => (
+            Some(NfeEnvironment::Homologation) => (
                 "UPDATE fiscal.profiles SET next_number = next_number + 1
                  WHERE company_id = $1 AND next_number = $2",
                 "fiscal.profiles.next_number",
             ),
+            None => {
+                return Err(RepositoryError::Unexpected(
+                    "an issued note always has its issue data".into(),
+                ));
+            }
         };
         let taken = sqlx::query(statement)
             .bind(invoice.company_id())
@@ -1835,6 +1840,38 @@ mod tests {
         .await
         .unwrap();
         assert!(highest.unwrap() < homologation);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn n1_refuses_a_note_that_was_not_issued_but_would_get_an_environment(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let received = received(setup.company_id, None);
+        setup
+            .repository
+            .register_received(&received, &[], &action(received.id()))
+            .await
+            .unwrap();
+        revert_n1(&pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO fiscal.issued_invoices
+               (invoice_id, sale_id, status, environment, tax_rule_id, processing_since)
+             VALUES ($1, $2, 'processing', 'homologation', $3, now())",
+        )
+        .bind(received.id())
+        .bind(Uuid::now_v7())
+        .bind(setup.rule_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let refused = crate::migrate(&pool).await;
+
+        assert!(
+            refused.as_ref().is_err_and(|error| error
+                .to_string()
+                .contains("not issued carries an environment")),
+            "{refused:?}"
+        );
     }
 
     #[sqlx::test(migrations = false)]
