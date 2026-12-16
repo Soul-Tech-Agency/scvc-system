@@ -340,14 +340,27 @@ mod tests {
         let company_id = Uuid::now_v7();
         let mut stored = profile(company_id);
         repository.save(&stored, &action(company_id)).await.unwrap();
-        sqlx::query(
-            "INSERT INTO fiscal.invoices
+        let note = Uuid::now_v7();
+        let tax_profile = Uuid::now_v7();
+        let rule = Uuid::now_v7();
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO fiscal.customer_tax_profiles (id, company_id, name, created_at)
+             VALUES ('{tax_profile}', '{company_id}', 'Produtor', now());
+             INSERT INTO fiscal.tax_rules
+               (id, company_id, name, operation, profile_id, destination, nature, cfop, taxes,
+                created_at)
+             VALUES ('{rule}', '{company_id}', 'Venda', 'sale', '{tax_profile}', 'in_state',
+                     'Venda', '5101', '{{}}', now());
+             INSERT INTO fiscal.invoices
                (id, company_id, direction, kind, number, series, issuer_document, issuer_name,
-                issued_on, total, created_at)
-             VALUES ($1, $2, 'issued', 'nfe', '1', '1', '11222333000181', 'X', CURRENT_DATE, 0, now())",
-        )
-        .bind(Uuid::now_v7())
-        .bind(company_id)
+                issued_on, total, created_at, environment)
+             VALUES ('{note}', '{company_id}', 'issued', 'nfe', '1', '1', '11222333000181', 'X',
+                     CURRENT_DATE, 0, now(), 'homologation');
+             INSERT INTO fiscal.issued_invoices
+               (invoice_id, sale_id, status, environment, tax_rule_id, processing_since)
+             VALUES ('{note}', '{}', 'authorized', 'homologation', '{rule}', now());",
+            Uuid::now_v7()
+        )))
         .execute(&pool)
         .await
         .unwrap();
