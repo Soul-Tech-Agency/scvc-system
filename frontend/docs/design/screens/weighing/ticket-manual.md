@@ -152,11 +152,11 @@ A manual ticket is corrected with the same page, the same reason, the same "Corr
 | Field | Manual ticket |
 |---|---|
 | Código do ticket | **not a field**: "Número M-12" as a `LabeledValue` with the helper "O número é do sistema e não muda." |
-| Nº do documento de origem (opcional) | `Input`, at most 200 characters, free in every situation (it does not move the stock); API `source_document` (ADR 0049 D12) |
+| Nº do documento de origem (opcional) | `Input`, at most 60 characters ("Use no máximo 60 caracteres."), free in every situation (it does not move the stock); API `source_document` (ADR 0049 D12) |
 | Motivo do lançamento manual | never corrected (ADR 0049 D12): shown as a `LabeledValue` under the heading "Ticket" ("Lançado em {data}: Pesado em outra balança"; for "Outro" only the words "Outro", the text stays on the ticket's page), so the person sees why the ticket exists while changing it |
 | Sentido, Peso bruto, Tara, 1ª e 2ª pesagem, Placa do cavalo, Placas da carreta | as today, locked the same way while the ticket is in the stock; the trailer plates are **at most 5** (the "Adicionar placa da carreta" button is disabled at 5, with "No máximo 5 placas da carreta.") |
 | Produto | `ProductCombobox` (kilograms only, as in the form), **required** (not clearable); moves the stock, so locked while it is in the stock. The messages: "Escolha o produto." · "O ticket só aceita produto medido em quilos." |
-| Produtor | `PartnerCombobox` with "Estoque da companhia" first; required; locked in the stock |
+| Produtor | `PartnerCombobox` with "Estoque da companhia" first (Q-17, decided); required; locked in the stock; the search hides a partner only when all of its types are broker, employee or supplier (Q-18 + Q-21 (a), decided) |
 | Cliente | `PartnerCombobox`, clearable; locked in the stock |
 | Transportadora, Motorista, Cerealista | `PartnerCombobox`, clearable; free always |
 | Descontos | **section absent** in S1 (S2) |
@@ -171,7 +171,7 @@ The pickers never say "código", "Sem vínculo", or "Vincular": they pick record
 | Gross weight above 100.000 kg | error under Peso bruto: "O peso bruto não pode passar de 100.000 kg."; the save does not go |
 | Gross weight from 60.000 kg inclusive, **when the weight is one of the fields the person changed** | on "Salvar correção" (or "Salvar e relançar") the same `ConfirmDialog` as the form: title "Confirmar o peso bruto de 62.300 kg?", text "O peso bruto é de 60.000 kg ou mais. Confira se você não digitou um número a mais. O limite é 100.000 kg.", buttons "Voltar" and "Confirmar e salvar"; the request carries `weight_confirmed: true`. A correction that leaves the gross weight alone (a plate, a driver) never asks and never sends it (ADR 0049 D7.3). If the API answers 422 `weight_confirmation_required` anyway, the dialog opens |
 | A weighing after now | "A data da pesagem não pode ser depois de agora." under the field (same rule as creating; the ADR states it for creating, so this is Q-M6) |
-| Closed safra | not designed for corrections until the user answers Q-A1 (ADR 0049; I recommend yes, with the same text and a button "Mudar a data" in the page's `Alert`) |
+| Closed safra (decided, Q-20 (a), 2026-12-16) | the refusal holds for **a person's correction that changes the date, the product, or the direction**, and for **a person's repost** ("Relançar" and "Salvar e relançar"). Automatic reposts are not refused and have no screen. The API's 422 `manual_ticket_harvest_closed` shows an `Alert` `destructive` (`role="alert"`) at the top of the page with the text of the form, "A safra {safra} está fechada. Reabra a safra para lançar um ticket nela."; when the date is among the changed fields it has the button "Mudar a data" (focuses the 2ª pesagem), otherwise the `Alert` has no button. A correction of other fields (a plate, a driver, the document number) is never refused for this reason |
 | Duplicate warning | not on a correction: the spec puts it on creating only |
 
 ### What stays as it is
@@ -198,6 +198,6 @@ Not a screen: AC-19 (other modules read it as a ticket), AC-20 (audit), AC-21 (e
 
 ## Open points
 
-- Q-A1 (ADR 0049): whether the closed-safra refusal also holds on a correction and on a person's repost. Q-M6: whether the no-future-date rule holds on a correction.
+- Q-M6: whether the no-future-date rule holds on a correction.
 - The API names of this file are the ADR's (proposed) and wait for the built contract.
 - Slices S2 (discounts: the section "Descontos" in the ticket, the correction and the form), S3 (the attachment: a block "Foto ou PDF do ticket" in "Lançamento manual" and an optional field in step 3 of the form), and S4 (the mark "Possível duplicado") add to these places and are not designed.
