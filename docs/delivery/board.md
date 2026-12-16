@@ -165,4 +165,4 @@ Production: build/first-round = main 3c31c945 (PR #14 merged 2026-12-14: scale B
 | #140 N1d broker's commission on a Não cobrar | to specify/build after N1 | backend after N1-I |
 | Expense report print (expense-report-print.md) with the "Perdoado pelo credor" block | to design | ux-ui-designer, then frontend |
 | Contas list search box (T-4 (não cobrar)) | later | PO/designer |
-| 18 RustSec advisories | triaged: only RUSTSEC-2026-0650 (serde_json, high, any logged-in user can crash the API) reachable → hotfix agent/hotfix-serde before current deliveries; other 17 not reachable → lockfile bump (lettre, url, zip, rmcp, serde_json rest; libsqlite3-sys via sqlx 0.9.1 or ignore) scheduled after | hotfix PR, then deploy |
+| 18 RustSec advisories | CLOSED: the triage ran on a stale checkout (ccb3a3d4). main/production 3c31c945 already has 79928e63 (lettre, rmcp, serde_json 1.0.157, zip, url, sqlx); cargo audit on main: 0 vulnerabilities (only chrono/chrono-tz unmaintained warnings) | none |
