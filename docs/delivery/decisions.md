@@ -1133,3 +1133,9 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 - **T-2 (não cobrar):** pending (the question reached the user cut off; re-sent).
 - **Board items:** the broker's commission on a Não cobrar is N1d (separate slice); the printable expense report (expense-report-print.md) carrying the "Perdoado pelo credor" block is a separate task.
 - **Dependencies:** the user asked for the 18 RustSec advisories with severity; critical/high ones reachable from the internet go before the current deliveries, the rest scheduled after.
+
+## 2026-12-16 (America/Sao_Paulo), T-2 (não cobrar) and dependencies
+
+- **T-2 (não cobrar) (a):** "Perdoado pelo credor" appears in two places of the expense report (summary line and detail table by category), on the user's condition that the forgiven amount never adds to the total paid (already the rule: A14.3, `paid` excludes creditor_forgave). Rejected: (b) detail only.
+- **"Fora do total" (forgiven block):** still pending; the user asked for an example with values.
+- **Dependencies:** the user's message approved a serde_json hotfix, a temporary close of open sign-up or a JSON body limit, and the yanked-crate bump. Maestro finding (same day): production 3c31c945 already has serde_json 1.0.157, serde 1.0.230 and pin-project-lite 0.2.19 (commit 79928e63); cargo audit on main finds 0 vulnerabilities. None of those three actions is needed; the user is told and asked whether to still close sign-up.
