@@ -51,7 +51,7 @@ Aggregate: loaded and saved with its items, with a `version`.
 | Field | Type | Rules |
 |---|---|---|
 | product_id | `Uuid` | a product of the company, not removed, outside the `Grain` category (`ProductCatalog`): seeds, fertilizers, soil amendments, agrochemicals, biologicals, fuel, and the others |
-| dose_per_area | `i64` | greater than 0; in the product's smallest unit (milliliters, grams, units) per `dose_area_unit`, as typed: 100 ml per alqueire is `100`, 2,5 L per alqueire is `2500` |
+| dose_per_area | `i64` | greater than 0; in the product's smallest unit (milliliters, grams, units, thousandths of a unit) per `dose_area_unit`, as typed: 100 ml per alqueire is `100`, 2,5 L per alqueire is `2500`, 0,11 un of a `FractionalUnit` product per alqueire is `110` (fractional doses: user, 2026-12-17, #144 Q-9) |
 | dose_area_unit | `AreaUnit` | the area unit of the dose; the form starts with `AlqueirePaulista` |
 | quantity | `i64` | greater than 0; what leaves the stock, in the product's smallest unit |
 | movement_id | `Option<Uuid>` | the item's `Exit`, once `Posted` |

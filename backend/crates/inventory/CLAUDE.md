@@ -35,7 +35,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Tipo de safra (1ª safra ou verão, 2ª safra ou safrinha, 3ª safra) | `HarvestSeason` |
 | Sem safra | `harvest_id` is `None` |
 | Custo médio | a `StockBalance`'s `value` divided by its `quantity` |
-| Modo de armazenagem (kg, L, unidade) | `MeasurementUnit` |
+| Modo de armazenagem (kg, L, unidade, unidade que aceita decimais) | `MeasurementUnit` |
 | Movimento | `Movement` |
 | Linha do movimento (cada saldo que ele muda) | `MovementLine` |
 | Origem do movimento (manual, ticket, compra, compra de insumo, aplicação no talhão, estorno) | `MovementOrigin` |
@@ -55,8 +55,8 @@ Business terms (as users say them, in Portuguese) and their names in code.
 
 ## Quantities
 
-- Every quantity is an integer (`i64`, `BIGINT` in the database) in the smallest unit of the product's `MeasurementUnit`: grams for `Kilogram`, milliliters for `Liter`, units for `Unit`.
-- The API receives and returns quantities in that smallest unit. Converting to kg or L for display is the frontend's job.
+- Every quantity is an integer (`i64`, `BIGINT` in the database) in the smallest unit of the product's `MeasurementUnit`: grams for `Kilogram`, milliliters for `Liter`, units for `Unit`, thousandths of a unit for `FractionalUnit` (4,57 sacos = `4570`; user, 2026-12-17, #144). Nothing stored for a `Unit` product is ever rescaled.
+- The API receives and returns quantities in that smallest unit (for `FractionalUnit`, see Pending 2). Converting to kg or L for display is the frontend's job.
 
 ## Stock and owners
 
@@ -90,3 +90,6 @@ Each topic file lists the tables of its subject.
    - What keeps the way open: movements stay immutable, with their real dates; `TransferPurpose` values are only ever added; and `finance` changes nothing for a transfer purpose it doesn't handle (step 6 of Applying a movement in `crates/finance/docs/stock-and-pricing.md`).
    - In the backlog: `docs/product/backlog.md` (at the repository root).
    - The technical loss (quebra técnica) on third parties' grain is deferred and will be decided with the storage fee (user, 2026-11-27).
+2. **Fractional unit (#144), what is not decided yet** (spec `docs/product/features/fractional-unit-quantities.md`, at the repository root):
+   - How the API receives and returns a `FractionalUnit` quantity: the user's request was cut off there (Q-0 (frac)).
+   - The migration of an old `Unit` balance (see Changing whole to fractional in `docs/products-and-harvests.md`) waits for a read-only count in production of `Unit` products with movements and balances (SQL by the Architect, run by the user; Q-2 (frac)); with many products, a dedicated action may replace the manual pair (Q-6 (frac)). Also open: what "deactivated for new entries" refuses and who triggers it (Q-12), a pending application or a negative partner balance of the old product (Q-13), and how a migration adjustment is told apart to require the owner (Q-14).

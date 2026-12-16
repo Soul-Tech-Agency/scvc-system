@@ -8,7 +8,7 @@
 | company_id | `Uuid` | |
 | name | `String` | required; unique within the company |
 | category | `ProductCategory` | required; carries the sub-item (see Value objects); cannot change after creation |
-| unit | `MeasurementUnit` | required; must be allowed by the category or sub-item; cannot change after creation |
+| unit | `MeasurementUnit` | required; must be allowed by the category or sub-item; cannot change after creation, except `Unit` ↔ `FractionalUnit` while the product is in no movement line (user, 2026-12-17, #144 Q-3; then only by migration, see Changing whole to fractional) |
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
 
@@ -42,7 +42,7 @@ A harvest (safra) of one crop, registered by the company, farm or grain merchant
 | Variant | Stored as | Business term (pt-BR) | Sub-items | Allowed units |
 |---|---|---|---|---|
 | `Grain` | `grain` | Grãos | `Crop` | `Kilogram` |
-| `Seed` | `seed` | Sementes | `Crop` | `Kilogram` or `Unit` |
+| `Seed` | `seed` | Sementes | `Crop` | `Kilogram`, `Unit`, or `FractionalUnit` |
 | `Fertilizer` | `fertilizer` | Fertilizantes | `FertilizerType` | any |
 | `SoilAmendment` | `soil_amendment` | Corretivos de solo | `SoilAmendmentType` | any |
 | `Agrochemical` | `agrochemical` | Defensivos agrícolas | `AgrochemicalType` | any |
@@ -56,7 +56,24 @@ A harvest (safra) of one crop, registered by the company, farm or grain merchant
 | `Ppe` | `ppe` | EPI | `PpeType` | any |
 | `Other` | `other` | Outros | — | any |
 
-- `MeasurementUnit`: `Kilogram` (kept in grams), `Liter` (kept in milliliters), or `Unit` (kept in units). Stored as `kilogram` / `liter` / `unit`.
+- `MeasurementUnit`: `Kilogram` (kept in grams), `Liter` (kept in milliliters), `Unit` (kept in whole units), or `FractionalUnit` (kept in thousandths of a unit, up to 3 decimals; user, 2026-12-17, #144). Stored as `kilogram` / `liter` / `unit` / `fractional_unit` (the code name and stored value are proposed; the Architect confirms; the value is only added). "any" in the table above includes `FractionalUnit`; a sub-item that sets `Unit` (a fuel) keeps only `Unit`.
+
+| Variant | Product form (pt-BR) | Screens |
+|---|---|---|
+| `Kilogram` | kg | kg |
+| `Liter` | L | L |
+| `Unit` | un | un, whole numbers |
+| `FractionalUnit` | Unidade (aceita decimais) | un, up to 3 decimals without trailing zeros ("4,57 un", "11 un"); never "sc", which is the 60 kg saca of grain |
+
+## Changing whole to fractional (migration)
+
+User decisions of 2026-12-17 (#144 Q-1, Q-6, Q-7). Nothing stored for a `Unit` product is rescaled: its movements, balances, input purchases and applications stay as they are.
+
+- A `Unit` product that is in a movement line moves to fractional only through a new `FractionalUnit` product. The old one is renamed "{nome} (unidade inteira)", and the new one takes the old name.
+- The balance moves by a manual pair of adjustments, for now: a decrease of each balance of the old product to 0 (company's own and each partner's), and an increase of the same quantity × 1000 in the new product, whose `cost` is the value the decrease took, so the value and the average cost per unit stay the same (see Average cost in `docs/stock-balances.md`). Adjustments carry no `used_in_harvest_id`, so neither counts as a harvest cost, and `finance` ignores both.
+- The migration adjustments are the owner's only.
+- The old product, once zeroed, is deactivated for new entries.
+- Not decided (Pending 2 in `CLAUDE.md`): what "deactivated" refuses and who triggers it, a pending application or a negative partner balance of the old product, how a migration adjustment is told from an ordinary one, and whether a dedicated action replaces the manual pair after the production count.
 - `HarvestSeason`: the type of a harvest, for any crop. Stored as `first` / `second` / `third`.
 
 | Variant | Stored as | Business term (pt-BR) |
@@ -80,9 +97,9 @@ A harvest (safra) of one crop, registered by the company, farm or grain merchant
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| register | owner or `product:create` | name unique within the company; see the invariants in Product |
+| register | owner or `product:create` | name unique within the company; see the invariants in Product; every allowed unit, `Unit` included, from any caller (screen, integration key, assistant; user, 2026-12-17, #144 Q-8) |
 | get / list | owner or `product:read` | `list` filters: `category`, `subcategory`, and `search` (by name) |
-| update | owner or `product:update` | only the name can change; `category` (with its sub-item) and `unit` cannot |
+| update | owner or `product:update` | the name, and `unit` only between `Unit` and `FractionalUnit` while the product is in no movement line (otherwise `product_unit_locked`); `category` (with its sub-item) cannot |
 | remove | owner or `product:delete` | blocked while any of its balances is not zero |
 | purge | owner only | only for products that are in no movement line; publishes `ProductPurged` |
 
@@ -101,7 +118,7 @@ A harvest (safra) of one crop, registered by the company, farm or grain merchant
 
 - The categories, sub-items, and allowed units are bundled in the frontend; the API validates them (`invalid` on `category`, `subcategory`, or `unit`).
 - `GET /harvests/{id}/costs` answers `{ harvest_id, items, total }`, each item with the product's name, category, sub-item, and unit, ordered by product name. An item's quantity and cost, and the total, are summed without overflow and capped at the largest `BIGINT`.
-- `PATCH` bodies carry only the fields that change; an unknown field (such as `category`, `unit`, or `crop`) answers 400 `bad_request`. An update that changes nothing writes nothing.
+- `PATCH` bodies carry only the fields that change; an unknown field (such as `category` or `crop`) answers 400 `bad_request`; a product's `unit` is accepted only as in the `update` row above. An update that changes nothing writes nothing.
 - Product and harvest names and the movements' `reason` are trimmed, and are `invalid` when they hold a control character or exceed 200 characters, the same technical guard as `party`'s text fields.
 
 ## Errors
@@ -115,6 +132,7 @@ A harvest (safra) of one crop, registered by the company, farm or grain merchant
 | `harvest_in_use` | 422 | A safra já foi usada em movimentos de estoque e não pode ser apagada. | harvest `purge` of a harvest a movement used |
 | `product_has_stock` | 422 | O produto ainda tem estoque. Zere os saldos dele antes de remover. | product `remove` while a balance of it is not zero |
 | `product_in_use` | 422 | O produto já está em movimentos de estoque e não pode ser apagado. | product `purge` of a product in a movement line |
+| `product_unit_locked` | 422 | O produto já tem movimentos: a unidade não muda mais. Para passar a aceitar decimais, crie um produto novo e migre o saldo. (text proposed, to approve) | product `update` of `unit` on a product in a movement line, or to or from `Kilogram`/`Liter` |
 
 ## Concurrency
 

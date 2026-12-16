@@ -69,7 +69,7 @@ impl<const N: usize> CsvWriter<N> {
 | `uuid` | ids and the ids they point to, lowercase with hyphens | `0192f1c2-7a3b-7c4d-8e5f-60718293a4b5` |
 | `integer` | counts and whole numbers (weights in whole kilograms) | `18000` |
 | `money` | money kept in cents: reais with two decimals after a comma, no thousands separator | `1234,56`, `-0,50` |
-| `quantity(value, decimals)` | an integer kept in the smallest unit, shown in the product's unit: `decimals` is 3 for grams to kg and milliliters to L, 0 for units; trailing zeros are dropped | `18000,5`, `18000`, `0,001` |
+| `quantity(value, decimals)` | an integer kept in the smallest unit, shown in the product's unit: `decimals` is 3 for grams to kg, milliliters to L, and thousandths to a `FractionalUnit` unit (#144), 0 for whole units; trailing zeros are dropped | `18000,5`, `18000`, `0,001` |
 | `decimal` | percentages and measured values kept as `rust_decimal`, with a comma and no trailing zeros | `3,125`, `18` |
 | `date` | a business date (`NaiveDate`) | `07/03/2026` |
 | `date_time` | a time, in Brasília (`America/Sao_Paulo`) | `15/10/2026 10:05` |
