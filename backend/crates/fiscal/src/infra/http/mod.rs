@@ -2286,6 +2286,51 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn the_cancellation_pending_since_is_null_without_a_mark_and_stays_in_its_company(
+        pool: PgPool,
+    ) {
+        let gateway = Arc::new(FakeNfeGateway::authorizing().failing_cancellation());
+        let api = api_with(&pool, gateway).await;
+        ready_to_issue(&api).await;
+        let id = issued_id(&api).await;
+
+        let (_, plain) = api
+            .owner(Method::GET, &format!("/invoices/{id}"), None)
+            .await;
+        assert!(plain["data"]["issue"]["cancellation_pending_since"].is_null());
+        assert!(
+            plain["data"]["issue"]
+                .as_object()
+                .unwrap()
+                .contains_key("cancellation_pending_since")
+        );
+
+        let (lost, _) = api
+            .owner(
+                Method::POST,
+                &format!("/invoices/{id}/cancel"),
+                Some(json!({ "reason": CANCEL_REASON })),
+            )
+            .await;
+        assert_eq!(lost, StatusCode::BAD_GATEWAY);
+        let (_, marked) = api
+            .owner(Method::GET, &format!("/invoices/{id}"), None)
+            .await;
+        assert!(marked["data"]["issue"]["cancellation_pending_since"].is_string());
+
+        let other = api.company(Uuid::now_v7());
+        let (status, body) = other
+            .owner(Method::GET, &format!("/invoices/{id}"), None)
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+        let (_, listed) = other
+            .owner(Method::GET, "/invoices?direction=issued", None)
+            .await;
+        assert!(listed["data"].as_array().unwrap().is_empty(), "{listed}");
+        assert!(!listed.to_string().contains("cancellation_pending_since"));
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn a_record_of_another_company_is_not_found(pool: PgPool) {
         let api = api(&pool).await;
         let other = api.company(Uuid::now_v7());
