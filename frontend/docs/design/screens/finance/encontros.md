@@ -80,7 +80,7 @@ Notes:
 
 Second row of each encontro (full width, muted text, `text-sm`):
 
-1. “Feito por {created_by_name} em {dd/MM/yyyy HH:mm}” (`created_by_name`, `created_at`) and “Conta a pagar lançada por {nome ou Autor desconhecido ou Sistema ou Integração} em {dd/MM/yyyy}” (`payable_created_by_kind`, `payable_created_by_name`, `payable_created_at`: kind `user` shows the name; null shows “Autor desconhecido”; `system` “Sistema”; `integration` “Integração”).
+1. “Feito por {created_by_name} em {dd/MM/yyyy HH:mm}” (`created_by_name`, `created_at`) and “Conta a pagar lançada por {nome ou (não é mais membro) ou Autor desconhecido ou Sistema ou Integração} em {dd/MM/yyyy}” (`payable_created_by_kind`, `payable_created_by_name`, `payable_created_at`: kind `user` shows the name, or “(não é mais membro)” when the name is null, as elsewhere (T-1, approved); “Autor desconhecido” only for an unknown kind (it is also the filter option of the same name); `system` “Sistema”; `integration` “Integração”).
 2. The badge **“Mesma pessoa”** (`outline`, `UserRound`; name “A mesma pessoa lançou a conta a pagar e fez o encontro”) when both are the same member. The screen needs the two ids (**Shared change 2**); without them no badge is drawn and the filter still works.
 3. “Motivo: {motivo}” (`reason`, clamped to two lines with “Ver tudo” that expands the row in place, a `Button` `link`; plain text, never HTML). After a partner's data-deletion request it reads “Removido a pedido do titular”, shown as stored.
 4. When reversed: “Estornado por {nome} em {dd/MM/yyyy}: {motivo do estorno}” (`reversed.by_name`, `.at`, `.reason`), never struck through.
