@@ -63,6 +63,24 @@ describe("Encontros de contas: the list", () => {
     expect(served.lists[0]?.get("status")).toBe("all");
   });
 
+  it("falls back to (não é mais membro) for an author chip and a null name", async () => {
+    serveEncontros({
+      list: () => [
+        aListItem({
+          created_by_name: null,
+          reversed: { by_name: null, at: "2026-09-21T12:00:00Z", reason: "Lançado na conta errada." },
+        }),
+      ],
+    });
+    renderPage(<EncontrosPage />, { searchParams: "?fez=01960000-0000-7000-8000-0000000000ff" });
+    expect(await screen.findByText(/Feito por \(não é mais membro\) em/)).toBeInTheDocument();
+    expect(screen.getByText("Estornado por (não é mais membro) em 21/09/2026: Lançado na conta errada.")).toBeInTheDocument();
+    expect(screen.queryByText(/null/)).not.toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: /Quem fez o encontro: \(não é mais membro\)/ }),
+    ).toBeInTheDocument();
+  });
+
   it("filters by Encontros por autor from the URL and says when nothing matches", async () => {
     const served = serveEncontros({ list: () => [] });
     renderPage(<EncontrosPage />, { searchParams: "?autor=same" });
@@ -147,6 +165,25 @@ describe("Encontros de contas: Para conferir", () => {
     ]);
   });
 
+  it.each([
+    ["already checked", { status: 409 as const, code: "conflict", message: "Esta operação já foi conferida." }],
+    [
+      "no longer pending",
+      { status: 422 as const, code: "encontro_review_not_pending", message: "Esta operação não está mais para conferir." },
+    ],
+  ])("shows a Conferido refusal (%s) in the dialog and reads the list again", async (_name, failure) => {
+    const success = vi.spyOn(notify, "success").mockImplementation(() => 1);
+    const served = serveEncontros({ reviews: () => [aReviewItem()], check: failure });
+    renderPage(<EncontroReviewsPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Marcar como conferido: Compra de grão de 14/09/2026" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Marcar como conferido?" });
+    const before = served.reviews.length;
+    await userEvent.click(within(dialog).getByRole("button", { name: "Marcar como conferido" }));
+    expect(await within(dialog).findByText(failure.message)).toBeInTheDocument();
+    await waitFor(() => expect(served.reviews.length).toBeGreaterThan(before));
+    expect(success).not.toHaveBeenCalled();
+  });
+
   it("hides Conferido from a member who is not an owner", async () => {
     serveEncontros({ reviews: () => [aReviewItem()] });
     renderPage(<EncontroReviewsPage />, { membership: restrictedTo("settlement:read", "title:read") });
@@ -164,6 +201,14 @@ describe("Encontros de contas: Para conferir", () => {
     renderPage(<EncontroReviewsPage />, { searchParams: "?situacao=checked" });
     expect(await screen.findByText("Conferido por Marco Dono em 26/09/2026.")).toBeInTheDocument();
     expect(served.reviews.some((query) => query.get("status") === "checked")).toBe(true);
+  });
+
+  it("never prints null for a name the directory no longer has", async () => {
+    serveEncontros({
+      reviews: () => [aReviewItem({ checked: { by_name: null, at: "2026-09-26T12:00:00Z" } })],
+    });
+    renderPage(<EncontroReviewsPage />, { searchParams: "?situacao=checked" });
+    expect(await screen.findByText("Conferido por (não é mais membro) em 26/09/2026.")).toBeInTheDocument();
   });
 
   it("shows the empty state", async () => {

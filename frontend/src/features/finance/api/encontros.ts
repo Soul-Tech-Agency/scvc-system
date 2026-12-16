@@ -156,7 +156,7 @@ export function useCheckEncontroReview() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: checkEncontroReview,
-    onSuccess: () =>
+    onSettled: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: encontroKeys.all }),
         queryClient.invalidateQueries({ queryKey: CHANGE_RECORDS_KEY }),

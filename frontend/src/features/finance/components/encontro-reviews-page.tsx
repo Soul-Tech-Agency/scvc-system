@@ -27,12 +27,15 @@ import { useMediaQuery } from "@/lib/use-media-query";
 import { useCheckEncontroReview, useEncontroReviews } from "../api/encontros";
 import type { EncontroReviewItem, ReviewOperationKind } from "../api/encontro-paths";
 import { ENCONTROS_TEXTS, REVIEW_TEXTS as TEXTS } from "../lib/encontro-texts";
+import { memberName } from "../lib/not-charged-texts";
 import { isForbidden } from "../lib/page-errors";
 import { inputPurchasePath, purchasePath, salePath, titleHref, withdrawalPath } from "../lib/paths";
 import { encontroRowId } from "./title-encontro";
 import { EncontrosNav, useCanReadEncontros } from "./encontros-nav";
 
 const STATUS_VALUES = ["pending", "checked", "all"] as const;
+
+const CHECK_REFUSALS = ["conflict", "encontro_review_not_pending"] as const;
 
 const OPERATION_PATH: Readonly<Record<ReviewOperationKind, (id: string) => string>> = {
   purchase: purchasePath,
@@ -137,7 +140,7 @@ function SecondLine({ item }: { item: EncontroReviewItem }) {
   return (
     <span className="flex flex-col gap-0.5 text-sm text-muted-foreground">
       <span>{TEXTS.sentence}</span>
-      {item.checked ? <span>{TEXTS.checkedLine(item.checked.by_name, formatDate(item.checked.at))}</span> : null}
+      {item.checked ? <span>{TEXTS.checkedLine(memberName(item.checked.by_name), formatDate(item.checked.at))}</span> : null}
     </span>
   );
 }
@@ -251,6 +254,7 @@ function ReviewsList() {
         confirmLabel={TEXTS.confirm}
         pendingLabel={TEXTS.confirming}
         variant="default"
+        codes={CHECK_REFUSALS}
         onConfirm={async () => {
           if (!checking) return;
           await check.mutateAsync({

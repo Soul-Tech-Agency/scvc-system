@@ -59,6 +59,7 @@ import { FieldBox } from "../documents/components/field-box";
 import {
   ENCONTRO_DIALOG_TEXTS as TEXTS,
   ENCONTRO_LABEL,
+  ENCONTRO_MESSAGES,
   OWNER_REASON_GENERIC,
   OWNER_REASON_TEXTS,
 } from "../lib/encontro-texts";
@@ -499,8 +500,24 @@ function EncontroFlow({
     finish(true);
   };
 
+  const lostChoice = () => {
+    setProblem(null);
+    if (!installment) {
+      if (installments.length > 1) toField("installment", ENCONTRO_MESSAGES.installment);
+      else setProblem({ message: TEXTS.conflict, action: "close" });
+      return;
+    }
+    form.setValue("candidate", "");
+    form.setValue("amount", null);
+    toField("candidate", ENCONTRO_MESSAGES.candidate);
+  };
+
   const confirm = async () => {
-    if (!sent || !candidate || !installment) return;
+    if (!sent) return;
+    if (!candidate || !installment) {
+      lostChoice();
+      return;
+    }
     setProblem(null);
     const mine = { title_id: title.id, installment_number: installment.number, version: title.version };
     const other = {
@@ -557,10 +574,15 @@ function EncontroFlow({
     }
   };
 
-  const refresh = () => {
+  const refresh = async () => {
     setProblem(null);
-    void queryClient.invalidateQueries({ queryKey: titleKeys.all });
-    void queryClient.invalidateQueries({ queryKey: encontroKeys.candidates(title.id) });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: titleKeys.all }),
+      queryClient.invalidateQueries({ queryKey: encontroKeys.candidates(title.id) }),
+    ]);
+    const fresh = queryClient.getQueryData<EncontroCandidate[]>(encontroKeys.candidates(title.id)) ?? [];
+    const key = form.getValues("candidate");
+    if (key !== "" && !fresh.some((each) => candidateKey(each) === key)) lostChoice();
   };
 
   const back = () => {
@@ -642,7 +664,7 @@ function EncontroFlow({
       <p className="sr-only" aria-live="polite">
         {stage === "review" ? TEXTS.stepTwo : stage === "sending" ? TEXTS.sending : ""}
       </p>
-      {problem ? <ProblemAlert problem={problem} actionRef={problemAction} onRefresh={refresh} /> : null}
+      {problem ? <ProblemAlert problem={problem} actionRef={problemAction} onRefresh={() => void refresh()} /> : null}
       <div hidden={inReview}>
         <form
           id={formId}

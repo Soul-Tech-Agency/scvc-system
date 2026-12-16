@@ -178,6 +178,57 @@ describe("Estornar o encontro de contas", () => {
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(text);
   });
 
+  it("moves the focus to the closed-month alert, which names the month of the agreement", async () => {
+    serveEncontros({
+      title: () => settledPayable(),
+      reverse: { status: 422, code: "period_closed", message: "O mês de setembro de 2026 está fechado." },
+    });
+    serveTitle(() => settledPayable());
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+    const dialog = await openReverse();
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo do estorno" }), "Lançado com o valor errado");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent("O mês de setembro de 2026 está fechado.");
+    expect(alert).toHaveTextContent("O encontro é de 09/2026.");
+    await waitFor(() => expect(alert).toHaveFocus());
+  });
+
+  it("puts a 422 on the reason under the field and keeps the dialog open", async () => {
+    serveEncontros({
+      title: () => settledPayable(),
+      reverse: {
+        status: 422,
+        code: "invalid",
+        field: "reason",
+        message: "Escreva o motivo do estorno (pelo menos 10 caracteres).",
+      },
+    });
+    serveTitle(() => settledPayable());
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+    const dialog = await openReverse();
+    const field = within(dialog).getByRole("textbox", { name: "Motivo do estorno" });
+    await userEvent.type(field, "Lançado com o valor errado");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
+    expect(await within(dialog).findByText("Escreva o motivo do estorno (pelo menos 10 caracteres).")).toBeInTheDocument();
+    expect(field).toHaveFocus();
+    expect(screen.getByRole("dialog", { name: "Estornar o encontro de contas?" })).toBeInTheDocument();
+  });
+
+  it("closes the dialog on a 403 only through Fechar, after saying who may reverse", async () => {
+    serveEncontros({ title: () => settledPayable(), reverse: { status: 403, code: "forbidden", message: "x" } });
+    serveTitle(() => settledPayable());
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+    const dialog = await openReverse();
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo do estorno" }), "Lançado com o valor errado");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Só o dono da companhia pode estornar o encontro de contas.",
+    );
+    expect(within(dialog).queryByRole("button", { name: "Estornar" })).not.toBeInTheDocument();
+    expect(within(dialog).getAllByRole("button", { name: "Fechar" }).length).toBeGreaterThan(0);
+  });
+
   it("closes with a toast when the encontro was already reversed", async () => {
     const error = vi.spyOn(notify, "error").mockImplementation(() => 1);
     serveEncontros({ title: () => settledPayable(), reverse: { status: 404, code: "not_found", message: "x" } });

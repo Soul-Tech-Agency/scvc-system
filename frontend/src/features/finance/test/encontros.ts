@@ -32,7 +32,9 @@ function failureBody(failure: Failure) {
   return { error: { code: failure.code, message: failure.message, field: failure.field ?? null } };
 }
 
-export function aPurchasePayable(overrides: Partial<TitleDetail> & Record<string, unknown> = {}): TitleDetail {
+type TitleData = ReturnType<typeof aTitle>;
+
+export function aPurchasePayable(overrides: Partial<TitleData> & Record<string, unknown> = {}): TitleData {
   return {
     ...aTitle({
       kind: "payable",
@@ -52,7 +54,7 @@ export function aPurchasePayable(overrides: Partial<TitleDetail> & Record<string
     can_reverse_encontro: true,
     issued_on: "2026-09-23",
     ...overrides,
-  } as TitleDetail;
+  } as TitleData;
 }
 
 export function aCandidate(overrides: Partial<EncontroCandidate> = {}): EncontroCandidate {

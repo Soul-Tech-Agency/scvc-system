@@ -41,7 +41,7 @@ export type EncontroSide = {
   settlement_id?: string;
 };
 
-export type EncontroReversed = { by_name: string; at: string; reason: string } | null;
+export type EncontroReversed = { by_name: string | null; at: string; reason: string } | null;
 
 export type Encontro = {
   id: string;
@@ -53,7 +53,7 @@ export type Encontro = {
   partner_name?: string | null;
   payable: EncontroSide;
   receivable: EncontroSide;
-  created_by_name: string;
+  created_by_name: string | null;
   created_at: string;
   reversed: EncontroReversed;
 };
@@ -109,7 +109,7 @@ export type ReviewOperationKind = "purchase" | "sale" | "withdrawal" | "input_pu
 export type ReviewStatusFilter = "pending" | "checked" | "all";
 
 export type EncontroReviewItem = {
-  checked: { by_name: string; at: string } | null;
+  checked: { by_name: string | null; at: string } | null;
   operation: { kind: ReviewOperationKind; id: string; date: string };
   title: EncontroSide;
   encontro: { id: string; settled_on: string; amount: number; reason: string };

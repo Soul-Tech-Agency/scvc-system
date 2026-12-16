@@ -45,6 +45,7 @@ import {
   payableAuthorName,
 } from "../lib/encontro-texts";
 import { usePartnerChipName } from "../lib/filter-names";
+import { NOT_A_MEMBER, memberName } from "../lib/not-charged-texts";
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
 import { FINANCE_PATHS, partnerPath, titleHref } from "../lib/paths";
@@ -187,7 +188,7 @@ function SecondLines({ encontro, id, withBadge = true }: { encontro: EncontroLis
     <span id={id} className="flex flex-col gap-1 text-sm text-muted-foreground">
       <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span>
-          {`${TEXTS.madeBy(encontro.created_by_name, formatDateTime(encontro.created_at))} · ${TEXTS.payableBy(
+          {`${TEXTS.madeBy(memberName(encontro.created_by_name), formatDateTime(encontro.created_at))} · ${TEXTS.payableBy(
             payableAuthorName(encontro.payable_created_by_kind, encontro.payable_created_by_name),
             formatDate(encontro.payable_created_at),
           )}`}
@@ -197,7 +198,7 @@ function SecondLines({ encontro, id, withBadge = true }: { encontro: EncontroLis
       <ReasonText reason={encontro.reason} />
       {encontro.reversed ? (
         <span className="wrap-anywhere">
-          {`Estornado por ${encontro.reversed.by_name} em ${formatDate(encontro.reversed.at)}: ${encontro.reversed.reason}`}
+          {`Estornado por ${memberName(encontro.reversed.by_name)} em ${formatDate(encontro.reversed.at)}: ${encontro.reversed.reason}`}
         </span>
       ) : null}
     </span>
@@ -347,7 +348,7 @@ function EncontrosList() {
   if (isForbidden(encontros.error)) return <ForbiddenState />;
 
   const authorOptions = (authors.data ?? []).map((author) => ({ value: author.id, label: author.name }));
-  const authorName = (id: string | null) => authorOptions.find((option) => option.value === id)?.label ?? null;
+  const authorName = (id: string | null) => authorOptions.find((option) => option.value === id)?.label ?? NOT_A_MEMBER;
   const isFiltered = activeKeys.length > 0;
   const total = encontros.data?.meta.total;
   const rows = encontros.data?.data;
@@ -385,14 +386,14 @@ function EncontrosList() {
         ]
       : []),
     ...(filters.fez
-      ? [{ key: "fez", label: TEXTS.createdBy, value: authorName(filters.fez) ?? "", onRemove: () => setFilters({ fez: null }) }]
+      ? [{ key: "fez", label: TEXTS.createdBy, value: authorName(filters.fez), onRemove: () => setFilters({ fez: null }) }]
       : []),
     ...(filters.lancou
       ? [
           {
             key: "lancou",
             label: TEXTS.payableCreatedBy,
-            value: authorName(filters.lancou) ?? "",
+            value: authorName(filters.lancou),
             onRemove: () => setFilters({ lancou: null }),
           },
         ]
@@ -563,8 +564,10 @@ function EncontrosList() {
           )}
           moreActiveCount={moreActive}
           chips={chips}
-          filterCount={6}
-          activeCount={activeKeys.filter((key) => key !== "ate").length}
+          filterCount={4 + (authorOptions.length > 0 ? 2 : 0)}
+          activeCount={
+            activeKeys.filter((key) => key !== "de" && key !== "ate").length + (filters.de || filters.ate ? 1 : 0)
+          }
           isFiltered={isFiltered}
           onClear={clearFilters}
         />

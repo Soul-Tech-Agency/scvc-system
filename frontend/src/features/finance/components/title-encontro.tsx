@@ -23,6 +23,7 @@ import {
 } from "../api/encontros";
 import { ENCONTRO_DIALOG_TEXTS, ENCONTRO_LABEL, ENCONTRO_MARK_TEXTS as TEXTS, ENCONTRO_REVERSE_TEXTS } from "../lib/encontro-texts";
 import type { TitleKind } from "../lib/labels";
+import { memberName } from "../lib/not-charged-texts";
 import { titleHref } from "../lib/paths";
 import { EncontroDialog } from "./encontro-dialog";
 import { EncontroReverseDialog, type EncontroReverseTarget } from "./encontro-reverse-dialog";
@@ -86,7 +87,7 @@ export function EncontroDetails({ settlement, id }: { settlement: MarkSettlement
       </span>
       {offset.reversed ? (
         <span className="text-muted-foreground">
-          {TEXTS.reversedLine(offset.reversed.by_name, formatDate(offset.reversed.at), offset.reversed.reason)}
+          {TEXTS.reversedLine(memberName(offset.reversed.by_name), formatDate(offset.reversed.at), offset.reversed.reason)}
         </span>
       ) : null}
     </span>

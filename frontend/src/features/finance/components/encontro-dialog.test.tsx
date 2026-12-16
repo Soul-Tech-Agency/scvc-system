@@ -345,6 +345,24 @@ describe("Encontro de contas: step 2 and the save", () => {
     expect(within(dialog).getByRole("textbox", { name: "Motivo" })).toHaveValue(ENCONTRO_REASON);
   });
 
+  it("goes back to step 1 with an error on the candidates when Atualizar no longer finds the chosen conta", async () => {
+    serveEncontros({ register: [{ status: 409, code: "conflict", message: "Conflito." }] });
+    renderTitle();
+    const dialog = await openDialog();
+    await within(dialog).findByRole("radio", { name: /Adiantamento/ });
+    await toReview(dialog);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Registrar encontro" }));
+    await within(dialog).findByRole("alert");
+    const served = serveEncontros({
+      candidates: [aCandidate({ title_id: OTHER_RECEIVABLE_ID, description: "Adubo de setembro" })],
+    });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Atualizar" }));
+    expect(await within(dialog).findByText("Escolha a conta.")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("heading", { name: "Confira antes de registrar" })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("radio", { name: /Adubo de setembro/ })).not.toBeChecked();
+    expect(served.registers).toHaveLength(0);
+  });
+
   it("closes with a toast when a conta no longer exists", async () => {
     const error = vi.spyOn(notify, "error").mockImplementation(() => 1);
     serveEncontros({ register: [{ status: 404, code: "not_found", message: "Não encontrado." }] });
