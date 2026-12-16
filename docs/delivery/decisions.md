@@ -1196,3 +1196,14 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 - **5: yes.** "Estoque da companhia" replaces "Estoque próprio" across the whole system, including scale tickets and their prints.
 - **8:** the period-lock texts (not in the T-1..T-124 list) go back to "proposed"; the user approves a text only after seeing it. The Maestro sends the list.
 - **9: yes.** The month-close texts also name encontros de contas and payments between companies.
+
+## 2026-12-16 (America/Sao_Paulo), close texts and period-lock texts (L-1..L-10)
+
+- **Item 9 approved:** both month-close texts and both variations (farm without Funrural; "…pagamentos entre companhias e estoque." with the stock lock).
+- **Approved as sent:** L-2, L-3, L-6, L-7, L-8.
+- **Changed by the user:**
+  - L-1: "Esta conta tem meses fechados. Um dono precisa reabrir a conta para mudar o saldo de abertura."
+  - L-4: "Há baixas em mês fechado. Um dono precisa reabrir {conta bancária} em {mm/aaaa} para mudar a categoria."
+  - L-5: "Esta compra é de {mm/aaaa}, que está fechado. Um dono precisa reabrir o mês para desfazer."
+- **General rule (user):** someone who is not an owner never reads "Reabra…"; the text says "Um dono precisa reabrir…".
+- L-9 and L-10 to be resent in full.
