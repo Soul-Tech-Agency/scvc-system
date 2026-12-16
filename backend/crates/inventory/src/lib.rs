@@ -5,10 +5,14 @@ mod infra;
 use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
+pub use application::ports::board_price_directory::{BoardPriceDirectory, BoardPriceInEffect};
 pub use application::ports::company_directory::CompanyDirectory;
 pub use application::ports::harvest_closing_directory::HarvestClosingDirectory;
 pub use application::ports::membership_directory::MembershipDirectory;
 pub use application::ports::partner_directory::PartnerDirectory;
+pub use application::ports::sale_directory::SaleDirectory;
+pub use application::ports::shareholder_directory::ShareholderDirectory;
+pub use application::ports::user_directory::UserDirectory;
 pub use application::queries::balance::{BalanceKey, GrainBalanceSummary, PartnerBalanceSummary};
 pub use application::queries::harvest::HarvestSummary;
 pub use application::queries::product::ProductSummary;
@@ -19,7 +23,7 @@ pub use infra::database::queries::{
     find_negative_grain_balances, find_negative_partner_balances, find_products,
 };
 pub use infra::events::subscribers;
-pub use infra::http::{ApiDoc, router};
+pub use infra::http::{ApiDoc, GrainDebtDirectories, router};
 
 pub const PERMISSIONS: &[&str] = &[
     "product:create",

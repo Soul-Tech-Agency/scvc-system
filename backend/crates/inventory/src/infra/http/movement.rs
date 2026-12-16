@@ -32,6 +32,8 @@ pub enum MovementOriginData {
     HarvestClosing,
     FieldApplication,
     Reversal,
+    GrainDebt,
+    TicketResidue,
 }
 
 impl From<OriginKind> for MovementOriginData {
@@ -44,6 +46,8 @@ impl From<OriginKind> for MovementOriginData {
             OriginKind::HarvestClosing => MovementOriginData::HarvestClosing,
             OriginKind::FieldApplication => MovementOriginData::FieldApplication,
             OriginKind::Reversal => MovementOriginData::Reversal,
+            OriginKind::GrainDebtAction => MovementOriginData::GrainDebt,
+            OriginKind::TicketResidue => MovementOriginData::TicketResidue,
         }
     }
 }
@@ -58,6 +62,8 @@ impl From<MovementOriginData> for OriginKind {
             MovementOriginData::HarvestClosing => OriginKind::HarvestClosing,
             MovementOriginData::FieldApplication => OriginKind::FieldApplication,
             MovementOriginData::Reversal => OriginKind::Reversal,
+            MovementOriginData::GrainDebt => OriginKind::GrainDebtAction,
+            MovementOriginData::TicketResidue => OriginKind::TicketResidue,
         }
     }
 }

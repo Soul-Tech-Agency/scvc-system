@@ -137,7 +137,14 @@ fn movement_registered(
         MovementOrigin::Manual
         | MovementOrigin::HarvestClosing(_)
         | MovementOrigin::FieldApplication(_)
-        | MovementOrigin::Reversal(_) => (None, None, None),
+        | MovementOrigin::Reversal(_)
+        | MovementOrigin::GrainDebtAction(_)
+        | MovementOrigin::TicketResidue(_) => (None, None, None),
+    };
+    let (grain_debt_action_id, residue_of_ticket_id) = match source {
+        MovementOrigin::GrainDebtAction(id) => (Some(id), None),
+        MovementOrigin::TicketResidue(id) => (None, Some(id)),
+        _ => (None, None),
     };
     let reverses_id = match movement.origin() {
         MovementOrigin::Reversal(id) => Some(id),
@@ -150,10 +157,10 @@ fn movement_registered(
             reverses_transfer_purpose: None,
             origin: None,
             price_per_sack: None,
-            residue_of_ticket_id: None,
+            residue_of_ticket_id,
             actor_user_id: None,
             due_on: None,
-            grain_debt_action_id: None,
+            grain_debt_action_id,
             movement_id: movement.id(),
             company_id: movement.company_id(),
             product_id: movement.first_line().product_id(),

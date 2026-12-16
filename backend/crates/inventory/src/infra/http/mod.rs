@@ -1,3 +1,4 @@
+mod grain_debt;
 mod harvest;
 mod movement;
 mod product;
@@ -15,10 +16,17 @@ use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::harvest_closing_directory::HarvestClosingDirectory;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
+use crate::application::ports::sale_directory::SaleDirectory;
+use crate::application::ports::shareholder_directory::ShareholderDirectory;
+use crate::application::ports::user_directory::UserDirectory;
+use crate::application::repositories::traits::grain_debt_repository::GrainDebtRepository;
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::movement_repository::MovementRepository;
 use crate::application::repositories::traits::product_repository::ProductRepository;
 use crate::application::repositories::traits::stock_balance_repository::StockBalanceRepository;
+use crate::application::usecases::grain_debt::history::GrainDebtHistoryUseCase;
+use crate::application::usecases::grain_debt::list::ListGrainDebtsUseCase;
+use crate::application::usecases::grain_debt::summary::GrainDebtSummaryUseCase;
 use crate::application::usecases::harvest::costs::HarvestCostsUseCase;
 use crate::application::usecases::harvest::get::GetHarvestUseCase;
 use crate::application::usecases::harvest::list::ListHarvestsUseCase;
@@ -37,6 +45,7 @@ use crate::application::usecases::product::register::RegisterProductUseCase;
 use crate::application::usecases::product::remove::RemoveProductUseCase;
 use crate::application::usecases::product::update::UpdateProductUseCase;
 use crate::application::usecases::stock_balance::list::ListStockBalancesUseCase;
+use crate::infra::database::grain_debt_repository::PgGrainDebtRepository;
 use crate::infra::database::harvest_repository::PgHarvestRepository;
 use crate::infra::database::movement_repository::PgMovementRepository;
 use crate::infra::database::product_repository::PgProductRepository;
@@ -61,6 +70,15 @@ struct UseCases {
     get_movement: GetMovementUseCase,
     reverse_movement: ReverseMovementUseCase,
     list_stock_balances: ListStockBalancesUseCase,
+    list_grain_debts: ListGrainDebtsUseCase,
+    grain_debt_summary: GrainDebtSummaryUseCase,
+    grain_debt_history: GrainDebtHistoryUseCase,
+}
+
+pub struct GrainDebtDirectories {
+    pub shareholders: Arc<dyn ShareholderDirectory>,
+    pub sales: Arc<dyn SaleDirectory>,
+    pub users: Arc<dyn UserDirectory>,
 }
 
 type InventoryState = axum::extract::State<Arc<UseCases>>;
@@ -72,11 +90,14 @@ pub fn router(
     companies: Arc<dyn CompanyDirectory>,
     harvest_closings: Arc<dyn HarvestClosingDirectory>,
     limits: BatchLimits,
+    grain_debts: GrainDebtDirectories,
 ) -> Router {
     let products: Arc<dyn ProductRepository> = Arc::new(PgProductRepository::new(pool.clone()));
     let harvests: Arc<dyn HarvestRepository> = Arc::new(PgHarvestRepository::new(pool.clone()));
     let movements: Arc<dyn MovementRepository> = Arc::new(PgMovementRepository::new(pool.clone()));
-    let balances: Arc<dyn StockBalanceRepository> = Arc::new(PgStockBalanceRepository::new(pool));
+    let balances: Arc<dyn StockBalanceRepository> =
+        Arc::new(PgStockBalanceRepository::new(pool.clone()));
+    let debts: Arc<dyn GrainDebtRepository> = Arc::new(PgGrainDebtRepository::new(pool));
 
     let usecases = UseCases {
         register_product: RegisterProductUseCase::new(products.clone()),
@@ -124,7 +145,32 @@ pub fn router(
             partners.clone(),
             harvest_closings,
         ),
-        list_stock_balances: ListStockBalancesUseCase::new(balances, products, harvests, partners),
+        list_stock_balances: ListStockBalancesUseCase::new(
+            balances,
+            products.clone(),
+            harvests.clone(),
+            partners.clone(),
+        ),
+        list_grain_debts: ListGrainDebtsUseCase::new(
+            debts.clone(),
+            products.clone(),
+            harvests.clone(),
+            partners.clone(),
+            grain_debts.shareholders,
+        ),
+        grain_debt_summary: GrainDebtSummaryUseCase::new(
+            debts.clone(),
+            products.clone(),
+            harvests.clone(),
+        ),
+        grain_debt_history: GrainDebtHistoryUseCase::new(
+            debts,
+            products,
+            harvests,
+            partners,
+            grain_debts.users,
+            grain_debts.sales,
+        ),
     };
 
     Router::new()
@@ -151,6 +197,9 @@ pub fn router(
         .route("/movements/{id}", get(movement::get))
         .route("/movements/{id}/reverse", post(movement::reverse))
         .route("/stock-balances", get(stock_balance::list))
+        .route("/grain-debts", get(grain_debt::list))
+        .route("/grain-debts/summary", get(grain_debt::summary))
+        .route("/grain-debts/history", get(grain_debt::history))
         .with_state(Arc::new(usecases))
 }
 
@@ -177,6 +226,9 @@ pub fn router(
         movement::get,
         movement::reverse,
         stock_balance::list,
+        grain_debt::list,
+        grain_debt::summary,
+        grain_debt::history,
     ),
     components(schemas(
         shared_kernel::value_objects::MovementKind,
@@ -214,6 +266,17 @@ pub fn router(
         movement::MovementListBody,
         stock_balance::StockBalanceData,
         stock_balance::StockBalanceListBody,
+        grain_debt::GrainDebtStatusData,
+        grain_debt::GrainDebtActionsData,
+        grain_debt::GrainDebtData,
+        grain_debt::GrainDebtListBody,
+        grain_debt::GrainDebtSummaryData,
+        grain_debt::GrainDebtSummaryBody,
+        grain_debt::GrainDebtHistoryActionData,
+        grain_debt::GrainDebtHistorySourceData,
+        grain_debt::GrainDebtReversedData,
+        grain_debt::GrainDebtHistoryEntryData,
+        grain_debt::GrainDebtHistoryBody,
     )),
     modifiers(&ActiveCompanyHeader),
     tags((name = "inventory", description = "Products, harvests, stock movements, and balances"))
@@ -260,7 +323,18 @@ mod tests {
     use crate::application::ports::fakes::harvest_closing_directory::FakeHarvestClosingDirectory;
     use crate::application::ports::fakes::membership_directory::FakeMembershipDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
+    use crate::application::ports::fakes::sale_directory::FakeSaleDirectory;
+    use crate::application::ports::fakes::shareholder_directory::FakeShareholderDirectory;
+    use crate::application::ports::fakes::user_directory::FakeUserDirectory;
     use crate::infra::database::testing::{migrate, outbox_types};
+
+    fn grain_debt_directories() -> GrainDebtDirectories {
+        GrainDebtDirectories {
+            shareholders: Arc::new(FakeShareholderDirectory::default()),
+            sales: Arc::new(FakeSaleDirectory::default()),
+            users: Arc::new(FakeUserDirectory::default()),
+        }
+    }
 
     struct Api {
         router: Router,
@@ -281,6 +355,7 @@ mod tests {
                 Arc::new(FakeCompanyDirectory::default()),
                 Arc::new(FakeHarvestClosingDirectory::default()),
                 BatchLimits::default(),
+                grain_debt_directories(),
             ),
             company_id,
             user_id: Uuid::now_v7(),
@@ -962,6 +1037,7 @@ mod tests {
             ),
             Arc::new(FakeHarvestClosingDirectory::default()),
             BatchLimits::default(),
+            grain_debt_directories(),
         );
         let api = |company_id| Api {
             router: router.clone(),
@@ -1115,6 +1191,7 @@ mod tests {
             ),
             Arc::new(FakeHarvestClosingDirectory::default()),
             BatchLimits::default(),
+            grain_debt_directories(),
         );
         let api = Api {
             router,
@@ -1391,5 +1468,111 @@ mod tests {
         assert_eq!(listed["data"][0]["average_cost"], 600);
         assert_eq!(with_filter["meta"]["total"], 1);
         assert_eq!(products["meta"]["total"], 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_grain_debt_routes_answer_the_open_debts_their_totals_and_the_history(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let soybean = api
+            .created("/products", json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" }))
+            .await;
+        let harvest = api
+            .created("/harvests", json!({ "name": "Soja 2025/26", "crop": "soybean", "starts_on": "2025-09-01", "ends_on": "2026-04-30" }))
+            .await;
+        let product_id: Uuid = soybean["id"].as_str().unwrap().parse().unwrap();
+        let harvest_id: Uuid = harvest["id"].as_str().unwrap().parse().unwrap();
+        for (owner_id, quantity) in [(Some(api.joao), -600_000_i64), (None, 100_000)] {
+            sqlx::query(
+                "INSERT INTO inventory.stock_balances
+                   (company_id, product_id, owner_id, harvest_id, quantity, value)
+                 VALUES ($1, $2, $3, $4, $5, 0)",
+            )
+            .bind(api.company_id)
+            .bind(product_id)
+            .bind(owner_id)
+            .bind(harvest_id)
+            .bind(quantity)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+
+        let (status, debts) = api.owner(Method::GET, "/grain-debts", None).await;
+        let (_, summary) = api.owner(Method::GET, "/grain-debts/summary", None).await;
+        let (history_status, history) = api
+            .owner(Method::GET, "/grain-debts/history?action=covered", None)
+            .await;
+        let (bad_status, bad) = api
+            .owner(
+                Method::GET,
+                "/grain-debts/history?from=2026-12-02T00:00:00Z&to=2026-12-01T00:00:00Z",
+                None,
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            debts,
+            json!({
+                "data": [{
+                    "owner_id": api.joao,
+                    "owner_name": "João da Silva",
+                    "owner_is_shareholder": false,
+                    "product_id": product_id,
+                    "product_name": "Soja",
+                    "category": "grain",
+                    "unit": "kilogram",
+                    "is_residue": false,
+                    "harvest_id": harvest_id,
+                    "harvest_name": "Soja 2025/26",
+                    "open_quantity": 600_000,
+                    "status": "open",
+                    "actions": { "charge": true, "offset": true, "waive": true }
+                }],
+                "meta": { "page": 1, "per_page": 20, "total": 1 }
+            })
+        );
+        assert_eq!(
+            summary,
+            json!({ "data": [{
+                "product_id": product_id,
+                "product_name": "Soja",
+                "unit": "kilogram",
+                "open_quantity": 600_000,
+                "system_total_quantity": -500_000
+            }] })
+        );
+        assert_eq!(history_status, StatusCode::OK);
+        assert_eq!(history["data"], json!([]));
+        assert_eq!(bad_status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(bad["error"]["field"], "to");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_grain_debt_routes_need_stock_balance_read(pool: PgPool) {
+        let api = api(&pool).await;
+
+        for uri in [
+            "/grain-debts",
+            "/grain-debts/summary",
+            "/grain-debts/history",
+        ] {
+            let (status, body) = api
+                .call(Some(&["movement:create"]), Method::GET, uri, None)
+                .await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{uri}");
+            assert_eq!(body["error"]["code"], "forbidden");
+        }
+        let (status, _) = api
+            .call(
+                Some(&["stock_balance:read"]),
+                Method::GET,
+                "/grain-debts",
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
     }
 }

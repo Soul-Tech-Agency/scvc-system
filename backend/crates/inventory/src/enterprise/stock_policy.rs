@@ -28,7 +28,16 @@ pub fn negative_policy(movement: &Movement, number: usize) -> NegativePolicy {
     let Some(line) = movement.lines().get(number) else {
         return NegativePolicy::Never;
     };
-    if line.quantity() >= 0 || !balance_may_go_negative(line.owner_id()) {
+    if line.quantity() >= 0 {
+        return NegativePolicy::Never;
+    }
+    let reversed = (movement.kind() == MovementKind::Reversal)
+        .then(|| movement.reversed_origin())
+        .flatten();
+    if reversed == Some(OriginKind::TicketResidue) && line.owner_id().is_none() {
+        return NegativePolicy::Always;
+    }
+    if !balance_may_go_negative(line.owner_id()) {
         return NegativePolicy::Never;
     }
     let origin = movement.origin().kind();
@@ -39,6 +48,7 @@ pub fn negative_policy(movement: &Movement, number: usize) -> NegativePolicy {
             _ => NegativePolicy::Never,
         },
         MovementKind::Transfer if number == 0 => match (movement.transfer_purpose(), origin) {
+            (_, OriginKind::GrainDebtAction) => NegativePolicy::Never,
             (Some(TransferPurpose::Purchase), _) => NegativePolicy::Always,
             (Some(TransferPurpose::Correction), OriginKind::Manual) if within_company(movement) => {
                 NegativePolicy::OnConfirmation
@@ -49,6 +59,9 @@ pub fn negative_policy(movement: &Movement, number: usize) -> NegativePolicy {
         // ADR 0032 D4: the reversal of a manual movement (an increase
         // adjustment's takes stock) follows the manual rule; every other
         // reversal never goes below zero.
+        MovementKind::Reversal if reversed == Some(OriginKind::GrainDebtAction) => {
+            NegativePolicy::Always
+        }
         MovementKind::Reversal if movement.reverses_manual() => NegativePolicy::OnConfirmation,
         MovementKind::Transfer
         | MovementKind::Adjustment
@@ -323,5 +336,109 @@ mod reversal_tests {
         let reversal = Movement::reversal(&sale, Utc::now()).unwrap();
 
         assert_eq!(negative_policy(&reversal, 1), NegativePolicy::Never);
+    }
+
+    fn grain_debt_transfer(purpose: TransferPurpose, from_owner: Option<Uuid>) -> Movement {
+        let company_id = Uuid::now_v7();
+        let product_id = Uuid::now_v7();
+        let partner = Some(Uuid::now_v7());
+        let (from_harvest, to_harvest) = match purpose {
+            TransferPurpose::Correction => (Some(Uuid::now_v7()), Some(Uuid::now_v7())),
+            _ => (None, None),
+        };
+        Movement::new(MovementDraft {
+            company_id,
+            kind: MovementKind::Transfer,
+            origin: MovementOrigin::GrainDebtAction(Uuid::now_v7()),
+            transfer_purpose: Some(purpose),
+            reason: None,
+            counterparty_id: None,
+            used_in_harvest_id: None,
+            occurred_at: Utc::now(),
+            lines: vec![
+                MovementLine::new(
+                    company_id,
+                    product_id,
+                    from_owner,
+                    from_harvest,
+                    -10,
+                    LineCost::Known(0),
+                ),
+                MovementLine::new(
+                    company_id,
+                    product_id,
+                    from_owner.or(partner),
+                    to_harvest,
+                    10,
+                    LineCost::Known(0),
+                ),
+            ],
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn the_origin_line_of_a_grain_debt_action_never_goes_negative() {
+        for movement in [
+            grain_debt_transfer(TransferPurpose::Sale, None),
+            grain_debt_transfer(TransferPurpose::DebtWaived, None),
+            grain_debt_transfer(TransferPurpose::Correction, Some(Uuid::now_v7())),
+        ] {
+            assert_eq!(negative_policy(&movement, 0), NegativePolicy::Never);
+            assert_eq!(negative_policy(&movement, 1), NegativePolicy::Never);
+        }
+    }
+
+    #[test]
+    fn the_reversal_of_a_grain_debt_action_recreates_the_partner_debt_always() {
+        for movement in [
+            grain_debt_transfer(TransferPurpose::Sale, None),
+            grain_debt_transfer(TransferPurpose::DebtWaived, None),
+            grain_debt_transfer(TransferPurpose::Correction, Some(Uuid::now_v7())),
+        ] {
+            let reversal = Movement::reversal(&movement, Utc::now()).unwrap();
+
+            assert_eq!(negative_policy(&reversal, 0), NegativePolicy::Never);
+            assert_eq!(negative_policy(&reversal, 1), NegativePolicy::Always);
+        }
+    }
+
+    fn entry(origin: MovementOrigin) -> Movement {
+        let company_id = Uuid::now_v7();
+        Movement::new(MovementDraft {
+            company_id,
+            kind: MovementKind::Entry,
+            origin,
+            transfer_purpose: None,
+            reason: None,
+            counterparty_id: None,
+            used_in_harvest_id: None,
+            occurred_at: Utc::now(),
+            lines: vec![MovementLine::new(
+                company_id,
+                Uuid::now_v7(),
+                None,
+                None,
+                10,
+                LineCost::Known(0),
+            )],
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn the_reversal_of_a_ticket_residue_entry_takes_the_company_stock_below_zero_always() {
+        let residue = entry(MovementOrigin::TicketResidue(Uuid::now_v7()));
+        let reversal = Movement::reversal(&residue, Utc::now()).unwrap();
+
+        assert_eq!(negative_policy(&reversal, 0), NegativePolicy::Always);
+    }
+
+    #[test]
+    fn the_reversal_of_a_ticket_entry_of_the_company_stock_keeps_never() {
+        let ticket = entry(MovementOrigin::Ticket(Uuid::now_v7()));
+        let reversal = Movement::reversal(&ticket, Utc::now()).unwrap();
+
+        assert_eq!(negative_policy(&reversal, 0), NegativePolicy::Never);
     }
 }

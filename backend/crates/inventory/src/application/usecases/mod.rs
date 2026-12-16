@@ -1,6 +1,7 @@
 pub mod company_stock;
 #[cfg(test)]
 pub(crate) mod fixtures;
+pub mod grain_debt;
 pub mod harvest;
 pub mod movement;
 pub mod product;
