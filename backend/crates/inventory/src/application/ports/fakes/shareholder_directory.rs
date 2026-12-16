@@ -29,3 +29,20 @@ impl ShareholderDirectory for FakeShareholderDirectory {
             .collect())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn lists_the_shareholders_of_the_company_only() {
+        let (company_id, partner_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let shareholders = FakeShareholderDirectory::default().with(company_id, partner_id);
+
+        let found = shareholders.shareholder_ids(company_id).await.unwrap();
+        let other_company = shareholders.shareholder_ids(Uuid::now_v7()).await.unwrap();
+
+        assert_eq!(found, HashSet::from([partner_id]));
+        assert!(other_company.is_empty());
+    }
+}

@@ -1715,4 +1715,83 @@ mod tests {
 
         assert_eq!(exit.touched_harvests(), vec![used_in, line_harvest]);
     }
+
+    #[test]
+    fn a_grain_debt_charge_is_reversible_but_a_waiver_and_a_residue_entry_are_not() {
+        let action = MovementOrigin::GrainDebtAction(Uuid::now_v7());
+        let partner = Some(Uuid::now_v7());
+        let charge = Movement::new(MovementDraft {
+            origin: action,
+            ..transfer(Some(TransferPurpose::Sale), None, partner)
+        })
+        .unwrap();
+        let waiver = Movement::new(MovementDraft {
+            origin: action,
+            ..transfer(Some(TransferPurpose::DebtWaived), None, partner)
+        })
+        .unwrap();
+        let (company_id, product_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let residue = Movement::new(MovementDraft {
+            origin: MovementOrigin::TicketResidue(Uuid::now_v7()),
+            ..draft(
+                MovementKind::Entry,
+                vec![line(company_id, product_id, None, 10, LineCost::Known(0))],
+            )
+        })
+        .unwrap();
+
+        assert_eq!(charge.reversibility(), Ok(()));
+        assert_eq!(waiver.reversibility(), Err(NotReversible::Other));
+        assert_eq!(residue.reversibility(), Err(NotReversible::Other));
+    }
+
+    #[test]
+    fn a_debt_waived_transfer_must_keep_the_product_and_the_harvest() {
+        let origin = MovementOrigin::GrainDebtAction(Uuid::now_v7());
+        let company_id = Uuid::now_v7();
+        let partner = Some(Uuid::now_v7());
+        let waived = |from_product: Uuid, to_product: Uuid, from_harvest, to_harvest| {
+            Movement::new(MovementDraft {
+                company_id,
+                kind: MovementKind::Transfer,
+                origin,
+                transfer_purpose: Some(TransferPurpose::DebtWaived),
+                reason: None,
+                counterparty_id: None,
+                used_in_harvest_id: None,
+                occurred_at: Utc::now(),
+                lines: vec![
+                    MovementLine::new(
+                        company_id,
+                        from_product,
+                        None,
+                        from_harvest,
+                        -10,
+                        LineCost::Known(0),
+                    ),
+                    MovementLine::new(
+                        company_id,
+                        to_product,
+                        partner,
+                        to_harvest,
+                        10,
+                        LineCost::Known(0),
+                    ),
+                ],
+            })
+        };
+        let (soy, corn) = (Uuid::now_v7(), Uuid::now_v7());
+        let (harvest, other) = (Some(Uuid::now_v7()), Some(Uuid::now_v7()));
+
+        assert!(waived(soy, soy, harvest, harvest).is_ok());
+        assert_eq!(field_of(waived(soy, corn, harvest, harvest)), "lines");
+        assert_eq!(
+            field_of(waived(soy, soy, harvest, other)),
+            "transfer_purpose"
+        );
+        assert_eq!(
+            field_of(waived(soy, soy, harvest, None)),
+            "transfer_purpose"
+        );
+    }
 }

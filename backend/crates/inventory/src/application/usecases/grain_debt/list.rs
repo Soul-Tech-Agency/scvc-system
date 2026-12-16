@@ -563,4 +563,189 @@ mod tests {
             }))
         ));
     }
+
+    fn usecase_over(
+        repository: FakeGrainDebtRepository,
+        products: Vec<Product>,
+        harvests: Vec<Harvest>,
+        partners: FakePartnerDirectory,
+    ) -> ListGrainDebtsUseCase {
+        ListGrainDebtsUseCase::new(
+            Arc::new(repository),
+            Arc::new(FakeProductRepository::with(products)),
+            Arc::new(FakeHarvestRepository::with(harvests)),
+            Arc::new(partners),
+            Arc::new(FakeShareholderDirectory::default()),
+        )
+    }
+
+    #[tokio::test]
+    async fn a_debt_of_a_product_that_is_not_grain_is_only_waived() {
+        let company_id = Uuid::now_v7();
+        let urea = crate::application::usecases::fixtures::urea(company_id);
+        let ana = Uuid::now_v7();
+        let usecase = usecase_over(
+            FakeGrainDebtRepository::default()
+                .with_balance((company_id, urea.id(), Some(ana), None), -5_000),
+            vec![urea.clone()],
+            Vec::new(),
+            FakePartnerDirectory::default().with(company_id, ana, "Ana"),
+        );
+
+        let response = usecase.handle(&owner(company_id), request()).await.unwrap();
+
+        assert_eq!(response.data.len(), 1);
+        assert!(!response.data[0].is_residue);
+        assert_eq!(
+            response.data[0].actions,
+            GrainDebtActions {
+                charge: false,
+                offset: false,
+                waive: true
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn owners_with_the_same_open_quantity_are_ordered_by_name_ignoring_case_and_unknown_names_last()
+     {
+        let company_id = Uuid::now_v7();
+        let soybean = soybean(company_id);
+        let harvest = soybean_harvest(company_id);
+        let (bia, caio, ada, ghost) = (
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+        );
+        let mut repository = FakeGrainDebtRepository::default();
+        for owner_id in [ghost, caio, bia, ada] {
+            repository = repository.with_balance(
+                (company_id, soybean.id(), Some(owner_id), Some(harvest.id())),
+                -1_000,
+            );
+        }
+        let usecase = usecase_over(
+            repository,
+            vec![soybean],
+            vec![harvest],
+            FakePartnerDirectory::default()
+                .with(company_id, bia, "bia")
+                .with(company_id, caio, "Caio")
+                .with(company_id, ada, "ADA"),
+        );
+
+        let response = usecase.handle(&owner(company_id), request()).await.unwrap();
+
+        let order: Vec<Uuid> = response.data.iter().map(|row| row.debt.owner_id).collect();
+        assert_eq!(order, [ada, bia, caio, ghost]);
+        assert_eq!(response.labels.partner(ghost), None);
+    }
+
+    #[tokio::test]
+    async fn a_larger_debt_comes_first_whatever_the_owner_name() {
+        let company_id = Uuid::now_v7();
+        let soybean = soybean(company_id);
+        let harvest = soybean_harvest(company_id);
+        let (zeca, ada) = (Uuid::now_v7(), Uuid::now_v7());
+        let usecase = usecase_over(
+            FakeGrainDebtRepository::default()
+                .with_balance(
+                    (company_id, soybean.id(), Some(ada), Some(harvest.id())),
+                    -10,
+                )
+                .with_balance(
+                    (company_id, soybean.id(), Some(zeca), Some(harvest.id())),
+                    -11,
+                ),
+            vec![soybean],
+            vec![harvest],
+            FakePartnerDirectory::default()
+                .with(company_id, zeca, "Zeca")
+                .with(company_id, ada, "Ada"),
+        );
+
+        let response = usecase.handle(&owner(company_id), request()).await.unwrap();
+
+        let order: Vec<Uuid> = response.data.iter().map(|row| row.debt.owner_id).collect();
+        assert_eq!(order, [zeca, ada]);
+    }
+
+    #[tokio::test]
+    async fn a_positive_partner_balance_and_the_company_own_balance_are_not_debts() {
+        let debts = debts();
+        let response = debts
+            .usecase
+            .handle(
+                &owner(debts.company_id),
+                ListGrainDebtsRequest {
+                    owner_id: Some(debts.ana),
+                    harvest_id: None,
+                    ..request()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert!(
+            response
+                .data
+                .iter()
+                .all(|row| row.debt.owner_id == debts.ana && row.debt.open_quantity > 0)
+        );
+        assert_eq!(response.meta.total, 2);
+    }
+
+    #[tokio::test]
+    async fn accepts_a_page_size_of_100_and_rejects_page_zero() {
+        let debts = debts();
+
+        let at_limit = debts
+            .usecase
+            .handle(
+                &owner(debts.company_id),
+                ListGrainDebtsRequest {
+                    per_page: Some(100),
+                    ..request()
+                },
+            )
+            .await;
+        let page_zero = debts
+            .usecase
+            .handle(
+                &owner(debts.company_id),
+                ListGrainDebtsRequest {
+                    page: Some(0),
+                    ..request()
+                },
+            )
+            .await;
+
+        assert!(at_limit.is_ok());
+        assert!(matches!(
+            page_zero,
+            Err(UseCaseError::Domain(DomainError::Invalid { .. }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_page_past_the_end_is_empty_and_keeps_the_total() {
+        let debts = debts();
+
+        let response = debts
+            .usecase
+            .handle(
+                &owner(debts.company_id),
+                ListGrainDebtsRequest {
+                    page: Some(9),
+                    per_page: Some(2),
+                    ..request()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert!(response.data.is_empty());
+        assert_eq!(response.meta.total, 4);
+    }
 }

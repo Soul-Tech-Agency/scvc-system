@@ -1719,4 +1719,231 @@ mod tests {
             ]
         );
     }
+
+    async fn seed_movement(pool: &PgPool, company_id: Uuid, origin: &str, purpose: &str) -> Uuid {
+        let id = Uuid::now_v7();
+        let kind = if origin == "reversal" {
+            "reversal"
+        } else {
+            "transfer"
+        };
+        let purpose = (kind == "transfer").then_some(purpose);
+        sqlx::query(
+            "INSERT INTO inventory.movements
+               (id, company_id, kind, origin, origin_id, transfer_purpose, occurred_at, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, now(), now())",
+        )
+        .bind(id)
+        .bind(company_id)
+        .bind(kind)
+        .bind(origin)
+        .bind(Uuid::now_v7())
+        .bind(purpose)
+        .execute(pool)
+        .await
+        .unwrap();
+        id
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_grain_debt_history_hides_the_money_from_a_reader_without_title_read_but_not_the_reason(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let (ana, clerk, boss) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let (title_id, charge_movement) = (Uuid::now_v7(), Uuid::now_v7());
+        let router = router(
+            pool.clone(),
+            Arc::new(FakePartnerDirectory::default().with(company_id, ana, "Ana")),
+            Arc::new(FakeMembershipDirectory::default()),
+            Arc::new(FakeCompanyDirectory::default()),
+            Arc::new(FakeHarvestClosingDirectory::default()),
+            BatchLimits::default(),
+            GrainDebtDirectories {
+                shareholders: Arc::new(FakeShareholderDirectory::default()),
+                sales: Arc::new(FakeSaleDirectory::default().with(
+                    company_id,
+                    charge_movement,
+                    title_id,
+                )),
+                users: Arc::new(
+                    FakeUserDirectory::default()
+                        .with(company_id, clerk, "Carla")
+                        .with(company_id, boss, "Dono"),
+                ),
+            },
+        );
+        let api = Api {
+            router,
+            company_id,
+            user_id: Uuid::now_v7(),
+            joao: ana,
+        };
+        let soybean = api
+            .created("/products", json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" }))
+            .await;
+        let urea = api
+            .created("/products", json!({ "name": "Ureia", "category": "fertilizer", "subcategory": "urea", "unit": "kilogram" }))
+            .await;
+        let harvest = api
+            .created("/harvests", json!({ "name": "Soja 2025/26", "crop": "soybean", "starts_on": "2025-09-01", "ends_on": "2026-04-30" }))
+            .await;
+        let soybean_id: Uuid = soybean["id"].as_str().unwrap().parse().unwrap();
+        let urea_id: Uuid = urea["id"].as_str().unwrap().parse().unwrap();
+        let harvest_id: Uuid = harvest["id"].as_str().unwrap().parse().unwrap();
+        sqlx::query(
+            "INSERT INTO inventory.movements
+               (id, company_id, kind, origin, origin_id, transfer_purpose, occurred_at, created_at)
+             VALUES ($1, $2, 'transfer', 'grain_debt', $3, 'sale', now(), now())",
+        )
+        .bind(charge_movement)
+        .bind(company_id)
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+        let waive_movement = seed_movement(&pool, company_id, "grain_debt", "debt_waived").await;
+        let urea_movement = seed_movement(&pool, company_id, "grain_debt", "debt_waived").await;
+        let reversal_movement = seed_movement(&pool, company_id, "reversal", "").await;
+        let insert = |movement: Uuid,
+                      kind: &'static str,
+                      product: Uuid,
+                      harvest: Option<Uuid>,
+                      price: Option<i64>,
+                      reference: Option<i64>,
+                      reason: Option<&'static str>,
+                      reversed: bool,
+                      hours_ago: i64| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query(
+                    "INSERT INTO inventory.grain_debt_actions
+                       (id, company_id, kind, owner_id, product_id, harvest_id, quantity,
+                        price_per_sack, reference_price_per_sack, reference_board_price_id, reason,
+                        movement_id, created_by,
+                        created_at, reversal_movement_id, reversed_by, reversed_at, reversal_reason)
+                     VALUES ($1, $2, $3, $4, $5, $6, 6000000, $7, $8,
+                             CASE WHEN $8::bigint IS NOT NULL THEN gen_random_uuid() END, $9, $10, $11,
+                             now() - make_interval(hours => $12::int),
+                             CASE WHEN $13 THEN $14 END, CASE WHEN $13 THEN $15 END,
+                             CASE WHEN $13 THEN now() END,
+                             CASE WHEN $13 THEN 'Lançado por engano' END)",
+                )
+                .bind(Uuid::now_v7())
+                .bind(company_id)
+                .bind(kind)
+                .bind(ana)
+                .bind(product)
+                .bind(harvest)
+                .bind(price)
+                .bind(reference)
+                .bind(reason)
+                .bind(movement)
+                .bind(clerk)
+                .bind(hours_ago as i32)
+                .bind(reversed)
+                .bind(reversal_movement)
+                .bind(boss)
+                .execute(&pool)
+                .await
+                .unwrap();
+            }
+        };
+        insert(
+            charge_movement,
+            "charge",
+            soybean_id,
+            Some(harvest_id),
+            Some(6_000),
+            None,
+            None,
+            false,
+            3,
+        )
+        .await;
+        insert(
+            waive_movement,
+            "waive",
+            soybean_id,
+            Some(harvest_id),
+            None,
+            Some(12_000),
+            Some("Acordo com o produtor"),
+            true,
+            2,
+        )
+        .await;
+        insert(
+            urea_movement,
+            "waive",
+            urea_id,
+            None,
+            None,
+            Some(12_000),
+            Some("Perda do adubo"),
+            false,
+            1,
+        )
+        .await;
+
+        let (status, owner) = api.owner(Method::GET, "/grain-debts/history", None).await;
+        let (reader_status, reader) = api
+            .call(
+                Some(&["stock_balance:read"]),
+                Method::GET,
+                "/grain-debts/history",
+                None,
+            )
+            .await;
+        let (_, with_titles) = api
+            .call(
+                Some(&["stock_balance:read", "title:read"]),
+                Method::GET,
+                "/grain-debts/history?action=charged",
+                None,
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(reader_status, StatusCode::OK);
+        let rows = |body: &Value| -> Vec<Value> { body["data"].as_array().unwrap().clone() };
+        let (owner_rows, reader_rows) = (rows(&owner), rows(&reader));
+        assert_eq!(owner_rows.len(), 3);
+        let actions: Vec<&str> = owner_rows
+            .iter()
+            .map(|row| row["action"].as_str().unwrap())
+            .collect();
+        assert_eq!(actions, ["waived", "waived", "charged"]);
+        let (urea_waive, grain_waive, charge) = (&owner_rows[0], &owner_rows[1], &owner_rows[2]);
+        assert_eq!(charge["price_per_sack"], 6_000);
+        assert_eq!(charge["value"], 600_000);
+        assert_eq!(charge["title_id"], json!(title_id));
+        assert_eq!(charge["user_name"], "Carla");
+        assert_eq!(charge["owner_name"], "Ana");
+        assert_eq!(grain_waive["reason"], "Acordo com o produtor");
+        assert_eq!(grain_waive["reference_price_per_sack"], 12_000);
+        assert_eq!(grain_waive["reference_value"], 1_200_000);
+        assert_eq!(grain_waive["reversed"]["by_name"], "Dono");
+        assert_eq!(grain_waive["reversed"]["reason"], "Lançado por engano");
+        assert_eq!(
+            grain_waive["reversed"]["reversal_movement_id"],
+            json!(reversal_movement)
+        );
+        assert!(charge["reversed"].is_null());
+        assert_eq!(urea_waive["reference_price_per_sack"], 12_000);
+        assert!(urea_waive["reference_value"].is_null());
+        assert!(urea_waive["harvest_id"].is_null());
+        for row in &reader_rows {
+            for field in ["price_per_sack", "value", "title_id"] {
+                assert!(row[field].is_null(), "{field} {row}");
+            }
+        }
+        assert_eq!(reader_rows[1]["reason"], "Acordo com o produtor");
+        assert!(reader_rows[1]["reference_value"].is_null());
+        assert!(reader_rows[1]["reference_price_per_sack"].is_null());
+        assert_eq!(with_titles["data"][0]["value"], 600_000);
+        assert_eq!(with_titles["data"][0]["title_id"], json!(title_id));
+        assert_eq!(with_titles["meta"]["total"], 1);
+    }
 }

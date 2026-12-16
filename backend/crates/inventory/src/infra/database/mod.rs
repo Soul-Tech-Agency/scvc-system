@@ -2,6 +2,8 @@
 mod company_key_migration_tests;
 pub mod company_stock_repository;
 pub mod export;
+#[cfg(test)]
+mod grain_debt_migration_tests;
 pub mod grain_debt_repository;
 pub mod harvest_repository;
 pub mod movement_repository;

@@ -333,4 +333,116 @@ mod tests {
         assert_eq!(event.changes[0].delta, -10);
         assert_eq!(event.source_ticket_id, None);
     }
+
+    fn origin_entry(
+        product: &crate::enterprise::entities::product::Product,
+        origin: MovementOrigin,
+    ) -> Movement {
+        use crate::enterprise::entities::movement::{MovementDraft, MovementLine};
+        use crate::enterprise::value_objects::movement::line_cost::LineCost;
+        Movement::new(MovementDraft {
+            company_id: product.company_id(),
+            kind: shared_kernel::value_objects::MovementKind::Entry,
+            origin,
+            transfer_purpose: None,
+            reason: None,
+            counterparty_id: None,
+            used_in_harvest_id: None,
+            occurred_at: Utc::now(),
+            lines: vec![MovementLine::new(
+                product.company_id(),
+                product.id(),
+                None,
+                None,
+                10,
+                LineCost::Known(0),
+            )],
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn a_ticket_residue_entry_carries_its_ticket_as_residue_and_never_as_source_ticket() {
+        let product = diesel(Uuid::now_v7());
+        let ticket_id = Uuid::now_v7();
+        let residue = origin_entry(&product, MovementOrigin::TicketResidue(ticket_id));
+        let reversal = Movement::reversal(&residue, Utc::now()).unwrap();
+        let actor = member(product.company_id(), &[]);
+
+        let posted: MovementRegistered =
+            decode(&movement_registered(&actor, &residue, "fuel", None));
+        let reversed: MovementRegistered = decode(&movement_registered(
+            &actor,
+            &reversal,
+            "fuel",
+            Some(&residue),
+        ));
+
+        for event in [&posted, &reversed] {
+            assert_eq!(event.residue_of_ticket_id, Some(ticket_id));
+            assert_eq!(event.source_ticket_id, None);
+            assert_eq!(event.grain_debt_action_id, None);
+            assert_eq!(event.price_per_sack, None);
+        }
+        assert_eq!(reversed.reverses_id, Some(residue.id()));
+    }
+
+    #[test]
+    fn a_grain_debt_movement_and_its_reversal_carry_the_action_id() {
+        use crate::enterprise::entities::movement::{MovementDraft, MovementLine};
+        use crate::enterprise::value_objects::movement::line_cost::LineCost;
+        let product = diesel(Uuid::now_v7());
+        let company_id = product.company_id();
+        let action_id = Uuid::now_v7();
+        let movement = Movement::new(MovementDraft {
+            company_id,
+            kind: shared_kernel::value_objects::MovementKind::Transfer,
+            origin: MovementOrigin::GrainDebtAction(action_id),
+            transfer_purpose: Some(shared_kernel::value_objects::TransferPurpose::Sale),
+            reason: None,
+            counterparty_id: None,
+            used_in_harvest_id: None,
+            occurred_at: Utc::now(),
+            lines: vec![
+                MovementLine::new(
+                    company_id,
+                    product.id(),
+                    None,
+                    None,
+                    -10,
+                    LineCost::Known(0),
+                ),
+                MovementLine::new(
+                    company_id,
+                    product.id(),
+                    Some(Uuid::now_v7()),
+                    None,
+                    10,
+                    LineCost::Known(0),
+                ),
+            ],
+        })
+        .unwrap();
+        let reversal = Movement::reversal(&movement, Utc::now()).unwrap();
+        let actor = member(company_id, &[]);
+
+        let registered: MovementRegistered =
+            decode(&movement_registered(&actor, &movement, "fuel", None));
+        let reverted: MovementRegistered = decode(&movement_registered(
+            &actor,
+            &reversal,
+            "fuel",
+            Some(&movement),
+        ));
+
+        for event in [&registered, &reverted] {
+            assert_eq!(event.grain_debt_action_id, Some(action_id));
+            assert_eq!(event.residue_of_ticket_id, None);
+            assert_eq!(event.source_ticket_id, None);
+        }
+        assert_eq!(
+            registered.transfer_purpose,
+            Some(shared_kernel::value_objects::TransferPurpose::Sale)
+        );
+    }
 }
