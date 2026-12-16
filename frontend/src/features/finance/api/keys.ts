@@ -2,6 +2,7 @@ import type { operations } from "@/lib/api/schema";
 import { FINANCE_SCOPE } from "@/lib/records/finance-keys";
 
 import type { DocumentListParams } from "../documents/api/types";
+import type { EncontroListParams, ReviewStatusFilter } from "./encontro-paths";
 
 export { FINANCE_SCOPE, harvestClosingKeys } from "@/lib/records/finance-keys";
 
@@ -119,4 +120,13 @@ export const financeTicketKeys = {
   all: [FINANCE_SCOPE, "tickets"] as const,
   byCode: (code: string) => [FINANCE_SCOPE, "tickets", "code", code] as const,
   detail: (id: string) => [FINANCE_SCOPE, "tickets", "detail", id] as const,
+};
+
+export const encontroKeys = {
+  all: [FINANCE_SCOPE, "encontros"] as const,
+  lists: () => [FINANCE_SCOPE, "encontros", "list"] as const,
+  list: (params: EncontroListParams) => [FINANCE_SCOPE, "encontros", "list", params] as const,
+  authors: () => [FINANCE_SCOPE, "encontros", "authors"] as const,
+  reviews: (status: ReviewStatusFilter) => [FINANCE_SCOPE, "encontros", "reviews", status] as const,
+  candidates: (titleId: string) => [FINANCE_SCOPE, "encontros", "candidates", titleId] as const,
 };

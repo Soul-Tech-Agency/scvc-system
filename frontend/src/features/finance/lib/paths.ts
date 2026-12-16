@@ -10,6 +10,8 @@ export const FINANCE_PATHS = {
   settings: "/financeiro/configuracoes",
   payables: "/financeiro/contas-a-pagar",
   receivables: "/financeiro/contas-a-receber",
+  encontros: "/financeiro/encontros",
+  encontroReviews: "/financeiro/encontros/para-conferir",
 } as const;
 
 export function accountPath(id: string): string {

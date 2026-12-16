@@ -4,7 +4,7 @@ import { Building2, Info, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { parseAsString, useQueryState } from "nuqs";
-import { Fragment, useEffect, useRef, useState, type RefObject } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { DocumentTitle } from "@/components/shared/document-title";
 import { ErrorAlert } from "@/components/shared/error-state";
@@ -87,6 +87,18 @@ import {
 import { INSTALLMENTS_NOT_CHARGED_TEXTS } from "../lib/not-charged-texts";
 import { useTitleShareholderMark } from "./title-shareholder-mark";
 import { intercompanySettlementOf, paidWithLabel } from "../shared-accounts/intercompany";
+import { encontroOffsetOf, isEncontroSettlement, liveEncontroAmount, type EncontroTitle } from "../api/encontros";
+import { ENCONTRO_MARK_TEXTS } from "../lib/encontro-texts";
+import {
+  CompensationBadge,
+  EncontroBadge,
+  EncontroDetails,
+  EncontroIncludes,
+  EncontroRowAction,
+  encontroRowId,
+  isOtherPurposeOffset,
+  useTitleEncontro,
+} from "./title-encontro";
 
 export const TITLE_PAGE_TEXTS = {
   about: "A conta",
@@ -208,10 +220,10 @@ function BrokerageNotice({ brokerageId }: { brokerageId: string | null }) {
   );
 }
 
-function OriginNotices({ title }: { title: TitleDetail }) {
+function OriginNotices({ title, encontroNotice }: { title: TitleDetail; encontroNotice: ReactNode }) {
   return (
     <>
-      <OperationNotice title={title} />
+      {encontroNotice ?? <OperationNotice title={title} />}
       {title.origin === BROKERAGE_ORIGIN ? <BrokerageNotice brokerageId={title.origin_id} /> : null}
       {title.origin === WITHHELD_TAX_ORIGIN ? <WithheldTaxNotice /> : null}
     </>
@@ -289,6 +301,7 @@ function InstallmentsSection({
   onSettle: (number: number) => void;
 }) {
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
+  const encontroOf = (number: number) => liveEncontroAmount(title.settlements, number);
   const showNotCharged = notChargedAmount > 0;
   const settledLabel = showNotCharged ? INSTALLMENTS_NOT_CHARGED_TEXTS.money : TITLE_KIND_TEXTS[kind].settledAmount;
   const notChargedLabel = INSTALLMENTS_NOT_CHARGED_TEXTS.column[kind];
@@ -356,6 +369,7 @@ function InstallmentsSection({
                   </TableCell>
                   <TableCell className="px-3 text-right">
                     <Money value={installmentMoney(installment)} />
+                    <EncontroIncludes amount={encontroOf(installment.number)} />
                   </TableCell>
                   {showNotCharged ? (
                     <TableCell className="px-3 text-right">
@@ -391,6 +405,14 @@ function InstallmentsSection({
                 <dd className="text-right">
                   <Money value={installmentMoney(installment)} />
                 </dd>
+                {encontroOf(installment.number) > 0 ? (
+                  <>
+                    <dt className="text-muted-foreground">{ENCONTRO_MARK_TEXTS.phoneLine}</dt>
+                    <dd className="text-right">
+                      <Money value={encontroOf(installment.number)} />
+                    </dd>
+                  </>
+                ) : null}
                 {showNotCharged ? (
                   <>
                     <dt className="text-muted-foreground">{notChargedLabel}</dt>
@@ -431,12 +453,14 @@ function AccountName({ settlement, kind }: { settlement: Settlement; kind: Title
       </span>
     );
   }
+  if (encontroOffsetOf(settlement)) return <EncontroBadge />;
+  if (isOtherPurposeOffset(settlement)) return <CompensationBadge />;
   if (offset) {
     return (
       <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <OffsetBadge />
-        {canReadContracts ? <TextLink href={contractPath(offset.contract_id)}>Ver contrato</TextLink> : null}
-        {kind === "payable" && canReadSales ? <TextLink href={salePath(offset.sale_id)}>Ver venda</TextLink> : null}
+        {canReadContracts && offset.contract_id ? <TextLink href={contractPath(offset.contract_id)}>Ver contrato</TextLink> : null}
+        {kind === "payable" && canReadSales && offset.sale_id ? <TextLink href={salePath(offset.sale_id)}>Ver venda</TextLink> : null}
       </span>
     );
   }
@@ -450,7 +474,65 @@ function MovedValue({ settlement }: { settlement: Settlement }) {
   return (
     <>
       <span aria-hidden="true">—</span>
-      <span className="sr-only">{TITLE_PAGE_TEXTS.noMove}</span>
+      <span className="sr-only">
+        {isEncontroSettlement(settlement) ? ENCONTRO_MARK_TEXTS.noMove : TITLE_PAGE_TEXTS.noMove}
+      </span>
+    </>
+  );
+}
+
+function ExtraValue({ settlement, value }: { settlement: Settlement; value: number }) {
+  if (!isEncontroSettlement(settlement)) return <Money value={value} />;
+  return (
+    <>
+      <span aria-hidden="true">—</span>
+      <span className="sr-only">{ENCONTRO_MARK_TEXTS.none}</span>
+    </>
+  );
+}
+
+function EncontroLineRow({
+  settlement,
+  detailsId,
+}: {
+  settlement: Settlement;
+  detailsId: string;
+}) {
+  const offset = encontroOffsetOf(settlement);
+  if (!offset) return null;
+  return (
+    <TableRow id={encontroRowId(offset.id)} tabIndex={-1} className="hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <TableCell colSpan={8} className="px-2 pt-0 pb-3 whitespace-normal">
+        <EncontroDetails settlement={settlement} id={detailsId} />
+      </TableCell>
+    </TableRow>
+  );
+}
+
+function SettlementDesktopRows({
+  settlement,
+  children,
+  receiptLine,
+  encontroAction,
+}: {
+  settlement: Settlement;
+  children: (detailsId: string | undefined) => ReactNode;
+  receiptLine: ReactNode;
+  encontroAction: (detailsId: string) => ReactNode;
+}) {
+  const detailsId = useId();
+  const encontro = isEncontroSettlement(settlement);
+  return (
+    <>
+      <TableRow className={cn("h-10 hover:bg-transparent", (receiptLine || encontro) && "border-b-0")}>
+        {children(encontro ? detailsId : undefined)}
+        {encontro ? (
+          <TableCell className="px-2 text-right">
+            <span className="flex justify-end gap-2">{encontroAction(detailsId)}</span>
+          </TableCell>
+        ) : null}
+      </TableRow>
+      {encontro ? <EncontroLineRow settlement={settlement} detailsId={detailsId} /> : receiptLine}
     </>
   );
 }
@@ -463,6 +545,8 @@ function SettlementsSection({
   headingRef,
   onReverse,
   onEdit,
+  canReverseEncontro,
+  onReverseEncontro,
 }: {
   title: TitleDetail;
   kind: TitleKind;
@@ -471,6 +555,8 @@ function SettlementsSection({
   headingRef: RefObject<HTMLHeadingElement | null>;
   onReverse: (settlement: Settlement) => void;
   onEdit: (settlement: EditableSettlement) => void;
+  canReverseEncontro: boolean;
+  onReverseEncontro: (settlement: Settlement) => void;
 }) {
   const isDesktop = useMediaQuery("(min-width: 1280px)", true);
   const restrictedDocuments = documentInfoOf(title).documents_restricted;
@@ -479,7 +565,7 @@ function SettlementsSection({
   const showsReceiptLine = (settlement: Settlement) =>
     !restrictedDocuments && settlement.offset === null && !(kind === "receivable" && intercompanySettlementOf(settlement) !== null);
   const reverseButton = (settlement: Settlement, wide: boolean) =>
-    canReverse && (canUseShared || intercompanySettlementOf(settlement) === null) ? (
+    canReverse && !isEncontroSettlement(settlement) && !isOtherPurposeOffset(settlement) && (canUseShared || intercompanySettlementOf(settlement) === null) ? (
       <Button
         type="button"
         variant="outline"
@@ -556,49 +642,68 @@ function SettlementsSection({
             <TableBody>
               {title.settlements.map((settlement) => (
                 <Fragment key={settlement.id}>
-                <TableRow className={cn("h-10 hover:bg-transparent", showsReceiptLine(settlement) && "border-b-0")}>
-                  <TableCell className="px-2 text-right">
-                    <DateTime value={settlement.settled_on} format="date" />
-                  </TableCell>
-                  <TableCell className="px-2 text-right tabular-nums">{settlement.installment_number}</TableCell>
-                  <TableCell className="min-w-24 px-2 whitespace-normal">
-                    <AccountName settlement={settlement} kind={kind} />
-                  </TableCell>
-                  <TableCell className="px-2 text-right">
-                    <Money value={settlement.amount} />
-                  </TableCell>
-                  <TableCell className="px-2 text-right">
-                    <Money value={settlement.interest} />
-                  </TableCell>
-                  <TableCell className="px-2 text-right">
-                    <Money value={settlement.discount} />
-                  </TableCell>
-                  <TableCell className="px-2 text-right">
-                    <MovedValue settlement={settlement} />
-                  </TableCell>
-                  <TableCell className="px-2 text-right">
-                    <span className="flex justify-end gap-2">
-                      {editButton(settlement, false)}
-                      {reverseButton(settlement, false)}
-                    </span>
-                  </TableCell>
-                </TableRow>
-                {showsReceiptLine(settlement) ? (
-                  <TableRow className="hover:bg-transparent">
-                    <TableCell colSpan={8} className="px-2 pt-0 pb-3 whitespace-normal">
-                      <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-                        <span className="text-muted-foreground">{RECEIPT_COLUMN}:</span>
-                        <SettlementReceiptCell
-                          settlement={settlement}
-                          titleId={title.id}
-                          titleDescription={title.description}
-                          restricted={restrictedDocuments}
-                          layout="line"
-                        />
-                      </span>
-                    </TableCell>
-                  </TableRow>
-                ) : null}
+                <SettlementDesktopRows
+                  settlement={settlement}
+                  encontroAction={(detailsId) => (
+                    <EncontroRowAction
+                      settlement={settlement}
+                      canReverse={canReverseEncontro}
+                      describedBy={detailsId}
+                      wide={false}
+                      onReverse={() => onReverseEncontro(settlement)}
+                    />
+                  )}
+                  receiptLine={
+                    showsReceiptLine(settlement) ? (
+                      <TableRow className="hover:bg-transparent">
+                        <TableCell colSpan={8} className="px-2 pt-0 pb-3 whitespace-normal">
+                          <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                            <span className="text-muted-foreground">{RECEIPT_COLUMN}:</span>
+                            <SettlementReceiptCell
+                              settlement={settlement}
+                              titleId={title.id}
+                              titleDescription={title.description}
+                              restricted={restrictedDocuments}
+                              layout="line"
+                            />
+                          </span>
+                        </TableCell>
+                      </TableRow>
+                    ) : null
+                  }
+                >
+                  {() => (
+                    <>
+                      <TableCell className="px-2 text-right">
+                        <DateTime value={settlement.settled_on} format="date" />
+                      </TableCell>
+                      <TableCell className="px-2 text-right tabular-nums">{settlement.installment_number}</TableCell>
+                      <TableCell className="min-w-24 px-2 whitespace-normal">
+                        <AccountName settlement={settlement} kind={kind} />
+                      </TableCell>
+                      <TableCell className="px-2 text-right">
+                        <Money value={settlement.amount} />
+                      </TableCell>
+                      <TableCell className="px-2 text-right">
+                        <ExtraValue settlement={settlement} value={settlement.interest} />
+                      </TableCell>
+                      <TableCell className="px-2 text-right">
+                        <ExtraValue settlement={settlement} value={settlement.discount} />
+                      </TableCell>
+                      <TableCell className="px-2 text-right">
+                        <MovedValue settlement={settlement} />
+                      </TableCell>
+                      {isEncontroSettlement(settlement) ? null : (
+                        <TableCell className="px-2 text-right">
+                          <span className="flex justify-end gap-2">
+                            {editButton(settlement, false)}
+                            {reverseButton(settlement, false)}
+                          </span>
+                        </TableCell>
+                      )}
+                    </>
+                  )}
+                </SettlementDesktopRows>
                 </Fragment>
               ))}
             </TableBody>
@@ -607,7 +712,15 @@ function SettlementsSection({
       ) : (
         <ul aria-label={TITLE_PAGE_TEXTS.settlementsCaption} className="flex flex-col gap-3">
           {title.settlements.map((settlement) => (
-            <li key={settlement.id} className="flex flex-col gap-2 rounded-lg border p-3">
+            <li
+              key={settlement.id}
+              id={(() => {
+                const offset = encontroOffsetOf(settlement);
+                return offset ? encontroRowId(offset.id) : undefined;
+              })()}
+              tabIndex={isEncontroSettlement(settlement) ? -1 : undefined}
+              className="flex flex-col gap-2 rounded-lg border p-3"
+            >
               <h3 className="font-medium">
                 <DateTime value={settlement.settled_on} format="date" />
                 {` · Parcela ${settlement.installment_number}`}
@@ -623,11 +736,11 @@ function SettlementsSection({
                 </dd>
                 <dt className="text-muted-foreground">Juros e multa</dt>
                 <dd className="text-right">
-                  <Money value={settlement.interest} />
+                  <ExtraValue settlement={settlement} value={settlement.interest} />
                 </dd>
                 <dt className="text-muted-foreground">Desconto</dt>
                 <dd className="text-right">
-                  <Money value={settlement.discount} />
+                  <ExtraValue settlement={settlement} value={settlement.discount} />
                 </dd>
                 <dt className="text-muted-foreground">{moved}</dt>
                 <dd className="text-right">
@@ -648,7 +761,19 @@ function SettlementsSection({
                   </>
                 ) : null}
               </dl>
-              {(canEdit && canEditSettlement(settlement)) || canReverse ? (
+              {isEncontroSettlement(settlement) ? (
+                <>
+                  <EncontroDetails settlement={settlement} />
+                  <div className="flex">
+                    <EncontroRowAction
+                      settlement={settlement}
+                      canReverse={canReverseEncontro}
+                      wide
+                      onReverse={() => onReverseEncontro(settlement)}
+                    />
+                  </div>
+                </>
+              ) : (canEdit && canEditSettlement(settlement)) || canReverse ? (
                 <div className="flex gap-2">
                   {editButton(settlement, true)}
                   {reverseButton(settlement, true)}
@@ -661,8 +786,13 @@ function SettlementsSection({
       {title.settlements.length > 0 ? (
         <p className="text-sm text-muted-foreground">{NET_EXPLAINED[kind]}</p>
       ) : null}
-      {title.settlements.some((settlement) => settlement.offset) ? (
+      {title.settlements.some(
+        (settlement) => settlement.offset && !isEncontroSettlement(settlement) && !isOtherPurposeOffset(settlement),
+      ) ? (
         <p className="text-sm text-muted-foreground">{TITLE_PAGE_TEXTS.offsetExplained}</p>
+      ) : null}
+      {title.settlements.some((settlement) => isEncontroSettlement(settlement)) ? (
+        <p className="text-sm text-muted-foreground">{ENCONTRO_MARK_TEXTS.explained}</p>
       ) : null}
     </section>
   );
@@ -708,13 +838,17 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
   const listPath = titleListPath(kind);
   const shareholderMark = useTitleShareholderMark(title);
   const notCharged = useTitleNotCharged(title, kind);
-  const listedSettlements = title.settlements.filter((settlement) => !isNotChargedSettlement(settlement));
+  const encontro = useTitleEncontro(title as EncontroTitle, kind, settlementsHeading);
+  const listedSettlements = title.settlements.filter(
+    (settlement) =>
+      !isNotChargedSettlement(settlement) && (settlement.deleted_at === null || isEncontroSettlement(settlement)),
+  );
 
   const removeHint =
     title.origin !== "manual"
       ? generatedTitleHint(title.origin, { full: true })
       : title.has_settlements
-        ? (notCharged.removeHint ?? TITLE_PAGE_TEXTS.hasSettlements)
+        ? (notCharged.removeHint ?? encontro.removeHint ?? TITLE_PAGE_TEXTS.hasSettlements)
         : null;
 
   const menu: RowAction[] = [
@@ -722,6 +856,7 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
     ...(canSeeHistory
       ? [{ kind: "link" as const, label: "Ver histórico", href: historyPath("title", title.id) }]
       : []),
+    ...(encontro.action ? [encontro.action] : []),
     ...(notCharged.action ? [notCharged.action] : []),
     ...(canDelete
       ? [
@@ -748,6 +883,7 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
           <>
             <TitleKindBadge kind={kind} />
             <TitleStatusBadge status={title.status} kind={kind} />
+            {encontro.seal}
             {notCharged.seal}
             {title.overdue ? <OverdueBadge /> : null}
           </>
@@ -772,7 +908,7 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
           </div>
         }
       />
-      <OriginNotices title={title} />
+      <OriginNotices title={title} encontroNotice={encontro.notice} />
       <section aria-labelledby="a-conta" className="flex flex-col gap-3">
         <SectionHeading id="a-conta">{TITLE_PAGE_TEXTS.about}</SectionHeading>
         <LabeledValueList>
@@ -805,6 +941,7 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
           {shareholderMark.row}
           <LabeledValue label="Total" value={<Money value={title.amount} />} />
           <LabeledValue label={texts.settledAmount} value={<Money value={title.settled_amount} />} />
+          {encontro.row}
           {notCharged.row}
           <LabeledValue label="Em aberto" value={<Money value={title.open_amount} />} />
         </LabeledValueList>
@@ -826,6 +963,8 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
         headingRef={settlementsHeading}
         onReverse={setReversing}
         onEdit={(settlement) => void setEditingId(settlement.id)}
+        canReverseEncontro={encontro.canReverse}
+        onReverseEncontro={encontro.reverse}
       />
       {notCharged.section}
       <DocumentsSection title={title} />
@@ -887,6 +1026,7 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
       />
       {shareholderMark.dialogs}
       {notCharged.dialogs}
+      {encontro.dialogs}
       <RemoveTitleDialog
         target={title}
         open={removing}

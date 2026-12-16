@@ -47,6 +47,9 @@ import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-p
 import { PLANTING_TEXTS, PlantingFilter, useShowsPlanting } from "./planting-field";
 import { RemoveTitleDialog } from "./remove-title-dialog";
 import { NotChargedDialog } from "./not-charged-dialog";
+import { EncontroDialog } from "./encontro-dialog";
+import { canOfferEncontro } from "../api/encontros";
+import { ENCONTRO_DIALOG_TEXTS } from "../lib/encontro-texts";
 import { canOfferNotCharged, listNotChargedAmount } from "../api/not-charged";
 import { NOT_CHARGED_KIND_TEXTS, NOT_CHARGED_LIST_TEXTS } from "../lib/not-charged-texts";
 import { RowActions, type RowAction } from "./row-actions";
@@ -193,7 +196,7 @@ function useTitleActions(kind: TitleKind) {
   };
   return (
     title: Title,
-    handlers: { settle: () => void; remove: () => void; notCharge: () => void },
+    handlers: { settle: () => void; remove: () => void; notCharge: () => void; encontro: () => void },
   ): RowAction[] => {
     const origin = originPath(title.origin, title.origin_id);
     const removeHint =
@@ -218,6 +221,16 @@ function useTitleActions(kind: TitleKind) {
       ...(origin && canReadOrigin[title.origin] ? [{ kind: "link" as const, label: "Ver origem", href: origin }] : []),
       ...(canSeeHistory
         ? [{ kind: "link" as const, label: "Ver histórico", href: historyPath("title", title.id) }]
+        : []),
+      ...(canOfferEncontro(title, { canCreate: canSettle, isOwner })
+        ? [
+            {
+              kind: "select" as const,
+              label: ENCONTRO_DIALOG_TEXTS.action,
+              ariaLabel: ENCONTRO_DIALOG_TEXTS.menuName(title.description),
+              onSelect: handlers.encontro,
+            },
+          ]
         : []),
       ...(canOfferNotCharged(title, isOwner)
         ? [
@@ -318,6 +331,7 @@ function TitlesList({ kind }: { kind: TitleKind }) {
   const [settling, setSettling] = useState<Title | null>(null);
   const [removing, setRemoving] = useState<Title | null>(null);
   const [notCharging, setNotCharging] = useState<string | null>(null);
+  const [encontroOf, setEncontroOf] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [removed, setRemoved] = useState(false);
 
@@ -350,6 +364,7 @@ function TitlesList({ kind }: { kind: TitleKind }) {
     actionsFor(title, {
       settle: () => setSettling(title),
       notCharge: () => setNotCharging(title.id),
+      encontro: () => setEncontroOf(title.id),
       remove: () => {
         setRemoved(false);
         setRemoving(title);
@@ -765,6 +780,12 @@ function TitlesList({ kind }: { kind: TitleKind }) {
           if (!open) setSettling(null);
         }}
         title={settling}
+      />
+      <EncontroDialog
+        titleId={encontroOf}
+        onOpenChange={(open) => {
+          if (!open) setEncontroOf(null);
+        }}
       />
       <NotChargedDialog
         titleId={notCharging}
