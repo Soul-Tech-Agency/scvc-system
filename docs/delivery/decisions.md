@@ -1287,3 +1287,7 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 - **27 (a):** a residue product is never a grain product (ADR 0046 R7.6 wins over D7.1's crop branch).
 - **28 (a):** only the owner configures the residue product (no `product:update`, no integration keys).
 - **Texts:** "Só produtos de grão têm produto do resíduo da limpeza."; "O produto do resíduo não pode ser um produto de grão." (replaces old 3, 4 and 8, which no longer occur); approved as proposed: "O produto do resíduo não pode ser o próprio grão.", "Este grão aparece mais de uma vez.", "Envie de 1 a 100 grãos por vez.", "O produto do resíduo precisa ser medido em quilos.", "O vencimento não pode ser antes da data da cobrança."; export labels "Cobrada", "Não cobrada", "Quitada com grão", plus the history's "Coberta por lançamento manual" also in the export.
+
+## 2026-12-16 (America/Sao_Paulo, night), full e2e matrix
+
+- **User (A + B):** (A) the full e2e matrix before a production deploy runs at night, with the server dedicated to it (no other agent builds or tests meanwhile) and `--workers=6` instead of 2. (B) desktop-dark no longer runs every flow in the full matrix: it runs only the visual and accessibility specs (colors, contrast, axe). Expected time: about 2–3 h instead of ~10 h. The per-PR rule (desktop + touched specs on all projects) is unchanged.
