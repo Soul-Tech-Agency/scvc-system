@@ -133,7 +133,10 @@ The codes above are the API's `scale_removal.reasons[]` and `scale_change.reason
 | `harvest_closing` | "Fechamento da safra {reference}" | `/comercial/fechamentos-de-safra/{record_id}` |
 | `title` | "Título {reference}" (no record to open) | plain text |
 | `closed_harvest` | "Safra {reference} fechada" | plain text |
+| `encontro` (proposed) | "Encontro de contas" (proposed; no `reference`, no `record_id`, so no number is written) | plain text (a chip, never a link) |
 | (`insufficient_stock` reason) | "Grão já consumido" | plain text |
+
+**The `encontro` chip** says only that an encontro de contas touches the ticket. It has no record to open, so it is a plain outline `Badge`, without the link look, and it is not a tab stop (as `title` and `closed_harvest`). **Why it blocks:** a ticket with an encontro cannot be reversed until the encontro is, so wherever the screen says what is blocking a decision (the reason sentence, and the error of a refused decision), the text for this kind is "Estorne o encontro de contas antes." (proposed). The person does the estorno on the encontros list (`screens/finance/encontros.md`), outside this screen; the screen does not link there because the chip carries no id (Question: add a "Ver encontros" link, filtered by the ticket's partner?).
 
 A chip that opens a record opens it in the same tab; the browser's Back brings the person back to the queue with its tab and filters (they are in the address).
 
