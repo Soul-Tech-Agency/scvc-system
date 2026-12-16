@@ -164,7 +164,7 @@ impl ListGrainDebtsUseCase {
                     is_residue,
                     actions: GrainDebtActions {
                         charge: may_move && is_grain && !is_residue && !owner_is_shareholder,
-                        offset: may_move && is_grain && !is_residue,
+                        offset: may_move && is_grain,
                         waive: in_person && actor.is_owner(),
                     },
                 }
@@ -194,6 +194,7 @@ mod tests {
     };
     use crate::enterprise::entities::harvest::Harvest;
     use crate::enterprise::entities::product::Product;
+    use crate::enterprise::value_objects::crop::Crop;
     use crate::enterprise::value_objects::product::category::ProductCategory;
     use crate::enterprise::value_objects::product::measurement_unit::MeasurementUnit;
 
@@ -212,7 +213,7 @@ mod tests {
         Product::new(
             company_id,
             "Quirera de milho",
-            ProductCategory::new("animal_feed", Some("cracked_corn")).unwrap(),
+            ProductCategory::Grain(Crop::Corn),
             MeasurementUnit::Kilogram,
         )
         .unwrap()
@@ -361,7 +362,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_shareholder_debt_is_not_charged_and_a_residue_debt_is_only_waived() {
+    async fn a_shareholder_debt_and_a_residue_debt_are_not_charged_but_may_be_offset() {
         let debts = debts();
 
         let response = debts
@@ -382,7 +383,7 @@ mod tests {
             response.data[3].actions,
             GrainDebtActions {
                 charge: false,
-                offset: false,
+                offset: true,
                 waive: true
             }
         );
