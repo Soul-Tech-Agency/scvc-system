@@ -1,0 +1,147 @@
+# Conciliação de uma conta num mês
+
+**Route:** `/financeiro/fechamento/{aaaa-mm}/{conta_id}` · **Layout:** App · **Users:** the finance clerk (uploads, matches), the owner (also closes and reopens) · **Permission to open:** owner, or `bank_statement:reconcile` (read and match), or `bank_statement:create` (upload; read, proposed in the rules); `account:read` alone sees the state in `period-close-month.md`, not the lines · **Company kinds:** farm and grain merchant · Desktop first, usable at 360 px
+
+Rules: `backend/crates/finance/docs/period-close.md` (Statement, Reconciliation, Accounts without a statement, Close per account). Feature: `docs/product/features/period-close.md`, slice 1, AC-1 to AC-19, AC-32, AC-35. Patterns: 6.1, 6.6, 6.9, 6.17 (`FileInput`), 6.22 (sticky bar), 6.28, 7.1, 7.4, 8. Dialogs: `period-close-dialogs.md`. Routes and fields are proposed.
+
+## Purpose
+
+For one account and one month: compare what the bank says with what the system recorded, fix the differences, and close. The page has two modes, chosen by the account's setting:
+
+- **Com extrato:** upload the OFX, see the three lists, match by hand what the system could not, make the balances equal, close.
+- **Sem extrato** (cash, card, virtual accounts): no lists to match; the owner types the counted balance; the page shows the account's movements of the month for reference and closes when the balance is equal.
+
+## Layout: com extrato
+
+```
++--------------------------------------------------------------------------------------+
+| Fechamento > novembro de 2026 > Sicredi Principal                                    |
+| Sicredi Principal · novembro de 2026  [Aberta]                [ Substituir extrato ] |
+| Extrato enviado em 03/12/2026 por Ana · 128 lançamentos        [ Fechar Sicredi ... ]|
+|                                          Ainda há 3 diferenças. (or "Falta o dono")   |
+| +----------------------+ +----------------------+ +----------------------+           |
+| | Saldo do extrato em  | | Saldo do sistema em  | | Diferença            |           |
+| | 30/11/2026           | | 30/11/2026           | |   R$ 1.200,00        |           |
+| | R$ 118.800,00        | | R$ 120.000,00        | |   (!) Não bate       |           |
+| +----------------------+ +----------------------+ +----------------------+           |
+|                                                                                      |
+| No extrato, falta no sistema (2 · −R$ 1.238,00)  | No sistema, falta no extrato (1 ...|
+| [ ] 12/11 TARIFA PACOTE        −R$ 38,00         | [ ] 10/11 Transferência p/ Caixa   |
+|                                                  |      Transferência · Caixa da bal. |
+| [x] 12/11 PIX RECEBIDO JOSE    +R$ 1.200,00      |                    −R$ 5.000,00    |
+|     Sugestão: 2 lançamentos [ Ver ]              |                                    |
+|                                                                                      |
+| ---- Conciliar: extrato R$ 1.200,00 · sistema R$ 1.200,00 ------- [ Conciliar ] ---- |
+|                                                                                      |
+| v Conciliados (125 · R$ 31.400,00)     (Collapsible, closed when there are differences)|
++--------------------------------------------------------------------------------------+
+```
+
+Regions: header (title, state badge, statement line, actions); the three figures; the two "falta" lists side by side with a sticky match bar; "Conciliados" collapsible. Widths: two panes from 1024 px; below, the `ToggleGroup` described in Responsive.
+
+**Header.**
+- Title: "{conta} · {mês por extenso}" with the account badge (6.28). Breadcrumb: Fechamento > month > account.
+- Statement line: "Extrato enviado em {dd/mm/aaaa} por {nome} · {n} lançamentos" (S). Memos are not repeated here.
+- Buttons: "Enviar extrato" (`default`, `Upload`) when there is none, or "Substituir extrato" (`outline`, `Upload`) when there is one and the account is open (`bank_statement:create`); hidden when closed. The month's primary button is "Fechar {conta} em {mm/aaaa}" (owner only, `default`, `Lock`): the screen has one primary: "Enviar extrato" while there is no statement, then "Fechar…" (the upload turns `outline`).
+- Under the close button, a visible reason line when it is disabled (P, AC-11): "Ainda há {n} diferenças." (n = items in both "falta" lists) · "O saldo do sistema difere do extrato em {valor}." · "Informe o saldo do extrato." (S) · "Envie o extrato para conciliar." (S) · "Feche {mm/aaaa} desta conta antes." (P) · "Escolha o primeiro mês a fechar desta conta." (S). For a non-owner member where the account is ready: "Falta o dono fechar." (S).
+- Closed account: badge Fechada, the line "Fechada em {dd/mm/aaaa} por {nome}." (S), `PeriodLockNotice` (account), and "Reabrir" (owner, `outline`, `LockOpen`). All match actions and uploads are hidden; lists are read-only.
+
+**The three figures** (`section`, three equal blocks, `Card` is not nested): "Saldo do extrato em {dd/mm/aaaa}", "Saldo do sistema em {dd/mm/aaaa}", "Diferença" (P labels, from AC-7), the date being the month's last day. `Money`, display size (2.2), right-aligned in the block, `tabular-nums`. Diferença = extrato − sistema, with the sign; at zero: `CheckCircle2` and "Saldos iguais" (S); otherwise `TriangleAlert` and "Não bate" (S). The statement balance block:
+- balance came from the file: plain value, with the small text "Do arquivo" (S);
+- the file has no balance of the month's last day: the block is an `Alert` warning inside the block "O extrato não traz o saldo de {dd/mm/aaaa}. Digite o saldo impresso no extrato." (P, AC-10) with `MoneyInput` "Saldo do extrato em {dd/mm/aaaa}" and "Salvar saldo"; once saved, the value shows with "Digitado por {nome}" and a link "Corrigir" (while open).
+
+**Two lists** (open and closed alike; closed has no checkboxes). Each pane is a `section` with an `h2` carrying count and net total: "No extrato, falta no sistema" · "{n} · {total}" and "No sistema, falta no extrato" · "{n} · {total}" (P labels from AC-7). Net total is signed (entradas minus saídas).
+
+| Pane | Columns | Notes |
+|---|---|---|
+| No extrato, falta no sistema | checkbox, Data, Descrição (the memo, truncated, full in `title`), Valor (signed `Money`, right) | slice 4 adds the row action "Lançar" (opens the new-lançamento form prefilled); not drawn in slice 1 |
+| No sistema, falta no extrato | checkbox, Data, Descrição (partner or counterpart account, and the origin under it: "Baixa de conta a pagar", "Transferência para {conta}", "Manual · {categoria}", "Pagamento entre companhias"), Valor, a link icon button named "Abrir lançamento de {data}, {valor}" to the lançamento, the baixa's conta, or the transfer's extrato | the same origin lines as `transactions.md` |
+
+Entrada/saída: signed values with the minus sign; no red or green (as `transactions.md`). Rows with 2 or more automatic candidates carry `Sugestão: {n} lançamentos` (`Lightbulb` icon, S) and a "Ver" button: it selects the line and its candidates and scrolls the right pane to the first one. Order: date ascending, then amount.
+
+**The match bar** (sticky below the panes; `FormActions` with `summary`, 6.3): at the left the live sums of the selection: "Extrato {valor} · Sistema {valor}" (S); at the right "Conciliar" (`default`, `Link2`). Enabled only with at least one line on each side and equal signed totals; with different totals the line shows "Os valores não batem: extrato {valor}, sistema {valor}." (P, AC-8) as text, not as an error toast. Pending "Conciliando…". With nothing selected the bar is not drawn. Selecting is by checkbox or by clicking the row (the whole row is the hit area; the checkbox is the real control). One line to several transactions, several lines to one, and one-to-one are all the same selection.
+
+**Conciliados** (`Collapsible`, trigger "Conciliados" with "{n} · {total}"; open by default when both "falta" lists are empty, closed otherwise). Table: Data do extrato, Descrição do extrato, Valor, then the matched system rows (Data, Descrição, link), "Como": the badge "Automática" (`outline` neutral, `Wand2`) or "Manual" (`outline` neutral, `Hand`) with "por {nome} em {dd/mm}" for manual; action "Desfazer conciliação" (`ghost` `sm`, `Unlink`; `bank_statement:reconcile`, only while open). A group (1 to n) is one row block with its lines indented. Phone: each pair is a list item.
+
+## Layout: sem extrato
+
+```
+| Caixa da balança · novembro de 2026   [Aberta] [Sem extrato]                          |
+| +----------------------+ +----------------------+                                    |
+| | Saldo do sistema em  | | Saldo contado em     |  Diferença R$ 0,00 (v) Saldos iguais |
+| | 30/11/2026           | | 30/11/2026           |                                    |
+| | R$ 13.200,00         | | [ R$ 13.200,00 ]     |  [ Fechar Caixa da balança em 11/2026 ] |
+| +----------------------+ +----------------------+                                    |
+| Movimentos de novembro de 2026 (46)     table as `transactions.md`, read-only        |
+```
+
+The `MoneyInput` "Saldo contado em {dd/mm/aaaa}" (required, no default, owner only; others see the value "—" and "Falta o dono contar." S). Diferença is computed live as contado − sistema; the close button is enabled only at R$ 0,00; otherwise the line: "O saldo contado ({valor}) difere do saldo do sistema ({valor}). Acerte os lançamentos antes de fechar." (P, AC-12). Below, the account's lançamentos of the month (newest first, `balance_after` column, as the extrato of `transactions.md`; no filters, no pager beyond 50 per page) with the link "Ver no extrato completo". The counted value is saved when the close is confirmed (it is part of the close, not a draft); if the owner leaves, it is not kept (a counted balance is a fact of the day).
+
+A card account is the same mode; its text says "fatura" nowhere: a card closes by counted balance (out of scope: card bills).
+
+## Components
+
+`PageHeader` with `Breadcrumb`, `Badge`, `Button`, `Checkbox`, `Table` (TanStack, `DataTable` variant without pager in the panes; the panes load all lines of the month, up to 5.000, with row virtualization above 200 rows), `ToggleGroup` (phone), `Collapsible`, `MoneyInput`, `Money`, `Alert`, `Empty`, `Skeleton`, `FormActions`, `StatementUploadDialog`, `CloseAccountDialog`, `ReopenAccountDialog` (`period-close-dialogs.md`), `PeriodLockNotice`, `RequirePermission`.
+
+## Fields
+
+| Label | Type | Mask | Required | Default | Validation message | API field |
+|---|---|---|---|---|---|---|
+| Saldo do extrato em {dd/mm/aaaa} | `MoneyInput` (7.1) | R$, comma | yes, when the file has no balance of that day | empty | "Informe o saldo do extrato." (S) | `statement_balance_cents` |
+| Saldo contado em {dd/mm/aaaa} | `MoneyInput` | R$ | yes, to close | empty | "Informe o saldo contado." (S) | `counted_balance_cents` |
+| Selection (checkboxes) | local state | none | at least one each side | none | "Os valores não batem: extrato {valor}, sistema {valor}." (P) | `line_ids[]`, `transaction_ids[]` |
+
+The selection lives in the page's state, not in the URL; changing the month, the account, or replacing the statement clears it. The tab `lista` (phone only) is in the URL.
+
+## Actions
+
+| Action | What it does | Call (proposed) |
+|---|---|---|
+| Open the page | statement summary, balances, the lists, the matches | `GET /accounts/{id}/reconciliations/{yyyy-MM}` (`finance_reconciliation_get`) |
+| Enviar / Substituir extrato | `StatementUploadDialog` | `POST /accounts/{id}/statements/{yyyy-MM}` multipart (`finance_statement_upload`) |
+| Salvar saldo | stores the typed statement balance | `PUT /accounts/{id}/statements/{yyyy-MM}/balance` `{ balance_cents }` |
+| Conciliar | matches the selection | `POST /accounts/{id}/reconciliations/{yyyy-MM}/matches` `{ line_ids, transaction_ids }`; 422 on unequal totals |
+| Desfazer conciliação | removes a match; no confirmation (it only moves rows back to the lists and can be redone); toast "Conciliação desfeita." with no undo | `DELETE /accounts/{id}/reconciliations/{yyyy-MM}/matches/{match_id}` |
+| Fechar {conta} em {mm/aaaa} | `CloseAccountDialog` | `POST /accounts/{id}/period-closes` |
+| Reabrir | `ReopenAccountDialog` | `POST /accounts/{id}/period-closes/{yyyy-MM}/reopen` |
+
+After "Conciliar", the selection clears, the rows move to Conciliados, the figures update, focus goes to the first remaining row of the left pane (or the heading of the empty pane), and a polite status announces: "Conciliado: {n} linha(s) do extrato com {m} lançamento(s). Diferença {valor}." (S). A change made elsewhere that drops a match (AC-9) shows after the next load; the page refetches on focus and after any write, and an info `Alert` "Uma conciliação foi desfeita porque o lançamento mudou." (S) is shown once when the refetch finds fewer matches than before.
+
+## States and texts
+
+| State | What the user sees |
+|---|---|
+| Loading, first | header, three figure skeletons, two panes with 6 skeleton rows each |
+| No statement yet (open, with extrato) | the figures are replaced by `Empty`, icon `FileUp`, title "Envie o extrato de {mês por extenso}" (P), text "Use o arquivo OFX do Sicredi. O sistema compara com os lançamentos da conta e mostra o que falta." (S), button "Enviar extrato" (`bank_statement:create`); otherwise the text "Peça a quem pode enviar extratos para enviar o arquivo." (S). The system's lançamentos of the month are not listed until the statement arrives |
+| Both lists empty and balances equal | `Alert` success in place of the panes: "Tudo conciliado. Saldos iguais." (S), and the owner's close button enabled; the Conciliados block open |
+| One pane empty | `Empty` inside the pane: "Nada falta no sistema." / "Nada falta no extrato." (S) |
+| Closed | read-only, `PeriodLockNotice`, no checkboxes |
+| Error | `Alert` destructive with the API's message, "Tentar de novo" |
+| No permission | `ForbiddenState` |
+| Statement with a matched line still valid after replace | `Alert` info after a replace: "{n} conciliações feitas à mão foram desfeitas porque a linha mudou no novo extrato:" with a list (date, amount) once (P, AC-5); dismissed by the close button; not kept after leaving |
+| 422 `period_closed` on any write | `Alert` destructive with the API's text; the page refetches (the account closed in another tab) |
+
+## Responsive
+
+- 1024 px and up: two panes side by side, each scrolling inside the page (no inner scroll box: the page scrolls, the match bar is sticky).
+- 768 to 1023 px: panes stacked, left first.
+- Below 768 px (360 px tested): the figures stack; `ToggleGroup` with three views and counts: "No extrato (2)", "No sistema (1)", "Conciliados (125)", URL `lista`; default is the first with items among the two "falta" views. The selection persists across views, so a line chosen in one view and a transaction in the other can be matched; the sticky bar (44 px buttons, full width "Conciliar") shows the sums. Rows are list items with the checkbox at the left (44 px target), description, date, and value at the right.
+- The upload and close dialogs are full width with the footer stacked.
+
+## Accessibility
+
+- Each list is a `table` with a `caption` ("Lançamentos do extrato que faltam no sistema", "Lançamentos do sistema que faltam no extrato"); checkboxes are named "Selecionar {data}, {valor}" (memo is read as the row text, not in the name).
+- The sticky bar is a `region` named "Conciliação da seleção"; its sums are `aria-live="polite"` (at most once per second, no memo).
+- The state of Diferença is a word and an icon; red is not used alone.
+- Disabled "Fechar" keeps its reason as visible text tied with `aria-describedby`.
+- Keyboard: Tab goes row by row to checkboxes; Space selects; after the last row Tab reaches the bar. No custom shortcuts in slice 1. Focus after each action is set as above; focus returns to the opener when a dialog closes.
+- Long memos are truncated with the full text in the row's `title` and in the accessible description, not in the toast or announcements (6.28).
+
+## Acceptance criteria covered
+
+AC-1 (upload and open the reconciliation), AC-5 (replace and the dropped matches list), AC-7 (the three lists, balances, links), AC-8 (manual match, unmatch, message), AC-10 (typed balance), AC-11, AC-12, AC-13 (close checks and messages), AC-16 (lock texts), AC-18 and AC-19 (reopen, close again), AC-9 (changes after matching), AC-32 (personal data handling), AC-35 (the two modes). AC-31 ("Lançar", slice 4) and AC-30 (CSV, slice 3) are not drawn; their place is reserved (row action "Lançar", and `.csv` in the dialog's `accept`).
+
+## Open points
+
+- **Q-D1 Signed or same-direction totals.** The rule says "totals equal". Can a match mix directions (a refund and a payment netting to zero)? Options: (a) signed totals, so a −100 and a +100 line can be matched together; (b) only the same direction on both sides. Recommended: (a), the bank nets reversals this way; it follows "equal totals" literally.
+- **Q-D3 Closing at zero with unmatched lines on purpose.** Q-6 says no difference in the lists. No "ignore this line" is designed; if the clerk faces a line that never matches (a bank error reversed the next day) he needs a hand match of the pair of lines to nothing. Option: "Marcar como conferida" with a reason. Recommended: not now; ask after real use.
