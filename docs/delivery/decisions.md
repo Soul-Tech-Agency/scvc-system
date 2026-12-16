@@ -1291,3 +1291,5 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 ## 2026-12-16 (America/Sao_Paulo, night), full e2e matrix
 
 - **User (A + B):** (A) the full e2e matrix before a production deploy runs at night, with the server dedicated to it (no other agent builds or tests meanwhile) and `--workers=6` instead of 2. (B) desktop-dark no longer runs every flow in the full matrix: it runs only the visual and accessibility specs (colors, contrast, axe). Expected time: about 2–3 h instead of ~10 h. The per-PR rule (desktop + touched specs on all projects) is unchanged.
+
+- **Workers (user, 2026-12-16):** the night matrix may use 8, 10 or 12 workers while the server is dedicated to it. PR #18 merged by the Maestro on the user's "pode fazer o merge".
