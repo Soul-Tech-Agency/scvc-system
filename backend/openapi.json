@@ -25929,6 +25929,224 @@
         ]
       }
     },
+    "/manual-tickets": {
+      "post": {
+        "tags": [
+          "weighing"
+        ],
+        "operationId": "weighing_manual_ticket_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "description": "A ticket typed by a person, with no scale. The product and partners come from the company's registries. The producer is `partners.producer` or `own_stock: true`, never both and never neither; `broker`, `employee`, and `supplier` are not roles here (400). `first_weighing_at` absent is the second weighing's. `reason`: `scale_down`, `other_scale`, `paper_ticket`, or `other`; `reason_text` only with `other`, 10 to 200 characters, one line. `source_document` is optional, up to 200 characters, with at least one letter or digit. At most 5 trailer plates. From 60.000 kg of gross weight, `weight_confirmed: true` is required; above 100.000 kg it is refused",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterManualTicketBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The manual ticket, numbered `M-{n}` in `scale_code` and `external_id`, with `origin: manual` and its `manual` data; it went to the stock (`requested`) or never goes (`skipped`, final weight 0)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or unknown field (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `manual_ticket:create`, or not a person (an integration key, even with `ticket:create`) (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such product, partner, or harvest in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A write at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid data (`invalid`, with `field`: a weight, a time after now, the reason or its text, the document, a plate, more than 5 trailer plates, `partners.producer`); the gross weight from 60.000 kg without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`); a product not measured in kilograms (`product_not_in_kilograms`); a date in a harvest with a closing in force (`manual_ticket_harvest_closed`, with `harvest_id`). Nothing is written",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/manual-tickets/duplicate-check": {
+      "post": {
+        "tags": [
+          "weighing"
+        ],
+        "operationId": "weighing_manual_ticket_duplicate_check",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "description": "The tractor plate, direction, and second weighing of a manual ticket about to be saved. Writes nothing",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DuplicateCheckBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "How many tickets not removed (scale or manual) have that tractor plate and direction with a second weighing on the same day in Brasília time (`count`, 0 without a plate), and, only for a caller who can read tickets, the first 5 by second weighing (`matches`). The answer never carries a plate or a name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DuplicateCheckBodyData"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or unknown field (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `manual_ticket:create`, or not a person (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid plate or direction (`invalid`, with `field`; the message never repeats the value)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "More than 60 checks a minute by the user (`too_many_requests`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/me": {
       "get": {
         "tags": [
@@ -54973,6 +55191,15 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "origin",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "manual"
           }
         ],
         "responses": {
@@ -55417,7 +55644,7 @@
           }
         ],
         "requestBody": {
-          "description": "A correction: `reason` (3 to 500 characters) and only the fields that change. `product`, each role in `participants`, and each discount take an alias id of the ticket's scale (`null` removes the product or the participant); `discounts` is the whole new list, each `weight_kg` with up to 3 decimal places, as a number or a string. `tractor_plate` `null` clears it; `trailer_plates` is the whole new list. Any other field answers 400",
+          "description": "A correction: `reason` (3 to 500 characters) and only the fields that change. `product`, each role in `participants`, and each discount take an alias id of the ticket's scale (`null` removes the product or the participant); `discounts` is the whole new list, each `weight_kg` with up to 3 decimal places, as a number or a string. `tractor_plate` `null` clears it; `trailer_plates` is the whole new list. A manual ticket takes registry ids instead: `product_id`, `partners` (each role a partner id or `null`; the producer or `own_stock: true`, never both), `source_document` (`null` clears it), at most 5 trailer plates, and `weight_confirmed: true` when the gross weight changes to 60.000 kg or more (above 100.000 kg it is refused); on a manual ticket `scale_code`, `third_party`, `product`, `participants`, and `discounts` are `invalid`, and on a scale ticket the manual fields are `invalid`. Any other field answers 400",
           "content": {
             "application/json": {
               "schema": {
@@ -55469,7 +55696,7 @@
             }
           },
           "404": {
-            "description": "No such ticket in the company, or it was removed; or an alias that is not of the ticket's scale, or of another role (`not_found`)",
+            "description": "No such ticket in the company, or it was removed; or an alias that is not of the ticket's scale, or of another role; for a manual ticket, a product or partner not in the company (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -55489,7 +55716,7 @@
             }
           },
           "422": {
-            "description": "Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`), or a discount weight that is negative or has more than 3 decimal places (`invalid` on `discounts.<index>.weight_kg`); nothing changes (`ticket_unchanged`); a field that moves the stock (the weights, the discounts...) on a ticket in the stock (`ticket_in_stock`)",
+            "description": "Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`), or a discount weight that is negative or has more than 3 decimal places (`invalid` on `discounts.<index>.weight_kg`); nothing changes (`ticket_unchanged`); a field that moves the stock (the weights, the discounts...) on a ticket in the stock (`ticket_in_stock`); a manual ticket's gross weight changed to 60.000 kg or more without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`), or a product not measured in kilograms (`product_not_in_kilograms`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -55726,7 +55953,7 @@
             }
           },
           "422": {
-            "description": "The ticket is not `rejected` or `reverted` (`ticket_not_repostable`)",
+            "description": "The ticket is not `rejected` or `reverted` (`ticket_not_repostable`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -67815,6 +68042,63 @@
           }
         }
       },
+      "DuplicateCheckBody": {
+        "type": "object",
+        "required": [
+          "direction",
+          "second_weighing_at"
+        ],
+        "properties": {
+          "direction": {
+            "type": "string",
+            "example": "inbound"
+          },
+          "second_weighing_at": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-12-15T14:20:00-03:00"
+          },
+          "tractor_plate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "ABC1D23"
+          }
+        },
+        "additionalProperties": false
+      },
+      "DuplicateCheckBodyData": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DuplicateCheckData"
+          }
+        }
+      },
+      "DuplicateCheckData": {
+        "type": "object",
+        "description": "`matches` is present only when the caller can also read tickets (owner\nor `ticket:read`).",
+        "required": [
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "example": 1
+          },
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DuplicateMatchData"
+            }
+          }
+        }
+      },
       "DuplicateData": {
         "type": "object",
         "required": [
@@ -67844,6 +68128,32 @@
           },
           "type": {
             "type": "string"
+          }
+        }
+      },
+      "DuplicateMatchData": {
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "origin",
+          "second_weighing_at"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "48213"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/TicketOriginData"
+          },
+          "second_weighing_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -72597,6 +72907,56 @@
             "format": "int64"
           }
         }
+      },
+      "ManualPartnersBody": {
+        "type": "object",
+        "properties": {
+          "carrier": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "customer": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "driver": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "grain_merchant": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "producer": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ManualReasonData": {
+        "type": "string",
+        "enum": [
+          "scale_down",
+          "other_scale",
+          "paper_ticket",
+          "other"
+        ]
       },
       "MatchedDocumentData": {
         "type": "object",
@@ -81063,6 +81423,116 @@
           }
         }
       },
+      "RegisterManualTicketBody": {
+        "type": "object",
+        "required": [
+          "direction",
+          "product_id",
+          "gross_weight_kg",
+          "tare_weight_kg",
+          "second_weighing_at"
+        ],
+        "properties": {
+          "direction": {
+            "type": "string",
+            "example": "inbound"
+          },
+          "first_weighing_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "example": "2026-12-15T13:50:00-03:00"
+          },
+          "gross_weight_kg": {
+            "type": "integer",
+            "format": "int32",
+            "example": 45000
+          },
+          "harvest_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "own_stock": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "partners": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ManualPartnersBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "paper_ticket"
+          },
+          "reason_text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Balança da filial em manutenção"
+          },
+          "second_weighing_at": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-12-15T14:20:00-03:00"
+          },
+          "source_document": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "000123"
+          },
+          "tare_weight_kg": {
+            "type": "integer",
+            "format": "int32",
+            "example": 15000
+          },
+          "tractor_plate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "ABC1D23"
+          },
+          "trailer_plates": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "weight_confirmed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "RegisterMemberBody": {
         "type": "object",
         "required": [
@@ -89018,7 +89488,9 @@
           "scale_removal",
           "scale_change",
           "created_at",
-          "deleted_at"
+          "deleted_at",
+          "origin",
+          "manual"
         ],
         "properties": {
           "alerted_at": {
@@ -89096,10 +89568,23 @@
             "type": "string",
             "format": "uuid"
           },
+          "manual": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TicketManualData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "net_weight_kg": {
             "type": "integer",
             "format": "int32",
             "example": 18000
+          },
+          "origin": {
+            "$ref": "#/components/schemas/TicketOriginData"
           },
           "participants": {
             "type": "array",
@@ -89138,7 +89623,10 @@
             "example": "48213"
           },
           "scale_id": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid"
           },
           "scale_name": {
@@ -89501,6 +89989,53 @@
           }
         }
       },
+      "TicketManualData": {
+        "type": "object",
+        "description": "The manual data of a manual ticket. The list carries only `number`,\n`reason`, and `source_document`; the answers of one ticket carry every\nfield.",
+        "required": [
+          "number",
+          "reason",
+          "source_document"
+        ],
+        "properties": {
+          "created_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Ana Souza"
+          },
+          "created_by_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64",
+            "example": 12
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ManualReasonData"
+          },
+          "reason_text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Balança da filial em manutenção"
+          },
+          "source_document": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "000123"
+          },
+          "via_assistant": {
+            "type": "boolean"
+          }
+        }
+      },
       "TicketNegativeBalanceData": {
         "type": "object",
         "required": [
@@ -89531,6 +90066,13 @@
             "example": "-2540.5"
           }
         }
+      },
+      "TicketOriginData": {
+        "type": "string",
+        "enum": [
+          "scale",
+          "manual"
+        ]
       },
       "TicketParticipantData": {
         "type": "object",
@@ -93532,6 +94074,12 @@
             ],
             "format": "int32"
           },
+          "own_stock": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "participants": {
             "oneOf": [
               {
@@ -93542,7 +94090,24 @@
               }
             ]
           },
+          "partners": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ParticipantChoicesBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "product": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "product_id": {
             "type": [
               "string",
               "null"
@@ -93568,6 +94133,13 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "source_document": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "000123"
           },
           "tare_weight_kg": {
             "type": [
@@ -93596,6 +94168,12 @@
             "items": {
               "type": "string"
             }
+          },
+          "weight_confirmed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         },
         "additionalProperties": false

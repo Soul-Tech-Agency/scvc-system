@@ -1,5 +1,6 @@
 mod audit_company_data;
 mod auth_integration_key_directory;
+mod closed_harvests;
 mod drying_company_data;
 mod farming_company_data;
 mod farming_field_directory;
@@ -50,6 +51,7 @@ use sqlx::PgPool;
 
 pub use audit_company_data::AuditCompanyData;
 pub use auth_integration_key_directory::AuthIntegrationKeyDirectory;
+pub use closed_harvests::InventoryFinanceClosedHarvests;
 pub use drying_company_data::DryingCompanyData;
 pub use farming_company_data::FarmingCompanyData;
 pub use farming_field_directory::FarmingFieldDirectory;

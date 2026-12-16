@@ -16,11 +16,12 @@ use utoipa_scalar::{Scalar, Servable};
 use crate::adapters::{
     FarmingFieldDirectory, FarmingPlantingDirectory, FinanceCostDirectory,
     FinanceHarvestClosingDirectory, FinancePayrollDirectory, FinancePlantingExpenses,
-    FinanceSalaryDirectory, FiscalNoteDirectory, InventoryHarvestCatalog, InventoryProductCatalog,
-    InventoryStockDirectory, PartyAssistantCompanyDirectory, PartyAuthActorDirectory,
-    PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory, PartyOwnerDirectory,
-    PartyPartnerDirectory, PartyUserDirectory, StaffEmployeeDirectory,
-    StaffPayrollEmployeeDirectory, WeighingTicketDirectory, fiscal_ports,
+    FinanceSalaryDirectory, FiscalNoteDirectory, InventoryFinanceClosedHarvests,
+    InventoryHarvestCatalog, InventoryProductCatalog, InventoryStockDirectory,
+    PartyAssistantCompanyDirectory, PartyAuthActorDirectory, PartyCompanyDirectory,
+    PartyMemberDirectory, PartyMembershipDirectory, PartyOwnerDirectory, PartyPartnerDirectory,
+    PartyUserDirectory, StaffEmployeeDirectory, StaffPayrollEmployeeDirectory,
+    WeighingTicketDirectory, fiscal_ports,
 };
 use crate::config::{Config, Environment, MediaConfig};
 use crate::gateways::Gateways;
@@ -293,6 +294,7 @@ fn api_routes(
     let memberships = Arc::new(PartyMembershipDirectory::new(pool.clone()));
     let products = Arc::new(InventoryProductCatalog::new(pool.clone()));
     let harvests = Arc::new(InventoryHarvestCatalog::new(pool.clone()));
+    let closed_harvests = Arc::new(InventoryFinanceClosedHarvests::new(pool.clone()));
 
     let routes = Router::new()
         .route("/permissions", get(permissions))
@@ -332,6 +334,18 @@ fn api_routes(
                 memberships.clone(),
                 config.awaiting_alert_mode,
                 gateways.scale_program.clone(),
+                closed_harvests.clone(),
+            ),
+            weighing::COMPANY_KINDS,
+        ))
+        .merge(company_kind::serving(
+            weighing::manual_ticket_router(
+                pool.clone(),
+                partners.clone(),
+                products.clone(),
+                harvests.clone(),
+                memberships.clone(),
+                closed_harvests,
             ),
             weighing::COMPANY_KINDS,
         ))

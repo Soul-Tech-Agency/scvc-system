@@ -578,6 +578,7 @@ mod tests {
                 harvest_id: None,
                 quantity_grams: 30_000_000,
                 occurred_at: "2026-12-15T09:20:00-03:00".parse().unwrap(),
+                impurity_grams: None,
             }]
         );
         assert!(world.store.alerts().is_empty());

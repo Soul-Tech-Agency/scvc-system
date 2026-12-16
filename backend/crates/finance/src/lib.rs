@@ -271,17 +271,17 @@ mod tests {
     }
 
     #[test]
-    fn the_owner_granted_permissions_are_this_modules() {
-        assert_eq!(
-            OWNER_GRANTED_PERMISSIONS,
-            [
-                "shared_account:use",
-                "shareholder_account:read",
-                "shareholder_account:post"
-            ]
-        );
-        for permission in OWNER_GRANTED_PERMISSIONS {
-            assert!(PERMISSIONS.contains(permission), "{permission}");
+    fn the_owner_granted_permissions_of_this_module_are_in_its_catalog() {
+        for permission in [
+            "shared_account:use",
+            "shareholder_account:read",
+            "shareholder_account:post",
+        ] {
+            assert!(
+                OWNER_GRANTED_PERMISSIONS.contains(&permission),
+                "{permission}"
+            );
+            assert!(PERMISSIONS.contains(&permission), "{permission}");
         }
     }
 

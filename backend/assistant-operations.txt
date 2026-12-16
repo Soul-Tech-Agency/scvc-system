@@ -503,6 +503,8 @@ tasks_task_update                          write      -        Atualizar tarefa
 weighing_discount_alias_get                read       -        Consultar apelido de desconto
 weighing_discount_alias_list               read       -        Listar apelidos de desconto
 weighing_discount_alias_update             write      -        Atualizar apelido de desconto
+weighing_manual_ticket_duplicate_check     full_read  -        Verificar possível ticket duplicado
+weighing_manual_ticket_register            closed     -        Criar ticket manual
 weighing_participant_alias_get             read       -        Consultar apelido de participante
 weighing_participant_alias_list            read       -        Listar apelidos de participantes
 weighing_participant_alias_update          write      -        Atualizar apelido de participante

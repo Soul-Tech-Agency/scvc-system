@@ -2502,6 +2502,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/manual-tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["weighing_manual_ticket_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/manual-tickets/duplicate-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["weighing_manual_ticket_duplicate_check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me": {
         parameters: {
             query?: never;
@@ -8144,6 +8176,32 @@ export interface components {
             data: components["schemas"]["DryerData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        DuplicateCheckBody: {
+            /** @example inbound */
+            direction: string;
+            /**
+             * Format: date-time
+             * @example 2026-12-15T14:20:00-03:00
+             */
+            second_weighing_at: string;
+            /** @example ABC1D23 */
+            tractor_plate?: string | null;
+        };
+        DuplicateCheckBodyData: {
+            data: components["schemas"]["DuplicateCheckData"];
+        };
+        /**
+         * @description `matches` is present only when the caller can also read tickets (owner
+         *     or `ticket:read`).
+         */
+        DuplicateCheckData: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            count: number;
+            matches?: components["schemas"]["DuplicateMatchData"][];
+        };
         DuplicateData: {
             /** Format: uuid */
             document_id: string;
@@ -8152,6 +8210,15 @@ export interface components {
             reason: string;
             targets: components["schemas"]["DuplicateTargetData"][];
             type: string;
+        };
+        DuplicateMatchData: {
+            /** @example 48213 */
+            code: string;
+            /** Format: uuid */
+            id: string;
+            origin: components["schemas"]["TicketOriginData"];
+            /** Format: date-time */
+            second_weighing_at: string;
         };
         DuplicateTargetData: {
             /** Format: uuid */
@@ -9695,6 +9762,20 @@ export interface components {
             /** Format: int64 */
             uncovered: number;
         };
+        ManualPartnersBody: {
+            /** Format: uuid */
+            carrier?: string | null;
+            /** Format: uuid */
+            customer?: string | null;
+            /** Format: uuid */
+            driver?: string | null;
+            /** Format: uuid */
+            grain_merchant?: string | null;
+            /** Format: uuid */
+            producer?: string | null;
+        };
+        /** @enum {string} */
+        ManualReasonData: "scale_down" | "other_scale" | "paper_ticket" | "other";
         MatchedDocumentData: {
             /** Format: uuid */
             id: string;
@@ -12542,6 +12623,46 @@ export interface components {
             /** @example ana@example.com */
             contact: string;
         };
+        RegisterManualTicketBody: {
+            /** @example inbound */
+            direction: string;
+            /**
+             * Format: date-time
+             * @example 2026-12-15T13:50:00-03:00
+             */
+            first_weighing_at?: string | null;
+            /**
+             * Format: int32
+             * @example 45000
+             */
+            gross_weight_kg: number;
+            /** Format: uuid */
+            harvest_id?: string | null;
+            own_stock?: boolean | null;
+            partners?: components["schemas"]["ManualPartnersBody"] | null;
+            /** Format: uuid */
+            product_id: string;
+            /** @example paper_ticket */
+            reason?: string | null;
+            /** @example Balança da filial em manutenção */
+            reason_text?: string | null;
+            /**
+             * Format: date-time
+             * @example 2026-12-15T14:20:00-03:00
+             */
+            second_weighing_at: string;
+            /** @example 000123 */
+            source_document?: string | null;
+            /**
+             * Format: int32
+             * @example 15000
+             */
+            tare_weight_kg: number;
+            /** @example ABC1D23 */
+            tractor_plate?: string | null;
+            trailer_plates?: string[] | null;
+            weight_confirmed?: boolean | null;
+        };
         RegisterMemberBody: {
             /** @example ana@example.com */
             contact: string;
@@ -15175,11 +15296,13 @@ export interface components {
             harvest_name: string | null;
             /** Format: uuid */
             id: string;
+            manual: components["schemas"]["TicketManualData"] | null;
             /**
              * Format: int32
              * @example 18000
              */
             net_weight_kg: number;
+            origin: components["schemas"]["TicketOriginData"];
             participants: components["schemas"]["TicketParticipantData"][];
             product: components["schemas"]["TicketProductData"] | null;
             scale_change: components["schemas"]["ScaleChangeData"] | null;
@@ -15187,7 +15310,7 @@ export interface components {
             /** @example 48213 */
             scale_code: string;
             /** Format: uuid */
-            scale_id: string;
+            scale_id: string | null;
             /** @example Balança da matriz */
             scale_name: string | null;
             scale_redo_candidates?: components["schemas"]["ScaleRedoCandidateData"][];
@@ -15283,6 +15406,28 @@ export interface components {
             data: components["schemas"]["TicketData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        /**
+         * @description The manual data of a manual ticket. The list carries only `number`,
+         *     `reason`, and `source_document`; the answers of one ticket carry every
+         *     field.
+         */
+        TicketManualData: {
+            /** @example Ana Souza */
+            created_by_name?: string | null;
+            /** Format: uuid */
+            created_by_user_id?: string;
+            /**
+             * Format: int64
+             * @example 12
+             */
+            number: number;
+            reason: components["schemas"]["ManualReasonData"];
+            /** @example Balança da filial em manutenção */
+            reason_text?: string | null;
+            /** @example 000123 */
+            source_document: string | null;
+            via_assistant?: boolean;
+        };
         TicketNegativeBalanceData: {
             /** Format: uuid */
             harvest_id: string | null;
@@ -15291,6 +15436,8 @@ export interface components {
             /** @example -2540.5 */
             quantity_kg: string | null;
         };
+        /** @enum {string} */
+        TicketOriginData: "scale" | "manual";
         TicketParticipantData: {
             /** Format: uuid */
             alias_id: string;
@@ -16492,19 +16639,26 @@ export interface components {
             first_weighing_at?: string | null;
             /** Format: int32 */
             gross_weight_kg?: number | null;
+            own_stock?: boolean | null;
             participants?: components["schemas"]["ParticipantChoicesBody"] | null;
+            partners?: components["schemas"]["ParticipantChoicesBody"] | null;
             /** Format: uuid */
             product?: string | null;
+            /** Format: uuid */
+            product_id?: string | null;
             /** @example Placa digitada errada */
             reason?: string | null;
             scale_code?: string | null;
             /** Format: date-time */
             second_weighing_at?: string | null;
+            /** @example 000123 */
+            source_document?: string | null;
             /** Format: int32 */
             tare_weight_kg?: number | null;
             third_party?: boolean | null;
             tractor_plate?: string | null;
             trailer_plates?: string[] | null;
+            weight_confirmed?: boolean | null;
         };
         UpdateTitleBody: {
             /** Format: uuid */
@@ -36033,6 +36187,181 @@ export interface operations {
             };
             /** @description No such note in the company, or it has no such file yet (`not_found`) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_manual_ticket_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description A ticket typed by a person, with no scale. The product and partners come from the company's registries. The producer is `partners.producer` or `own_stock: true`, never both and never neither; `broker`, `employee`, and `supplier` are not roles here (400). `first_weighing_at` absent is the second weighing's. `reason`: `scale_down`, `other_scale`, `paper_ticket`, or `other`; `reason_text` only with `other`, 10 to 200 characters, one line. `source_document` is optional, up to 200 characters, with at least one letter or digit. At most 5 trailer plates. From 60.000 kg of gross weight, `weight_confirmed: true` is required; above 100.000 kg it is refused */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterManualTicketBody"];
+            };
+        };
+        responses: {
+            /** @description The manual ticket, numbered `M-{n}` in `scale_code` and `external_id`, with `origin: manual` and its `manual` data; it went to the stock (`requested`) or never goes (`skipped`, final weight 0) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketBody"];
+                };
+            };
+            /** @description Malformed request or unknown field (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `manual_ticket:create`, or not a person (an integration key, even with `ticket:create`) (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such product, partner, or harvest in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A write at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid data (`invalid`, with `field`: a weight, a time after now, the reason or its text, the document, a plate, more than 5 trailer plates, `partners.producer`); the gross weight from 60.000 kg without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`); a product not measured in kilograms (`product_not_in_kilograms`); a date in a harvest with a closing in force (`manual_ticket_harvest_closed`, with `harvest_id`). Nothing is written */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_manual_ticket_duplicate_check: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The tractor plate, direction, and second weighing of a manual ticket about to be saved. Writes nothing */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DuplicateCheckBody"];
+            };
+        };
+        responses: {
+            /** @description How many tickets not removed (scale or manual) have that tractor plate and direction with a second weighing on the same day in Brasília time (`count`, 0 without a plate), and, only for a caller who can read tickets, the first 5 by second weighing (`matches`). The answer never carries a plate or a name */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DuplicateCheckBodyData"];
+                };
+            };
+            /** @description Malformed request or unknown field (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `manual_ticket:create`, or not a person (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid plate or direction (`invalid`, with `field`; the message never repeats the value) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description More than 60 checks a minute by the user (`too_many_requests`) */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -57137,6 +57466,8 @@ export interface operations {
                 scale_review?: string;
                 scale_kept?: boolean;
                 scale_redo_target?: boolean;
+                /** @example manual */
+                origin?: string;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -57482,7 +57813,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description A correction: `reason` (3 to 500 characters) and only the fields that change. `product`, each role in `participants`, and each discount take an alias id of the ticket's scale (`null` removes the product or the participant); `discounts` is the whole new list, each `weight_kg` with up to 3 decimal places, as a number or a string. `tractor_plate` `null` clears it; `trailer_plates` is the whole new list. Any other field answers 400 */
+        /** @description A correction: `reason` (3 to 500 characters) and only the fields that change. `product`, each role in `participants`, and each discount take an alias id of the ticket's scale (`null` removes the product or the participant); `discounts` is the whole new list, each `weight_kg` with up to 3 decimal places, as a number or a string. `tractor_plate` `null` clears it; `trailer_plates` is the whole new list. A manual ticket takes registry ids instead: `product_id`, `partners` (each role a partner id or `null`; the producer or `own_stock: true`, never both), `source_document` (`null` clears it), at most 5 trailer plates, and `weight_confirmed: true` when the gross weight changes to 60.000 kg or more (above 100.000 kg it is refused); on a manual ticket `scale_code`, `third_party`, `product`, `participants`, and `discounts` are `invalid`, and on a scale ticket the manual fields are `invalid`. Any other field answers 400 */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateTicketBody"];
@@ -57525,7 +57856,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such ticket in the company, or it was removed; or an alias that is not of the ticket's scale, or of another role (`not_found`) */
+            /** @description No such ticket in the company, or it was removed; or an alias that is not of the ticket's scale, or of another role; for a manual ticket, a product or partner not in the company (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -57543,7 +57874,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`), or a discount weight that is negative or has more than 3 decimal places (`invalid` on `discounts.<index>.weight_kg`); nothing changes (`ticket_unchanged`); a field that moves the stock (the weights, the discounts...) on a ticket in the stock (`ticket_in_stock`) */
+            /** @description Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`), or a discount weight that is negative or has more than 3 decimal places (`invalid` on `discounts.<index>.weight_kg`); nothing changes (`ticket_unchanged`); a field that moves the stock (the weights, the discounts...) on a ticket in the stock (`ticket_in_stock`); a manual ticket's gross weight changed to 60.000 kg or more without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`), or a product not measured in kilograms (`product_not_in_kilograms`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -57728,7 +58059,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The ticket is not `rejected` or `reverted` (`ticket_not_repostable`) */
+            /** @description The ticket is not `rejected` or `reverted` (`ticket_not_repostable`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`) */
             422: {
                 headers: {
                     [name: string]: unknown;

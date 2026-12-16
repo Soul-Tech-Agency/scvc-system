@@ -2,9 +2,7 @@ use std::collections::BTreeSet;
 
 use chrono::{DateTime, Utc};
 use shared_kernel::DomainError;
-use shared_kernel::value_objects::{
-    KEY_FORBIDDEN_PERMISSION_PREFIXES, OWNER_GRANTED_PERMISSIONS, Permission,
-};
+use shared_kernel::value_objects::{OWNER_GRANTED_PERMISSIONS, Permission, key_forbidden_message};
 use uuid::Uuid;
 
 use crate::enterprise::value_objects::secret::{Secret, SecretHash};
@@ -202,6 +200,15 @@ fn check_grantable(permissions: &BTreeSet<Permission>) -> Result<(), DomainError
             message: "Uma chave de integração não pode cadastrar, alterar nem remover contas para pagamento dos parceiros.".to_string(),
         });
     }
+    if let Some(message) = permissions
+        .iter()
+        .find_map(|permission| key_forbidden_message(permission.as_str()))
+    {
+        return Err(DomainError::Invalid {
+            field: "permissions",
+            message: message.to_string(),
+        });
+    }
     if let Some(permission) = permissions
         .iter()
         .map(Permission::as_str)
@@ -215,16 +222,6 @@ fn check_grantable(permissions: &BTreeSet<Permission>) -> Result<(), DomainError
         return Err(DomainError::Invalid {
             field: "permissions",
             message: message.to_string(),
-        });
-    }
-    if permissions.iter().any(|permission| {
-        KEY_FORBIDDEN_PERMISSION_PREFIXES
-            .iter()
-            .any(|prefix| permission.as_str().starts_with(prefix))
-    }) {
-        return Err(DomainError::Invalid {
-            field: "permissions",
-            message: "Chaves de integração não acessam câmeras nem gravações.".to_string(),
         });
     }
     Ok(())
@@ -256,6 +253,7 @@ mod tests {
         "camera_recording:read",
         "camera_recording:delete",
         "cameraman:read",
+        "manual_ticket:create",
     ];
 
     fn permissions(values: &[&str]) -> BTreeSet<Permission> {
@@ -459,6 +457,31 @@ mod tests {
             }
         }
         assert_eq!(key.permissions(), &permissions(&["partner:read"]));
+    }
+
+    #[test]
+    fn can_never_carry_the_manual_ticket_permission() {
+        assert_eq!(
+            invalid_field(new_key("ERP", &["ticket:create", "manual_ticket:create"])),
+            (
+                "permissions",
+                "Chaves de integração não criam ticket manual.".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn change_permissions_refuses_the_manual_ticket_permission_and_keeps_the_old_ones() {
+        let mut key = new_key("ERP", &["ticket:create"]).unwrap();
+
+        match key.change_permissions(permissions(&["ticket:create", "manual_ticket:create"])) {
+            Err(DomainError::Invalid { field, message }) => {
+                assert_eq!(field, "permissions");
+                assert_eq!(message, "Chaves de integração não criam ticket manual.");
+            }
+            other => panic!("should be invalid, got {other:?}"),
+        }
+        assert_eq!(key.permissions(), &permissions(&["ticket:create"]));
     }
 
     #[test]

@@ -52,12 +52,13 @@ pub const ENRICHED: [&str; 18] = [
 
 /// A `full_read` POST that is never a tool (read by an enricher, or by none).
 #[cfg(test)]
-pub const PREVIEW_ONLY: [&str; 5] = [
+pub const PREVIEW_ONLY: [&str; 6] = [
     "finance_service_statement_preview",
     "finance_title_not_charged_preview",
     "fiscal_invoice_issue_preview",
     "fiscal_invoice_retry_preview",
     "inventory_movement_batch_preview",
+    "weighing_manual_ticket_duplicate_check",
 ];
 
 const BATCHED: [&str; 3] = [SETTLEMENT_REGISTER, SETTLEMENT_UPDATE, SETTLEMENT_REMOVE];
