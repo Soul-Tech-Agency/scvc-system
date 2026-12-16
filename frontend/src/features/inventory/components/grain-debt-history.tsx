@@ -64,7 +64,7 @@ function entryId(entry: GrainDebtHistoryEntry): string {
 
 function byLine(entry: GrainDebtHistoryEntry): string | null {
   if (entry.user_name) return `por ${entry.user_name}`;
-  return entry.action_id ? `por ${GRAIN_DEBT_TEXTS.formerMember}` : null;
+  return entry.source === "delivery" ? null : `por ${GRAIN_DEBT_TEXTS.formerMember}`;
 }
 
 export function waivedSentence(entry: GrainDebtHistoryEntry): string {

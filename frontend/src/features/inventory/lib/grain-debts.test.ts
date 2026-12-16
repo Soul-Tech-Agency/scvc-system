@@ -45,6 +45,8 @@ describe("grain debt texts", () => {
   it("announces the charge and what is left", () => {
     expect(chargedStatusText("P1", 2)).toBe("Dívida de P1 cobrada. Restam 2 dívidas em aberto.");
     expect(chargedStatusText("P1", 1)).toBe("Dívida de P1 cobrada. Resta 1 dívida em aberto.");
+    expect(chargedStatusText("P1", 0)).toBe("Dívida de P1 cobrada. Nenhuma dívida em aberto.");
+    expect(chargedStatusText("P1", 3, true)).toBe("Dívida de P1 cobrada em parte. Restam 3 dívidas em aberto.");
   });
 
   it("uses sacas only for grain in kilograms", () => {

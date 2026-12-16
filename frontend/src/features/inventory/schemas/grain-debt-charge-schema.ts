@@ -6,6 +6,8 @@ import { addDays } from "@/lib/period";
 import { formatQuantity } from "@/lib/units";
 import { isCalendarDate } from "@/lib/validators";
 
+import { valueOf } from "../lib/grain-debts";
+
 export const CHARGE_MAX_DAYS = 365;
 
 export const CHARGE_MESSAGES = {
@@ -13,6 +15,7 @@ export const CHARGE_MESSAGES = {
   quantityPositive: "Informe uma quantidade maior que zero.",
   price: "Informe o preço por saca.",
   pricePositive: "Informe um valor maior que zero.",
+  valueTooSmall: "O valor da cobrança fica abaixo de R$ 0,01.",
   due: "Informe o vencimento.",
   dueBeforeToday: "O vencimento não pode ser antes de hoje.",
 };
@@ -59,6 +62,9 @@ export function chargeFormSchema({ open, today }: { open: number; today: string 
       if (price === null) add("price", CHARGE_MESSAGES.price);
       else if (isInvalidNumber(price)) add("price", price.invalid);
       else if (price <= 0) add("price", CHARGE_MESSAGES.pricePositive);
+      else if (typeof quantity === "number" && quantity > 0 && valueOf(quantity, price) < 1) {
+        add("price", CHARGE_MESSAGES.valueTooSmall);
+      }
       const due = values.due_on.trim();
       if (due === "") add("due_on", CHARGE_MESSAGES.due);
       else if (!isCalendarDate(due)) add("due_on", DATE_MESSAGES.invalid);

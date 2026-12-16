@@ -319,6 +319,28 @@ describe("GrainDebtsPage: history", () => {
     ).toBeInTheDocument();
   });
 
+  it("writes Ex-membro for a null user except on a delivery", async () => {
+    serveDefaults();
+    serveHistory(() => [
+      aHistoryEntry({ action_id: null, action: "covered", source: "manual", user_name: null }),
+      aHistoryEntry({
+        action_id: null,
+        action: "paid_with_grain",
+        source: "delivery",
+        user_name: null,
+        ticket_id: "11000000-0000-4000-8000-000000000001",
+        ticket_code: "1001",
+        occurred_at: "2026-12-09T13:00:00-03:00",
+      }),
+    ]);
+    renderPage(<GrainDebtsPage />, { searchParams: "?aba=historico" });
+    const table = await screen.findByRole("table", { name: "Histórico das dívidas de grão" });
+    const rows = within(table).getAllByRole("row");
+    expect(rows[1]).toHaveTextContent("por Ex-membro");
+    expect(rows[2]).toHaveTextContent("entrega no ticket 1001");
+    expect(rows[2]).not.toHaveTextContent("Ex-membro");
+  });
+
   it("shows the price as just Cobrada when the API hides it", async () => {
     serveDefaults();
     serveHistory(() => [aHistoryEntry({ price_per_sack: null, value: null, title_id: null })]);

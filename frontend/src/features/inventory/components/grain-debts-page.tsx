@@ -183,7 +183,7 @@ function OpenDebts({
   tabsRef,
 }: {
   onShowHistory: () => void;
-  onCharged: (debt: GrainDebt) => void;
+  onCharged: (debt: GrainDebt, partial: boolean) => void;
   tabsRef: RefObject<HTMLDivElement | null>;
 }) {
   const isOwner = useIsOwner();
@@ -355,9 +355,9 @@ function OpenDebts({
         open={open}
         onOpenChange={setOpen}
         debt={charging?.debt ?? null}
-        onCharged={(_action, debt) => {
+        onCharged={(action, debt) => {
           setCharged(true);
-          onCharged(debt);
+          onCharged(debt, action.quantity < debt.open_quantity);
         }}
         onCloseAutoFocus={focusAfterCharge}
       />
@@ -369,10 +369,10 @@ function GrainDebtsView() {
   const [{ aba }, setTab] = useQueryStates(tabParams);
   const total = useOpenCount();
   const tabsRef = useRef<HTMLDivElement>(null);
-  const [chargedOwner, setChargedOwner] = useState<string | null>(null);
+  const [charged, setCharged] = useState<{ owner: string; partial: boolean } | null>(null);
 
   const changeTab = (next: Tab) => {
-    setChargedOwner(null);
+    setCharged(null);
     void setTab({ aba: next === "abertas" ? null : next, pagina: null });
   };
 
@@ -385,7 +385,7 @@ function GrainDebtsView() {
         description={GRAIN_DEBT_TEXTS.description}
       />
       <p role="status" className="sr-only">
-        {chargedOwner ? chargedStatusText(chargedOwner, total) : ""}
+        {charged ? chargedStatusText(charged.owner, total, charged.partial) : ""}
       </p>
       <GrainDebtSummary />
       <Tabs value={aba} onValueChange={(next) => changeTab(next === "historico" ? "historico" : "abertas")}>
@@ -404,7 +404,7 @@ function GrainDebtsView() {
             <OpenDebts
               tabsRef={tabsRef}
               onShowHistory={() => changeTab("historico")}
-              onCharged={(debt) => setChargedOwner(partnerName(debt.owner_name))}
+              onCharged={(debt, partial) => setCharged({ owner: partnerName(debt.owner_name), partial })}
             />
           )}
         </TabsContent>

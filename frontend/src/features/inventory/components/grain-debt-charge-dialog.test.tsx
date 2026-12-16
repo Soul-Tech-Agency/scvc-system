@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { companyKeys } from "@/lib/account/keys";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
 import { seriousAxeViolations } from "@/test/axe";
@@ -264,8 +265,34 @@ describe("GrainDebtChargeDialog", () => {
     const confirm = await review(user, await openCharge(user));
     await user.click(within(confirm).getByRole("button", { name: "Cobrar" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(await screen.findByText("Dívida de P1 cobrada. Restam 0 dívidas em aberto.")).toBeInTheDocument();
+    expect(await screen.findByText("Dívida de P1 cobrada. Nenhuma dívida em aberto.")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("tab", { name: /Em aberto/ })).toHaveFocus());
+  });
+
+  it("says the debt was charged in part when the row stays", async () => {
+    setup();
+    serveCharge(() => anAction({ quantity: 6_000_000 }));
+    const user = userEvent.setup();
+    const dialog = await openCharge(user);
+    const quantity = within(dialog).getByRole("textbox", { name: "Quantidade a cobrar" });
+    await user.clear(quantity);
+    await user.type(quantity, "100");
+    const confirm = await review(user, dialog);
+    await user.click(within(confirm).getByRole("button", { name: "Cobrar" }));
+    expect(await screen.findByText("Dívida de P1 cobrada em parte. Resta 1 dívida em aberto.")).toBeInTheDocument();
+  });
+
+  it("refreshes the permissions on a 403", async () => {
+    setup();
+    serveCharge(() => apiError(403, "forbidden", "Você não tem permissão para esta ação."));
+    const user = userEvent.setup();
+    const { queryClient } = renderPage(<GrainDebtsPage />);
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    await user.click(await screen.findByRole("button", { name: "Cobrar: P1, Milho, Milho 2025/26" }));
+    const confirm = await review(user, await screen.findByRole("dialog", { name: "Cobrar a dívida de P1" }));
+    await user.click(within(confirm).getByRole("button", { name: "Cobrar" }));
+    await within(confirm).findByText("Você não tem permissão para esta ação.");
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: companyKeys.all });
   });
 
   it("has no serious accessibility violations in either step", async () => {

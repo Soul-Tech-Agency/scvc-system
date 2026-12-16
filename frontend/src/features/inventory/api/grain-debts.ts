@@ -6,6 +6,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 
+import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import { API_BASE_URL, api, createApiClient, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 import { movementKeys } from "@/lib/records/movements";
@@ -263,6 +264,7 @@ export function useChargeGrainDebt() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: chargeGrainDebt,
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
     onSuccess: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: grainDebtKeys.lists() }),

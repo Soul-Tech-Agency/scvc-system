@@ -44,14 +44,21 @@ describe("chargeFormSchema", () => {
   });
 
   it("keeps the due date between today and one year", () => {
-    expect(issues({ quantity: 1, price: 1, due_on: "2026-12-15" })).toEqual({
+    expect(issues({ quantity: 6_000_000, price: 6_000, due_on: "2026-12-15" })).toEqual({
       due_on: CHARGE_MESSAGES.dueBeforeToday,
     });
-    expect(issues({ quantity: 1, price: 1, due_on: "2027-12-16" })).toEqual({});
-    expect(issues({ quantity: 1, price: 1, due_on: "2027-12-17" })).toEqual({
+    expect(issues({ quantity: 6_000_000, price: 6_000, due_on: "2027-12-16" })).toEqual({});
+    expect(issues({ quantity: 6_000_000, price: 6_000, due_on: "2027-12-17" })).toEqual({
       due_on: dueTooLateMessage("2027-12-16"),
     });
     expect(dueTooLateMessage("2027-12-16")).toBe("O vencimento passa de 1 ano. Escolha uma data até 16/12/2027.");
+  });
+
+  it("refuses a charge worth less than one cent under the price", () => {
+    expect(issues({ quantity: 600, price: 1, due_on: "2026-12-16" })).toEqual({
+      price: CHARGE_MESSAGES.valueTooSmall,
+    });
+    expect(issues({ quantity: 30_000, price: 1, due_on: "2026-12-16" })).toEqual({});
   });
 
   it("passes the input's own message for a number it could not read", () => {

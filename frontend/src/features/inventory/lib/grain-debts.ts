@@ -152,11 +152,19 @@ export function negativeTotalText(productName: string, total: number, unit: Quan
   return `O total de ${productName} no sistema está negativo (${formatQuantity(total, unit)}). Falta registrar entradas (estoque anterior ao sistema ou grão vindo da fazenda): confira antes de decidir sobre as dívidas.`;
 }
 
-export function chargedStatusText(ownerName: string, remaining: number | undefined): string {
-  const done = `Dívida de ${ownerName} cobrada.`;
+export function chargedStatusText(
+  ownerName: string,
+  remaining: number | undefined,
+  partial = false,
+): string {
+  const done = partial ? `Dívida de ${ownerName} cobrada em parte.` : `Dívida de ${ownerName} cobrada.`;
   if (remaining === undefined) return done;
   const left =
-    remaining === 1 ? "Resta 1 dívida em aberto." : `Restam ${formatCount(remaining)} dívidas em aberto.`;
+    remaining === 0
+      ? "Nenhuma dívida em aberto."
+      : remaining === 1
+        ? "Resta 1 dívida em aberto."
+        : `Restam ${formatCount(remaining)} dívidas em aberto.`;
   return `${done} ${left}`;
 }
 
