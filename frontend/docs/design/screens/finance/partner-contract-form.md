@@ -110,7 +110,7 @@ Call: `GET /partner-contracts/seller-balance?seller_id=&product_id=&harvest_id=[
 ## Editing
 
 - **What changes:** the buyer, the quantity, the price, the period and the notes, while the contract is open (AC-4). The seller is the `LabeledValue` above. The number changes too, required.
-- **A closed contract:** the edit page is read-only, showing the values as `LabeledValue`s and an `Alert` `info` "Este contrato está encerrado. Reabra-o para mudar." (for whoever can reopen: owner or `partner_contract:update`; for any other reader "Este contrato está encerrado. Alguém com permissão precisa reabri-lo para mudar."). With `partner_contract:update`, the alert carries the button "Reabrir contrato", whose confirmation is in `partner-contract.md`.
+- **A closed contract:** the edit page is read-only, showing the values as `LabeledValue`s and an `Alert` `info` "Este contrato está encerrado. Reabra-o para mudar." (for whoever can reopen: owner or `partner_contract:update`; for any other reader "Este contrato está encerrado. Alguém com permissão precisa reabri-lo para mudar."; RA-7, approved 2026-12-16; no variable parts). With `partner_contract:update`, the alert carries the button "Reabrir contrato", whose confirmation is in `partner-contract.md`.
 - **What is sent:** only the changed fields, with the contract's `version`. A 409 `conflict` shows an `Alert` "Este contrato foi alterado por outra pessoa." with "Atualizar".
 - **Quantity below what was delivered:** this is allowed and refused by nothing, because delivering above the contract is allowed (AC-13). The contract's page then shows "Entregue acima do contrato".
 

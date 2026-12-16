@@ -168,7 +168,7 @@ Shown once a preview exists with something billable. One `FieldGroup`:
 | Calculating | the preview part shows a skeleton and "Calculando…" (`aria-busy`); the button is pending |
 | Preview error | `Alert` destructive with the API's message and "Tentar de novo"; a 422 `invalid` on `from`/`until`/`ticket_ids` goes under its field |
 | The contract has no linked ticket | `Empty`, icon `Link2`, title "Nenhum ticket vinculado", text "Vincule os tickets do cliente antes de gerar a medição.", button "Sugerir tickets" |
-| Closed contract | by address: `Alert` info "Este contrato de serviço está encerrado e não aceita novas medições. Reabra o contrato para cobrar de novo." (for whoever can reopen: owner or `service_contract:update`; for any other member "... Alguém com permissão precisa reabrir o contrato para cobrar de novo.") with "Voltar ao contrato" and, with `service_contract:update`, "Reabrir contrato" (after it, the page opens as a normal one) |
+| Closed contract | by address: `Alert` info "Este contrato de serviço está encerrado e não aceita novas medições. Reabra o contrato para cobrar de novo." (for whoever can reopen: owner or `service_contract:update`; for any other member "Este contrato de serviço está encerrado e não aceita novas medições. Alguém com permissão precisa reabrir o contrato para cobrar de novo."; RA-10, approved 2026-12-16; no variable parts) with "Voltar ao contrato" and, with `service_contract:update`, "Reabrir contrato" (after it, the page opens as a normal one) |
 | Not found | 6.7, "Voltar para contratos de serviço" |
 | A farm (by address) | `NotAvailableState`, no API call |
 | No permission | `ForbiddenState` |
