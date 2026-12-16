@@ -47,6 +47,7 @@ The Maestro classifies every request before it starts and writes the track in `d
 - Every heavy command goes through the global queue: `heavy <command>` (e.g. `heavy cargo test -p core`, `heavy pnpm vitest run`). If the queue is full, wait; never work around it. If `heavy` is not installed, report it to the Maestro and run with `nice -n 10` and the limits below.
 - Fixed limits: `vitest --maxWorkers=2`, `playwright --workers=2`, `CARGO_BUILD_JOBS=4`.
 - Full suites of the two projects never run at the same time: the Maestro agrees the slot with the All Win Maestro.
+- Test databases run in memory (user, 2026-12-15): every Postgres container started for tests (`sqlx::test`, local verification, e2e) uses `--tmpfs /var/lib/postgresql/data:rw,size=4g` and `-c fsync=off -c synchronous_commit=off -c full_page_writes=off`. The SSD is the server's bottleneck; test data is disposable. Never for a container holding data to keep.
 
 ## 7. Cleanup when a task ends
 
@@ -84,7 +85,9 @@ Frontend (`frontend/`), what `frontend.yml` runs:
 3. `pnpm typecheck`
 4. `pnpm test --maxWorkers=2` (not `pnpm test -- --maxWorkers=2`: pnpm passes the literal `--` on and Vitest ignores the worker limit)
 5. `NEXT_PUBLIC_API_URL=http://localhost:8080 pnpm build` (the build needs it, as in CI)
-6. `pnpm e2e --workers=2` (it builds into `.next`: one run at a time on the server; check `pgrep -f playwright` first). Build first (`NEXT_PUBLIC_API_URL=http://localhost:8080 pnpm build`), start it (`pnpm start --port <E2E_PORT>`) so Playwright reuses that server, then `E2E_PORT=<E2E_PORT> pnpm e2e`, and stop the server at the end: a cold build on this server takes longer than Playwright's 240 s webServer timeout.
+6. End-to-end (user, 2026-12-15; it builds into `.next`: one run at a time on the server; check `pgrep -f playwright` first). Build first (`NEXT_PUBLIC_API_URL=http://localhost:8080 pnpm build`), start it (`pnpm start --port <E2E_PORT>`) so Playwright reuses that server, then run with `E2E_PORT=<E2E_PORT>`, and stop the server at the end: a cold build on this server takes longer than Playwright's 240 s webServer timeout.
+   - **Per PR:** `pnpm e2e --workers=2 --project=desktop`, plus every spec the PR adds or changes and every spec of the routes the PR touches, in all projects (`pnpm e2e --workers=2 <spec files>`). The PR body lists which specs ran in all projects and why.
+   - **Before a production deploy:** the full matrix (`pnpm e2e --workers=2`, every project: desktop, desktop-dark, tablet, mobile) once on the exact `main` revision to deploy, by the integration or QA agent, recorded in the delivery log. A failure blocks the deploy, not the merges already done; the fix goes in through a PR as usual.
 
 License gate, what `license-gate.yml` runs:
 1. `node --test .github/scripts/license-gate.test.mjs`
