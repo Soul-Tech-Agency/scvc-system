@@ -206,7 +206,18 @@ describe("the expense report's Perdoado pelo credor (A14)", () => {
     expect(text(within(table).getByRole("rowheader", { name: "Total perdoado" }).closest("tr"))).toContain("R$ 3.200,00");
     expect(within(table).getByRole("heading", { name: "Fora do total" })).toBeInTheDocument();
     const grain = within(table).getByRole("rowheader", { name: "Compras de grão, fora do total" });
-    expect(grain.closest("tbody")?.previousElementSibling?.tagName).toBe("TFOOT");
+    expect(table.querySelector("tfoot")).toBeNull();
+    const order = within(table)
+      .getAllByRole("rowheader")
+      .map((header) => text(header).trim());
+    expect(order).toEqual([
+      "Manutenção",
+      "PessoalPagamentos a funcionários e folha, sem nomes.",
+      "Total perdoado",
+      "Fora do total",
+      "Compras de grão, fora do total",
+    ]);
+    expect(grain.closest("tbody")).not.toBe(within(table).getByRole("rowheader", { name: "Total perdoado" }).closest("tbody"));
     expect(within(table).queryByRole("rowheader", { name: /Impostos retidos repassados/ })).not.toBeInTheDocument();
   });
 
@@ -234,6 +245,16 @@ describe("the expense report's Perdoado pelo credor (A14)", () => {
     renderPage(<ExpenseReportPage />, { searchParams: "?periodo=mes&mes=2026-10" });
     const table = await screen.findByRole("table", { name: /Perdoado pelo credor por categoria/ });
     expect(within(table).getByRole("rowheader", { name: "Impostos retidos repassados, fora do total" })).toBeInTheDocument();
+  });
+
+  it("hides Não cobrar on a list row in the withheld-taxes category (L-4)", async () => {
+    serveTitles(() => [aTitle({ kind: "payable", description: "Guia manual", category_system_key: "withheld_tax" })]);
+    const user = userEvent.setup();
+    renderPage(<TitlesPage kind="payable" />);
+    const menus = await screen.findAllByRole("button", { name: "Ações da conta Guia manual" });
+    await user.click(menus[0] as HTMLElement);
+    await screen.findByRole("menu");
+    expect(screen.queryByRole("menuitem", { name: /perdoada pelo credor/ })).not.toBeInTheDocument();
   });
 });
 

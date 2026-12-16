@@ -2,7 +2,7 @@ import { CircleSlash } from "lucide-react";
 import { useId, type ReactNode } from "react";
 
 import { Money } from "@/components/shared/formatted-values";
-import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 
 import type { ExpenseForgiven, ForgivenAmounts } from "../api/expense-report";
@@ -102,7 +102,7 @@ function AmountsRow({
 }) {
   const cell = cn("px-3 align-top text-right tabular-nums", isTotal && "font-semibold");
   return (
-    <TableRow className={cn(isTotal && "hover:bg-transparent")}>
+    <TableRow className={cn(isTotal && "border-t bg-muted/50 font-semibold hover:bg-muted/50")}>
       <TableHead
         scope="row"
         className={cn("h-auto px-3 py-2 align-top whitespace-normal", isTotal ? "font-semibold" : "font-normal")}
@@ -236,10 +236,8 @@ export function ForgivenTable({
               {rows.map((row) => (
                 <AmountsRow key={row.key} row={row} yearBefore={yearBefore} />
               ))}
-            </TableBody>
-            <TableFooter>
               <AmountsRow row={totalRow} yearBefore={yearBefore} isTotal />
-            </TableFooter>
+            </TableBody>
             {outside.length > 0 ? (
               <TableBody aria-labelledby={outsideId}>
                 <TableRow className="hover:bg-transparent">

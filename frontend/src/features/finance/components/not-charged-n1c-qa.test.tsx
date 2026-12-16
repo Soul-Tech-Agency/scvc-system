@@ -434,14 +434,17 @@ describe("expense-report.md: Perdoado pelo credor (A14)", () => {
     const heading = await screen.findByRole("heading", { name: "Fora do total", level: 3 });
     const outside = heading.closest("tbody") as HTMLElement;
     expect(main).toContainElement(outside);
-    expect(outside.previousElementSibling?.tagName).toBe("TFOOT");
+    expect(main.querySelector("tfoot")).toBeNull();
     expect(within(outside).getByRole("rowheader", { name: "Compras de grão, fora do total" })).toBeInTheDocument();
     expect(within(outside).getByRole("rowheader", { name: "Impostos retidos repassados, fora do total" })).toBeInTheDocument();
     expect(
       screen.getByText("Compras de grão e impostos retidos perdoados não entram no total acima, como nos gastos."),
     ).toBeInTheDocument();
     const totalRow = within(main).getByRole("rowheader", { name: "Total perdoado" }).closest("tr");
-    expect(totalRow?.closest("tfoot")).not.toBeNull();
+    const rows = within(main).getAllByRole("row");
+    expect(rows.indexOf(totalRow as HTMLTableRowElement)).toBeLessThan(
+      rows.indexOf(within(outside).getByRole("rowheader", { name: "Compras de grão, fora do total" }).closest("tr") as HTMLTableRowElement),
+    );
     expect(text(totalRow)).toContain("R$ 3.200,00");
   });
 
