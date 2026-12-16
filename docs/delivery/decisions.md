@@ -1171,3 +1171,13 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 ## 2026-12-16 (America/Sao_Paulo), cargo deny advisories
 
 - **User:** "aprovado". chrono (RUSTSEC-2026-0543) and chrono-tz (RUSTSEC-2026-0555), both "unmaintained" with no fix available, are added to `backend/deny.toml`'s advisory ignore list with that reason, to be reviewed later. They are not vulnerabilities; `cargo audit` already treats them as allowed warnings.
+
+## 2026-12-16 (America/Sao_Paulo), proposed texts (docs/delivery/textos-para-aprovar-2026-12-16.md) and Q-21 (manual)
+
+- **User:** all T-1..T-124 approved with the 3 recommended adjustments (always "dono da companhia"; T-102 → "Use o arquivo OFX do banco."; "Estorne o encontro de contas antes." stays as approved), except:
+  - **T-110 not approved:** OFX only (decided 2026-12-15); any CSV statement screen/step must be removed.
+  - **T-78:** the "Estoque" line of the "O que este mês trava" panel shows only when the stock lock is active (slice 2b); until then T-71 applies.
+  - **T-73 and T-112:** what a reopened month frees also includes encontro de contas and payments between companies.
+  - **T-1:** "A data pode ser a partir de {data}, a emissão da conta mais nova."
+  - **T-96:** "Falta o dono informar o saldo contado."
+- **Q-21 (manual) (a):** a partner with several types shows in the manual ticket search unless all its types are broker, employee or supplier.
