@@ -1280,3 +1280,10 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 
 - Grain debt: "O total de {produto} no sistema está negativo (−{x} sc). Falta registrar entradas (estoque anterior ao sistema ou grão vindo da fazenda): confira antes de decidir sobre as dívidas."; "O histórico das entregas que cobriram dívidas começa na data da liberação desta tela."; "Só o dono da companhia pode não cobrar."
 - NF-e plates: F-12 "Corrigir o ticket"; F-13 "Peça a quem corrige tickets para ajustar a placa."; F-14 "Informe no máximo 20 placas."; F-15 "Uma placa informada passa de 20 caracteres."
+
+## 2026-12-16 (America/Sao_Paulo, night), #127 residue settings (26–28) and texts
+
+- **26 (a):** removing a grain clears its residue setting. If a removed grain can be restored, the restore warns that the residue link must be configured again.
+- **27 (a):** a residue product is never a grain product (ADR 0046 R7.6 wins over D7.1's crop branch).
+- **28 (a):** only the owner configures the residue product (no `product:update`, no integration keys).
+- **Texts:** "Só produtos de grão têm produto do resíduo da limpeza."; "O produto do resíduo não pode ser um produto de grão." (replaces old 3, 4 and 8, which no longer occur); approved as proposed: "O produto do resíduo não pode ser o próprio grão.", "Este grão aparece mais de uma vez.", "Envie de 1 a 100 grãos por vez.", "O produto do resíduo precisa ser medido em quilos.", "O vencimento não pode ser antes da data da cobrança."; export labels "Cobrada", "Não cobrada", "Quitada com grão", plus the history's "Coberta por lançamento manual" also in the export.
