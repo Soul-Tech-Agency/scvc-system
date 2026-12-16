@@ -47,7 +47,7 @@ use crate::enterprise::value_objects::sealed_secret::CertificateSecret;
 use crate::enterprise::value_objects::state_registration::StateRegistration;
 use crate::enterprise::value_objects::unit_price::price_per_kilogram;
 use crate::enterprise::value_objects::vehicle::{
-    NoteVehicle, VehicleRole, VehicleUf, plate_key, uf_missing,
+    NoteVehicle, VehicleRole, VehicleUf, plate_invalid, plate_key, uf_missing,
 };
 
 pub const HOMOLOGATION_RECIPIENT: &str =
@@ -228,6 +228,16 @@ fn vehicles_invalid(message: &str) -> UseCaseError {
         field: "vehicles",
         message: message.to_string(),
     })
+}
+
+pub fn check_plates(vehicles: &[NfeVehicle]) -> Result<(), UseCaseError> {
+    match vehicles
+        .iter()
+        .find_map(|vehicle| plate_invalid(&vehicle.plate))
+    {
+        Some(refusal) => Err(UseCaseError::from(refusal).on_field("vehicles")),
+        None => Ok(()),
+    }
 }
 
 pub fn note_vehicles(vehicles: &[NfeVehicle]) -> Result<Vec<NoteVehicle>, UseCaseError> {

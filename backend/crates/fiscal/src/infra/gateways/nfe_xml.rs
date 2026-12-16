@@ -10,7 +10,7 @@ use fiscal_core::xml_builder::{Built, InvoiceBuilder};
 
 use shared_kernel::value_objects::Address;
 
-use crate::enterprise::value_objects::vehicle::{VehicleRole, plate_key};
+use crate::enterprise::value_objects::vehicle::{NFE_PLATE_LENGTH, VehicleRole, plate_key};
 
 use crate::application::gateways::nfe_gateway::{FreightMode, NfeDocument, NfeItem};
 use crate::enterprise::value_objects::destination::Destination;
@@ -178,7 +178,6 @@ pub fn quantity_kg(grams: i64) -> f64 {
     grams as f64 / 1000.0
 }
 
-const PLATE_LENGTH: usize = 7;
 const MAX_TRAILERS: usize = 5;
 
 pub fn build(
@@ -276,7 +275,7 @@ pub fn build(
             continue;
         };
         let plate = plate_key(&vehicle.plate);
-        if plate.len() != PLATE_LENGTH {
+        if plate.len() != NFE_PLATE_LENGTH {
             return Err(engine("a plate is not in the NF-e format"));
         }
         let data = VehicleData::new(plate, uf.as_str());

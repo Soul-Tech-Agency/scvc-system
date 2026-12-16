@@ -7,8 +7,9 @@ use uuid::Uuid;
 use super::invoice_json;
 use super::issuing::{
     Fingerprinted, IssuingDeps, PrepareInput, PrepareMode, PreviewOperation, VehicleSource,
-    already_invoiced, changed_action, note_vehicles, prepare, preview_document, priced_sale,
-    read_fingerprint, ready_profile, sale_conflict, same_as_preview, sign_and_send_detached, today,
+    already_invoiced, changed_action, check_plates, note_vehicles, prepare, preview_document,
+    priced_sale, read_fingerprint, ready_profile, sale_conflict, same_as_preview,
+    sign_and_send_detached, today,
 };
 use crate::application::usecases::rule;
 use crate::enterprise::entities::invoice::Invoice;
@@ -136,6 +137,7 @@ impl RetryInvoiceUseCase {
         )
         .await?;
         prepared.document.series = series;
+        check_plates(&prepared.document.transport.vehicles)?;
         deps.gateway.validate(&prepared.document).await?;
         note_vehicles(&prepared.document.transport.vehicles)?;
         same_as_preview(

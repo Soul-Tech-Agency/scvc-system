@@ -7,8 +7,8 @@ use uuid::Uuid;
 
 use super::issuing::{
     Fingerprinted, IssuingDeps, PrepareInput, PrepareMode, Prepared, PreviewOperation,
-    VehicleInput, VehicleSource, already_invoiced, fingerprint, prepare, preview_document,
-    priced_sale, ready_profile, typed_vehicles,
+    VehicleInput, VehicleSource, already_invoiced, check_plates, fingerprint, prepare,
+    preview_document, priced_sale, ready_profile, typed_vehicles,
 };
 use super::retry::{RejectedNote, rejected_note, stored_vehicles};
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
@@ -190,6 +190,7 @@ impl PreviewInvoiceUseCase {
             },
         )
         .await?;
+        check_plates(&prepared.document.transport.vehicles)?;
         deps.gateway.validate(&prepared.document).await?;
         let expected_number = prepared.profile.clone().issued_number()?;
         Ok(Previewed {
@@ -243,6 +244,7 @@ impl PreviewInvoiceUseCase {
         )
         .await?;
         prepared.document.series = series;
+        check_plates(&prepared.document.transport.vehicles)?;
         deps.gateway.validate(&prepared.document).await?;
         Ok(Previewed {
             operation: PreviewOperation::Retry,

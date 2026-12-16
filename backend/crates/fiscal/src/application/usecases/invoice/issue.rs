@@ -6,9 +6,9 @@ use uuid::Uuid;
 
 use super::issuing::{
     Fingerprinted, IssuingDeps, PrepareInput, PrepareMode, PreviewOperation, VehicleInput,
-    VehicleSource, already_invoiced, note_vehicles, prepare, preview_document, priced_sale,
-    read_fingerprint, ready_profile, registered_action, sale_conflict, same_as_preview,
-    sign_and_send_detached, today, typed_vehicles,
+    VehicleSource, already_invoiced, check_plates, note_vehicles, prepare, preview_document,
+    priced_sale, read_fingerprint, ready_profile, registered_action, sale_conflict,
+    same_as_preview, sign_and_send_detached, today, typed_vehicles,
 };
 use crate::application::repositories::traits::invoice_repository::ACTIVE_SALE_CONFLICT;
 use crate::enterprise::entities::invoice::{Invoice, IssuedDraft};
@@ -69,6 +69,7 @@ impl IssueInvoiceUseCase {
             },
         )
         .await?;
+        check_plates(&prepared.document.transport.vehicles)?;
         deps.gateway.validate(&prepared.document).await?;
         let vehicles = note_vehicles(&prepared.document.transport.vehicles)?;
         same_as_preview(

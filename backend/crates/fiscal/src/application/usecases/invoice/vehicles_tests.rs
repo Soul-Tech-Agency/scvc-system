@@ -482,3 +482,61 @@ async fn more_than_twenty_vehicles_or_a_plate_over_twenty_characters_is_refused_
     assert!(world.invoices.all().is_empty());
     assert_eq!(signs(&world), 0);
 }
+
+#[tokio::test]
+async fn a_plate_not_in_the_note_format_is_refused_on_its_own_before_a_number_is_taken() {
+    let (company_id, sale_id, buyer_id, product_id) = ids();
+    let ticket_id = Uuid::now_v7();
+    let mut with_ticket = sale(sale_id, buyer_id, product_id);
+    with_ticket.ticket_id = Some(ticket_id);
+    with_ticket.freight = Some(FreightInfo {
+        terms: FreightTerms::Cif,
+        carrier_id: buyer_id,
+    });
+    let world = world((company_id, sale_id, buyer_id, product_id), |_| Options {
+        sale: Some(with_ticket),
+        tickets: FakeTicketDirectory::default().with_vehicles(
+            company_id,
+            ticket_id,
+            Some("AB-123"),
+            &[],
+        ),
+        ..Options::default()
+    });
+    let next = world
+        .profiles
+        .stored(world.company_id)
+        .unwrap()
+        .next_number();
+
+    for refused in [
+        issue(&world, vec![typed("AB-123", "SP")]).await.err(),
+        preview(&world, Vec::new()).await.err(),
+    ] {
+        match refused {
+            Some(UseCaseError::FieldRule {
+                code,
+                field,
+                message,
+            }) => {
+                assert_eq!(code, "vehicle_plate_invalid");
+                assert_eq!(field, "vehicles");
+                assert_eq!(
+                    message,
+                    "A placa AB-123 não está no formato da nota (7 letras e números)."
+                );
+            }
+            other => panic!("expected vehicle_plate_invalid, got {other:?}"),
+        }
+    }
+    assert!(world.invoices.all().is_empty());
+    assert_eq!(signs(&world), 0);
+    assert_eq!(
+        world
+            .profiles
+            .stored(world.company_id)
+            .unwrap()
+            .next_number(),
+        next
+    );
+}

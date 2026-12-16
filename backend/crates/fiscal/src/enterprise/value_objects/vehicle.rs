@@ -3,6 +3,9 @@ use shared_kernel::DomainError;
 pub const VEHICLE_UF_MISSING: &str =
     "A placa {placa} está sem UF. Informe a UF do veículo antes de emitir a nota.";
 pub const VEHICLE_UF_INVALID: &str = "A UF da placa {placa} não é uma UF do Brasil.";
+pub const VEHICLE_PLATE_INVALID: &str =
+    "A placa {placa} não está no formato da nota (7 letras e números).";
+pub const NFE_PLATE_LENGTH: usize = 7;
 
 const STATES: [&str; 27] = [
     "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA", "PB", "PR",
@@ -56,6 +59,13 @@ pub fn uf_missing(plate: &str) -> DomainError {
     }
 }
 
+pub fn plate_invalid(plate: &str) -> Option<DomainError> {
+    (plate_key(plate).len() != NFE_PLATE_LENGTH).then(|| DomainError::Rule {
+        code: "vehicle_plate_invalid",
+        message: VEHICLE_PLATE_INVALID.replace("{placa}", plate),
+    })
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoteVehicle {
     pub role: VehicleRole,
@@ -90,6 +100,20 @@ mod tests {
     fn a_plate_key_keeps_only_capital_letters_and_digits() {
         assert_eq!(plate_key("abc-1d23"), "ABC1D23");
         assert_eq!(plate_key(" XYZ 9876 "), "XYZ9876");
+    }
+
+    #[test]
+    fn a_plate_is_in_the_note_format_with_seven_letters_and_digits() {
+        assert!(plate_invalid("ABC-1D23").is_none());
+        let Some(DomainError::Rule { code, message }) = plate_invalid("AB-123") else {
+            panic!("expected a rule");
+        };
+        assert_eq!(code, "vehicle_plate_invalid");
+        assert_eq!(
+            message,
+            "A placa AB-123 não está no formato da nota (7 letras e números)."
+        );
+        assert!(plate_invalid("ABCD12345").is_some());
     }
 
     #[test]
