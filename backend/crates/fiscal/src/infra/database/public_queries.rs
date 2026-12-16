@@ -210,9 +210,9 @@ mod tests {
         sqlx::query(
             "INSERT INTO fiscal.invoices
                (id, company_id, direction, kind, number, series, issuer_document, issuer_name,
-                issued_on, total, created_at)
+                issued_on, total, created_at, environment)
              VALUES ($1, $2, 'issued', 'nfe', $3, '1', '11222333000181', 'Cerealista',
-                     '2026-12-01', 100, $4)",
+                     '2026-12-01', 100, $4, 'production')",
         )
         .bind(id)
         .bind(company_id)

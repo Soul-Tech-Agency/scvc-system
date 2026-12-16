@@ -942,10 +942,11 @@ mod tests {
             sqlx::query(
                 "INSERT INTO fiscal.invoices
                    (id, company_id, direction, kind, access_key, number, series, issuer_document,
-                    issuer_name, recipient_document, issued_on, total, created_at, deleted_at)
+                    issuer_name, recipient_document, issued_on, total, created_at, deleted_at,
+                    environment)
                  VALUES ($1, $2, 'issued', 'nfe', $3, $4, '1', '11222333000181',
                          'Cerealista Boa Safra Ltda', '52998224725', '2026-10-15', 6500000, $5,
-                         NULL)",
+                         NULL, 'homologation')",
             )
             .bind(id)
             .bind(note.company_id)

@@ -527,10 +527,13 @@ impl InvoiceRepository for FakeInvoiceRepository {
         if invoices.iter().any(|stored| {
             stored.company_id() == invoice.company_id()
                 && stored.direction() == InvoiceDirection::Issued
+                && environment_of(stored) == environment_of(invoice)
                 && stored.series() == invoice.series()
                 && stored.number() == invoice.number()
         }) {
-            return Err(RepositoryError::Conflict("invoices_number_key".to_string()));
+            return Err(RepositoryError::Conflict(
+                "invoices_environment_number_key".to_string(),
+            ));
         }
         if Self::active_sale_conflict(&invoices, invoice) {
             return Err(RepositoryError::Conflict(ACTIVE_SALE_CONFLICT.to_string()));

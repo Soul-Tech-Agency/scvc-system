@@ -1756,7 +1756,35 @@ mod tests {
     const N1_DOWN: &str =
         include_str!("../../../migrations/20261216170000_add_production_numbering.down.sql");
 
+    const N2_VERSION: i64 = 20_261_216_180_000;
+    const N2_DOWN: &str =
+        include_str!("../../../migrations/20261216180000_swap_invoice_number_key.down.sql");
+
+    async fn applied(pool: &PgPool, version: i64) -> bool {
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM fiscal._sqlx_migrations WHERE version = $1)",
+        )
+        .bind(version)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
+
+    async fn revert_n2(pool: &PgPool) -> sqlx::Result<()> {
+        if !applied(pool, N2_VERSION).await {
+            return Ok(());
+        }
+        let mut tx = pool.begin().await?;
+        sqlx::raw_sql(N2_DOWN).execute(&mut *tx).await?;
+        sqlx::query("DELETE FROM fiscal._sqlx_migrations WHERE version = $1")
+            .bind(N2_VERSION)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await
+    }
+
     async fn revert_n1(pool: &PgPool) -> sqlx::Result<()> {
+        revert_n2(pool).await?;
         let mut tx = pool.begin().await?;
         sqlx::raw_sql(N1_DOWN).execute(&mut *tx).await?;
         sqlx::query("DELETE FROM fiscal._sqlx_migrations WHERE version = $1")
@@ -1990,6 +2018,147 @@ mod tests {
         let saved = profiles.find(setup.company_id).await.unwrap().unwrap();
         assert_eq!(saved.next_number(), 500);
         assert_eq!(saved.next_production_number(), 2);
+    }
+
+    async fn issue_in(setup: &Setup, number: i64, environment: NfeEnvironment) -> Invoice {
+        let note = in_environment(setup, number, environment);
+        setup
+            .repository
+            .register_issued(&note, number, &action(note.id()))
+            .await
+            .unwrap();
+        note
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_same_number_lives_once_in_each_environment(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let homologation = issue_in(&setup, 1, NfeEnvironment::Homologation).await;
+        let production = issue_in(&setup, 1, NfeEnvironment::Production).await;
+
+        assert_eq!(homologation.number(), production.number());
+        assert_eq!(homologation.series(), production.series());
+        let twin = in_environment(&setup, 1, NfeEnvironment::Production);
+        sqlx::query("UPDATE fiscal.profiles SET next_production_number = 1 WHERE company_id = $1")
+            .bind(setup.company_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let refused = setup
+            .repository
+            .register_issued(&twin, 1, &action(twin.id()))
+            .await;
+        assert!(matches!(
+            refused,
+            Err(RepositoryError::Conflict(name)) if name == "invoices_environment_number_key"
+        ));
+    }
+
+    async fn refused_up(pool: &PgPool, message: &str) {
+        let refused = crate::migrate(pool).await;
+        assert!(
+            refused
+                .as_ref()
+                .is_err_and(|error| error.to_string().contains(message)),
+            "{refused:?}"
+        );
+        assert!(!applied(pool, N2_VERSION).await);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn n2_refuses_an_issued_note_without_environment(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let note = issue_in(&setup, 1, NfeEnvironment::Homologation).await;
+        revert_n2(&pool).await.unwrap();
+        sqlx::query("UPDATE fiscal.invoices SET environment = NULL WHERE id = $1")
+            .bind(note.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        refused_up(&pool, "an issued note has no environment").await;
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn n2_refuses_an_environment_that_differs_from_the_issue(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let note = issue_in(&setup, 1, NfeEnvironment::Homologation).await;
+        revert_n2(&pool).await.unwrap();
+        sqlx::query("UPDATE fiscal.invoices SET environment = 'production' WHERE id = $1")
+            .bind(note.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        refused_up(&pool, "differs from its issue").await;
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn n2_refuses_a_received_note_with_an_environment(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let received = received(setup.company_id, None);
+        setup
+            .repository
+            .register_received(&received, &[], &action(received.id()))
+            .await
+            .unwrap();
+        revert_n2(&pool).await.unwrap();
+        sqlx::query("UPDATE fiscal.invoices SET environment = 'homologation' WHERE id = $1")
+            .bind(received.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        refused_up(&pool, "a received note has an environment").await;
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn n2_refuses_two_notes_under_the_new_key(pool: PgPool) {
+        let setup = setup(&pool).await;
+        issue_in(&setup, 1, NfeEnvironment::Homologation).await;
+        let second = issue_in(&setup, 2, NfeEnvironment::Homologation).await;
+        revert_n2(&pool).await.unwrap();
+        sqlx::query("DROP INDEX fiscal.invoices_number_key")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE fiscal.invoices SET number = '1' WHERE id = $1")
+            .bind(second.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        refused_up(&pool, "two issued notes share").await;
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn n2_goes_down_and_up_again_and_its_down_refuses_numbers_in_both_environments(
+        pool: PgPool,
+    ) {
+        let setup = setup(&pool).await;
+        issue_in(&setup, 1, NfeEnvironment::Homologation).await;
+
+        revert_n2(&pool).await.unwrap();
+        let old_index: bool = sqlx::query_scalar(
+            "SELECT to_regclass('fiscal.invoices_number_key') IS NOT NULL
+                AND to_regclass('fiscal.invoices_environment_number_key') IS NULL",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert!(old_index);
+        crate::migrate(&pool).await.unwrap();
+        assert!(applied(&pool, N2_VERSION).await);
+
+        issue_in(&setup, 1, NfeEnvironment::Production).await;
+        let refused = revert_n2(&pool).await;
+        assert!(
+            refused
+                .as_ref()
+                .is_err_and(|error| error.to_string().contains("N2 cannot be reverted")),
+            "{refused:?}"
+        );
+        assert!(applied(&pool, N2_VERSION).await);
     }
 
     #[sqlx::test(migrations = false)]
@@ -2502,9 +2671,11 @@ mod tests {
                 sqlx::query(
                     "INSERT INTO fiscal.invoices
                        (id, company_id, direction, kind, access_key, number, series,
-                        issuer_document, issuer_name, issued_on, total, created_at, deleted_at)
+                        issuer_document, issuer_name, issued_on, total, created_at, deleted_at,
+                        environment)
                      VALUES ($1, $2, $3, $4, $5, $6, $7, '11222333000181', 'X', CURRENT_DATE, 0,
-                             now(), CASE WHEN $8 THEN now() END)",
+                             now(), CASE WHEN $8 THEN now() END,
+                             CASE WHEN $3 = 'issued' THEN 'homologation' END)",
                 )
                 .bind(Uuid::now_v7())
                 .bind(company_id)
@@ -2585,6 +2756,60 @@ mod tests {
             .await
             .is_err(),
             "an access key has forty-four digits"
+        );
+        let raw =
+            |direction: &'static str, number: &'static str, environment: Option<&'static str>| {
+                let pool = pool.clone();
+                async move {
+                    sqlx::query(
+                        "INSERT INTO fiscal.invoices
+                       (id, company_id, direction, kind, number, series, issuer_document,
+                        issuer_name, issued_on, total, created_at, environment)
+                     VALUES ($1, $2, $3, 'other', $4, '1', '11222333000181', 'X', CURRENT_DATE,
+                             0, now(), $5)",
+                    )
+                    .bind(Uuid::now_v7())
+                    .bind(company)
+                    .bind(direction)
+                    .bind(number)
+                    .bind(environment)
+                    .execute(&pool)
+                    .await
+                }
+            };
+        assert!(
+            raw("received", "8", Some("homologation")).await.is_err(),
+            "a received note has no environment"
+        );
+        assert!(raw("received", "9", None).await.is_ok());
+        let issued_in = |environment: Option<&'static str>| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query(
+                    "INSERT INTO fiscal.invoices
+                       (id, company_id, direction, kind, number, series, issuer_document,
+                        issuer_name, issued_on, total, created_at, environment)
+                     VALUES ($1, $2, 'issued', 'nfe', '1', '1', '11222333000181', 'X',
+                             CURRENT_DATE, 0, now(), $3)",
+                )
+                .bind(Uuid::now_v7())
+                .bind(company)
+                .bind(environment)
+                .execute(&pool)
+                .await
+            }
+        };
+        assert!(
+            issued_in(None).await.is_err(),
+            "an issued note has an environment"
+        );
+        assert!(
+            issued_in(Some("production")).await.is_ok(),
+            "the same series and number once in production"
+        );
+        assert!(
+            issued_in(Some("production")).await.is_err(),
+            "but only once in each environment"
         );
     }
 
