@@ -4,7 +4,7 @@ import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { seriousAxeViolations } from "@/test/axe";
-import { aPartner, errorBody, pageOf } from "@/test/factories";
+import { aPartner, aPartnerDetail, aPartnerListItem, errorBody, pageOf } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, setLocation } from "@/test/navigation";
@@ -19,7 +19,7 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 const joao = aPartner({ id: "p1" });
 
 function servePartner() {
-  server.use(http.get("/partners/{id}", ({ response }) => response(200).json({ data: joao })));
+  server.use(http.get("/partners/{id}", ({ response }) => response(200).json({ data: aPartnerDetail(joao) })));
 }
 
 function navLinks() {
@@ -147,7 +147,7 @@ describe("The partner's pages, marking the page that is open", () => {
 describe("The partner's pages, on the row menu of the list", { timeout: 30_000 }, () => {
   it("offers only the withheld taxes to who may read only those, and neither to who may read none", async () => {
     server.use(
-      http.get("/partners", ({ response }) => response(200).json(pageOf([joao]))),
+      http.get("/partners", ({ response }) => response(200).json(pageOf([joao].map(aPartnerListItem)))),
     );
     const first = renderInCompany(
       <NuqsTestingAdapter hasMemory>

@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ActiveCompanyProvider } from "@/lib/account/active-company-context";
 import type { Company } from "@/lib/account/queries";
 import { notify } from "@/lib/notify";
-import { aCompany, aPartner, errorBody, pageOf } from "@/test/factories";
+import { aCompany, aPartner, aPartnerDetail, aPartnerListItem, errorBody, pageOf } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { renderWithProviders } from "@/test/render";
@@ -22,9 +22,9 @@ function serve({ companies = [merchant, farmA], partners = [partnerA] }: { compa
   server.use(
     http.get("/company-links", ({ response }) => response(200).json(pageOf([]))),
     http.get("/companies", ({ response }) => response(200).json(pageOf(companies))),
-    http.get("/partners", ({ response }) => response(200).json(pageOf(partners))),
+    http.get("/partners", ({ response }) => response(200).json(pageOf(partners.map(aPartnerListItem)))),
     http.get("/partners/{id}", ({ params, response }) =>
-      response(200).json({ data: partners.find((partner) => partner.id === params.id) ?? partnerA }),
+      response(200).json({ data: aPartnerDetail(partners.find((partner) => partner.id === params.id) ?? partnerA) }),
     ),
   );
 }
