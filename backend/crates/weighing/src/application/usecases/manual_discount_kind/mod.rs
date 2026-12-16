@@ -69,3 +69,6 @@ pub(crate) async fn test_kind(
         .unwrap()
         .data
 }
+
+#[cfg(test)]
+mod tests;

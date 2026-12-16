@@ -2815,4 +2815,331 @@ mod manual_tests {
 
         assert_eq!(invalid_field(result), "discounts");
     }
+
+    async fn new_kind(s: &Setup, name: &str, moisture: bool) -> Uuid {
+        crate::application::usecases::manual_discount_kind::test_kind(
+            &s.world.store,
+            &owner(s.world.company_id),
+            name,
+            moisture,
+        )
+        .await
+        .id()
+    }
+
+    async fn with_discounts(s: &Setup, kinds: &[(Uuid, &str)]) -> Ticket {
+        let ticket = s.manual(45_000).await;
+        s.rejected(&ticket);
+        s.correct(UpdateTicketRequest {
+            discounts: Some(
+                kinds
+                    .iter()
+                    .map(|(kind, kg)| kind_choice(*kind, kg))
+                    .collect(),
+            ),
+            ..UpdateTicketRequest::new(ticket.id(), "Faltou o desconto")
+        })
+        .await
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn an_empty_list_takes_off_every_discount_of_a_manual_ticket() {
+        let s = setup();
+        let umidade = new_kind(&s, "Umidade", true).await;
+        let ticket = with_discounts(&s, &[(umidade, "100")]).await;
+        assert_eq!(ticket.final_weight_grams(), 30_000_000 - 100_000);
+
+        let corrected = s
+            .correct(UpdateTicketRequest {
+                discounts: Some(Vec::new()),
+                ..UpdateTicketRequest::new(ticket.id(), "Desconto lançado sem querer")
+            })
+            .await
+            .unwrap();
+
+        assert!(corrected.discounts().is_empty());
+        assert_eq!(corrected.final_weight_grams(), 30_000_000);
+        assert_eq!(
+            corrected.corrections().last().unwrap().fields(),
+            ["discounts"]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_kind_taken_off_and_put_back_takes_the_mark_it_has_by_then() {
+        let s = setup();
+        let umidade = new_kind(&s, "Umidade", true).await;
+        let impureza = new_kind(&s, "Impureza", false).await;
+        let ticket = with_discounts(&s, &[(umidade, "100")]).await;
+        set_moisture(&s.world, umidade, false).await;
+
+        let swapped = s
+            .correct(UpdateTicketRequest {
+                discounts: Some(vec![kind_choice(impureza, "30")]),
+                ..UpdateTicketRequest::new(ticket.id(), "Era outro desconto")
+            })
+            .await
+            .unwrap();
+        let back = s
+            .correct(UpdateTicketRequest {
+                discounts: Some(vec![
+                    kind_choice(impureza, "30"),
+                    kind_choice(umidade, "100"),
+                ]),
+                ..UpdateTicketRequest::new(ticket.id(), "Os dois descontos")
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(swapped.discounts().len(), 1);
+        assert_eq!(swapped.discounts()[0].moisture(), Some(false));
+        assert_eq!(back.discounts()[0].alias_id(), impureza);
+        assert_eq!(back.discounts()[1].alias_id(), umidade);
+        assert_eq!(back.discounts()[1].moisture(), Some(false));
+    }
+
+    #[tokio::test]
+    async fn a_correction_that_leaves_the_discounts_alone_keeps_their_stored_flags() {
+        let s = setup();
+        let umidade = new_kind(&s, "Umidade", true).await;
+        let ticket = with_discounts(&s, &[(umidade, "100")]).await;
+        set_moisture(&s.world, umidade, false).await;
+
+        let corrected = s
+            .correct(UpdateTicketRequest {
+                tractor_plate: Some(Some("XYZ9A87".to_string())),
+                ..UpdateTicketRequest::new(ticket.id(), "Placa digitada errada")
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(corrected.discounts().len(), 1);
+        assert_eq!(corrected.discounts()[0].moisture(), Some(true));
+        assert_eq!(corrected.discounts()[0].weight_grams(), 100_000);
+    }
+
+    #[tokio::test]
+    async fn a_correction_refuses_a_repeated_kind_and_discounts_above_the_net_weight() {
+        let s = setup();
+        let umidade = new_kind(&s, "Umidade", true).await;
+        let impureza = new_kind(&s, "Impureza", false).await;
+        let ticket = with_discounts(&s, &[(umidade, "100")]).await;
+        let before = s.world.store.ticket(ticket.id()).unwrap();
+
+        let repeated = s
+            .correct(UpdateTicketRequest {
+                discounts: Some(vec![kind_choice(umidade, "10"), kind_choice(umidade, "20")]),
+                ..UpdateTicketRequest::new(ticket.id(), "Desconto repetido")
+            })
+            .await;
+        let heavy = s
+            .correct(UpdateTicketRequest {
+                discounts: Some(vec![
+                    kind_choice(umidade, "20000"),
+                    kind_choice(impureza, "10000.001"),
+                ]),
+                ..UpdateTicketRequest::new(ticket.id(), "Descontos pesados")
+            })
+            .await;
+
+        assert_eq!(invalid_field(repeated), "discounts");
+        assert_eq!(invalid_field(heavy), "discounts");
+        assert_eq!(s.world.store.ticket(ticket.id()).unwrap(), before);
+        let exact = s
+            .correct(UpdateTicketRequest {
+                discounts: Some(vec![
+                    kind_choice(umidade, "20000"),
+                    kind_choice(impureza, "10000"),
+                ]),
+                ..UpdateTicketRequest::new(ticket.id(), "Descontos até o líquido")
+            })
+            .await
+            .unwrap();
+        assert_eq!(exact.final_weight_grams(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_correction_refuses_discount_weights_with_four_decimals_or_below_zero() {
+        let s = setup();
+        let umidade = new_kind(&s, "Umidade", true).await;
+        let ticket = with_discounts(&s, &[(umidade, "100")]).await;
+
+        for kg in ["1.0001", "-1"] {
+            let result = s
+                .correct(UpdateTicketRequest {
+                    discounts: Some(vec![kind_choice(umidade, kg)]),
+                    ..UpdateTicketRequest::new(ticket.id(), "Peso do desconto errado")
+                })
+                .await;
+            assert_eq!(invalid_field(result), "discounts.0.weight_kg", "{kg}");
+        }
+        assert_eq!(
+            s.world.store.ticket(ticket.id()).unwrap().discounts()[0].weight_grams(),
+            100_000
+        );
+    }
+
+    #[tokio::test]
+    async fn a_kind_of_another_company_is_not_found_on_a_correction() {
+        let s = setup();
+        let elsewhere = crate::application::usecases::manual_discount_kind::test_kind(
+            &s.world.store,
+            &owner(Uuid::now_v7()),
+            "Umidade",
+            true,
+        )
+        .await
+        .id();
+        let ticket = s.manual(45_000).await;
+        s.rejected(&ticket);
+
+        let result = s
+            .correct(UpdateTicketRequest {
+                discounts: Some(vec![kind_choice(elsewhere, "10")]),
+                ..UpdateTicketRequest::new(ticket.id(), "Faltou o desconto")
+            })
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::NotFound("manual_discount_kind"))
+        ));
+        assert!(
+            s.world
+                .store
+                .ticket(ticket.id())
+                .unwrap()
+                .discounts()
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_discount_naming_both_a_code_and_a_kind_is_refused_on_a_manual_ticket() {
+        let s = setup();
+        let umidade = new_kind(&s, "Umidade", true).await;
+        let ticket = s.manual(45_000).await;
+        s.rejected(&ticket);
+
+        let result = s
+            .correct(UpdateTicketRequest {
+                discounts: Some(vec![DiscountChoice {
+                    alias_id: Some(umidade),
+                    ..kind_choice(umidade, "10")
+                }]),
+                ..UpdateTicketRequest::new(ticket.id(), "Faltou o desconto")
+            })
+            .await;
+
+        assert_eq!(invalid_field(result), "discounts");
+        assert!(
+            s.world
+                .store
+                .ticket(ticket.id())
+                .unwrap()
+                .discounts()
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_discount_with_neither_a_code_nor_a_kind_asks_for_the_right_choice() {
+        let s = setup();
+        let umidade = new_kind(&s, "Umidade", true).await;
+        let ticket = s.manual(45_000).await;
+        s.rejected(&ticket);
+        let neither = DiscountChoice {
+            kind_id: None,
+            ..kind_choice(umidade, "10")
+        };
+
+        let manual = s
+            .correct(UpdateTicketRequest {
+                discounts: Some(vec![DiscountChoice {
+                    kind_id: None,
+                    ..kind_choice(umidade, "10")
+                }]),
+                ..UpdateTicketRequest::new(ticket.id(), "Faltou o desconto")
+            })
+            .await;
+        let scale = World::new();
+        let imported = scale.import(&owner(scale.company_id)).await;
+        let on_scale = UpdateTicketUseCase::new(scale.store.clone(), scale.sources())
+            .handle(
+                &member(scale.company_id, &["ticket:update"]),
+                UpdateTicketRequest {
+                    discounts: Some(vec![neither]),
+                    ..UpdateTicketRequest::new(imported.id(), "Faltou o desconto")
+                },
+            )
+            .await
+            .map(|response| response.data);
+
+        match (manual, on_scale) {
+            (
+                Err(UseCaseError::Domain(DomainError::Invalid { message: first, .. })),
+                Err(UseCaseError::Domain(DomainError::Invalid {
+                    message: second, ..
+                })),
+            ) => {
+                assert_eq!(first, "Escolha o tipo de desconto.");
+                assert_eq!(second, "Escolha o código do desconto.");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_gross_weight_that_leaves_less_than_the_discounts_is_refused() {
+        let s = setup();
+        let umidade = new_kind(&s, "Umidade", true).await;
+        let ticket = with_discounts(&s, &[(umidade, "600")]).await;
+
+        let result = s
+            .correct(UpdateTicketRequest {
+                gross_weight_kg: Some(15_500),
+                ..UpdateTicketRequest::new(ticket.id(), "Peso bruto errado")
+            })
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Domain(DomainError::Invalid { .. }))
+        ));
+        assert_eq!(
+            s.world
+                .store
+                .ticket(ticket.id())
+                .unwrap()
+                .final_weight_grams(),
+            30_000_000 - 600_000
+        );
+    }
+
+    #[tokio::test]
+    async fn a_correction_of_the_discounts_records_the_kinds_and_their_flags_in_the_audit() {
+        let s = setup();
+        let umidade = new_kind(&s, "Umidade", true).await;
+        let ticket = with_discounts(&s, &[(umidade, "100")]).await;
+        set_moisture(&s.world, umidade, false).await;
+        s.world.store.forget_writes();
+
+        s.correct(UpdateTicketRequest {
+            discounts: Some(vec![kind_choice(umidade, "150")]),
+            ..UpdateTicketRequest::new(ticket.id(), "Peso do desconto errado")
+        })
+        .await
+        .unwrap();
+
+        let action = s.world.store.actions().pop().unwrap();
+        assert_eq!(action.action, "weighing.ticket.update");
+        let before = &action.before.as_ref().unwrap()["discounts"][0];
+        let after = &action.after.as_ref().unwrap()["discounts"][0];
+        assert_eq!(before["kind_id"], serde_json::json!(umidade));
+        assert_eq!(before["moisture"], true);
+        assert_eq!(after["kind_id"], serde_json::json!(umidade));
+        assert_eq!(after["moisture"], true);
+        assert_ne!(before["weight_kg"], after["weight_kg"]);
+    }
 }

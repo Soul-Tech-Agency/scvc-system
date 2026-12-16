@@ -1606,4 +1606,81 @@ mod tests {
         }
         assert_eq!(world.store.discount_aliases().len(), 1);
     }
+
+    #[tokio::test]
+    async fn discounts_up_to_the_net_weight_leave_nothing_for_the_stock() {
+        let world = World::new();
+        let umidade = kind(&world, "Umidade", true).await;
+        let impureza = kind(&world, "Impureza", false).await;
+
+        let ticket = create(
+            &world,
+            RegisterManualTicketRequest {
+                discounts: vec![discount(umidade, "20000"), discount(impureza, "10000")],
+                ..manual(&world)
+            },
+        )
+        .await;
+
+        assert_eq!(ticket.final_weight_grams(), 0);
+        assert_eq!(ticket.stock().status(), StockStatus::Skipped);
+        assert!(world.store.published::<TicketStockRequested>().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_discount_weight_with_four_decimals_or_below_zero_is_invalid_and_writes_nothing() {
+        let world = World::new();
+        let umidade = kind(&world, "Umidade", true).await;
+
+        for kg in ["1.0001", "-1"] {
+            let result = usecase(&world)
+                .handle(
+                    &creator(&world),
+                    RegisterManualTicketRequest {
+                        discounts: vec![discount(umidade, kg)],
+                        ..manual(&world)
+                    },
+                )
+                .await;
+            assert_eq!(invalid_field(result), "discounts.0.weight_kg", "{kg}");
+        }
+
+        assert!(world.store.tickets().is_empty());
+        assert_eq!(world.store.actions().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_closed_harvest_text_is_the_same_for_an_owner_and_for_a_member() {
+        let world = World::new();
+        let closed = || {
+            FakeClosedHarvests::default().with(
+                world.company_id,
+                world.soybean,
+                (
+                    NaiveDate::from_ymd_opt(2026, 9, 1).unwrap(),
+                    NaiveDate::from_ymd_opt(2027, 8, 31).unwrap(),
+                ),
+                HarvestRef {
+                    id: world.harvest,
+                    name: "Soja 2026/27".to_string(),
+                },
+            )
+        };
+        let mut texts = Vec::new();
+        for actor in [owner(world.company_id), creator(&world)] {
+            match usecase_with(&world, closed())
+                .handle(&actor, manual(&world))
+                .await
+            {
+                Err(UseCaseError::Refused { message, .. }) => texts.push(message),
+                other => panic!("{:?}", other.err()),
+            }
+        }
+
+        assert_eq!(texts[0], texts[1]);
+        assert_eq!(
+            texts[0],
+            "A safra Soja 2026/27 está fechada. Um dono precisa reabrir a safra para lançar um ticket nela."
+        );
+    }
 }
