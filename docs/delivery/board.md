@@ -158,3 +158,11 @@ Production: build/first-round = main 3c31c945 (PR #14 merged 2026-12-14: scale B
 | #127 spec rev 5: Q-28 (estoque) rule, ticket 1096 facts, P3 seed (only item, confirmed) | written | agent/po-inventory 60d27524 | — | Q-32 (estoque) to the user |
 | Allocation dry run from the user's sheet (deliverable 6) | in progress | agent/dryrun-alloc | — | QA [Security], then user runs |
 | Earlier read-only checks: waive-s0, title-partner, negative balances | approved | agent/waive-s0 5960161d, agent/ik8 | QA [Security] APPROVED | user ran equivalents through the assistant (2026-12-15) |
+
+## Follow-ups registered 2026-12-16
+| Item | Status | Next |
+|---|---|---|
+| #140 N1d broker's commission on a Não cobrar | to specify/build after N1 | backend after N1-I |
+| Expense report print (expense-report-print.md) with the "Perdoado pelo credor" block | to design | ux-ui-designer, then frontend |
+| Contas list search box (T-4 (não cobrar)) | later | PO/designer |
+| 18 RustSec advisories (lettre, serde_json, url, zip, rmcp, libsqlite3-sys) | security triage running | critical/high internet-reachable first |

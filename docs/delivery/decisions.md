@@ -1123,3 +1123,13 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 - **#140 risk acceptance widened:** the user's 2026-12-15 acceptance (a purged partner's Não cobrado reasons in clear until N1e) also covers the title screen (GET /titles/{id}, title:read holders), not only compensacoes.csv. Security N1c I-5 closed as accepted by the user.
 - **#140 expense report help line approved:** "Contas a pagar que o credor perdoou. Não entram em Pago nem no total." for the "Perdoado pelo credor" block (ADR 0042 amendment A14.5).
 - **Q-20 (manual) (a):** a person's correction of a manual ticket that changes its date, product or direction, and a person's repost of a manual ticket, are refused when they fall in a closed harvest, with the creation's text. The system's automatic reposts (closing's sobra) are never blocked. Rejected: (b) creation only.
+
+## 2026-12-16 (America/Sao_Paulo), #140 screens T-1..T-5 (não cobrar)
+
+- **T-1 (não cobrar):** a member no longer found shows "(não é mais membro)" in the name's place (P-100). Rejected: "ex-membro".
+- **T-3 (não cobrar):** no "Ver contas perdoadas" link per category in v1 (the contas list filters by due date, not the perdão's date).
+- **T-4 (não cobrar):** the contas list search box is a separate task, later.
+- **T-5 (não cobrar):** approved, with the parcelas footnote changed to "Recebido/Pago é só dinheiro. Não cobrado e Perdoado pelo credor não são pagamento." The report sub-block "Fora do total" is NOT approved yet: the user asked to see where it appears and what goes in it first.
+- **T-2 (não cobrar):** pending (the question reached the user cut off; re-sent).
+- **Board items:** the broker's commission on a Não cobrar is N1d (separate slice); the printable expense report (expense-report-print.md) carrying the "Perdoado pelo credor" block is a separate task.
+- **Dependencies:** the user asked for the 18 RustSec advisories with severity; critical/high ones reachable from the internet go before the current deliveries, the rest scheduled after.
