@@ -2228,6 +2228,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_charge_worth_exactly_one_cent_is_accepted_with_its_receivable() {
+        let kit = Kit::new();
+        let movement = MovementRegistered {
+            changes: vec![change(&kit, None, -1), change(&kit, Some(kit.producer), 1)],
+            ..charge(&kit, Some(sacks(1)), None)
+        };
+
+        apply(&kit, movement).await.unwrap();
+
+        let live = kit.store.live_titles();
+        assert_eq!(live.len(), 1);
+        assert_eq!(live[0].amount(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_refused_charge_records_no_action_and_no_event() {
+        let kit = Kit::new();
+
+        let result = apply(&kit, charge(&kit, Some(0), None)).await;
+
+        assert!(result.is_err());
+        let state = kit.store.state();
+        assert!(state.actions.is_empty());
+        assert!(state.events.is_empty());
+    }
+
+    #[tokio::test]
     async fn a_charge_delivered_twice_creates_one_sale_and_one_receivable() {
         let kit = Kit::new();
         let movement = charge(&kit, Some(9_000), None);

@@ -807,3 +807,42 @@ async fn a_mark_that_loses_to_a_committed_purge_is_refused_by_the_foreign_key(po
     assert_eq!(count(&pool, "titles", &title).await, 0);
     assert_eq!(count(&pool, "shareholder_bill_marks", &title).await, 0);
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_mark_and_the_removal_of_a_settled_title_in_one_commit_conflict_and_write_neither(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    let kit = Shareholders::new();
+    let bill = kit.paid_bill(1_000);
+    let repositories = mirror(&pool, &kit).await;
+    let mut removed = bill.clone();
+    removed.remove();
+    let mut changes = audited();
+    changes
+        .shareholder
+        .bill_marks
+        .push(Stored::New(ShareholderBillMark::new(
+            kit.kit.company_id,
+            bill.id(),
+            kit.marco,
+            kit.clerk,
+        )));
+    changes.titles.push(Stored::Changed(removed));
+
+    let result = repositories.unit_of_work.commit(changes).await;
+
+    assert!(result.is_err(), "{result:?}");
+    let marks: i64 = sqlx::query_scalar("SELECT count(*) FROM finance.shareholder_bill_marks")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let removed_at: bool =
+        sqlx::query_scalar("SELECT deleted_at IS NOT NULL FROM finance.titles WHERE id = $1")
+            .bind(bill.id())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(marks, 0);
+    assert!(!removed_at);
+}

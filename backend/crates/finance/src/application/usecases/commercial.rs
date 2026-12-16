@@ -837,4 +837,163 @@ mod tests {
         assert_eq!(ids.len(), 3);
         assert_eq!(ids, sorted);
     }
+
+    struct Fed {
+        kit: Kit,
+        sale: Sale,
+        fixation: Fixation,
+        contract: Contract,
+    }
+
+    fn fed(sacks_count: i64) -> Fed {
+        let kit = Kit::new();
+        let contract = kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::ToBeFixed,
+            PaymentModality::OnFixation,
+            Some(0),
+            None,
+        );
+        let mut sale = kit.sale(kit.buyer, 300, "2026-03-05T15:00:00Z");
+        let fixation = kit.fixation(&contract, 100, 13_000, "2026-03-10");
+        sale.take_from_fixation(fixation.id(), 13_000, sacks(sacks_count))
+            .unwrap();
+        Fed {
+            kit,
+            sale,
+            fixation,
+            contract,
+        }
+    }
+
+    fn stored_title_of(fed: &Fed, value: i64) -> (Title, HashMap<Uuid, Title>) {
+        let title =
+            fixation_title(&fed.fixation, &fed.contract, None, Uuid::now_v7(), value).unwrap();
+        fed.kit.store_title(&title);
+        let titles = HashMap::from([(fed.fixation.id(), title.clone())]);
+        (title, titles)
+    }
+
+    #[test]
+    fn a_fixation_receivable_released_whole_is_removed() {
+        let fed = fed(100);
+        let (title, titles) = stored_title_of(&fed, 1_300_000);
+
+        let released = release_fixation_items(fed.sale.fixation_items(), &titles).unwrap();
+
+        assert_eq!(released.len(), 1);
+        assert_eq!(released[0].entity().id(), title.id());
+        assert!(released[0].entity().is_removed());
+    }
+
+    #[test]
+    fn a_fixation_receivable_released_in_part_shrinks_by_the_value_taken() {
+        let fed = fed(100);
+        let (_, titles) = stored_title_of(&fed, 2_600_000);
+
+        let released = release_fixation_items(fed.sale.fixation_items(), &titles).unwrap();
+
+        assert_eq!(released[0].entity().amount(), 1_300_000);
+        assert!(!released[0].entity().is_removed());
+    }
+
+    #[test]
+    fn a_settled_fixation_receivable_released_whole_names_its_id() {
+        let fed = fed(100);
+        let (title, _) = stored_title_of(&fed, 1_300_000);
+        let paid = fed.kit.pay(&title, 1_000);
+        let titles = HashMap::from([(fed.fixation.id(), paid)]);
+
+        let blocking = release_fixation_items(fed.sale.fixation_items(), &titles);
+
+        assert_eq!(blocking.err(), Some(title.id()));
+    }
+
+    #[test]
+    fn a_fixation_receivable_that_would_shrink_below_its_settlements_names_its_id() {
+        let fed = fed(100);
+        let (title, _) = stored_title_of(&fed, 2_000_000);
+        let paid = fed.kit.pay(&title, 1_000_000);
+        let titles = HashMap::from([(fed.fixation.id(), paid)]);
+
+        let blocking = release_fixation_items(fed.sale.fixation_items(), &titles);
+
+        assert_eq!(blocking.err(), Some(title.id()));
+    }
+
+    #[test]
+    fn a_fixation_without_a_receivable_releases_nothing() {
+        let fed = fed(100);
+
+        let released = release_fixation_items(fed.sale.fixation_items(), &HashMap::new()).unwrap();
+
+        assert!(released.is_empty());
+    }
+
+    #[test]
+    fn two_items_of_one_fixation_release_their_values_together() {
+        let kit = Kit::new();
+        let contract = kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::ToBeFixed,
+            PaymentModality::OnFixation,
+            Some(0),
+            None,
+        );
+        let fixation = kit.fixation(&contract, 100, 13_000, "2026-03-10");
+        let mut sale = kit.sale(kit.buyer, 300, "2026-03-05T15:00:00Z");
+        sale.take_from_fixation(fixation.id(), 13_000, sacks(30))
+            .unwrap();
+        sale.take_from_fixation(fixation.id(), 13_000, sacks(20))
+            .unwrap();
+        let title = fixation_title(&fixation, &contract, None, Uuid::now_v7(), 1_300_000).unwrap();
+        let titles = HashMap::from([(fixation.id(), title)]);
+
+        let released = release_fixation_items(sale.fixation_items(), &titles).unwrap();
+
+        assert_eq!(released.len(), 1);
+        assert_eq!(released[0].entity().amount(), 1_300_000 - 650_000);
+    }
+
+    #[test]
+    fn the_receivable_due_on_a_date_keeps_the_date_and_names_the_contract() {
+        let kit = Kit::new();
+        let contract = kit.numbered(
+            kit.contract(
+                ContractKind::Sale,
+                1_000,
+                Pricing::Fixed(12_000),
+                PaymentModality::Term,
+                Some(30),
+                None,
+            ),
+            "007/2026",
+        );
+        let mut sale = kit.sale(kit.buyer, 10, "2026-03-05T15:00:00Z");
+        sale.price_by_fixed_contract(contract.id(), 12_000, None)
+            .unwrap();
+        let due_on = chrono::NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();
+
+        let title = sale_title_due_on(&sale, Some(&contract), due_on, Some("Soja"), Uuid::now_v7())
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(title.installments()[0].due_on(), due_on);
+        assert_ne!(contract.due_date(sale.sold_on()), due_on);
+        assert!(title.description().ends_with("· contrato 007/2026"));
+        assert_eq!(title.amount(), sale.value().unwrap());
+    }
+
+    #[test]
+    fn the_receivable_due_on_a_date_is_not_made_for_an_unpriced_sale() {
+        let kit = Kit::new();
+        let sale = kit.sale(kit.buyer, 10, "2026-03-05T15:00:00Z");
+        let due_on = chrono::NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();
+
+        let title = sale_title_due_on(&sale, None, due_on, None, Uuid::now_v7()).unwrap();
+
+        assert!(title.is_none());
+    }
 }
