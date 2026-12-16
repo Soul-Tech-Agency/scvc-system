@@ -5,6 +5,8 @@ pub const VEHICLE_UF_MISSING: &str =
 pub const VEHICLE_UF_INVALID: &str = "A UF da placa {placa} não é uma UF do Brasil.";
 pub const VEHICLE_PLATE_INVALID: &str =
     "A placa {placa} não está no formato da nota (7 letras e números).";
+pub const VEHICLE_PLATE_BLANK: &str =
+    "A placa do ticket está em branco. Corrija o ticket antes de emitir a nota.";
 pub const NFE_PLATE_LENGTH: usize = 7;
 
 const STATES: [&str; 27] = [
@@ -62,7 +64,11 @@ pub fn uf_missing(plate: &str) -> DomainError {
 pub fn plate_invalid(plate: &str) -> Option<DomainError> {
     (plate_key(plate).len() != NFE_PLATE_LENGTH).then(|| DomainError::Rule {
         code: "vehicle_plate_invalid",
-        message: VEHICLE_PLATE_INVALID.replace("{placa}", plate),
+        message: if plate.trim().is_empty() {
+            VEHICLE_PLATE_BLANK.to_string()
+        } else {
+            VEHICLE_PLATE_INVALID.replace("{placa}", plate)
+        },
     })
 }
 
@@ -114,6 +120,20 @@ mod tests {
             "A placa AB-123 não está no formato da nota (7 letras e números)."
         );
         assert!(plate_invalid("ABCD12345").is_some());
+    }
+
+    #[test]
+    fn a_blank_plate_is_named_as_blank_on_the_ticket() {
+        for blank in ["", "   "] {
+            let Some(DomainError::Rule { code, message }) = plate_invalid(blank) else {
+                panic!("expected a rule");
+            };
+            assert_eq!(code, "vehicle_plate_invalid");
+            assert_eq!(
+                message,
+                "A placa do ticket está em branco. Corrija o ticket antes de emitir a nota."
+            );
+        }
     }
 
     #[test]
