@@ -1181,3 +1181,8 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
   - **T-1:** "A data pode ser a partir de {data}, a emissão da conta mais nova."
   - **T-96:** "Falta o dono informar o saldo contado."
 - **Q-21 (manual) (a):** a partner with several types shows in the manual ticket search unless all its types are broker, employee or supplier.
+
+## 2026-12-16 (America/Sao_Paulo), manual ticket correction
+
+- **Q-M6 (manual): yes.** A correction also refuses a future date, with the same text as creating.
+- **Q-M7 (manual): no.** On a closed harvest, a correction that changes only the product or direction shows the closed-harvest alert with no button; "Mudar a data" appears only when the date changed.
