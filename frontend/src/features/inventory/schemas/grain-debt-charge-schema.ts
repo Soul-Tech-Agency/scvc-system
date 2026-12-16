@@ -15,7 +15,7 @@ export const CHARGE_MESSAGES = {
   quantityPositive: "Informe uma quantidade maior que zero.",
   price: "Informe o preço por saca.",
   pricePositive: "Informe um valor maior que zero.",
-  valueTooSmall: "O valor da cobrança fica abaixo de R$ 0,01.",
+  valueTooSmall: "O valor da cobrança fica abaixo de R$ 0,01. Aumente a quantidade ou o preço.",
   due: "Informe o vencimento.",
   dueBeforeToday: "O vencimento não pode ser antes de hoje.",
 };

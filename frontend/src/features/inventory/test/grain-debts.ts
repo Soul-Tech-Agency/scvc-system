@@ -40,6 +40,7 @@ export function aSummaryRow(overrides: Partial<GrainDebtSummaryRow> = {}): Grain
   return {
     product_id: MILHO_ID,
     product_name: "Milho",
+    category: "grain",
     unit: "kilogram",
     open_quantity: 18_000_000,
     system_total_quantity: 120_000_000,
@@ -58,6 +59,8 @@ export function aHistoryEntry(overrides: Partial<GrainDebtHistoryEntry> = {}): G
     owner_name: "P1",
     product_id: MILHO_ID,
     product_name: "Milho",
+    category: "grain",
+    unit: "kilogram",
     harvest_id: HARVEST_ID,
     harvest_name: "Milho 2025/26",
     from_harvest_id: null,

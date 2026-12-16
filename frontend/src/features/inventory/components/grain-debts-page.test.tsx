@@ -341,6 +341,38 @@ describe("GrainDebtsPage: history", () => {
     expect(rows[2]).not.toHaveTextContent("Ex-membro");
   });
 
+  it("shows a non-grain product in its own unit in the summary and the history", async () => {
+    serveFilterNames();
+    serveGrainDebts(() => []);
+    serveSummary([
+      aSummaryRow({
+        product_id: "u1",
+        product_name: "Ureia",
+        category: "fertilizer",
+        open_quantity: 250_000,
+        system_total_quantity: 1_000_000,
+      }),
+    ]);
+    serveHistory(() => [
+      aHistoryEntry({
+        action: "covered",
+        source: "manual",
+        product_name: "Ureia",
+        category: "fertilizer",
+        quantity: 250_000,
+        harvest_id: null,
+        harvest_name: null,
+      }),
+    ]);
+    renderPage(<GrainDebtsPage />, { searchParams: "?aba=historico" });
+    const summary = await screen.findByRole("table", { name: "Total por produto" });
+    expect(within(summary).getAllByRole("row")[1]).toHaveTextContent("250 kg");
+    expect(within(summary).getAllByRole("row")[1]).not.toHaveTextContent("sc");
+    const table = await screen.findByRole("table", { name: "Histórico das dívidas de grão" });
+    expect(within(table).getAllByRole("row")[1]).toHaveTextContent("250 kg");
+    expect(within(table).getAllByRole("row")[1]).not.toHaveTextContent(" sc");
+  });
+
   it("shows the price as just Cobrada when the API hides it", async () => {
     serveDefaults();
     serveHistory(() => [aHistoryEntry({ price_per_sack: null, value: null, title_id: null })]);

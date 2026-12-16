@@ -122,9 +122,9 @@ export function debtKey(debt: Pick<GrainDebt, "owner_id" | "product_id" | "harve
   return `${debt.owner_id}:${debt.product_id}:${debt.harvest_id ?? ""}`;
 }
 
-export function debtUnit(debt: { unit: string; category?: string }): QuantityUnit | null {
+export function debtUnit(debt: { unit: string; category: string }): QuantityUnit | null {
   const unit = productUnitSymbol(debt.unit);
-  if (unit === "kg" && (debt.category === undefined || isGrain(debt.category))) return "sc";
+  if (unit === "kg" && isGrain(debt.category)) return "sc";
   return unit;
 }
 
@@ -152,12 +152,17 @@ export function negativeTotalText(productName: string, total: number, unit: Quan
   return `O total de ${productName} no sistema está negativo (${formatQuantity(total, unit)}). Falta registrar entradas (estoque anterior ao sistema ou grão vindo da fazenda): confira antes de decidir sobre as dívidas.`;
 }
 
+export type PartialCharge = { left: number; unit: QuantityUnit };
+
 export function chargedStatusText(
   ownerName: string,
   remaining: number | undefined,
-  partial = false,
+  partial: PartialCharge | null = null,
 ): string {
-  const done = partial ? `Dívida de ${ownerName} cobrada em parte.` : `Dívida de ${ownerName} cobrada.`;
+  if (partial) {
+    return `Dívida de ${ownerName} cobrada em parte. Ficam ${formatQuantity(partial.left, partial.unit)} em aberto.`;
+  }
+  const done = `Dívida de ${ownerName} cobrada.`;
   if (remaining === undefined) return done;
   const left =
     remaining === 0

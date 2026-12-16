@@ -158,6 +158,7 @@ describe("GrainDebtChargeDialog", () => {
         price_per_sack: 6_000,
         expected_open_quantity: 18_000_000,
         due_on: todayInBrasilia(),
+        confirmed: true,
       },
     ]);
     expect(plain(success.mock.calls[0]?.[0])).toBe("Dívida cobrada. Conta a receber de R$ 18.000,00 criada.");
@@ -245,6 +246,38 @@ describe("GrainDebtChargeDialog", () => {
     expect(await screen.findByRole("heading", { name: "Nenhuma dívida de grão em aberto" })).toBeInTheDocument();
   });
 
+  it("shows the unconfirmed refusal in the confirmation step", async () => {
+    setup();
+    serveCharge(() =>
+      apiError(422, "grain_debt_charge_unconfirmed", NO_REVERSAL, { field: "confirmed" }),
+    );
+    const user = userEvent.setup();
+    const confirm = await review(user, await openCharge(user));
+    await user.click(within(confirm).getByRole("button", { name: "Cobrar" }));
+    await waitFor(() =>
+      expect(
+        within(confirm)
+          .getAllByRole("alert")
+          .some((alert) => alert.className.includes("destructive") && alert.textContent?.includes(NO_REVERSAL)),
+      ).toBe(true),
+    );
+    expect(screen.getByRole("dialog", { name: "Confira antes de cobrar" })).toBeInTheDocument();
+  });
+
+  it("puts the API's value-too-small refusal under the price", async () => {
+    setup();
+    serveCharge(() =>
+      apiError(422, "grain_debt_charge_value_too_small", "O valor da cobrança da dívida de grão fica abaixo de R$ 0,01."),
+    );
+    const user = userEvent.setup();
+    const confirm = await review(user, await openCharge(user));
+    await user.click(within(confirm).getByRole("button", { name: "Cobrar" }));
+    const dialog = await screen.findByRole("dialog", { name: "Cobrar a dívida de P1" });
+    expect(
+      await within(dialog).findByText("O valor da cobrança da dívida de grão fica abaixo de R$ 0,01."),
+    ).toBeInTheDocument();
+  });
+
   it("shows any other refusal from the API and keeps the dialog open", async () => {
     setup();
     serveCharge(() => apiError(403, "forbidden", "Você não tem permissão para esta ação."));
@@ -279,7 +312,7 @@ describe("GrainDebtChargeDialog", () => {
     await user.type(quantity, "100");
     const confirm = await review(user, dialog);
     await user.click(within(confirm).getByRole("button", { name: "Cobrar" }));
-    expect(await screen.findByText("Dívida de P1 cobrada em parte. Resta 1 dívida em aberto.")).toBeInTheDocument();
+    expect(await screen.findByText("Dívida de P1 cobrada em parte. Ficam 200,00 sc em aberto.")).toBeInTheDocument();
   });
 
   it("refreshes the permissions on a 403", async () => {

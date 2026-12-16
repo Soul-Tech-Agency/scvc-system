@@ -34,9 +34,10 @@ import {
   historyBadge,
   partnerName,
   pricePerSackText,
+  debtUnit,
   productHarvestText,
-  sacks,
 } from "../lib/grain-debts";
+import { formatQuantity } from "@/lib/units";
 import { isForbidden } from "../lib/page-errors";
 import { OwnerName, PartnerFilter } from "./grain-debt-parts";
 import { ProductFilter } from "./stock-filters";
@@ -68,7 +69,7 @@ function byLine(entry: GrainDebtHistoryEntry): string | null {
 }
 
 export function waivedSentence(entry: GrainDebtHistoryEntry): string {
-  const parts = [`Não cobrado: ${sacks(entry.quantity)}`];
+  const parts = [`Não cobrado: ${formatQuantity(entry.quantity, debtUnit(entry) ?? "un")}`];
   if (entry.reason) parts.push(entry.reason);
   const who = entry.user_name ?? GRAIN_DEBT_TEXTS.formerMember;
   parts.push(`${who}, ${formatDate(entry.occurred_at)}`);
@@ -169,6 +170,18 @@ function ValueCell({ entry }: { entry: GrainDebtHistoryEntry }) {
   return <EmptyValue />;
 }
 
+function EntryQuantity({
+  entry,
+  layout,
+}: {
+  entry: GrainDebtHistoryEntry;
+  layout?: "stacked" | "inline";
+}) {
+  const unit = debtUnit(entry);
+  if (!unit) return <span className="tabular-nums">{entry.quantity}</span>;
+  return <Quantity value={entry.quantity} unit={unit} also={unit === "sc" ? "kg" : undefined} layout={layout} />;
+}
+
 function WhenCell({ entry }: { entry: GrainDebtHistoryEntry }) {
   const by = byLine(entry);
   return (
@@ -232,7 +245,7 @@ export function GrainDebtHistory() {
       id: "quantity",
       header: "Quantidade",
       meta: { align: "right", className: "max-lg:hidden" },
-      cell: (info) => <Quantity value={info.row.original.quantity} unit="sc" also="kg" />,
+      cell: (info) => <EntryQuantity entry={info.row.original} />,
     }),
     helper.display({
       id: "value",
@@ -246,7 +259,7 @@ export function GrainDebtHistory() {
       meta: { align: "right", className: "lg:hidden" },
       cell: (info) => (
         <span className="flex flex-col items-end">
-          <Quantity value={info.row.original.quantity} unit="sc" also="kg" />
+          <EntryQuantity entry={info.row.original} />
           <ValueCell entry={info.row.original} />
         </span>
       ),
@@ -329,7 +342,7 @@ export function GrainDebtHistory() {
             <span className="font-medium">{partnerName(entry.owner_name)}</span>
             <span className="text-sm text-muted-foreground">{productHarvestText(entry)}</span>
             <span className="flex flex-wrap items-baseline gap-x-3">
-              <Quantity value={entry.quantity} unit="sc" also="kg" layout="inline" />
+              <EntryQuantity entry={entry} layout="inline" />
               <ValueCell entry={entry} />
             </span>
             {byLine(entry) ? <span className="text-sm text-muted-foreground">{byLine(entry)}</span> : null}

@@ -37,6 +37,7 @@ export type GrainDebtPage = { data: GrainDebt[]; meta: PageMeta };
 export type GrainDebtSummaryRow = {
   product_id: string;
   product_name: string;
+  category: string;
   unit: ProductUnitValue;
   open_quantity: number;
   system_total_quantity: number;
@@ -68,6 +69,8 @@ export type GrainDebtHistoryEntry = {
   owner_name: string | null;
   product_id: string;
   product_name: string;
+  category: string;
+  unit: ProductUnitValue;
   harvest_id: string | null;
   harvest_name: string | null;
   from_harvest_id: string | null;
@@ -133,6 +136,7 @@ export type ChargeGrainDebtBody = {
   price_per_sack: number;
   expected_open_quantity: number;
   due_on: string;
+  confirmed: true;
 };
 
 type NoParams = { query?: never; header?: never; path?: never; cookie?: never };

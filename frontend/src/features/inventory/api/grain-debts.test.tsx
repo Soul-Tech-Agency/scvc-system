@@ -98,6 +98,7 @@ describe("useChargeGrainDebt", () => {
     price_per_sack: 6_000,
     expected_open_quantity: 18_000_000,
     due_on: "2026-12-16",
+    confirmed: true as const,
   };
 
   it("posts the charge and refreshes the debts, the history, the balances and the movements", async () => {

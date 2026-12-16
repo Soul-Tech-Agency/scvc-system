@@ -40,6 +40,7 @@ import {
   openTabName,
   partnerName,
   productHarvestText,
+  type PartialCharge,
 } from "../lib/grain-debts";
 import { isForbidden } from "../lib/page-errors";
 import { balanceQuery } from "../lib/stock-params";
@@ -183,7 +184,7 @@ function OpenDebts({
   tabsRef,
 }: {
   onShowHistory: () => void;
-  onCharged: (debt: GrainDebt, partial: boolean) => void;
+  onCharged: (debt: GrainDebt, partial: PartialCharge | null) => void;
   tabsRef: RefObject<HTMLDivElement | null>;
 }) {
   const isOwner = useIsOwner();
@@ -357,7 +358,8 @@ function OpenDebts({
         debt={charging?.debt ?? null}
         onCharged={(action, debt) => {
           setCharged(true);
-          onCharged(debt, action.quantity < debt.open_quantity);
+          const left = debt.open_quantity - action.quantity;
+          onCharged(debt, left > 0 ? { left, unit: debtUnit(debt) ?? "un" } : null);
         }}
         onCloseAutoFocus={focusAfterCharge}
       />
@@ -369,7 +371,7 @@ function GrainDebtsView() {
   const [{ aba }, setTab] = useQueryStates(tabParams);
   const total = useOpenCount();
   const tabsRef = useRef<HTMLDivElement>(null);
-  const [charged, setCharged] = useState<{ owner: string; partial: boolean } | null>(null);
+  const [charged, setCharged] = useState<{ owner: string; partial: PartialCharge | null } | null>(null);
 
   const changeTab = (next: Tab) => {
     setCharged(null);

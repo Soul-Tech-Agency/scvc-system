@@ -46,14 +46,18 @@ describe("grain debt texts", () => {
     expect(chargedStatusText("P1", 2)).toBe("Dívida de P1 cobrada. Restam 2 dívidas em aberto.");
     expect(chargedStatusText("P1", 1)).toBe("Dívida de P1 cobrada. Resta 1 dívida em aberto.");
     expect(chargedStatusText("P1", 0)).toBe("Dívida de P1 cobrada. Nenhuma dívida em aberto.");
-    expect(chargedStatusText("P1", 3, true)).toBe("Dívida de P1 cobrada em parte. Restam 3 dívidas em aberto.");
+    expect(plain(chargedStatusText("P1", 3, { left: 12_000_000, unit: "sc" }))).toBe(
+      "Dívida de P1 cobrada em parte. Ficam 200,00 sc em aberto.",
+    );
+    expect(plain(chargedStatusText("P1", 3, { left: 250_000, unit: "L" }))).toBe(
+      "Dívida de P1 cobrada em parte. Ficam 250 L em aberto.",
+    );
   });
 
   it("uses sacas only for grain in kilograms", () => {
     expect(debtUnit({ unit: "kilogram", category: "grain" })).toBe("sc");
     expect(debtUnit({ unit: "kilogram", category: "fertilizer" })).toBe("kg");
     expect(debtUnit({ unit: "liter", category: "fuel" })).toBe("L");
-    expect(debtUnit({ unit: "kilogram" })).toBe("sc");
   });
 });
 

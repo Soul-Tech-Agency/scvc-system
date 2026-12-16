@@ -502,6 +502,7 @@ function ChargeFlow({
         price_per_sack: values.price_per_sack,
         expected_open_quantity: debt.open_quantity,
         due_on: values.due_on,
+        confirmed: true,
       });
       notify.success(chargedToast(action, values.price_per_sack));
       onCharged(action);
@@ -511,6 +512,11 @@ function ChargeFlow({
         return;
       }
       const field = error.field ? FIELD_OF[error.field] : undefined;
+      if (error.code === "grain_debt_charge_value_too_small") {
+        setFieldError({ name: "price", message: error.message, type: error.code });
+        go(1);
+        return;
+      }
       if (error.code === "grain_debt_exceeded" || (error.code === "invalid" && field)) {
         setFieldError({ name: field ?? "quantity", message: error.message, type: error.code });
         go(1);

@@ -59,6 +59,7 @@ describe("chargeFormSchema", () => {
       price: CHARGE_MESSAGES.valueTooSmall,
     });
     expect(issues({ quantity: 30_000, price: 1, due_on: "2026-12-16" })).toEqual({});
+    expect(CHARGE_MESSAGES.valueTooSmall).toBe("O valor da cobrança fica abaixo de R$ 0,01. Aumente a quantidade ou o preço.");
   });
 
   it("passes the input's own message for a number it could not read", () => {
