@@ -1269,3 +1269,9 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 ## 2026-12-16 (America/Sao_Paulo, night), 25
 
 - **25 (a):** before the release that strips the nine fiscal permissions from integration keys, the Maestro sends the user the list: each integration by name (saying whether it is the scale program or the assistant) and which permission it loses. Nothing is installed until the user's ok. The list with key names runs on the user's machine (names-check file); only counts go into the repository.
+
+## 2026-12-16 (America/Sao_Paulo, night), grain-debt texts
+
+- Approved: "Nenhuma dívida em aberto."
+- Changed by the user: "Dívida de {dono} cobrada em parte. Ficam {x} sc em aberto." (sc for grain; the product's own unit otherwise).
+- Changed by the user: "O valor da cobrança fica abaixo de R$ 0,01. Aumente a quantidade ou o preço."
