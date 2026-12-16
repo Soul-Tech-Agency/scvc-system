@@ -1,11 +1,11 @@
 # ADR 0045: Bank reconciliation and period close (#129, slices 1, 2 and 2b)
 
-**Status:** **proposed, Revision 4 (2026-12-15)**: the Sicredi OFX sample folded into D5 (R4.1, R4.2) and every user question answered (R4.3); round 2 approved (QA [Security]) and approved with changes (DBA, Code Reviewer), text items folded in Revision 3; Revisions 1 to 3 kept as record. Software Architect (arch-close). Track **Full** (money, locks across five modules, an upload of personal data, owner-only actions). Reviews next: Database Architect (D4, D12), Code Reviewer, QA [Security] (D5, D9, D10).
+**Status:** **proposed, Revision 5 (2026-12-16)**: contract gaps found by the frontend build closed in the fragment (R5); Revision 4 (2026-12-15): the Sicredi OFX sample folded into D5 (R4.1, R4.2) and every user question answered (R4.3); round 2 approved (QA [Security]) and approved with changes (DBA, Code Reviewer), text items folded in Revision 3; Revisions 1 to 3 kept as record. Software Architect (arch-close). Track **Full** (money, locks across five modules, an upload of personal data, owner-only actions). Reviews next: Database Architect (D4, D12), Code Reviewer, QA [Security] (D5, D9, D10).
 **Spec:** `docs/product/features/period-close.md` (decisions 1 to 6 of 2026-12-10, Q-1..Q-20 of 2026-12-14, AC-1..AC-41). **Rules:** `backend/crates/finance/docs/period-close.md`; `crates/{fiscal,inventory,payroll}/docs/period-close.md`; `crates/weighing/docs/stock.md` ("A closed month"); `crates/farming/docs/applications.md`; `crates/finance/docs/withholdings.md` (`held_period_closed`); `crates/finance/docs/intercompany-payments.md`.
 **Screens:** `frontend/docs/design/screens/finance/{reconciliation,period-close-months,period-close-month,period-close-dialogs,period-lock}.md`.
 **Contract fragment:** `docs/adr/0045-period-close.openapi.yaml`.
 **Builds on:** ADR 0022 (finance corrections, lock order C4), ADR 0025 (intercompany), ADR 0028 (withholding competence lock order), ADR 0032 D8 (the accepted harvest-closing race, which this ADR does **not** reuse), ADR 0008 Delta 1 (scale review queue, for the date-change row only).
-**Answered by the user (2026-12-15):** Q-21, Q-22 (fech.), Q-23 (fech.), Q-24..Q-27, Q-28 (fech.)..Q-30 (fech.), Q-31..Q-35, Q-D2, Q-D3, all as recommended (R4.3). Nothing is open with the user; the fuller Sicredi month and the CSV are awaited for fixtures and slice 3. Every decision below fits either answer; where an answer changes code, the switch is named.
+**Answered by the user (2026-12-15):** Q-21, Q-22 (fech.), Q-23 (fech.), Q-24..Q-27, Q-28 (fech.)..Q-30 (fech.), Q-31..Q-35, Q-D2, Q-D3, all as recommended (R4.3). Revision 5 asks Q-36 (fech.), which blocks no slice (R5.3). Otherwise nothing is open with the user; the fuller Sicredi month and the CSV are awaited for fixtures and slice 3. Every decision below fits either answer; where an answer changes code, the switch is named.
 
 ## Context
 
@@ -850,6 +850,50 @@ Every question below is **answered**. The codes repeated in other features carry
 
 **For the PO:** the module docs' "Pending" items that these answers resolve need the decided rules written in, and then removing from "Pending". These are in `crates/finance/docs/period-close.md` (Q-22 (fech.), Q-23 (fech.), Q-25, Q-26, the digit comparison), `crates/payroll/docs/period-close.md` (Q-24, Q-33) and `crates/finance/CLAUDE.md` (Pending). The PO owns those edits.
 
+## Revision 5 (2026-12-16): contract gaps from the frontend build
+
+**Input:** the frontend build of the #129 screens against the fragment (`agent/fe-close` 592b6bc2), which stitched or guessed what the reads did not carry. This is a contract revision with no review round: it adds fields to read answers and fixes one status. **The fragment wins over D5 to D9 and R2.14 wherever they differ**, and is now version 0.2.0.
+
+### R5.1 What the reads carry (no stitching from other calls)
+
+| Gap | Change in the fragment | Why it is the server's |
+|---|---|---|
+| R4.1 was not in the fragment | `StatementUploadResponse.duplicates` (integer, 0 when none). `StatementLine.memo_display` beside `memo` | R4.1 already decided both; `memo` stays as received, `memo_display` is computed on read and is what the screens show |
+| `dropped_matches` had no date | each item gains `posted_on`: the earliest `posted_on` of the match's lines (the only one for a 1-line match) | the replace deletes the old lines, so the client cannot look them up afterwards. Dates and totals only, never a memo, so the counts-only caller (R2.9 F1) gets them too: they come from the file that caller sent |
+| the month page's accounts had no balance, close or settings version | `accounts[]` gains `balances` (the `Reconciliation.balances` shape: `as_of`, `statement_cents`, `system_cents`, `difference_cents`), `close` (`LiveClose`: `id`, `closed_at`, `closed_by_name`; null unless closed), `close_settings_version`, `can_close` (the `Reconciliation.can_close` shape), and `reopen_preview` | the close dialog's summary needs the balances; the reopen dialog's "Fechada em {data} por {nome}" needs the live close (the history is not a reliable source: it is keyed by account name); the settings dialog needs the version for its 409 check; the row's disabled reasons ("Ainda há {n} diferenças.", "Feche {mm/aaaa} desta conta antes.") need the server's pre-check, which the client must not recompute |
+| "Isto também reabre" was computed from the months list of every year | `reopen_preview: {account_months, company_months} \| null` on each closed account of the month page and on `Reconciliation`, the same shape as the account reopen's 200 answer | it is exactly D7.1's set: the account's live closes from M on, and the live month closes among them (a month that required the account and is closed has the account closed, so no other month can reopen). One indexed range query |
+| no owner count for the "single owner" line | `owner_count` (integer ≥ 1) on `MonthDetail` and on `Reconciliation` | the reopen dialogs open from both pages; `GET /members` needs a permission the owner has but the page should not depend on. A count, no names, so it is not personal data |
+
+- **Cost.** `balances.system_cents` is the `balance_after` read the reconciliation already does; `statement_cents` is stored; both are given **above the 20-account cap** too. Only `can_close` (and `difference_cents`, as before) is null above the cap, because it needs the reconciliation's counts.
+- **`can_close` for `without_statement`.** The counted balance is typed at the close, so it is not part of the pre-check: `ok` true means every other condition (order, first month, ended, not closed) passes. This holds in both reads.
+- **`AccountPeriodClose.month_closed` in a read** (`Reconciliation.close`) means the month's live close has cause `last_account` and the same `closed_at` (one transaction).
+- **Not added:** a per-account "who uploaded" beyond `statement.uploaded_by_name`, and the counted balance on the month page (it is typed on the account's page, not on the month page).
+
+### R5.2 A repeated account reopen answers 409 `period_not_closed`
+
+D7.1 and D9 stand: reopening an (account, M) that is already reopened, or was never closed, answers **409 `period_not_closed`** and writes nothing. **404 `not_found`** is only for an account that is not the company's. The reason: the resource (the account and its month) exists; the request conflicts with its state, which is 409 in `docs/http.md`, like `period_already_closed` for a repeated close. The screen tells it apart from 409 `conflict` (R3.2) by `error.code`: `period_not_closed` shows the info toast "Essa conta já tinha sido reaberta." and refetches; `conflict` keeps the dialog open. "Reabrir mês" follows the same rule.
+
+### R5.3 Who opens the close screens
+
+The month reads (`finance_period_months`, `finance_period_month`) stay **owner or `account:read`** (and the assistant), as AC-29 says. They now carry balances and differences, which are account data; `bank_statement:*` alone does not grant them, the way R2.9 F1 keeps the reconciliation behind `account:read`.
+
+So the screens follow the API: the "Fechamento" menu entry, the months list and the month page open for the owner or `account:read`; `bank_statement:create` and `bank_statement:reconcile` add the actions on those pages, never the page itself. A member with "Enviar extrato" and without `account:read` cannot reach the upload from the screens; the owner grants `account:read` too. This is **Q-36 (fech.)** for the user, with this as the recommendation, because it changes who sees the screen the designer drew. The contract does not wait for the answer: under the other answer the month reads gain a reduced view for `bank_statement:*` callers (balances, differences, `can_close` and `reopen_preview` null, history reasons null), with no schema change, because those fields are already nullable or would become so.
+
+### R5.4 Required fields
+
+Every field that is always present is in `required`, nullable ones included (sent as `null`, as `backend/openapi.json` does for `Option` fields). Only `ErrorDetailAdditions` has no required field: each is present only with the codes that use it.
+
+### R5.5 Changes for the designer's screen specs
+
+| File | Change |
+|---|---|
+| `reconciliation.md:62` | "The memo shown in the lists is the trimmed form the system stores (spaces at the ends removed), not the raw text of the file" becomes: "The memo shown in the lists is `memo_display`: the memo without the spaces and hyphens at its end and the spaces at its start. The system stores the memo as the bank sent it (`memo`) (ADR 0045 R4.1)." |
+| `reconciliation.md` (state "Statement with a matched line…") | the list shows each dropped match's `posted_on` and `total_cents` |
+| `period-close-dialogs.md:246` | "404 where it was already reopened" becomes "409 `period_not_closed` where it was already reopened or never closed"; the same for "Reabrir mês" |
+| `period-close-dialogs.md` (dialogs 2, 3, 5) | the summary line reads `balances` of the account row (or of the reconciliation); "Fechada em … por …" reads `close`; "Isto também reabre" reads `reopen_preview`; the one-owner line reads `owner_count` |
+| `period-close-month.md` | the row's disabled reasons come from `accounts[].can_close`; "Configurar fechamento" sends `close_settings_version` from the row |
+| `period-close-months.md`, `period-close-month.md` | **Permission to open:** owner or `account:read` (R5.3, pending Q-36 (fech.)); `bank_statement:*` only adds the actions |
+
 ## Questions for the user (pt-BR, Revision 2: one list)
 
 **Answered by the user on 2026-12-15: every recommendation accepted (R4.3).** The list stays as the record of what was asked.
@@ -907,3 +951,11 @@ As perguntas Q-21 a Q-24 e Q-26 do spec continuam como o PO escreveu. O desenho 
 - **Q-D3 "Marcar como conferida".** **Recomendo** não fazer agora.
 
 Not a question: the user's sample Sicredi OFX is still needed (AC-2, D5.3, F5).
+
+### Revision 5 (2026-12-16): open
+
+- **Q-36 (fech.) Quem abre as telas de Fechamento.** Hoje a regra (AC-29) diz que a lista de meses e a página do mês são vistas pelo dono e por quem tem "Ver contas" (`account:read`). Essas telas mostram saldos e diferenças das contas. O desenho das telas abria também para quem só tem "Enviar extrato" ou "Conciliar extrato".
+  - (a) só o dono e quem tem "Ver contas"; "Enviar extrato" e "Conciliar extrato" só liberam os botões nessas telas. Quem envia extrato precisa ter também "Ver contas";
+  - (b) quem tem só "Enviar extrato" ou "Conciliar extrato" também abre as telas, mas sem saldos, diferenças e motivos de reabertura.
+
+  **Recomendo (a)**: é a regra já aprovada (AC-29), não mostra saldos a quem não pode ver contas, e é mais simples.
