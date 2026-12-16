@@ -1146,3 +1146,7 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 - **Point 1:** "Não cobrar" / "Perdoado pelo credor" is refused on a title manually registered in the withheld-taxes category, with the same 422 `not_charged_origin_excluded` text ("Esta conta não pode deixar de ser cobrada (folha de pagamento ou guia de impostos)."), as already for MonthlyWithholding guides and payroll.
 - **Point 2:** keep the "Impostos retidos repassados" row in the forgiven block's "Fora do total"; it shows only when its value is not zero, so a record that slipped through a gap stays visible. Rejected: removing the row.
 - **Existing data:** the user asked to list any Não cobrado / Perdoado pelo credor already on a withheld-tax title and preview a reversal before applying. Maestro: #140 has never been deployed (N1a's offset purposes are not on main/production), so no such record can exist in production; nothing to reverse.
+
+## 2026-12-16 (America/Sao_Paulo), production revision confirmed
+
+- **User:** Easypanel runs 3c31c945 (build/first-round). It contains 79928e63 (serde_json 1.0.157, serde 1.0.230, pin-project-lite 0.2.19); cargo audit on that revision: 0 vulnerabilities. No redeploy and no hotfix needed; open sign-up stays.
