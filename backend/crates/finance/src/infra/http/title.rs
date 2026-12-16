@@ -211,12 +211,7 @@ impl TitleData {
         let today = today();
         let category = labels.category(title.category_id());
         let not_charged = labels.not_charged_share(title.id(), None);
-        let status =
-            if not_charged > 0 && not_charged == title.settled() && title.open_amount() == 0 {
-                "not_charged"
-            } else {
-                title.status().as_str()
-            };
+        let status = crate::enterprise::entities::title::title_status(title, not_charged);
         Self {
             id: title.id(),
             kind: title.kind().as_str().to_string(),

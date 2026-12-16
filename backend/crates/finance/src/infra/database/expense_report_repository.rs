@@ -23,6 +23,7 @@ const SETTLEMENTS: &str = "SELECT t.category_id,
        AND c.kind = 'expense'
        AND o.purpose IS DISTINCT FROM 'not_charged'
        AND o.purpose IS DISTINCT FROM 'creditor_forgave'
+       AND o.purpose IS DISTINCT FROM 'intercompany_not_charged'
      GROUP BY 1, 2, 3";
 
 const TRANSACTIONS: &str = "SELECT x.category_id, c.is_payroll, SUM(x.amount)::bigint

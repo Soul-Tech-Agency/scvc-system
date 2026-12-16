@@ -900,3 +900,35 @@ async fn the_reports_keep_a_not_charged_out_of_done_and_paid(pool: PgPool) {
         .sum();
     assert_eq!((paid, offset_paid), (3_000, 0));
 }
+
+#[sqlx::test(migrations = false)]
+async fn the_category_report_never_counts_another_companys_not_charged(pool: PgPool) {
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let (repositories, title) = seeded(&pool, &kit, &[9_000]).await;
+    let preview_token = token(&repositories, &kit, &owner, input(&title, 9_000, REASON)).await;
+    register(
+        &repositories,
+        &kit,
+        &owner,
+        input(&title, 9_000, REASON),
+        preview_token,
+    )
+    .await
+    .unwrap();
+    let (from, to) = (today() - Duration::days(1), today() + Duration::days(1));
+
+    let other = repositories
+        .categories
+        .report(Uuid::now_v7(), from, to)
+        .await
+        .unwrap();
+    let own = repositories
+        .categories
+        .report(kit.company_id, from, to)
+        .await
+        .unwrap();
+
+    assert_eq!(other.iter().map(|line| line.not_charged).sum::<i64>(), 0);
+    assert_eq!(own.iter().map(|line| line.not_charged).sum::<i64>(), 9_000);
+}

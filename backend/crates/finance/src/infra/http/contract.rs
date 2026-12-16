@@ -213,7 +213,13 @@ impl ContractBrokerageData {
             due_on: brokerage.due_on(),
             commissions_total: owed.map(|owed| owed.commissions_total),
             title_id: payable.map(|title| title.id()),
-            title_status: payable.map(|title| title.status().as_str().to_string()),
+            title_status: payable.map(|title| {
+                crate::enterprise::entities::title::title_status(
+                    title,
+                    owed.map_or(0, |owed| owed.payable_not_charged),
+                )
+                .to_string()
+            }),
             title_amount: payable.map(|title| title.amount()),
             title_has_settlements: owed.map(|owed| {
                 owed.payable

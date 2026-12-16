@@ -90,6 +90,7 @@ impl ReverseServiceStatementUseCase {
                 statement,
                 partner_id: contract.partner_id(),
                 title: None,
+                title_not_charged: 0,
             },
         })
     }

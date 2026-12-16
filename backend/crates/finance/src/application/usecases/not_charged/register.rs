@@ -103,7 +103,10 @@ impl RegisterNotChargedUseCase {
             &self.repositories,
             &self.ports,
             company_id,
-            label_ids(std::iter::once(&title), &settlements),
+            crate::application::usecases::title::with_not_charged_history(
+                label_ids(std::iter::once(&title), &settlements),
+                &title,
+            ),
         )
         .await?;
         Ok(RegisterNotChargedResponse {

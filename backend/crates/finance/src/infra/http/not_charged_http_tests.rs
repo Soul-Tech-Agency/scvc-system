@@ -529,3 +529,33 @@ async fn a_title_closed_by_money_and_not_charged_is_settled_and_still_found_by_t
     let (_, settled) = http.get(owner, "/titles?status=settled").await;
     assert_eq!(settled["data"].as_array().unwrap().len(), 1);
 }
+
+#[sqlx::test(migrations = false)]
+async fn another_company_never_sees_the_title_or_its_not_charged(pool: PgPool) {
+    let http = Http::new(&pool, &[9_000]).await;
+    let owner = http.kit.owner();
+    http.not_charge(&owner, 9_000).await;
+    let stranger = crate::application::usecases::fixtures::owner(Uuid::now_v7());
+
+    let (status, _) = http.get(stranger.clone(), &http.title_uri()).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    for uri in ["/titles?not_charged=true", "/titles?status=not_charged"] {
+        let (status, body) = http.get(stranger.clone(), uri).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(body["data"].as_array().unwrap().is_empty(), "{uri}: {body}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_member_without_title_read_gets_403_on_the_detail(pool: PgPool) {
+    let http = Http::new(&pool, &[9_000]).await;
+    let owner = http.kit.owner();
+    http.not_charge(&owner, 9_000).await;
+
+    let (status, body) = http
+        .get(http.kit.member(&["title:update"]), &http.title_uri())
+        .await;
+
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(!body.to_string().contains(REASON));
+}

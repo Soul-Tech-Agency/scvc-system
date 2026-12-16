@@ -69,7 +69,10 @@ impl GetTitleUseCase {
             &self.repositories,
             &self.ports,
             actor.company_id(),
-            label_ids(std::iter::once(&title), &settlements),
+            super::with_not_charged_history(
+                label_ids(std::iter::once(&title), &settlements),
+                &title,
+            ),
         )
         .await?;
         let partner_payment_account = match title.partner_id() {

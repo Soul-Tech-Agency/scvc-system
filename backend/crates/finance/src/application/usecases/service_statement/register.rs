@@ -168,6 +168,7 @@ impl RegisterServiceStatementUseCase {
                 statement,
                 partner_id: contract.partner_id(),
                 title,
+                title_not_charged: 0,
             },
         })
     }

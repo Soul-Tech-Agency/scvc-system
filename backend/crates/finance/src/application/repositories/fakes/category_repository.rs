@@ -180,7 +180,15 @@ impl CategoryRepository for FakeFinance {
                 state
                     .offsets
                     .iter()
-                    .any(|offset| offset.id() == offset_id && offset.is_not_charged())
+                    .any(|offset| {
+                        offset.id() == offset_id
+                            && matches!(
+                                offset.purpose(),
+                                crate::enterprise::value_objects::offset_purpose::OffsetPurpose::NotCharged
+                                    | crate::enterprise::value_objects::offset_purpose::OffsetPurpose::CreditorForgave
+                                    | crate::enterprise::value_objects::offset_purpose::OffsetPurpose::IntercompanyNotCharged
+                            )
+                    })
             })
         };
         for title in state

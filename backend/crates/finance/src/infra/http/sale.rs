@@ -155,7 +155,7 @@ impl SaleAllocationData {
                     title: if whole {
                         TitleSummaryData::from_labels(labels, sale.id())
                     } else {
-                        TitleSummaryData::of(None)
+                        TitleSummaryData::of(None, 0)
                     },
                     commission: whole
                         .then(|| DeliveryCommissionData::of(labels, sale.id()))

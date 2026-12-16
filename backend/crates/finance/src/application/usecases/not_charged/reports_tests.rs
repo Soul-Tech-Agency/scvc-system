@@ -104,3 +104,81 @@ async fn the_expense_report_never_counts_a_creditor_forgiveness_as_paid() {
     assert_eq!(line.amounts.paid, 300);
     assert_eq!(line.amounts.offset_paid, 0);
 }
+
+#[tokio::test]
+async fn the_assistant_never_gets_can_not_charge() {
+    use crate::application::usecases::title::get::{GetTitleRequest, GetTitleUseCase};
+
+    let kit = Kit::new();
+    let title = kit.manual_title(TitleKind::Receivable, "2026-12-31", 1_000);
+    let id = title.id();
+    let get = |actor: shared_kernel::Actor| {
+        let kit = &kit;
+        async move {
+            GetTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(&actor, GetTitleRequest { id })
+                .await
+                .unwrap()
+                .can_not_charge
+        }
+    };
+
+    assert!(get(kit.owner()).await);
+    assert!(!get(kit.owner().with_assistant_connection(uuid::Uuid::now_v7())).await);
+}
+
+#[tokio::test]
+async fn a_patch_without_title_read_answers_no_reason_and_no_names() {
+    use crate::application::usecases::title::update::{UpdateTitleRequest, UpdateTitleUseCase};
+
+    let kit = Kit::new();
+    let title = kit.manual_title(TitleKind::Receivable, "2026-12-31", 1_000);
+    not_charge(&kit, &title, 400).await;
+    let id = title.id();
+    let patch = |actor: shared_kernel::Actor, description: &str| {
+        let kit = &kit;
+        let description = description.to_string();
+        async move {
+            UpdateTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &actor,
+                    UpdateTitleRequest {
+                        id,
+                        version: None,
+                        description: Some(description),
+                        category_id: None,
+                        installments: None,
+                        planting_id: None,
+                        partner_id: None,
+                    },
+                )
+                .await
+                .unwrap()
+                .labels
+        }
+    };
+
+    let blind = patch(kit.member(&["title:update"]), "Outra descrição").await;
+    assert!(blind.not_charged_of(title.id()).is_empty());
+    assert_eq!(blind.not_charged_share(title.id(), None), 400);
+
+    let reader = patch(kit.member(&["title:update", "title:read"]), "Mais uma").await;
+    assert_eq!(reader.not_charged_of(title.id()).len(), 1);
+}
+
+#[tokio::test]
+async fn the_list_loads_only_the_amounts() {
+    use crate::application::usecases::title::list::{ListTitlesRequest, ListTitlesUseCase};
+
+    let kit = Kit::new();
+    let title = kit.manual_title(TitleKind::Receivable, "2026-12-31", 1_000);
+    not_charge(&kit, &title, 400).await;
+
+    let listed = ListTitlesUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .handle(&kit.owner(), ListTitlesRequest::default())
+        .await
+        .unwrap();
+
+    assert!(listed.labels.not_charged_of(title.id()).is_empty());
+    assert_eq!(listed.labels.not_charged_share(title.id(), None), 400);
+}

@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use super::corrupt;
 use crate::application::repositories::traits::settlement_repository::{
-    NotChargedOfTitles, SettlementFilter, SettlementRepository,
+    NotChargedOfTitles, NotChargedShare, SettlementFilter, SettlementRepository,
 };
 use crate::enterprise::entities::offset::{Offset, OffsetRecord};
 use crate::enterprise::entities::settlement::{Settlement, SettlementRecord};
@@ -244,6 +244,37 @@ impl SettlementRepository for PgSettlementRepository {
         .bind(title_ids)
         .fetch_one(&self.pool)
         .await?)
+    }
+
+    async fn not_charged_shares(
+        &self,
+        company_id: Uuid,
+        title_ids: &[Uuid],
+    ) -> Result<Vec<NotChargedShare>, RepositoryError> {
+        if title_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let rows: Vec<(Uuid, i16, i64)> = sqlx::query_as(
+            "SELECT s.title_id, s.installment_number, SUM(s.amount)::bigint
+             FROM finance.settlements s
+             JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
+             WHERE s.company_id = $1 AND s.title_id = ANY($2)
+               AND s.deleted_at IS NULL AND o.deleted_at IS NULL
+               AND o.purpose IN ('not_charged', 'creditor_forgave', 'intercompany_not_charged')
+             GROUP BY s.title_id, s.installment_number",
+        )
+        .bind(company_id)
+        .bind(title_ids)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(title_id, installment_number, amount)| NotChargedShare {
+                title_id,
+                installment_number,
+                amount,
+            })
+            .collect())
     }
 
     async fn not_charged_of_titles(

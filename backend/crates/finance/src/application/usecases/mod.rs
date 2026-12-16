@@ -433,6 +433,7 @@ pub struct Labels {
     service_contracts: HashMap<Uuid, String>,
     open_pairs: Option<std::collections::HashSet<(Uuid, Uuid)>>,
     not_charged: HashMap<Uuid, Vec<NotChargedOfTitles>>,
+    not_charged_shares: HashMap<(Uuid, i16), i64>,
 }
 
 impl Labels {
@@ -443,17 +444,14 @@ impl Labels {
     }
 
     /// The live "Não cobrar" share of the title's installment (or of the whole title with
-    /// `None`).
+    /// `None`); amounts only, loaded for every title the labels carry.
     pub fn not_charged_share(&self, title_id: Uuid, number: Option<i16>) -> i64 {
-        self.not_charged_of(title_id)
+        self.not_charged_shares
             .iter()
-            .filter(|entry| entry.offset.deleted_at().is_none())
-            .flat_map(|entry| entry.settlements.iter())
-            .filter(|settlement| {
-                settlement.deleted_at().is_none()
-                    && number.is_none_or(|number| settlement.installment_number() == number)
+            .filter(|((title, installment), _)| {
+                *title == title_id && number.is_none_or(|number| *installment == number)
             })
-            .map(Settlement::amount)
+            .map(|(_, amount)| amount)
             .sum()
     }
 
@@ -573,8 +571,11 @@ pub struct LabelIds {
     pub documents: Vec<Uuid>,
     pub partner_contracts: Vec<Uuid>,
     pub service_contracts: Vec<Uuid>,
-    /// The titles whose "Não cobrar" offsets are wanted (#140 A2.6).
+    /// The titles whose "Não cobrar" history (reasons and authors) is wanted (#140 A2.6): only
+    /// for a caller who reads the title.
     pub not_charged_titles: Vec<Uuid>,
+    /// The titles whose live "Não cobrar" amounts are wanted (no reason, no author).
+    pub not_charged_amounts: Vec<Uuid>,
     /// (producer, product) of the withdrawals whose `partner_contract_linkable` is wanted;
     /// `None` when it is not asked.
     pub linkable_pairs: Option<Vec<(Uuid, Uuid)>>,
@@ -797,6 +798,19 @@ pub async fn load_labels(
         }
     }
     let mut members = ids.members;
+    let mut share_ids = ids.not_charged_amounts;
+    share_ids.extend(ids.not_charged_titles.iter().copied());
+    share_ids.extend(labels.titles.values().map(Title::id));
+    let share_ids = unique(share_ids);
+    if !share_ids.is_empty() {
+        labels.not_charged_shares = repositories
+            .settlements
+            .not_charged_shares(company_id, &share_ids)
+            .await?
+            .into_iter()
+            .map(|share| ((share.title_id, share.installment_number), share.amount))
+            .collect();
+    }
     let not_charged_ids = unique(ids.not_charged_titles);
     if !not_charged_ids.is_empty() {
         for entry in repositories

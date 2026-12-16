@@ -315,9 +315,11 @@ impl CategoryRepository for PgCategoryRepository {
                       LEFT JOIN finance.offsets o
                         ON o.id = s.offset_id AND o.company_id = s.company_id
                       WHERE t.category_id = c.id AND t.deleted_at IS NULL
+                        AND t.company_id = $1 AND s.company_id = $1
                         AND s.deleted_at IS NULL AND s.settled_on BETWEEN $2 AND $3
                         AND o.purpose IS DISTINCT FROM 'not_charged'
-                        AND o.purpose IS DISTINCT FROM 'creditor_forgave'), 0)
+                        AND o.purpose IS DISTINCT FROM 'creditor_forgave'
+                        AND o.purpose IS DISTINCT FROM 'intercompany_not_charged'), 0)
                      + COALESCE((
                       SELECT SUM(x.amount) FROM finance.transactions x
                       WHERE x.category_id = c.id AND x.deleted_at IS NULL
@@ -328,9 +330,11 @@ impl CategoryRepository for PgCategoryRepository {
                       JOIN finance.offsets o
                         ON o.id = s.offset_id AND o.company_id = s.company_id
                       WHERE t.category_id = c.id AND t.deleted_at IS NULL
+                        AND t.company_id = $1 AND s.company_id = $1
                         AND s.deleted_at IS NULL AND o.deleted_at IS NULL
                         AND s.settled_on BETWEEN $2 AND $3
-                        AND o.purpose IN ('not_charged', 'creditor_forgave')), 0)::bigint
+                        AND o.purpose IN ('not_charged', 'creditor_forgave',
+                                          'intercompany_not_charged')), 0)::bigint
                       AS not_charged
              FROM finance.categories c
              WHERE c.company_id = $1 AND c.deleted_at IS NULL

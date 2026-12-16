@@ -41,6 +41,8 @@ pub struct ContractFigures {
 pub struct BrokerageOwed {
     pub commissions_total: i64,
     pub payable: Option<Title>,
+    /// The payable's live "Não cobrar" sum, for its status (#140 W-8 (a)).
+    pub payable_not_charged: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -369,6 +371,11 @@ pub async fn owe(
         .titles
         .by_origins(actor.company_id(), &origins)
         .await?;
+    let payable_ids: Vec<Uuid> = payables.iter().map(Title::id).collect();
+    let shares = repositories
+        .settlements
+        .not_charged_shares(actor.company_id(), &payable_ids)
+        .await?;
     for view in views.iter_mut() {
         let Some(brokerage) = &view.brokerage else {
             continue;
@@ -383,6 +390,16 @@ pub async fn owe(
                 .iter()
                 .find(|title| title.origin() == TitleOrigin::Brokerage(brokerage.id()))
                 .cloned(),
+            payable_not_charged: shares
+                .iter()
+                .filter(|share| {
+                    payables.iter().any(|title| {
+                        title.id() == share.title_id
+                            && title.origin() == TitleOrigin::Brokerage(brokerage.id())
+                    })
+                })
+                .map(|share| share.amount)
+                .sum(),
         });
     }
     Ok(())

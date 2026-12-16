@@ -156,25 +156,44 @@ pub async fn can_not_charge(
     actor: &Actor,
     title: &Title,
 ) -> Result<bool, UseCaseError> {
-    if require_owner(actor).is_err()
-        || title.open_amount() <= 0
-        || title.origin().is_intercompany()
+    if require_owner_on_screen(actor).is_err() || title.open_amount() <= 0 {
+        return Ok(false);
+    }
+    Ok(excluded(repositories, actor.company_id(), title)
+        .await?
+        .is_none())
+}
+
+/// A2.1 and A12.7: the refusal of a title "Não cobrar" never closes (inter-company, payroll or
+/// withheld tax, a live commission), or `None`.
+async fn excluded(
+    repositories: &Repositories,
+    company_id: Uuid,
+    title: &Title,
+) -> Result<Option<UseCaseError>, UseCaseError> {
+    if title.origin().is_intercompany() {
+        return Ok(Some(rule("offset_title_intercompany", TITLE_INTERCOMPANY)));
+    }
+    let payroll = repositories
+        .categories
+        .find(company_id, title.category_id())
+        .await?
+        .is_some_and(|category| category.is_payroll());
+    if payroll
         || matches!(
             title.origin(),
             TitleOrigin::EmployeePayment(_) | TitleOrigin::MonthlyWithholding(_)
         )
     {
-        return Ok(false);
+        return Ok(Some(rule("not_charged_origin_excluded", ORIGIN_EXCLUDED)));
     }
-    let payroll = repositories
-        .categories
-        .find(actor.company_id(), title.category_id())
-        .await?
-        .is_some_and(|category| category.is_payroll());
-    if payroll {
-        return Ok(false);
+    if has_live_commission(repositories, company_id, title).await? {
+        return Ok(Some(rule(
+            "not_charged_commission_pending",
+            COMMISSION_PENDING,
+        )));
     }
-    Ok(!has_live_commission(repositories, actor.company_id(), title).await?)
+    Ok(None)
 }
 
 /// A2.2's checks in order, every one before any write; plans the offset on a copy of the title.
@@ -199,24 +218,8 @@ pub async fn check(
         .find(company_id, input.title_id)
         .await?
         .ok_or(UseCaseError::NotFound("title"))?;
-    if title.origin().is_intercompany() {
-        return Err(rule("offset_title_intercompany", TITLE_INTERCOMPANY));
-    }
-    let payroll = repositories
-        .categories
-        .find(company_id, title.category_id())
-        .await?
-        .is_some_and(|category| category.is_payroll());
-    if payroll
-        || matches!(
-            title.origin(),
-            TitleOrigin::EmployeePayment(_) | TitleOrigin::MonthlyWithholding(_)
-        )
-    {
-        return Err(rule("not_charged_origin_excluded", ORIGIN_EXCLUDED));
-    }
-    if has_live_commission(repositories, company_id, &title).await? {
-        return Err(rule("not_charged_commission_pending", COMMISSION_PENDING));
+    if let Some(refusal) = excluded(repositories, company_id, &title).await? {
+        return Err(refusal);
     }
     if input.settled_on < issued_on(&title) {
         return Err(invalid("settled_on", BEFORE_ISSUE));

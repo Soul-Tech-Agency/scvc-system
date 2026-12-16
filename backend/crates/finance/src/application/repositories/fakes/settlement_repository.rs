@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use super::{FakeFinance, State, paginate};
 use crate::application::repositories::traits::settlement_repository::{
-    NotChargedOfTitles, SettlementFilter, SettlementRepository,
+    NotChargedOfTitles, NotChargedShare, SettlementFilter, SettlementRepository,
 };
 use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::settlement::{Settlement, SettlementKind};
@@ -123,6 +123,45 @@ impl SettlementRepository for FakeFinance {
             .any(|settlement| live_not_charged(&state, company_id, title_ids, settlement)))
     }
 
+    async fn not_charged_shares(
+        &self,
+        company_id: Uuid,
+        title_ids: &[Uuid],
+    ) -> Result<Vec<NotChargedShare>, RepositoryError> {
+        let state = self.state();
+        let mut shares: std::collections::BTreeMap<(Uuid, i16), i64> = Default::default();
+        for settlement in state.settlements.iter().filter(|settlement| {
+            settlement.company_id() == company_id
+                && title_ids.contains(&settlement.title_id())
+                && !settlement.is_removed()
+                && settlement.offset_id().is_some_and(|offset_id| {
+                    state.offsets.iter().any(|offset| {
+                        offset.id() == offset_id
+                            && offset.company_id() == company_id
+                            && !offset.is_removed()
+                            && matches!(
+                                offset.purpose(),
+                                OffsetPurpose::NotCharged
+                                    | OffsetPurpose::CreditorForgave
+                                    | OffsetPurpose::IntercompanyNotCharged
+                            )
+                    })
+                })
+        }) {
+            *shares
+                .entry((settlement.title_id(), settlement.installment_number()))
+                .or_default() += settlement.amount();
+        }
+        Ok(shares
+            .into_iter()
+            .map(|((title_id, installment_number), amount)| NotChargedShare {
+                title_id,
+                installment_number,
+                amount,
+            })
+            .collect())
+    }
+
     async fn not_charged_of_titles(
         &self,
         company_id: Uuid,
@@ -155,6 +194,16 @@ impl SettlementRepository for FakeFinance {
                     .collect(),
             })
             .filter(|entry| !entry.settlements.is_empty())
+            .map(|mut entry| {
+                entry.settlements.sort_by_key(|settlement| {
+                    (
+                        settlement.settled_on(),
+                        settlement.created_at(),
+                        settlement.id(),
+                    )
+                });
+                entry
+            })
             .collect();
         found.sort_by_key(|entry| (entry.offset.created_at(), entry.offset.id()));
         Ok(found)

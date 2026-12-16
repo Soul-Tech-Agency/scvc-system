@@ -152,7 +152,14 @@ impl UpdateTitleUseCase {
             &self.repositories,
             &self.ports,
             actor.company_id(),
-            label_ids(std::iter::once(&title), &settlements),
+            if actor.has("title:read") {
+                super::with_not_charged_history(
+                    label_ids(std::iter::once(&title), &settlements),
+                    &title,
+                )
+            } else {
+                label_ids(std::iter::once(&title), &settlements)
+            },
         )
         .await?;
         Ok(UpdateTitleResponse {
