@@ -185,6 +185,16 @@ describe("resource labels of the design system (6.10)", () => {
   });
 });
 
+describe("Criar ticket manual", () => {
+  it("has its own label and line", () => {
+    expect(permissionLabel("manual_ticket:create")).toBe("Criar ticket manual");
+    expect(permissionLines(["ticket:read", "manual_ticket:create"])).toEqual([
+      "Tickets: Ver",
+      "Criar ticket manual",
+    ]);
+  });
+});
+
 describe("permissionLines", () => {
   it("writes one line per resource, in the order given, with the actions in pt-BR", () => {
     expect(

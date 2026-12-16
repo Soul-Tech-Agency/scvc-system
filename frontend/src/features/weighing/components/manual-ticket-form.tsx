@@ -2,27 +2,19 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleAlert, Info, Lock, TriangleAlert } from "lucide-react";
+import { CircleAlert, Info, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { parseAsInteger, useQueryState } from "nuqs";
 import { useEffect, useRef, useState } from "react";
 import { useFieldArray, useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
-import { toast } from "sonner";
 
 import { DateInput } from "@/components/shared/date-input";
-import { EmptyState } from "@/components/shared/empty-state";
+import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { FormField } from "@/components/shared/form-field";
 import { HarvestSelect, LET_STOCK_CHOOSE_LABEL, HARVEST_PAGE_SIZE } from "@/components/shared/harvest-select";
 import { LabeledValue } from "@/components/shared/labeled-value";
-import { BREADCRUMB_LABEL, PageBreadcrumb } from "@/components/shared/page-breadcrumb";
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from "@/components/ui/breadcrumb";
+import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { COMPANY_STOCK_LABEL, PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/partner-combobox";
 import { PRODUCTS_NO_PERMISSION, ProductCombobox } from "@/components/shared/product-combobox";
@@ -38,7 +30,7 @@ import { accountKeys } from "@/lib/account/keys";
 import { ApiError, isApiError } from "@/lib/api/api-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatCalendarDate } from "@/lib/formatters";
-import { SUCCESS_TOAST_DURATION, notify } from "@/lib/notify";
+import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
 import { GRAIN_CATEGORY, cropLabel } from "@/lib/product-categories";
 import { harvestKeys, harvestListQueryOptions, harvestQueryOptions } from "@/lib/records/harvests";
@@ -449,20 +441,6 @@ function MissingRecordAlert({ form }: { form: FormApi }) {
   );
 }
 
-function PlainBreadcrumb() {
-  return (
-    <Breadcrumb aria-label={BREADCRUMB_LABEL} className="max-sm:hidden">
-      <BreadcrumbList>
-        <BreadcrumbItem>{TRAIL[0].label}</BreadcrumbItem>
-        <BreadcrumbSeparator>/</BreadcrumbSeparator>
-        <BreadcrumbItem>
-          <BreadcrumbPage>{NEW_MANUAL_TICKET_LABEL}</BreadcrumbPage>
-        </BreadcrumbItem>
-      </BreadcrumbList>
-    </Breadcrumb>
-  );
-}
-
 function FocusSecondDate({ form, onDone }: { form: FormApi; onDone: () => void }) {
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -485,7 +463,6 @@ function ClosedHarvestAlert({ message, onChangeDate }: { message: string; onChan
       variant="destructive"
       role="alert"
       tabIndex={-1}
-      className="mb-6"
     >
       <CircleAlert aria-hidden="true" />
       <AlertDescription className="flex flex-col items-start gap-3">
@@ -516,7 +493,6 @@ function ManualTicketForm() {
   const canReadTickets = useCan("ticket:read");
   const register = useRegisterManualTicket({ cacheDetail: canReadTickets });
   const lastCode = useRef("");
-  const [formKey, setFormKey] = useState(0);
   const [closedHarvest, setClosedHarvest] = useState<string | null>(null);
   const [focusSecond, setFocusSecond] = useState(false);
   const [announcement, setAnnouncement] = useState("");
@@ -634,19 +610,11 @@ function ManualTicketForm() {
     lastCode.current = code;
     if (canReadTickets) {
       const href = ticketHref(ticket.id);
-      toast.success(cleared, {
-        duration: SUCCESS_TOAST_DURATION,
-        action: { label: "Ver ticket", onClick: () => router.push(href) },
-      });
+      notify.success(cleared, { action: { label: "Ver ticket", onClick: () => router.push(href) } });
     } else {
       notify.success(cleared);
     }
     form.reset(keptForAnother(current, today));
-    if (!canReadTickets) {
-      void setEtapa(null);
-      setFormKey((key) => key + 1);
-      setAnnouncement(`${cleared} Etapa 1 de ${steps.length + 1}.`);
-    }
   };
 
   const reviewValue = (label: string, value: string | null) => <LabeledValue label={label} value={value} />;
@@ -850,7 +818,10 @@ function ManualTicketForm() {
         title={NEW_MANUAL_TICKET_LABEL}
         description={MANUAL_FORM_DESCRIPTION}
         breadcrumb={
-          canReadTickets ? <PageBreadcrumb trail={TRAIL} current={NEW_MANUAL_TICKET_LABEL} /> : <PlainBreadcrumb />
+          <PageBreadcrumb
+            trail={canReadTickets ? TRAIL : [{ label: TRAIL[0].label }]}
+            current={NEW_MANUAL_TICKET_LABEL}
+          />
         }
       />
       <p role="status" aria-live="polite" className="sr-only">
@@ -859,12 +830,7 @@ function ManualTicketForm() {
       <p role="status" aria-live="polite" className="sr-only">
         {duplicateShown ? DUPLICATE_STATUS : ""}
       </p>
-      {onReview && closedHarvest ? <ClosedHarvestAlert message={closedHarvest} onChangeDate={changeDate} /> : null}
-      {duplicateBody && duplicates.data && duplicateShown ? (
-        <DuplicateWarning plate={duplicateBody.tractor_plate} answer={duplicates.data} />
-      ) : null}
       <StepForm
-        key={formKey}
         form={form}
         steps={steps}
         mode="steps"
@@ -876,6 +842,14 @@ function ManualTicketForm() {
         onCancel={() => router.push(canReadTickets ? TICKETS_PATH : "/")}
         apiErrors={API_ERRORS}
         review={{
+          before: () => (
+            <>
+              {closedHarvest ? <ClosedHarvestAlert message={closedHarvest} onChangeDate={changeDate} /> : null}
+              {duplicateBody && duplicates.data && duplicateShown ? (
+                <DuplicateWarning plate={duplicateBody.tractor_plate} answer={duplicates.data} />
+              ) : null}
+            </>
+          ),
           consequence: (current) => consequenceText(current, product.data?.name ?? null),
         }}
         another={
@@ -887,6 +861,7 @@ function ManualTicketForm() {
               }
             : undefined
         }
+        restartOnSave={canReadTickets ? undefined : { announcement: () => `Ticket manual ${lastCode.current} registrado. Formulário limpo.` }}
         submitDisabled={blockers.length > 0}
       />
       {weight.dialog}
@@ -897,9 +872,7 @@ function ManualTicketForm() {
 function ManualTicketForbidden() {
   const canReadTickets = useCan("ticket:read");
   return (
-    <EmptyState
-      icon={Lock}
-      title="Sem permissão para ver esta página"
+    <ForbiddenState
       description={MANUAL_FORBIDDEN_TEXT}
       action={
         <Button asChild>

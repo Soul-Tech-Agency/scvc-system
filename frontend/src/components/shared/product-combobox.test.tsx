@@ -216,6 +216,25 @@ describe("ProductCombobox", () => {
     expect(seen[0]?.searchParams.get("subcategory")).toBe("corn");
   });
 
+  it("asks 100 rows when it keeps one unit and shows at most 20 of them", async () => {
+    const seen: URL[] = [];
+    const kilos = Array.from({ length: 30 }, (_, n) =>
+      aProduct({ id: `01960000-0000-7000-8000-${String(n).padStart(12, "0")}`, name: `Grão ${n}` }),
+    );
+    server.use(
+      http.get("/products", ({ request, response }) => {
+        seen.push(new URL(request.url));
+        return response(200).json(pageOf([diesel, ...kilos], 100));
+      }),
+    );
+    renderInCompany(<Picker unit="kilogram" />);
+    await userEvent.click(screen.getByRole("combobox", { name: "Produto" }));
+    await screen.findByRole("option", { name: /Grão 0/ });
+    expect(seen[0]?.searchParams.get("per_page")).toBe("100");
+    expect(screen.queryByRole("option", { name: /Diesel S10/ })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("option")).toHaveLength(20);
+  });
+
   it("reads the products of another company, without the link to register", async () => {
     const companies: (string | null)[] = [];
     server.use(

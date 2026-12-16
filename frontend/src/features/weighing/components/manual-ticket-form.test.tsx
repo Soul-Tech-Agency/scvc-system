@@ -351,6 +351,7 @@ describe("ManualTicketPage", () => {
   });
 
   it("registers and keeps direction, product, reason and day for the next one", async () => {
+    const success = vi.spyOn(notify, "success").mockImplementation(() => 1);
     serveManual();
     renderManual(<ManualTicketPage />);
     await reachReview();
@@ -362,6 +363,9 @@ describe("ManualTicketPage", () => {
     expect(screen.getByRole("combobox", { name: "Produtor" })).not.toHaveTextContent("João da Silva");
     expect(await screen.findByText(/Ticket manual M-12 registrado. Formulário limpo./)).toBeInTheDocument();
     expect(router.push).not.toHaveBeenCalled();
+    expect(success).toHaveBeenCalledWith("Ticket manual M-12 registrado. Formulário limpo.", {
+      action: { label: "Ver ticket", onClick: expect.any(Function) },
+    });
   });
 
   it("limits the trailer plates to 5", async () => {

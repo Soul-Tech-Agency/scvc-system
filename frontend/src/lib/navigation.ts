@@ -39,6 +39,7 @@ import {
   Package,
   PackageOpen,
   PackagePlus,
+  PenLine,
   Percent,
   Presentation,
   ReceiptText,
@@ -100,6 +101,7 @@ export type NavItem = {
   icon: LucideIcon;
   kinds: readonly CompanyKind[];
   requires?: string | readonly string[];
+  hiddenWith?: string;
   catalog?: string;
   alsoActiveFor?: readonly string[];
 };
@@ -188,6 +190,15 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: ListChecks,
     kinds: WEIGHING_KINDS,
     requires: "ticket:read",
+  },
+  {
+    group: "weighing",
+    label: "Novo ticket manual",
+    href: "/balanca/tickets/novo",
+    icon: PenLine,
+    kinds: WEIGHING_KINDS,
+    requires: "manual_ticket:create",
+    hiddenWith: "ticket:read",
   },
   {
     group: "weighing",
@@ -633,6 +644,7 @@ export function isNavItemVisible(
 ): boolean {
   if (!navItemKinds(item).includes(kind)) return false;
   if (item.catalog !== undefined && !catalog?.includes(item.catalog)) return false;
+  if (item.hiddenWith && hasPermission(membership, item.hiddenWith)) return false;
   if (!item.requires) return true;
   if (item.requires === OWNER_ONLY) return membership.role === "owner";
   if (item.requires === EMPLOYEE_ONLY) return isEmployee;
