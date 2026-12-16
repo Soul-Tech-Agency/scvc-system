@@ -414,6 +414,38 @@ mod tests {
         assert_eq!(profile.next_number(), 42);
     }
 
+    fn record_with(next_production_number: i64) -> FiscalProfileRecord {
+        FiscalProfileRecord {
+            company_id: Uuid::now_v7(),
+            data: data(),
+            environment: NfeEnvironment::Homologation,
+            next_production_number,
+            certificate: None,
+            updated_at: Utc::now(),
+        }
+    }
+
+    #[test]
+    fn restore_accepts_the_production_counter_between_one_and_the_last_number() {
+        for counter in [1, MAX_NUMBER] {
+            let restored = FiscalProfile::restore(record_with(counter)).unwrap();
+            assert_eq!(restored.next_production_number(), counter);
+        }
+    }
+
+    #[test]
+    fn restore_refuses_a_production_counter_outside_one_to_the_last_number() {
+        for counter in [0, -1, MAX_NUMBER + 1] {
+            assert!(matches!(
+                FiscalProfile::restore(record_with(counter)),
+                Err(DomainError::Invalid {
+                    field: "next_production_number",
+                    ..
+                })
+            ));
+        }
+    }
+
     #[test]
     fn each_environment_takes_its_number_from_its_own_counter() {
         let mut profile = FiscalProfile::new(

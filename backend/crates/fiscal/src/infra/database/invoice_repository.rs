@@ -1992,6 +1992,148 @@ mod tests {
         assert_eq!(saved.next_production_number(), 2);
     }
 
+    fn with_counters(
+        stored: &FiscalProfile,
+        next_number: i64,
+        next_production_number: i64,
+    ) -> FiscalProfile {
+        FiscalProfile::restore(FiscalProfileRecord {
+            company_id: stored.company_id(),
+            data: ProfileData {
+                next_number,
+                ..stored.data()
+            },
+            environment: stored.environment(),
+            next_production_number,
+            certificate: stored.certificate().cloned(),
+            updated_at: Utc::now(),
+        })
+        .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_received_note_is_saved_without_an_environment(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let received = received(setup.company_id, None);
+
+        setup
+            .repository
+            .register_received(&received, &[], &action(received.id()))
+            .await
+            .unwrap();
+
+        assert_eq!(environment_column(&pool, received.id()).await, None);
+        assert!(
+            !setup
+                .repository
+                .has_issued(setup.company_id, NfeEnvironment::Homologation)
+                .await
+                .unwrap()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_homologation_note_keeps_its_environment_and_leaves_production_unlocked(
+        pool: PgPool,
+    ) {
+        let setup = setup(&pool).await;
+        let note = in_environment(&setup, 1, NfeEnvironment::Homologation);
+        setup
+            .repository
+            .register_issued(&note, 1, &action(note.id()))
+            .await
+            .unwrap();
+        let profiles = PgFiscalProfileRepository::new(pool.clone());
+        let stored = profiles.find(setup.company_id).await.unwrap().unwrap();
+
+        profiles
+            .save(&with_counters(&stored, 500, 77), &action(setup.company_id))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            environment_column(&pool, note.id()).await.as_deref(),
+            Some("homologation")
+        );
+        let saved = profiles.find(setup.company_id).await.unwrap().unwrap();
+        assert_eq!(saved.next_number(), 2);
+        assert_eq!(saved.next_production_number(), 77);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn another_companys_notes_lock_neither_counter_nor_has_issued(pool: PgPool) {
+        let issuer = setup(&pool).await;
+        let other = setup(&pool).await;
+        for (number, environment) in [
+            (1, NfeEnvironment::Homologation),
+            (2, NfeEnvironment::Production),
+        ] {
+            let note = in_environment(&issuer, number, environment);
+            let counter = if environment == NfeEnvironment::Production {
+                1
+            } else {
+                number
+            };
+            issuer
+                .repository
+                .register_issued(&note, counter, &action(note.id()))
+                .await
+                .unwrap();
+        }
+        let profiles = PgFiscalProfileRepository::new(pool.clone());
+        let stored = profiles.find(other.company_id).await.unwrap().unwrap();
+
+        profiles
+            .save(&with_counters(&stored, 500, 77), &action(other.company_id))
+            .await
+            .unwrap();
+
+        for environment in [NfeEnvironment::Homologation, NfeEnvironment::Production] {
+            assert!(
+                !other
+                    .repository
+                    .has_issued(other.company_id, environment)
+                    .await
+                    .unwrap()
+            );
+        }
+        let saved = profiles.find(other.company_id).await.unwrap().unwrap();
+        assert_eq!(saved.next_number(), 500);
+        assert_eq!(saved.next_production_number(), 77);
+        let untouched = profiles.find(issuer.company_id).await.unwrap().unwrap();
+        assert_eq!(untouched.next_number(), 2);
+        assert_eq!(untouched.next_production_number(), 2);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_production_number_equal_to_a_homologation_number_is_refused_until_n2(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let homologation = in_environment(&setup, 1, NfeEnvironment::Homologation);
+        setup
+            .repository
+            .register_issued(&homologation, 1, &action(homologation.id()))
+            .await
+            .unwrap();
+        let production = in_environment(&setup, 1, NfeEnvironment::Production);
+
+        let refused = setup
+            .repository
+            .register_issued(&production, 1, &action(production.id()))
+            .await;
+
+        assert!(
+            matches!(refused, Err(RepositoryError::Conflict(_))),
+            "{refused:?}"
+        );
+        let profile = PgFiscalProfileRepository::new(pool.clone())
+            .find(setup.company_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(profile.next_production_number(), 1);
+        assert_eq!(profile.next_number(), 2);
+    }
+
     #[sqlx::test(migrations = false)]
     async fn a_cancellation_is_kept_with_its_answer(pool: PgPool) {
         let setup = setup(&pool).await;
