@@ -115,6 +115,7 @@ impl Bench {
             self.world.store.clone(),
             self.world.aliases(),
             self.links.clone(),
+            self.encontros.clone(),
         )
         .handle(&system_caller(), ResolveScaleChangesRequest)
         .await
@@ -1230,6 +1231,7 @@ async fn resolve_removals(bench: &Bench) {
         bench.world.store.clone(),
         bench.world.aliases(),
         bench.links.clone(),
+        bench.encontros.clone(),
     )
     .handle(
         &system_caller(),
@@ -1830,6 +1832,48 @@ async fn applying_a_change_on_a_ticket_whose_operation_has_a_live_encontro_write
 
     assert_eq!(rule(refused), "operation_has_encontro");
     assert_eq!(bench.stored(&held), held);
+    assert!(bench.world.store.actions().is_empty());
+    assert!(bench.world.store.events().is_empty());
+}
+
+#[tokio::test]
+async fn a_change_on_a_ticket_with_a_live_encontro_goes_to_review_and_is_never_reverted() {
+    let bench = Bench::new();
+    let ticket = bench.weight_change_held().await;
+    bench.encontros.add(
+        bench.world.company_id,
+        ticket.stock().movement_id().unwrap(),
+    );
+
+    bench.resolve().await;
+
+    let stored = bench.stored(&ticket);
+    assert_eq!(stored.stock().status(), StockStatus::Posted);
+    let change = stored.pending_scale_change().unwrap();
+    assert_eq!(change.status(), ScaleChangeStatus::InReview);
+    assert!(
+        change.links().iter().any(|link| link.kind
+            == crate::enterprise::value_objects::ticket_link::TicketLinkKind::Encontro)
+    );
+    assert!(
+        bench
+            .world
+            .store
+            .published::<shared_kernel::events::TicketStockReversalRequested>()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn a_failing_encontro_read_leaves_the_change_waiting_and_never_reverses() {
+    let bench = Bench::new();
+    let ticket = bench.weight_change_held().await;
+    bench.encontros.fail();
+
+    assert!(bench.resolve().await.is_empty());
+
+    let stored = bench.stored(&ticket);
+    assert_eq!(stored, ticket);
     assert!(bench.world.store.actions().is_empty());
     assert!(bench.world.store.events().is_empty());
 }

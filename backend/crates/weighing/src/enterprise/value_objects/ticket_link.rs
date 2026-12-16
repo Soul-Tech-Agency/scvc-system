@@ -13,6 +13,7 @@ pub enum TicketLinkKind {
     HarvestClosing,
     ClosedHarvest,
     Title,
+    Encontro,
 }
 
 text_enum!(TicketLinkKind, "kind", "Tipo de lançamento ligado inválido.", {
@@ -25,6 +26,7 @@ text_enum!(TicketLinkKind, "kind", "Tipo de lançamento ligado inválido.", {
     HarvestClosing => "harvest_closing",
     ClosedHarvest => "closed_harvest",
     Title => "title",
+    Encontro => "encontro",
 });
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -88,7 +90,8 @@ impl TicketLink {
             | TicketLinkKind::Freight
             | TicketLinkKind::ServiceContract
             | TicketLinkKind::HarvestClosing
-            | TicketLinkKind::ClosedHarvest => true,
+            | TicketLinkKind::ClosedHarvest
+            | TicketLinkKind::Encontro => true,
         }
     }
 

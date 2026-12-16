@@ -111,6 +111,7 @@ impl Bench {
         crate::infra::jobs::resolve_scale_removals(
             self.pg.pool.clone(),
             Arc::new(FakeTicketLinkDirectory::default()),
+            crate::application::usecases::fixtures::no_encontros(),
             None,
         )
         .await

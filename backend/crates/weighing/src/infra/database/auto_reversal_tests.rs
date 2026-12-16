@@ -145,6 +145,7 @@ impl Bench {
             self.scales(),
             self.pg.sources().aliases,
             self.links.clone(),
+            crate::application::usecases::fixtures::no_encontros(),
         )
         .handle(&Caller::system(None), ResolveScaleRemovalsRequest)
         .await

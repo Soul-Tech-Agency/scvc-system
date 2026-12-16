@@ -7,7 +7,11 @@ use shared_kernel::events::{
 };
 use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError};
 
-use super::{AliasReaders, TicketAliasMap, review_notice, scale_change_action, stock_json};
+use super::{
+    AliasReaders, TicketAliasMap, review_notice, scale_change_action, stock_json,
+    with_encontro_link,
+};
+use crate::application::ports::encontro_directory::EncontroDirectory;
 use crate::application::ports::ticket_link_directory::TicketLinkDirectory;
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
@@ -40,6 +44,7 @@ pub struct ResolveScaleChangesUseCase {
     scales: Arc<dyn ScaleRepository>,
     aliases: AliasReaders,
     links: Arc<dyn TicketLinkDirectory>,
+    encontros: Arc<dyn EncontroDirectory>,
 }
 
 /// The reasons a change waits for a person before any link is read: the
@@ -77,12 +82,14 @@ impl ResolveScaleChangesUseCase {
         scales: Arc<dyn ScaleRepository>,
         aliases: AliasReaders,
         links: Arc<dyn TicketLinkDirectory>,
+        encontros: Arc<dyn EncontroDirectory>,
     ) -> Self {
         Self {
             ticket_repository,
             scales,
             aliases,
             links,
+            encontros,
         }
     }
 
@@ -178,7 +185,14 @@ impl ResolveScaleChangesUseCase {
         let gates = gate_reasons(&ticket, &change, &scale);
         let links = if gates.is_empty() {
             match self.links.links(key.company_id, key.id).await {
-                Ok(links) => blocking(links, ticket.direction()),
+                Ok(links) => {
+                    with_encontro_link(
+                        self.encontros.as_ref(),
+                        &ticket,
+                        blocking(links, ticket.direction()),
+                    )
+                    .await?
+                }
                 Err(error) => {
                     tracing::warn!(
                         ticket_id = %key.id,

@@ -156,6 +156,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_failing_encontro_read_answers_the_error_and_writes_nothing() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Posted).await;
+        let encontros =
+            crate::application::ports::fakes::encontro_directory::FakeEncontroDirectory::default();
+        encontros.fail();
+
+        let refused = RevertTicketUseCase::new(
+            world.store.clone(),
+            world.sources(),
+            std::sync::Arc::new(encontros),
+        )
+        .handle(
+            &owner(world.company_id),
+            RevertTicketRequest { id: ticket.id() },
+        )
+        .await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Gateway {
+                service: "finance",
+                ..
+            })
+        ));
+        assert_eq!(world.store.ticket(ticket.id()).unwrap(), ticket);
+        assert!(world.store.actions().is_empty());
+        assert!(world.store.events().is_empty());
+    }
+
+    #[tokio::test]
     async fn an_encontro_of_another_company_never_blocks_the_revert() {
         let world = World::new().linked();
         let ticket = world.ticket_in(StockStatus::Posted).await;

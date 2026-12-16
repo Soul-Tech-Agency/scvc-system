@@ -63,6 +63,7 @@ use crate::enterprise::value_objects::deletion_reason::DeletionReason;
 use crate::enterprise::value_objects::manual_ticket::{ManualTicketData, SourceDocument};
 use crate::enterprise::value_objects::participant_link::ParticipantLink;
 use crate::enterprise::value_objects::plate::Plate;
+use crate::enterprise::value_objects::ticket_link::{TicketLink, TicketLinkKind};
 use shared_kernel::events::{ScaleReviewKind, TicketScaleRemovalToReview};
 
 #[derive(Clone)]
@@ -702,6 +703,33 @@ pub async fn ensure_no_live_encontro(
         }));
     }
     Ok(())
+}
+
+/// The blocking links of a ticket deleted or changed at the scale, plus an
+/// `encontro` link when its movement's operation has a title with a live
+/// encontro de contas (ADR 0048 D6.3): such a ticket is never reversed
+/// automatically.
+pub async fn with_encontro_link(
+    encontros: &dyn EncontroDirectory,
+    ticket: &Ticket,
+    mut links: Vec<TicketLink>,
+) -> Result<Vec<TicketLink>, UseCaseError> {
+    let Some(movement_id) = ticket.stock().movement_id() else {
+        return Ok(links);
+    };
+    if encontros
+        .with_live_encontro(ticket.company_id(), &[movement_id])
+        .await?
+        .contains(&movement_id)
+    {
+        links.push(TicketLink {
+            kind: TicketLinkKind::Encontro,
+            reference: None,
+            record_id: None,
+            detail: None,
+        });
+    }
+    Ok(links)
 }
 
 pub fn sees_title_amounts(actor: &Actor) -> bool {

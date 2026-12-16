@@ -7,7 +7,11 @@ use shared_kernel::events::{
 };
 use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError};
 
-use super::{AliasReaders, TicketAliasMap, review_notice, scale_removal_action, stock_json};
+use super::{
+    AliasReaders, TicketAliasMap, review_notice, scale_removal_action, stock_json,
+    with_encontro_link,
+};
+use crate::application::ports::encontro_directory::EncontroDirectory;
 use crate::application::ports::ticket_link_directory::TicketLinkDirectory;
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
@@ -36,6 +40,7 @@ pub struct ResolveScaleRemovalsUseCase {
     scales: Arc<dyn ScaleRepository>,
     aliases: AliasReaders,
     links: Arc<dyn TicketLinkDirectory>,
+    encontros: Arc<dyn EncontroDirectory>,
 }
 
 struct Resolution {
@@ -66,12 +71,14 @@ impl ResolveScaleRemovalsUseCase {
         scales: Arc<dyn ScaleRepository>,
         aliases: AliasReaders,
         links: Arc<dyn TicketLinkDirectory>,
+        encontros: Arc<dyn EncontroDirectory>,
     ) -> Self {
         Self {
             ticket_repository,
             scales,
             aliases,
             links,
+            encontros,
         }
     }
 
@@ -145,7 +152,15 @@ impl ResolveScaleRemovalsUseCase {
             self.links.links(key.company_id, key.id).await
         };
         let links = match read {
-            Ok(links) => blocking(links, ticket.direction()),
+            Ok(links) if switched_off => links,
+            Ok(links) => {
+                with_encontro_link(
+                    self.encontros.as_ref(),
+                    &ticket,
+                    blocking(links, ticket.direction()),
+                )
+                .await?
+            }
             Err(error) => {
                 tracing::warn!(
                     ticket_id = %key.id,
@@ -321,6 +336,7 @@ mod tests {
     struct Bench {
         world: World,
         links: Arc<FakeTicketLinkDirectory>,
+        encontros: Arc<crate::application::ports::fakes::encontro_directory::FakeEncontroDirectory>,
     }
 
     impl Bench {
@@ -339,6 +355,7 @@ mod tests {
             Self {
                 world: World::new().linked(),
                 links: Arc::new(FakeTicketLinkDirectory::default()),
+                encontros: Arc::default(),
             }
         }
 
@@ -348,6 +365,7 @@ mod tests {
                 self.world.store.clone(),
                 self.world.aliases(),
                 self.links.clone(),
+                self.encontros.clone(),
             )
         }
 
@@ -502,6 +520,49 @@ mod tests {
         );
         assert_eq!(bench.links.calls(), 0);
         assert!(bench.world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_live_encontro_counts_as_linked_and_sends_it_to_review_without_a_reversal() {
+        let bench = Bench::new();
+        let ticket = bench.deleted_in(StockStatus::Posted).await;
+        bench
+            .encontros
+            .add(ticket.company_id(), ticket.stock().movement_id().unwrap());
+
+        bench.run().await;
+
+        let stored = bench.stored(&ticket);
+        assert_eq!(stored.stock().status(), StockStatus::Posted);
+        let removal = stored.pending_scale_removal().unwrap();
+        assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
+        assert_eq!(removal.reasons(), [ReviewReason::Linked]);
+        assert_eq!(removal.links()[0].kind, TicketLinkKind::Encontro);
+        assert!(
+            bench
+                .world
+                .store
+                .published::<TicketStockReversalRequested>()
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failing_encontro_read_never_reverses_and_the_next_run_retries() {
+        let bench = Bench::new();
+        let ticket = bench.deleted_in(StockStatus::Posted).await;
+        bench.encontros.fail();
+
+        assert!(bench.run().await.is_empty());
+
+        let stored = bench.stored(&ticket);
+        assert_eq!(stored, ticket);
+        assert_eq!(
+            stored.pending_scale_removal().unwrap().status(),
+            ScaleRemovalStatus::Open
+        );
+        assert!(bench.world.store.actions().is_empty());
+        assert!(bench.world.store.events().is_empty());
     }
 
     #[tokio::test]

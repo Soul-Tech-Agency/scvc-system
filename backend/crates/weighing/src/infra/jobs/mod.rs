@@ -5,6 +5,7 @@ use shared_kernel::{Caller, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::application::ports::encontro_directory::EncontroDirectory;
 use crate::application::ports::ticket_link_directory::TicketLinkDirectory;
 
 use crate::application::usecases::ticket::alert_awaiting::{
@@ -36,6 +37,7 @@ use crate::infra::database::ticket_repository::PgTicketRepository;
 pub async fn resolve_scale_removals(
     pool: PgPool,
     links: Arc<dyn TicketLinkDirectory>,
+    encontros: Arc<dyn EncontroDirectory>,
     request_id: Option<Uuid>,
 ) -> Result<usize, UseCaseError> {
     let tickets = Arc::new(PgTicketRepository::new(pool.clone()));
@@ -46,13 +48,19 @@ pub async fn resolve_scale_removals(
         scales.clone(),
         alias_readers(&pool),
         links.clone(),
+        encontros.clone(),
     )
     .handle(&caller, ResolveScaleRemovalsRequest)
     .await?;
-    let changes =
-        ResolveScaleChangesUseCase::new(tickets.clone(), scales, alias_readers(&pool), links)
-            .handle(&caller, ResolveScaleChangesRequest)
-            .await?;
+    let changes = ResolveScaleChangesUseCase::new(
+        tickets.clone(),
+        scales,
+        alias_readers(&pool),
+        links,
+        encontros,
+    )
+    .handle(&caller, ResolveScaleChangesRequest)
+    .await?;
     let paired = PairScaleRedosUseCase::new(tickets, alias_readers(&pool))
         .handle(&caller, PairScaleRedosRequest)
         .await?;

@@ -657,6 +657,7 @@ data_enum!(TicketLinkKindData, TicketLinkKind, {
     HarvestClosing,
     ClosedHarvest,
     Title,
+    Encontro,
 });
 
 data_enum!(TitleRoleData, TitleRole, {
