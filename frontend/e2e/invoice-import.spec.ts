@@ -39,7 +39,7 @@ async function expectAccessible(page: Page, exclude: string[] = []) {
 }
 
 test.describe("Importar notas", () => {
-  test("starts a batch on the first file, reviews it and shows the result", async ({ page }, testInfo) => {
+  test("starts a batch on the first file, reviews it and shows the result", { tag: "@visual" }, async ({ page }, testInfo) => {
     const { world } = await open(page, "/fiscal/importar");
     await expect(page.getByRole("heading", { level: 1, name: "Importar notas" })).toBeVisible();
     await expectAccessible(page);
@@ -58,20 +58,20 @@ test.describe("Importar notas", () => {
     expect(world.confirmBodies).toHaveLength(1);
   });
 
-  test("shows the not-found state for someone else's batch", async ({ page }) => {
+  test("shows the not-found state for someone else's batch", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/fiscal/importar/01960000-0000-7000-8000-00000000dead");
     await expect(page.getByRole("heading", { name: "Lote não encontrado" })).toBeVisible();
     await expectAccessible(page);
   });
 
-  test("lists the open batches and keeps the limits readable", async ({ page }) => {
+  test("lists the open batches and keeps the limits readable", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/fiscal/importar`, { files: [{ ...(await import("@/features/fiscal/import/test-fixtures")).aRow() }] });
     await expect(page.getByRole("heading", { name: "Lotes em aberto" })).toBeVisible();
     await expect(page.getByRole("button", { name: /Abrir o lote/ })).toBeVisible();
     await expectAccessible(page);
   });
 
-  test("discards a batch after confirming", async ({ page }) => {
+  test("discards a batch after confirming", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/fiscal/importar");
     await page.locator('input[type="file"]').setInputFiles(xml());
     await expect(page).toHaveURL(new RegExp(BATCH_ID), { timeout: 60_000 });
@@ -83,7 +83,7 @@ test.describe("Importar notas", () => {
     await expect(page).toHaveURL(/\/fiscal\/importar$/, { timeout: 60_000 });
   });
 
-  test("320 px: the review has no horizontal scroll and stays accessible", async ({ page }, testInfo) => {
+  test("320 px: the review has no horizontal scroll and stays accessible", { tag: "@visual" }, async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== "mobile", "the narrow case runs once, in the phone project");
     await page.setViewportSize({ width: 320, height: 700 });
     await open(page, "/fiscal/importar");
@@ -94,7 +94,7 @@ test.describe("Importar notas", () => {
 });
 
 test.describe("PDF key read in the browser (production CSP)", () => {
-  test("loads the pdfjs worker under the production CSP and finds the key", async ({ page }) => {
+  test("loads the pdfjs worker under the production CSP and finds the key", { tag: "@visual" }, async ({ page }) => {
     const workerRequests: { url: string; status: number }[] = [];
     page.on("response", (response) => {
       if (/pdf\.worker/.test(response.url())) workerRequests.push({ url: response.url(), status: response.status() });

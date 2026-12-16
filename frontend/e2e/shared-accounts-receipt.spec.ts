@@ -6,7 +6,7 @@ import { OTHER, PAYMENT_ID, TITLE_ID, aSettlement, aTitle, anInstallment, baseHa
 
 // AC-37 (sharpened, spec c4b16254): A's own ordinary baixa of an inter-company receivable shows and accepts the comprovante;
 // only B's receipt stays invisible on A's side.
-test("A's receivable with A's own ordinary baixa: receipt line and upload are there", async ({ page }) => {
+test("A's receivable with A's own ordinary baixa: receipt line and upload are there", { tag: "@visual" }, async ({ page }) => {
   const receivable = Object.assign(
     aTitle({
       kind: "receivable",

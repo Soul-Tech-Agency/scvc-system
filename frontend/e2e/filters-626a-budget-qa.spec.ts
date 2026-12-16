@@ -74,7 +74,7 @@ const SCREENS: [string, string, string][] = [
 
 for (const [name, path, filtered] of SCREENS) {
   test.describe(`6.26a budget ${name}`, () => {
-    test(`default state`, async ({ page }, info) => {
+    test(`default state`, { tag: "@visual" }, async ({ page }, info) => {
       await open(page, path);
       const box = (await page.getByRole("group", { name: "Filtros da lista" }).boundingBox())!;
       const width = page.viewportSize()!.width;

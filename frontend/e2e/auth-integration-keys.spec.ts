@@ -50,7 +50,7 @@ function keysApi(overrides: Handlers = {}): Handlers {
 }
 
 test.describe("Chaves de integração", () => {
-  test("lists the keys accessibly and revokes one after confirming", async ({ page }) => {
+  test("lists the keys accessibly and revokes one after confirming", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     const calls = await mockApi(page, keysApi());
     await page.goto("/chaves-de-integracao");
@@ -85,7 +85,7 @@ test.describe("Chaves de integração", () => {
     expect(calls).toContain(`DELETE /integration-keys/${scale.id}`);
   });
 
-  test("creates a key and shows it once in a dialog that closes only after it was saved", async ({
+  test("creates a key and shows it once in a dialog that closes only after it was saved", { tag: "@visual" }, async ({
     page,
     context,
   }) => {
@@ -141,7 +141,7 @@ test.describe("Chaves de integração", () => {
     expect(calls).toContain("POST /integration-keys");
   });
 
-  test("puts a repeated name under the name field", async ({ page }) => {
+  test("puts a repeated name under the name field", { tag: "@visual" }, async ({ page }) => {
     const message = "Já existe uma chave de integração com este nome nesta companhia.";
     await storeActiveCompany(page, owner.id);
     await mockApi(
@@ -167,7 +167,7 @@ test.describe("Chaves de integração", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("edits a key's permissions", async ({ page }) => {
+  test("edits a key's permissions", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     const calls = await mockApi(page, keysApi());
     await page.goto(`/chaves-de-integracao/${scale.id}`);
@@ -190,7 +190,7 @@ test.describe("Chaves de integração", () => {
     expect(calls).toContain(`PATCH /integration-keys/${scale.id}`);
   });
 
-  test("revokes a key from its page and goes back to the list", async ({ page }) => {
+  test("revokes a key from its page and goes back to the list", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     const calls = await mockApi(page, keysApi());
     await page.goto(`/chaves-de-integracao/${scale.id}`);

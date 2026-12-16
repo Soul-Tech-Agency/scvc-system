@@ -117,7 +117,7 @@ test.describe("Perfil fiscal, one situation at a time", () => {
   ] as const;
 
   for (const situation of situations) {
-    test(`is accessible with ${situation.name}`, async ({ page }) => {
+    test(`is accessible with ${situation.name}`, { tag: "@visual" }, async ({ page }) => {
       await open(
         page,
         "/fiscal/perfil",
@@ -130,7 +130,7 @@ test.describe("Perfil fiscal, one situation at a time", () => {
     });
   }
 
-  test("keeps the reason of the disabled production button as visible text tied to it", async ({ page }) => {
+  test("keeps the reason of the disabled production button as visible text tied to it", { tag: "@visual" }, async ({ page }) => {
     await open(
       page,
       "/fiscal/perfil",
@@ -172,7 +172,7 @@ test.describe("Perfil fiscal, one situation at a time", () => {
     }
   });
 
-  test("shows a long holder name without sideways scrolling", async ({ page }) => {
+  test("shows a long holder name without sideways scrolling", { tag: "@visual" }, async ({ page }) => {
     const longOwner = "COMERCIO E REPRESENTACOES DE PRODUTOS AGRICOLAS DA BOA SAFRA LTDA:11222333000181";
     await open(
       page,
@@ -194,7 +194,7 @@ test.describe("Perfil fiscal, one situation at a time", () => {
     await expectAccessible(page);
   });
 
-  test("shows the not-yet-set-up form and the loading skeleton without sideways scrolling", async ({ page }) => {
+  test("shows the not-yet-set-up form and the loading skeleton without sideways scrolling", { tag: "@visual" }, async ({ page }) => {
     await open(
       page,
       "/fiscal/perfil",
@@ -212,7 +212,7 @@ test.describe("Perfil fiscal, one situation at a time", () => {
     await expectAccessible(page);
   });
 
-  test("shows the error with its retry when the profile does not load", async ({ page }) => {
+  test("shows the error with its retry when the profile does not load", { tag: "@visual" }, async ({ page }) => {
     await open(
       page,
       "/fiscal/perfil",
@@ -229,7 +229,7 @@ test.describe("Perfil fiscal, one situation at a time", () => {
     await expectAccessible(page);
   });
 
-  test("keeps a member who is not an owner out without asking for the profile", async ({ page }) => {
+  test("keeps a member who is not an owner out without asking for the profile", { tag: "@visual" }, async ({ page }) => {
     const clerk = aCompany({
       id: "c8",
       membership: { member_id: "m8", role: "restricted", permissions: ["invoice:read", "tax_rule:read"], effective_permissions: ["invoice:read", "tax_rule:read"] },
@@ -250,7 +250,7 @@ test.describe("The certificate warning in the shell", () => {
   ];
 
   for (const { days, text } of banners) {
-    test(`is accessible ${days >= 0 ? `${days} days before` : "after"} the expiry`, async ({ page }) => {
+    test(`is accessible ${days >= 0 ? `${days} days before` : "after"} the expiry`, { tag: "@visual" }, async ({ page }) => {
       await open(
         page,
         "/fiscal/notas",
@@ -421,7 +421,7 @@ test.describe("A note in every situation", () => {
   ] as const;
 
   for (const state of states) {
-    test(`is accessible when it is ${state.name}`, async ({ page }) => {
+    test(`is accessible when it is ${state.name}`, { tag: "@visual" }, async ({ page }) => {
       await open(
         page,
         "/fiscal/notas/n1",
@@ -436,7 +436,7 @@ test.describe("A note in every situation", () => {
     });
   }
 
-  test("shows long names and a long access key without sideways scrolling", async ({ page }) => {
+  test("shows long names and a long access key without sideways scrolling", { tag: "@visual" }, async ({ page }) => {
     const long = anInvoice({
       id: "n1",
       recipient_name: "Cooperativa Agroindustrial dos Produtores de Grãos do Planalto Central Ltda",
@@ -463,7 +463,7 @@ test.describe("A note in every situation", () => {
     await expectAccessible(page);
   });
 
-  test("lists notes with long names and every situation without sideways scrolling", async ({ page }) => {
+  test("lists notes with long names and every situation without sideways scrolling", { tag: "@visual" }, async ({ page }) => {
     const rows = states.map((state, index) =>
       anInvoice({
         ...state.note,
@@ -490,7 +490,7 @@ test.describe("A note in every situation", () => {
     await expectAccessible(page);
   });
 
-  test("shows the empty list and the filtered empty list", async ({ page }) => {
+  test("shows the empty list and the filtered empty list", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/fiscal/notas");
     await expect(page.getByRole("heading", { name: "Nenhuma nota ainda" })).toBeVisible();
     await expectAccessible(page);
@@ -500,7 +500,7 @@ test.describe("A note in every situation", () => {
     await expectAccessible(page);
   });
 
-  test("shows the error of the list with its retry", async ({ page }) => {
+  test("shows the error of the list with its retry", { tag: "@visual" }, async ({ page }) => {
     await open(
       page,
       "/fiscal/notas",
@@ -529,7 +529,7 @@ test.describe("The dialogs of the profile and of a note", () => {
     expect(await dialog.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
   }
 
-  test("keeps the certificate dialog inside the screen with its refusals, and stacks the footer on a phone", async ({
+  test("keeps the certificate dialog inside the screen with its refusals, and stacks the footer on a phone", { tag: "@visual" }, async ({
     page,
   }) => {
     await open(
@@ -570,7 +570,7 @@ test.describe("The dialogs of the profile and of a note", () => {
     }
   });
 
-  test("shows every field error of the certificate dialog tied to its field and announced", async ({ page }) => {
+  test("shows every field error of the certificate dialog tied to its field and announced", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/fiscal/perfil");
     await waitForHydration(page);
     await page.getByRole("button", { name: "Trocar certificado" }).click();
@@ -587,7 +587,7 @@ test.describe("The dialogs of the profile and of a note", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("keeps the production dialog inside the screen", async ({ page }) => {
+  test("keeps the production dialog inside the screen", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/fiscal/perfil");
     await waitForHydration(page);
     await page.getByRole("button", { name: "Passar para produção" }).click();
@@ -597,7 +597,7 @@ test.describe("The dialogs of the profile and of a note", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("keeps the cancel dialog inside the screen with a count and a refusal", async ({ page }) => {
+  test("keeps the cancel dialog inside the screen with a count and a refusal", { tag: "@visual" }, async ({ page }) => {
     await open(
       page,
       "/fiscal/notas/n1",
@@ -674,7 +674,7 @@ test.describe("The tax screens with long data", () => {
     ncm: "10059010",
   });
 
-  test("lists the rules and the profiles without sideways scrolling", async ({ page }) => {
+  test("lists the rules and the profiles without sideways scrolling", { tag: "@visual" }, async ({ page }) => {
     await open(
       page,
       "/fiscal/regras",
@@ -692,7 +692,7 @@ test.describe("The tax screens with long data", () => {
     await expectAccessible(page);
   });
 
-  test("lists the partners with long names and no profile without sideways scrolling", async ({ page }) => {
+  test("lists the partners with long names and no profile without sideways scrolling", { tag: "@visual" }, async ({ page }) => {
     await open(
       page,
       "/fiscal/perfis/parceiros",
@@ -722,7 +722,7 @@ test.describe("The tax screens with long data", () => {
     await expectAccessible(page);
   });
 
-  test("shows the rule form read-only and the not-found state", async ({ page }) => {
+  test("shows the rule form read-only and the not-found state", { tag: "@visual" }, async ({ page }) => {
     const reader = aCompany({
       id: "c6",
       membership: { member_id: "m6", role: "restricted", permissions: ["tax_rule:read", "tax_profile:read"], effective_permissions: ["tax_rule:read", "tax_profile:read"] },

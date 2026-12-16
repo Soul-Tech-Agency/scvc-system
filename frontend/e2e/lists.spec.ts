@@ -393,49 +393,49 @@ test.describe("list: keyboard", () => {
 });
 
 test.describe("list: accessibility", () => {
-  test("the loaded list has no WCAG 2.2 AA violations", async ({ page }) => {
+  test("the loaded list has no WCAG 2.2 AA violations", { tag: "@visual" }, async ({ page }) => {
     await open(page);
     await loaded(page);
 
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("the loading state has no WCAG 2.2 AA violations", async ({ page }) => {
+  test("the loading state has no WCAG 2.2 AA violations", { tag: "@visual" }, async ({ page }) => {
     await open(page, "?cenario=lento");
     await expect(page.getByRole("status").filter({ hasText: "Carregando…" })).toBeVisible();
 
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("the error state has no WCAG 2.2 AA violations", async ({ page }) => {
+  test("the error state has no WCAG 2.2 AA violations", { tag: "@visual" }, async ({ page }) => {
     await open(page, "?cenario=falha");
     await expect(page.getByRole("status").filter({ hasText: "Erro interno" })).toBeVisible();
 
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("the empty state has no WCAG 2.2 AA violations", async ({ page }) => {
+  test("the empty state has no WCAG 2.2 AA violations", { tag: "@visual" }, async ({ page }) => {
     await open(page, "?cenario=vazio");
     await expect(page.getByRole("heading", { name: "Nenhum parceiro cadastrado" })).toBeVisible();
 
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("the filtered empty state has no WCAG 2.2 AA violations", async ({ page }) => {
+  test("the filtered empty state has no WCAG 2.2 AA violations", { tag: "@visual" }, async ({ page }) => {
     await open(page, "?busca=zzz");
     await expect(page.getByRole("heading", { name: "Nada encontrado" })).toBeVisible();
 
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("the last page of a long list has no WCAG 2.2 AA violations", async ({ page }) => {
+  test("the last page of a long list has no WCAG 2.2 AA violations", { tag: "@visual" }, async ({ page }) => {
     await open(page, "?pagina=4");
     await loaded(page);
 
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("the open period list has no WCAG 2.2 AA violations", async ({ page }) => {
+  test("the open period list has no WCAG 2.2 AA violations", { tag: "@visual" }, async ({ page }) => {
     await open(page);
     await loaded(page);
     await page.getByRole("button", { name: /Período: Últimos 30 dias/ }).click();
@@ -444,7 +444,7 @@ test.describe("list: accessibility", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("the custom period form with errors has no WCAG 2.2 AA violations", async ({ page }) => {
+  test("the custom period form with errors has no WCAG 2.2 AA violations", { tag: "@visual" }, async ({ page }) => {
     await open(page);
     await loaded(page);
     await page.getByRole("button", { name: /Período: Últimos 30 dias/ }).click();
@@ -457,7 +457,7 @@ test.describe("list: accessibility", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("the typed text of an invalid field inside a popover reaches 4.5:1 in dark mode", async ({ page }) => {
+  test("the typed text of an invalid field inside a popover reaches 4.5:1 in dark mode", { tag: "@visual" }, async ({ page }) => {
     await page.emulateMedia({ colorScheme: "dark" });
     await open(page);
     await loaded(page);
@@ -470,7 +470,7 @@ test.describe("list: accessibility", () => {
     expect(await wcagViolationsOfPage(page)).toEqual([]);
   });
 
-  test("the open filter has no WCAG 2.2 AA violations", async ({ page }) => {
+  test("the open filter has no WCAG 2.2 AA violations", { tag: "@visual" }, async ({ page }) => {
     test.skip(isPhone(page), "the filters are in a sheet on a phone");
     await open(page);
     await loaded(page);
@@ -480,7 +480,7 @@ test.describe("list: accessibility", () => {
     expect(await wcagViolationsWhileSelectIsOpen(page)).toEqual([]);
   });
 
-  test("the row menu has no WCAG 2.2 AA violations", async ({ page }) => {
+  test("the row menu has no WCAG 2.2 AA violations", { tag: "@visual" }, async ({ page }) => {
     await open(page);
     await loaded(page);
     await page.getByRole("button", { name: "Ações de Parceiro 1", exact: true }).click();
@@ -489,7 +489,7 @@ test.describe("list: accessibility", () => {
     expect(await wcagViolationsWhileSelectIsOpen(page)).toEqual([]);
   });
 
-  test("the remove confirmation has no WCAG 2.2 AA violations", async ({ page }) => {
+  test("the remove confirmation has no WCAG 2.2 AA violations", { tag: "@visual" }, async ({ page }) => {
     await open(page);
     await loaded(page);
     await page.getByRole("button", { name: "Ações de Parceiro 1", exact: true }).click();
@@ -499,7 +499,7 @@ test.describe("list: accessibility", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("the list at 360 px in dark mode has no WCAG 2.2 AA violations", async ({ page }) => {
+  test("the list at 360 px in dark mode has no WCAG 2.2 AA violations", { tag: "@visual" }, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 800 });
     await page.emulateMedia({ colorScheme: "dark" });
     await open(page, "?pagina=2");
@@ -583,7 +583,7 @@ test.describe("list: phone-sized screens", () => {
     await expect(page.getByRole("dialog")).toHaveCount(0);
   });
 
-  test("shows the filter sheet without WCAG 2.2 AA violations and with the period inside it", async ({ page }) => {
+  test("shows the filter sheet without WCAG 2.2 AA violations and with the period inside it", { tag: "@visual" }, async ({ page }) => {
     await open(page, "?cenario=tres-filtros");
     await loaded(page);
     await page.getByRole("button", { name: "Filtros", exact: true }).click();
@@ -611,7 +611,7 @@ test.describe("list: phone-sized screens", () => {
     await expect(sheet.getByRole("button", { name: "Período: Hoje" })).toBeFocused();
   });
 
-  test("opens the period as a bottom sheet with 44 px options", async ({ page }) => {
+  test("opens the period as a bottom sheet with 44 px options", { tag: "@visual" }, async ({ page }) => {
     await open(page);
     await loaded(page);
 
@@ -667,7 +667,7 @@ test.describe("list: desktop layout", () => {
 });
 
 test.describe("list: focus", () => {
-  test("shows a focus indicator on every tab stop of the filters, the first rows, and the pager", async ({ page }) => {
+  test("shows a focus indicator on every tab stop of the filters, the first rows, and the pager", { tag: "@visual" }, async ({ page }) => {
     await open(page);
     await loaded(page);
     await page.getByRole("textbox", { name: "Buscar parceiros" }).focus();
@@ -735,7 +735,7 @@ test.describe("list: Brasília time on a computer set to another zone", () => {
 });
 
 test.describe("list: hover in dark mode", () => {
-  test("shows the hover of a filter on its border and keeps the field's tint", async ({ page }) => {
+  test("shows the hover of a filter on its border and keeps the field's tint", { tag: "@visual" }, async ({ page }) => {
     test.skip((page.viewportSize()?.width ?? 1280) < 768, "a phone has no hover");
     await page.emulateMedia({ colorScheme: "dark" });
     await open(page);

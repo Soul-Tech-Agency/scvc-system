@@ -454,7 +454,7 @@ test.describe("Códigos da balança at every width", () => {
     await noSidewaysScroll(page);
   });
 
-  test("shows the discounts as list items on a phone", async ({ page }) => {
+  test("shows the discounts as list items on a phone", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/balanca/codigos/descontos");
 
     if (isPhone(page)) {

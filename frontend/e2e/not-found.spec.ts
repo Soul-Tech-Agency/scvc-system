@@ -63,7 +63,7 @@ test.describe("unknown route", () => {
     expect(loaded).toBeGreaterThan(0);
   });
 
-  test("reaches the way back with the keyboard alone", async ({ page }) => {
+  test("reaches the way back with the keyboard alone", { tag: "@visual" }, async ({ page }) => {
     await page.goto(UNKNOWN_ROUTE);
 
     await page.keyboard.press("Tab");
@@ -111,7 +111,7 @@ test.describe("unknown route", () => {
     expect(box?.height).toBeGreaterThanOrEqual(43.99);
   });
 
-  test("follows the system color scheme, light and dark, without violations", async ({ page }) => {
+  test("follows the system color scheme, light and dark, without violations", { tag: "@visual" }, async ({ page }) => {
     for (const colorScheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme });
       await page.goto(UNKNOWN_ROUTE);

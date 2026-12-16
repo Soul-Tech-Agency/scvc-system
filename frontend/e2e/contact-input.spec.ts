@@ -151,7 +151,7 @@ test.describe("E-mail ou celular, typed with a real keyboard", () => {
     expect((await box.inputValue()).replace(/\D/g, "")).toHaveLength(10);
   });
 
-  test("says nothing about e-mail or WhatsApp for letters without an @, and asks for a phone on submit", async ({ page }) => {
+  test("says nothing about e-mail or WhatsApp for letters without an @, and asks for a phone on submit", { tag: "@visual" }, async ({ page }) => {
     const { box, sent } = await openSignIn(page);
     await box.click();
     await page.keyboard.type("ana");
@@ -170,7 +170,7 @@ test.describe("E-mail ou celular, typed with a real keyboard", () => {
     ["1499", "Informe o celular com DDD. Exemplo: (14) 99999-9999."],
     ["0499999999", "Confira o celular. Exemplo: (14) 99999-9999."],
   ] as const) {
-    test(`tells ${typed} with the right words, with no WCAG violation`, async ({ page }) => {
+    test(`tells ${typed} with the right words, with no WCAG violation`, { tag: "@visual" }, async ({ page }) => {
       const { box, sent } = await openSignIn(page);
       await box.click();
       await page.keyboard.type(typed);

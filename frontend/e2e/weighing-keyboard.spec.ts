@@ -367,7 +367,7 @@ test.describe("Balança with the keyboard only", () => {
     await expect(page).toHaveURL(/\/balanca\/tickets$/);
   });
 
-  test("shows a visible focus indicator on every stop of the tickets list", async ({ page }) => {
+  test("shows a visible focus indicator on every stop of the tickets list", { tag: "@visual" }, async ({ page }) => {
     // Long keyboard walk: Tab by Tab under CI load needs more than the default 30s.
     test.slow();
     await openAs(page, "/balanca/tickets");
@@ -376,7 +376,7 @@ test.describe("Balança with the keyboard only", () => {
     expect(await focusIndicatorProblems(page, isPhone(page) ? 25 : 40)).toEqual([]);
   });
 
-  test("shows a visible focus indicator on every stop of the ticket page", async ({ page }) => {
+  test("shows a visible focus indicator on every stop of the ticket page", { tag: "@visual" }, async ({ page }) => {
     // Long keyboard walk: Tab by Tab under CI load needs more than the default 30s.
     test.slow();
     await openAs(page, `/balanca/tickets/${awaiting.id}`);
@@ -385,7 +385,7 @@ test.describe("Balança with the keyboard only", () => {
     expect(await focusIndicatorProblems(page, 25)).toEqual([]);
   });
 
-  test("shows a visible focus indicator on every stop of the correction form", async ({ page }) => {
+  test("shows a visible focus indicator on every stop of the correction form", { tag: "@visual" }, async ({ page }) => {
     // Long keyboard walk: Tab by Tab under CI load needs more than the default 30s.
     test.slow();
     await openAs(page, `/balanca/tickets/${rejected.id}/corrigir`);

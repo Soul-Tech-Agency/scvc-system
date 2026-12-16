@@ -63,7 +63,7 @@ async function expectAccessible(page: Page) {
 }
 
 test.describe("Conta a pagar sem favorecido", () => {
-  test("registers a payable without choosing who is paid", async ({ page }) => {
+  test("registers a payable without choosing who is paid", { tag: "@visual" }, async ({ page }) => {
     let body: Record<string, unknown> | null = null;
     await openAs(
       page,
@@ -87,7 +87,7 @@ test.describe("Conta a pagar sem favorecido", () => {
     expect(body).not.toHaveProperty("partner_id");
   });
 
-  test("lists it as Sem favorecido, gives a baixa and shows the filter note", async ({ page }) => {
+  test("lists it as Sem favorecido, gives a baixa and shows the filter note", { tag: "@visual" }, async ({ page }) => {
     let settlement: unknown = null;
     await openAs(
       page,
@@ -120,7 +120,7 @@ test.describe("Conta a pagar sem favorecido", () => {
     await expect(page.getByText(note)).toBeVisible();
   });
 
-  test("shows Sem favorecido on the conta", async ({ page }) => {
+  test("shows Sem favorecido on the conta", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, `/financeiro/contas-a-pagar/${bill.id}`);
     await expect(page.getByText("Sem favorecido", { exact: true })).toBeVisible();
     await expect(page.getByText("Como pagar")).toHaveCount(0);

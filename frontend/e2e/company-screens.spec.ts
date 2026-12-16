@@ -14,7 +14,7 @@ import {
 } from "./support/mock-api";
 
 test.describe("Escolher a companhia", () => {
-  test("lists the companies in the Bare layout and opens the chosen one", async ({ page }) => {
+  test("lists the companies in the Bare layout and opens the chosen one", { tag: "@visual" }, async ({ page }) => {
     await mockApi(page, signedIn());
     await page.goto("/companhias");
 
@@ -32,7 +32,7 @@ test.describe("Escolher a companhia", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("invites to create the first company and creates it", async ({ page }) => {
+  test("invites to create the first company and creates it", { tag: "@visual" }, async ({ page }) => {
     const created = aCompany({
       id: "new",
       name: "Fazenda Nova",
@@ -72,7 +72,7 @@ test.describe("Escolher a companhia", () => {
     await expect(page).toHaveURL(/\/tarefas\/minhas$/);
   });
 
-  test("puts a duplicate document under its field", async ({ page }) => {
+  test("puts a duplicate document under its field", { tag: "@visual" }, async ({ page }) => {
     await mockApi(page, {
       ...signedIn(),
       "POST /companies": () => ({
@@ -94,7 +94,7 @@ test.describe("Escolher a companhia", () => {
 });
 
 test.describe("Dados da companhia", () => {
-  test("shows an owner's sections, the switcher, and the removal dialog, all accessible", async ({ page }) => {
+  test("shows an owner's sections, the switcher, and the removal dialog, all accessible", { tag: "@visual" }, async ({ page }) => {
     test.slow();
     await storeActiveCompany(page, owner.id);
     await mockApi(page, {
@@ -124,7 +124,7 @@ test.describe("Dados da companhia", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("leaving as the last owner keeps the dialog open with the reason", async ({ page }) => {
+  test("leaving as the last owner keeps the dialog open with the reason", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(page, {
       ...signedIn(),

@@ -9,7 +9,7 @@ import { waitForHydration } from "./support/hydration";
 import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany } from "./support/mock-api";
 
 for (const [label, unit] of [["m³", "cubic_meter"], ["Tonelada", "ton"]] as const) {
-  test(`registers a Lenha request with no product in ${label}`, async ({ page }) => {
+  test(`registers a Lenha request with no product in ${label}`, { tag: "@visual" }, async ({ page }) => {
     let body: Record<string, unknown> | null = null;
     const created = aRequest({ id: "new-id" });
     await page.clock.setFixedTime(new Date("2026-10-14T10:00:00-03:00"));

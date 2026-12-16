@@ -113,7 +113,7 @@ test.describe("Chaves de integração and the session", () => {
 });
 
 test.describe("Criar chave when something goes wrong", () => {
-  test("keeps what was typed after a server failure, shows the message, and sends again", async ({
+  test("keeps what was typed after a server failure, shows the message, and sends again", { tag: "@visual" }, async ({
     page,
   }) => {
     let attempts = 0;
@@ -156,7 +156,7 @@ test.describe("Criar chave when something goes wrong", () => {
     await expect(page.getByRole("button", { name: "Criar chave" })).toBeEnabled();
   });
 
-  test("shows a conflict at the top and tries again with the same data", async ({ page }) => {
+  test("shows a conflict at the top and tries again with the same data", { tag: "@visual" }, async ({ page }) => {
     let attempts = 0;
     await open(page, "/chaves-de-integracao/nova", {
       "POST /integration-keys": () => {
@@ -178,7 +178,7 @@ test.describe("Criar chave when something goes wrong", () => {
     expect(attempts).toBe(2);
   });
 
-  test("unticks the permissions the member no longer holds after a 403 and sends the rest", async ({
+  test("unticks the permissions the member no longer holds after a 403 and sends the rest", { tag: "@visual" }, async ({
     page,
   }) => {
     let held = ["integration_key:read", "integration_key:create", "ticket:read", "ticket:create"];
@@ -229,7 +229,7 @@ test.describe("Criar chave when something goes wrong", () => {
     ]);
   });
 
-  test("shows a 422 about the permissions under the matrix", async ({ page }) => {
+  test("shows a 422 about the permissions under the matrix", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/chaves-de-integracao/nova", {
       "POST /integration-keys": () => ({
         status: 422,
@@ -244,7 +244,7 @@ test.describe("Criar chave when something goes wrong", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("shows the copy failure in the dialog when the browser blocks the clipboard", async ({ page }) => {
+  test("shows the copy failure in the dialog when the browser blocks the clipboard", { tag: "@visual" }, async ({ page }) => {
     await page.addInitScript(() => {
       const blocked = () => Promise.reject(new DOMException("blocked", "NotAllowedError"));
       if (navigator.clipboard) {
@@ -270,7 +270,7 @@ test.describe("Criar chave when something goes wrong", () => {
 });
 
 test.describe("Editar chave when something goes wrong", () => {
-  test("shows a key revoked before saving at the top, with the way back to the list", async ({ page }) => {
+  test("shows a key revoked before saving at the top, with the way back to the list", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/chaves-de-integracao/${scale.id}`, { "PATCH /integration-keys/*": notFound });
 
     await page.getByRole("checkbox", { name: "Editar Tickets" }).click();
@@ -360,7 +360,7 @@ test.describe("Revogar chave from the list when something goes wrong", () => {
     await expect.poll(() => reads).toBeGreaterThanOrEqual(2);
   });
 
-  test("keeps the dialog open with the API's message when the revoke is refused", async ({ page }) => {
+  test("keeps the dialog open with the API's message when the revoke is refused", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/chaves-de-integracao", { "DELETE /integration-keys/*": forbidden });
 
     const dialog = await revokeFirstKey(page);

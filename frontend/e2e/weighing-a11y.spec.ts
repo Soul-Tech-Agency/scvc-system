@@ -23,7 +23,7 @@ const dialogOk = async (page: Page) => expect(await wcagViolations(page)).toEqua
 const menuOk = async (page: Page) => expect(await wcagViolationsWhileSelectIsOpen(page)).toEqual([]);
 
 test.describe("Balanças: accessibility in every state", () => {
-  test("the list, its action menu and the removal confirmation", async ({ page }) => {
+  test("the list, its action menu and the removal confirmation", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/balanca/balancas");
 
     await expect(page.getByRole("table", { name: "Lista de balanças" }).or(page.getByRole("list", { name: "Lista de balanças" }))).toBeVisible();
@@ -38,7 +38,7 @@ test.describe("Balanças: accessibility in every state", () => {
     await dialogOk(page);
   });
 
-  test("the empty list and the error list", async ({ page }) => {
+  test("the empty list and the error list", { tag: "@visual" }, async ({ page }) => {
     // Several page loads with an axe pass each: over the 30 s default under load.
     test.slow();
     await openAs(page, "/balanca/balancas", weighing({ "GET /scales": () => ({ status: 200, body: pageOf([]) }) }));
@@ -57,7 +57,7 @@ test.describe("Balanças: accessibility in every state", () => {
     await expectAccessible(page);
   });
 
-  test("the register form with its errors", async ({ page }) => {
+  test("the register form with its errors", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/balanca/balancas/nova");
 
     await expect(page.getByRole("textbox", { name: "Nome" })).toBeFocused();
@@ -70,7 +70,7 @@ test.describe("Balanças: accessibility in every state", () => {
     expect(await wcagViolationsWhileSelectIsOpen(page)).toEqual([]);
   });
 
-  test("the register form when the API refuses the name", async ({ page }) => {
+  test("the register form when the API refuses the name", { tag: "@visual" }, async ({ page }) => {
     await openAs(
       page,
       "/balanca/balancas/nova",
@@ -89,7 +89,7 @@ test.describe("Balanças: accessibility in every state", () => {
     await expectAccessible(page);
   });
 
-  test("the edit page, with the identifier copied", async ({ page }) => {
+  test("the edit page, with the identifier copied", { tag: "@visual" }, async ({ page }) => {
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]).catch(() => undefined);
     await openAs(page, "/balanca/balancas/s1");
 
@@ -102,7 +102,7 @@ test.describe("Balanças: accessibility in every state", () => {
     await expectAccessible(page);
   });
 
-  test("the edit page when the responsible left, and the removal confirmation", async ({ page }) => {
+  test("the edit page when the responsible left, and the removal confirmation", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/balanca/balancas/s3");
 
     await expect(page.getByRole("combobox", { name: "Responsável" })).toContainText("Ex-membro");
@@ -114,7 +114,7 @@ test.describe("Balanças: accessibility in every state", () => {
     await dialogOk(page);
   });
 
-  test("the read-only view for who may only read", async ({ page }) => {
+  test("the read-only view for who may only read", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/balanca/balancas/s1", weighing(), clerk.id);
 
     await expect(page.getByText("Você pode ver estes dados, mas não pode alterá-los.")).toBeVisible();
@@ -122,7 +122,7 @@ test.describe("Balanças: accessibility in every state", () => {
     await expectAccessible(page);
   });
 
-  test("the not-found state of a scale", async ({ page }) => {
+  test("the not-found state of a scale", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/balanca/balancas/gone");
 
     await expect(page.getByRole("heading", { name: "Registro não encontrado" })).toBeVisible();
@@ -130,7 +130,7 @@ test.describe("Balanças: accessibility in every state", () => {
     await expectAccessible(page);
   });
 
-  test("the forbidden state, and the state of a farm", async ({ page }) => {
+  test("the forbidden state, and the state of a farm", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/balanca/balancas", weighing(), noTickets.id);
     await expect(page.getByText("Sem permissão para ver esta página")).toBeVisible();
     await expectAccessible(page);
@@ -142,7 +142,7 @@ test.describe("Balanças: accessibility in every state", () => {
 });
 
 test.describe("Tickets: accessibility in every state", () => {
-  test("the list with every situation, its row menu and its dialogs", async ({ page }) => {
+  test("the list with every situation, its row menu and its dialogs", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/balanca/tickets");
 
     await expect(page.getByRole("link", { name: "48213" }).first()).toBeVisible();
@@ -161,7 +161,7 @@ test.describe("Tickets: accessibility in every state", () => {
     await dialogOk(page);
   });
 
-  test("the list when filtered to nothing, with a chip, and when it fails", async ({ page }) => {
+  test("the list when filtered to nothing, with a chip, and when it fails", { tag: "@visual" }, async ({ page }) => {
     // Several page loads with an axe pass each: over the 30 s default under load.
     test.slow();
     await openAs(
@@ -197,7 +197,7 @@ test.describe("Tickets: accessibility in every state", () => {
     await expectAccessible(page);
   });
 
-  test("the empty list of the default period and the company with no scale", async ({ page }) => {
+  test("the empty list of the default period and the company with no scale", { tag: "@visual" }, async ({ page }) => {
     const empty = (request: { url(): string }) => {
       const query = new URL(request.url()).searchParams;
       return query.get("per_page") === "1"
@@ -217,7 +217,7 @@ test.describe("Tickets: accessibility in every state", () => {
     await expectAccessible(page);
   });
 
-  test("the period popover, a select, and the filters sheet on a phone", async ({ page }) => {
+  test("the period popover, a select, and the filters sheet on a phone", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/balanca/tickets");
 
     await expect(page.getByRole("link", { name: "48213" }).first()).toBeVisible();
@@ -241,7 +241,7 @@ test.describe("Tickets: accessibility in every state", () => {
     }
   });
 
-  test("the product and partner pickers of the filters", async ({ page }) => {
+  test("the product and partner pickers of the filters", { tag: "@visual" }, async ({ page }) => {
     test.skip(isPhone(page), "the pickers live in the sheet on a phone");
     await openAs(page, "/balanca/tickets");
 
@@ -251,7 +251,7 @@ test.describe("Tickets: accessibility in every state", () => {
     expect(await wcagViolationsWhileSelectIsOpen(page)).toEqual([]);
   });
 
-  test("the list of a member who cannot read products, partners or scales", async ({ page }) => {
+  test("the list of a member who cannot read products, partners or scales", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/balanca/tickets", weighing(), clerk.id);
 
     await expect(page.getByRole("link", { name: "48213" }).first()).toBeVisible();
@@ -270,7 +270,7 @@ const situations: [string, string, string][] = [
 
 test.describe("Um ticket: accessibility in every situation", () => {
   for (const [name, id, word] of situations) {
-    test(`a ticket ${name}`, async ({ page }) => {
+    test(`a ticket ${name}`, { tag: "@visual" }, async ({ page }) => {
       await openAs(page, `/balanca/tickets/${id}`);
 
       await expect(page.getByRole("heading", { level: 2, name: `Situação no estoque: ${word}` })).toBeVisible();
@@ -278,7 +278,7 @@ test.describe("Um ticket: accessibility in every situation", () => {
     });
   }
 
-  test("a ticket whose product is not grain, with a discount without name", async ({ page }) => {
+  test("a ticket whose product is not grain, with a discount without name", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/balanca/tickets/t7");
 
     await expect(page.getByRole("heading", { level: 1, name: "Ticket 48206" })).toBeVisible();
@@ -286,14 +286,14 @@ test.describe("Um ticket: accessibility in every situation", () => {
     await expectAccessible(page);
   });
 
-  test("a ticket for a member who may only read it", async ({ page }) => {
+  test("a ticket for a member who may only read it", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, `/balanca/tickets/${awaiting.id}`, weighing(), clerk.id);
 
     await expect(page.getByText("Peça a quem cuida dos códigos da balança para vincular.")).toBeVisible();
     await expectAccessible(page);
   });
 
-  test("the undo confirmation of a posted ticket", async ({ page }) => {
+  test("the undo confirmation of a posted ticket", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, `/balanca/tickets/${posted.id}`);
 
     await page.getByRole("button", { name: "Desfazer lançamento" }).click();
@@ -301,7 +301,7 @@ test.describe("Um ticket: accessibility in every situation", () => {
     await dialogOk(page);
   });
 
-  test("the undo confirmation of an exit shows the finance paragraph and stays accessible", async ({ page }) => {
+  test("the undo confirmation of an exit shows the finance paragraph and stays accessible", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, `/balanca/tickets/${posted.id}`, weighing({
       "GET /tickets/*": () => ({ status: 200, body: { data: { ...posted, direction: "outbound" } } }),
     }));
@@ -312,7 +312,7 @@ test.describe("Um ticket: accessibility in every situation", () => {
     await dialogOk(page);
   });
 
-  test("the relaunch dialog with the harvest list open", async ({ page }) => {
+  test("the relaunch dialog with the harvest list open", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, `/balanca/tickets/${reverted.id}`);
 
     await page.getByRole("button", { name: "Relançar no estoque" }).click();
@@ -324,7 +324,7 @@ test.describe("Um ticket: accessibility in every situation", () => {
     expect(await wcagViolationsWhileSelectIsOpen(page)).toEqual([]);
   });
 
-  test("the avulsa dialogs, marking and unmarking, with an error under the reason", async ({ page }) => {
+  test("the avulsa dialogs, marking and unmarking, with an error under the reason", { tag: "@visual" }, async ({ page }) => {
     // Several page loads with an axe pass each: over the 30 s default under load.
     test.slow();
     await openAs(page, `/balanca/tickets/${rejected.id}`, weighing({
@@ -349,7 +349,7 @@ test.describe("Um ticket: accessibility in every situation", () => {
     await dialogOk(page);
   });
 
-  test("the remove confirmation of a ticket out of the stock", async ({ page }) => {
+  test("the remove confirmation of a ticket out of the stock", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, `/balanca/tickets/${skipped.id}`);
 
     await page.getByRole("button", { name: "Mais ações" }).click();
@@ -358,7 +358,7 @@ test.describe("Um ticket: accessibility in every situation", () => {
     await dialogOk(page);
   });
 
-  test("the link dialogs for a product and for a participant, with their errors", async ({ page }) => {
+  test("the link dialogs for a product and for a participant, with their errors", { tag: "@visual" }, async ({ page }) => {
     // Several page loads with an axe pass each: over the 30 s default under load.
     test.slow();
     await openAs(page, `/balanca/tickets/${awaiting.id}`, weighing({
@@ -389,7 +389,7 @@ test.describe("Um ticket: accessibility in every situation", () => {
     await dialogOk(page);
   });
 
-  test("the not-found state of a ticket", async ({ page }) => {
+  test("the not-found state of a ticket", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/balanca/tickets/gone");
 
     await expect(page.getByRole("heading", { name: "Registro não encontrado" })).toBeVisible();
@@ -398,7 +398,7 @@ test.describe("Um ticket: accessibility in every situation", () => {
 });
 
 test.describe("Corrigir ticket: accessibility in every situation", () => {
-  test("a ticket in the stock, with the locked fields", async ({ page }) => {
+  test("a ticket in the stock, with the locked fields", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, `/balanca/tickets/${posted.id}/corrigir`);
 
     await expect(page.getByText("Este ticket está no estoque")).toBeVisible();
@@ -406,21 +406,21 @@ test.describe("Corrigir ticket: accessibility in every situation", () => {
     await expectAccessible(page);
   });
 
-  test("a refused ticket with every field free", async ({ page }) => {
+  test("a refused ticket with every field free", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, `/balanca/tickets/${rejected.id}/corrigir`);
 
     await expect(page.getByRole("radio", { name: "Saída" })).toBeChecked();
     await expectAccessible(page);
   });
 
-  test("a ticket waiting for the stock", async ({ page }) => {
+  test("a ticket waiting for the stock", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, `/balanca/tickets/${requested.id}/corrigir`);
 
     await expect(page.getByText("O estoque está respondendo")).toBeVisible();
     await expectAccessible(page);
   });
 
-  test("the form with every error shown", async ({ page }) => {
+  test("the form with every error shown", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, `/balanca/tickets/${skipped.id}/corrigir`);
 
     await page.getByRole("textbox", { name: "Código do ticket" }).fill("");
@@ -434,7 +434,7 @@ test.describe("Corrigir ticket: accessibility in every situation", () => {
     await expectAccessible(page);
   });
 
-  test("the form with a discount row added, a trailer plate added and a summary", async ({ page }) => {
+  test("the form with a discount row added, a trailer plate added and a summary", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, `/balanca/tickets/${rejected.id}/corrigir`);
 
     await page.getByRole("button", { name: "Adicionar placa da carreta" }).click();
@@ -445,7 +445,7 @@ test.describe("Corrigir ticket: accessibility in every situation", () => {
     await expectAccessible(page);
   });
 
-  test("the product picker open", async ({ page }) => {
+  test("the product picker open", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, `/balanca/tickets/${rejected.id}/corrigir`);
 
     await page.getByRole("combobox", { name: "Produto", exact: true }).click();
@@ -453,7 +453,7 @@ test.describe("Corrigir ticket: accessibility in every situation", () => {
     expect(await wcagViolationsWhileSelectIsOpen(page)).toEqual([]);
   });
 
-  test("the undo confirmation opened from the notice", async ({ page }) => {
+  test("the undo confirmation opened from the notice", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, `/balanca/tickets/${posted.id}/corrigir`);
 
     await page.getByRole("button", { name: "Desfazer lançamento" }).click();
@@ -461,7 +461,7 @@ test.describe("Corrigir ticket: accessibility in every situation", () => {
     await dialogOk(page);
   });
 
-  test("the discard confirmation", async ({ page }) => {
+  test("the discard confirmation", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, `/balanca/tickets/${rejected.id}/corrigir`);
 
     await page.getByRole("textbox", { name: "Código do ticket" }).fill("99999");
@@ -470,14 +470,14 @@ test.describe("Corrigir ticket: accessibility in every situation", () => {
     await dialogOk(page);
   });
 
-  test("the read-only notice for who cannot update", async ({ page }) => {
+  test("the read-only notice for who cannot update", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, `/balanca/tickets/${posted.id}/corrigir`, weighing(), clerk.id);
 
     await expect(page.getByText("Você pode ver este ticket, mas não pode corrigi-lo.")).toBeVisible();
     await expectAccessible(page);
   });
 
-  test("a code that no longer exists, the conflict and the in-stock warnings", async ({ page }) => {
+  test("a code that no longer exists, the conflict and the in-stock warnings", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, `/balanca/tickets/${skipped.id}/corrigir`, weighing({
       "PATCH /tickets/*": () => ({ status: 404, body: errorBody("not_found", "Registro não encontrado.") }),
     }));
@@ -489,7 +489,7 @@ test.describe("Corrigir ticket: accessibility in every situation", () => {
     await expectAccessible(page);
   });
 
-  test("the in-stock warning after the ticket entered the stock meanwhile", async ({ page }) => {
+  test("the in-stock warning after the ticket entered the stock meanwhile", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, `/balanca/tickets/${skipped.id}/corrigir`, weighing({
       "PATCH /tickets/*": () => ({
         status: 422,
@@ -506,7 +506,7 @@ test.describe("Corrigir ticket: accessibility in every situation", () => {
 });
 
 test.describe("Códigos da balança: accessibility in every state", () => {
-  test("the participants list, its menu, the link dialog and the unlink confirmation", async ({ page }) => {
+  test("the participants list, its menu, the link dialog and the unlink confirmation", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/balanca/codigos/participantes?vinculado=todos");
 
     await expect(page.getByRole("heading", { level: 1, name: "Participantes da balança" })).toBeVisible();
@@ -528,7 +528,7 @@ test.describe("Códigos da balança: accessibility in every state", () => {
     await dialogOk(page);
   });
 
-  test("the participants list filtered to nothing, and with the sheet on a phone", async ({ page }) => {
+  test("the participants list filtered to nothing, and with the sheet on a phone", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/balanca/codigos/participantes?busca=zzz", weighing({
       "GET /participant-aliases": () => ({ status: 200, body: pageOf([], 20) }),
     }));
@@ -542,7 +542,7 @@ test.describe("Códigos da balança: accessibility in every state", () => {
     }
   });
 
-  test("the products list and its link dialog for a linked code", async ({ page }) => {
+  test("the products list and its link dialog for a linked code", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/balanca/codigos/produtos?vinculado=todos");
 
     await expect(page.getByRole("heading", { level: 1, name: "Produtos da balança" })).toBeVisible();
@@ -552,7 +552,7 @@ test.describe("Códigos da balança: accessibility in every state", () => {
     await dialogOk(page);
   });
 
-  test("the discounts list, empty and with an error", async ({ page }) => {
+  test("the discounts list, empty and with an error", { tag: "@visual" }, async ({ page }) => {
     // Three page loads with an axe pass each, plus the retries before the 500 shows: over the 30 s default under load.
     test.slow();
     await openAs(page, "/balanca/codigos/descontos");
@@ -573,7 +573,7 @@ test.describe("Códigos da balança: accessibility in every state", () => {
     await expectAccessible(page);
   });
 
-  test("a list for a member who may read only one of the lists", async ({ page }) => {
+  test("a list for a member who may read only one of the lists", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/balanca/codigos", weighing(), noTickets.id);
 
     await expect(page.getByText("Sem permissão para ver esta página")).toBeVisible();

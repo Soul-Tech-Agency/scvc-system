@@ -17,7 +17,7 @@ async function open(page: Page) {
 }
 
 test.describe("shared blocks of the new modules", () => {
-  test("pass axe and need no sideways scrolling", async ({ page }) => {
+  test("pass axe and need no sideways scrolling", { tag: "@visual" }, async ({ page }) => {
     await open(page);
 
     expect(await wcagViolations(page)).toEqual([]);
@@ -26,7 +26,7 @@ test.describe("shared blocks of the new modules", () => {
     ).toBeLessThanOrEqual(0);
   });
 
-  test("show every focus stop with a visible ring", async ({ page }) => {
+  test("show every focus stop with a visible ring", { tag: "@visual" }, async ({ page }) => {
     await open(page);
 
     expect(await focusIndicatorProblems(page, 30)).toEqual([]);
@@ -110,7 +110,7 @@ test.describe("shared blocks of the new modules", () => {
     await expect(page.getByText("Nenhum arquivo escolhido")).toBeVisible();
   });
 
-  test("keep the issue dialog open with what to do when the answer is unknown", async ({ page }) => {
+  test("keep the issue dialog open with what to do when the answer is unknown", { tag: "@visual" }, async ({ page }) => {
     await open(page);
 
     await page.getByRole("button", { name: "Emitir nota fiscal" }).click();

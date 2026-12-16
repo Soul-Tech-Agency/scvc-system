@@ -39,7 +39,7 @@ const statement = (rows = [aStatementRow()]) => json({ data: rows });
 const isNarrow = (width: number | undefined) => (width ?? 1280) < 768;
 
 test.describe("Provisões", () => {
-  test("list: figures, sorted rows, removed last, Desligado rule, negative badge, axe + overflow", async ({ page }) => {
+  test("list: figures, sorted rows, removed last, Desligado rule, negative badge, axe + overflow", { tag: "@visual" }, async ({ page }) => {
     await openPayroll(page, "/folha/provisoes?competencia=2026-10", {
       handlers: { "GET /payroll/provisions": () => json({ data: ROWS }), "GET /payroll/runs": () => runs() },
     });
@@ -60,7 +60,7 @@ test.describe("Provisões", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 
-  test("competência without a monthly run: carried balances + info note + link (AC-15 ruling)", async ({ page }) => {
+  test("competência without a monthly run: carried balances + info note + link (AC-15 ruling)", { tag: "@visual" }, async ({ page }) => {
     await openPayroll(page, "/folha/provisoes?competencia=2026-11", {
       handlers: { "GET /payroll/provisions": () => json({ data: [ANA] }), "GET /payroll/runs": () => runs([]) },
     });
@@ -146,7 +146,7 @@ test.describe("Provisões", () => {
     await expect(page.getByText("Zero Silva").first()).toBeVisible();
   });
 
-  test("statement sheet: movements, Ver a folha link, overpaid line, focus return, Esc closes", async ({ page }) => {
+  test("statement sheet: movements, Ver a folha link, overpaid line, focus return, Esc closes", { tag: "@visual" }, async ({ page }) => {
     const rows = [
       aStatementRow({ competence: "2026-10-01", balance: amounts(-12_000, 0, 90_000, 8_000) }),
       aStatementRow({

@@ -24,7 +24,7 @@ const list = (data = [OCT, SEP, VOID], meta = {}) =>
   json({ data, meta: aRunMeta({ total: data.length, counts: { total: data.length, void: 1, differs: 1 }, ...meta }) });
 
 test.describe("Folhas (lista)", () => {
-  test("shows rows, totals state, difference, reversed run, caption and count; axe and no overflow", async ({ page }) => {
+  test("shows rows, totals state, difference, reversed run, caption and count; axe and no overflow", { tag: "@visual" }, async ({ page }) => {
     await openPayroll(page, "/folha", { handlers: { "GET /payroll/runs": () => list() } });
     const table = page.getByRole("table", { name: "Lista de folhas de pagamento" });
     await expect(page.getByRole("heading", { name: "Folhas", level: 1 })).toBeVisible();
@@ -65,7 +65,7 @@ test.describe("Folhas (lista)", () => {
     await expect(page.getByRole("menuitem", { name: /Estornar/ })).toHaveCount(0);
   });
 
-  test("no payroll permission: forbidden state, no data call needed to render list", async ({ page }) => {
+  test("no payroll permission: forbidden state, no data call needed to render list", { tag: "@visual" }, async ({ page }) => {
     await openPayroll(page, "/folha", { role: "none", handlers: { "GET /payroll/runs": () => list() } });
     await expect(page.getByText("10/2026")).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Folhas", level: 1 })).toHaveCount(0);
@@ -78,7 +78,7 @@ test.describe("Folhas (lista)", () => {
     await expect(page.getByRole("heading", { name: "Folhas", level: 1 })).toHaveCount(0);
   });
 
-  test("empty state, error with Tentar de novo, and filtered empty with Limpar filtros", async ({ page }) => {
+  test("empty state, error with Tentar de novo, and filtered empty with Limpar filtros", { tag: "@visual" }, async ({ page }) => {
     let mode: "empty" | "error" | "ok" = "empty";
     await openPayroll(page, "/folha", {
       handlers: {

@@ -79,7 +79,7 @@ async function createKey(page: Page, name: string) {
 }
 
 test.describe("Chaves de integração: the list at every width", () => {
-  test("uses list items on a phone and a table from 768 px", async ({ page }) => {
+  test("uses list items on a phone and a table from 768 px", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/chaves-de-integracao");
 
     if (isPhone(page)) {
@@ -115,7 +115,7 @@ test.describe("Chaves de integração: the list at every width", () => {
     expect(actions?.height).toBeGreaterThanOrEqual(43.99);
   });
 
-  test("keeps a long name with spaces inside the screen", async ({ page }) => {
+  test("keeps a long name with spaces inside the screen", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/chaves-de-integracao", [anIntegrationKey({ name: LONG_WITH_SPACES })]);
 
     await expect(page.getByRole("link", { name: LONG_WITH_SPACES }).first()).toBeVisible();
@@ -131,7 +131,7 @@ test.describe("Chaves de integração: the list at every width", () => {
     expect(await textFitsItsBox(link)).toBe(true);
   });
 
-  test("keeps the revoke confirmation of a long name inside the screen", async ({ page }) => {
+  test("keeps the revoke confirmation of a long name inside the screen", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/chaves-de-integracao", [anIntegrationKey({ name: LONG_WITH_SPACES })]);
 
     await page.getByRole("button", { name: `Ações de ${LONG_WITH_SPACES}` }).click();
@@ -161,7 +161,7 @@ test.describe("Chaves de integração: a long name without spaces in the revoke 
 });
 
 test.describe("Chaves de integração: the form at every width", () => {
-  test("shows the permissions as a table from 768 px and as blocks on a phone", async ({ page }) => {
+  test("shows the permissions as a table from 768 px and as blocks on a phone", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/chaves-de-integracao/nova");
 
     await expect(page.getByRole("checkbox", { name: "Criar Tickets" })).toBeVisible();
@@ -202,7 +202,7 @@ test.describe("Chaves de integração: the form at every width", () => {
     );
   });
 
-  test("shows the result dialog inside the screen, with the whole key readable", async ({ page }) => {
+  test("shows the result dialog inside the screen, with the whole key readable", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/chaves-de-integracao/nova");
 
     const dialog = await createKey(page, "Automação da balança");
@@ -263,7 +263,7 @@ test.describe("Chaves de integração: the form at every width", () => {
 });
 
 test.describe("Chaves de integração: one key at every width", () => {
-  test("puts Revogar chave at full width on a phone and keeps the form inside the screen", async ({ page }) => {
+  test("puts Revogar chave at full width on a phone and keeps the form inside the screen", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/chaves-de-integracao/${scale.id}`);
 
     const revoke = page.getByRole("button", { name: "Revogar chave" });
@@ -276,7 +276,7 @@ test.describe("Chaves de integração: one key at every width", () => {
     await expectFits(page);
   });
 
-  test("keeps a long name with spaces inside the screen, in the title and in the form", async ({ page }) => {
+  test("keeps a long name with spaces inside the screen, in the title and in the form", { tag: "@visual" }, async ({ page }) => {
     const long = anIntegrationKey({ name: LONG_WITH_SPACES });
     await open(page, `/chaves-de-integracao/${long.id}`, [long]);
 
@@ -294,7 +294,7 @@ test.describe("Chaves de integração: one key at every width", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 
-  test("keeps the read-only view inside the screen", async ({ page }) => {
+  test("keeps the read-only view inside the screen", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, "c7");
     await mockApi(page, {
       ...handlers(),
