@@ -1,7 +1,8 @@
 # ADR 0049: Manual tickets (#132): storage model
 
-**Status:** Proposed, revision 12 (2026-12-16), revision 2 approved by the Database Architect and QA [Security], Software Architect with the Database Architect's view of the migration. Nothing built. Track **Full** (stock, money downstream, a migration on `weighing`'s core tables, a new permission).
+**Status:** Proposed, revision 13 (2026-12-16), revision 2 approved by the Database Architect and QA [Security], Software Architect with the Database Architect's view of the migration. Nothing built. Track **Full** (stock, money downstream, a migration on `weighing`'s core tables, a new permission).
 
+- **Revision 13 (2026-12-16):** the user's 18 (a) and D-43b (`docs/delivery/decisions.md` on `agent/delivery-1210`), new section D16. Every scale discount snapshots its code's moisture mark (import; a resend or correction keeps a kept code's flag). A one-time backfill freezes the old ones after the user's "pode aplicar" on a preview (`docs/ops/checks/weighing-moisture-snapshot-preview.sql`); the readers keep the `COALESCE`. An optional `unit` on every discount kind and code gives "Leitura {valor}{unidade}". Slices S2b and S2c; Q-22 (manual) open.
 - **Revision 12 (2026-12-16):** the user's D-19 and D-2 on the manual discount kinds: a ticket's discount reads its kind's current name (no snapshot), and stores the moisture flag as it was when saved, which the drying and fee reads use (D6, D1.3, D2, S2's migration in D13, tests 1, 9, 17); the kinds answer `in_use`; one closed-harvest text for everyone, "A safra {safra} está fechada. Um dono precisa reabrir a safra para lançar um ticket nela." (15 (c), D8); the in-use text "Este tipo de desconto está em tickets e não pode ser removido.".
 - **Revision 11 (2026-12-16, text only):** "Estoque da companhia" replaces "Estoque próprio" across the whole system, scale tickets and prints included (user, 2026-12-16); this ADR already used it since revision 9, and D7.1 now says the label is system-wide.
 - **Revision 10 (2026-12-16, text only):** Q-21 (manual) decided (a): a partner with several types shows in the form's producer and participant search unless all its types are `broker`, `employee` or `supplier` (D7.1). No question is open.
@@ -158,11 +159,11 @@ A new raw query on `weighing.scales` either filters `kind = 'scale'` or says in 
 
 - A kind is a **`discount_aliases` row of the manual scale**: `external_id` = the row's own id as text (stable, meaningless), `name` required (3 to 60 characters, trimmed, no control characters), `normalized_name` as today, `moisture` the kind's **current** mark. `ticket_discounts.alias_id` points to it.
 - **Name: always the current one (D-19, user 2026-12-16).** A manual ticket's discount stores no name (`ticket_discounts.name` `NULL`); every read (the ticket's answers, the audit's ticket JSON, the export's `descontos_dos_tickets.csv`) takes the kind's current name (`COALESCE(d.name, da.name)`). Renaming a kind shows the new name on every ticket that uses it, posted ones included. A scale discount keeps the name it came with, as today.
-- **Moisture: as it was when the discount was saved (D-2, user 2026-12-16).** New nullable column `weighing.ticket_discounts.moisture BOOLEAN` (S2's migration, D13): **`NULL` on every scale discount** (existing and new: the scale's code mark keeps applying live, unchanged) and **`true`/`false` on every manual discount**, the kind's mark at the moment the discount row is written. Who writes it:
+- **Moisture: as it was when the discount was saved (D-2, user 2026-12-16).** New nullable column `weighing.ticket_discounts.moisture BOOLEAN` (S2's migration, D13): **`true`/`false` on every manual discount** (and, from revision 13, on every scale discount written from then on, D16; the scale discounts written before stay `NULL` until D16's backfill), the kind's mark at the moment the discount row is written. Who writes it:
   - the create: each discount takes its kind's current mark;
   - a correction that sends `discounts`: a discount whose kind was already on the ticket keeps its stored flag (its kilograms, measured value or percentage may change, the flag does not); a discount of a kind new on the ticket takes the kind's current mark; a removed one goes with its row.
   - Changing a kind's mark never touches a saved discount: it affects only discounts saved afterwards.
-- **Reads use the stored flag.** `find_inbound_totals` (`final_kg_with_moisture`) and `find_service_tickets`/`search_service_tickets` (`moisture_values`) read `COALESCE(d.moisture, da.moisture)`: the stored flag for a manual discount, the code's current mark for a scale one. That is the only change to those queries (D2). The ticket's answers carry each discount's `moisture` (the stored flag for a manual discount; for a scale discount, its code's current mark, as the screens already show it); the audit's ticket JSON and `descontos_dos_tickets.csv` (a new column "Umidade", "Sim" or empty, from the same `COALESCE`) carry it too.
+- **Reads use the stored flag.** `find_inbound_totals` (`final_kg_with_moisture`) and `find_service_tickets`/`search_service_tickets` (`moisture_values`) read `COALESCE(d.moisture, da.moisture)`: the stored flag when there is one (every manual discount, and every scale discount from D16 on), the code's current mark only for an old scale discount not yet backfilled (D16). That is the only change to those queries (D2). The ticket's answers carry each discount's `moisture` (the same `COALESCE`); the audit's ticket JSON and `descontos_dos_tickets.csv` (a new column "Umidade", "Sim" or empty, from the same `COALESCE`) carry it too.
 - **Unique name per company**, compared by `normalized_name`: checked by the usecase while it holds the manual scale row with **`SELECT ... FOR NO KEY UPDATE`** (DBA M3; it serialises the kinds' writers without blocking the `FOR KEY SHARE` that the new alias rows' foreign key takes on `weighing.scales`), taken by every create, rename and delete of a kind; 409 `manual_discount_kind_name_in_use` "Já existe um tipo de desconto com este nome.". No new index.
 - **Usecases** (`ManualDiscountKind`): `list` / `get`; `register` (name, `moisture`); `update` (name, `moisture`); `remove` (hard delete, only when no ticket uses it). Users only. Renaming shows the new name everywhere (above); changing `moisture` applies only to discounts saved afterwards (above). `list` and `get` answer a read field **`in_use: bool`**: whether any ticket's discount (removed tickets included, since the foreign key still holds them) uses the kind (`EXISTS (SELECT 1 FROM weighing.ticket_discounts WHERE alias_id = k.id)`, through the existing `ticket_discounts_alias_idx`); the screen uses it to offer or hide "Remover", and the server still checks on `remove`.
 - **The delete race (DBA M3).** The usecase checks "no ticket uses it", then deletes; a manual create or correction may commit a discount with that kind in between. The database's `ticket_discounts_alias_id_fkey` then decides, and the repositories map its violation: on the **kind's delete** (a `ticket_discounts` row now references it) to 422 `manual_discount_kind_in_use` "Este tipo de desconto está em tickets e não pode ser removido." (the same code and text as the usecase's own check); on a **manual create or correction** (the kind was deleted first) to 404 `not_found` on `discounts`.
@@ -401,6 +402,67 @@ CREATE TABLE weighing.manual_tickets (
 28. The repository equivalence: every ticket of the manual scale has a `manual_tickets` row and no ticket of another scale has one.
 29. `party::search_partner_ids` and `inventory::search_product_ids` (`sqlx::test`, in their modules): a name part finds the record, a removed one included; a CPF term, a phone term and a punctuation-only term find nothing (`[]`); `%` and `_` in the term match literally; another company's records are never returned; with more than the limit, the first ones by `normalized_name, id` come back.
 
+### D16. Revision 13: the moisture mark of scale codes applies only to the next tickets, and a unit per discount kind
+
+**D16.1 Decision 18 (a) (user, 2026-12-16, `docs/delivery/decisions.md` on `agent/delivery-1210`).** Today a scale discount stores `moisture` `NULL` and follows its code's live mark, so marking or unmarking a code rewrites the drying totals and the unbilled fees of past and closed periods. From now on a scale discount snapshots its code's mark, as a manual discount does (D6):
+
+- **Who writes it** (`weighing.ticket_discounts.moisture`, the column of S2's migration):
+  - the import's `register` of a new ticket: each discount takes its code's current mark (`discount_aliases.moisture`, read in the same transaction that upserts the alias);
+  - a **scale resend** or a **person's correction** of a scale ticket that saves `discounts`: a discount whose code (alias) was already on the ticket **keeps its stored flag**, whatever else of it changes (kilograms, measured value, percentage, name); a discount of a code new on the ticket takes the code's current mark; a removed one goes with its row. The same rule as a manual ticket's correction (D6). A kept discount whose stored flag is still `NULL` (an old ticket before the backfill) stays `NULL`, so it keeps reading the live mark until the backfill, exactly as today.
+  - Marking or unmarking a code (`PATCH /discount-aliases/{id}`) never touches a saved discount.
+- **Release order.** (1) S2b (below) ships the writers; from its release, new scale discounts are frozen and old ones still follow the live mark, as today. (2) The user sees the preview and says "pode aplicar". (3) The backfill migration ships, on its own branch and PR, merged only after that answer.
+- **The backfill** (`weighing`, its own migration, after S2b's; version **`20261219120000_backfill_scale_discount_moisture`**, unique in the module's sequence; renumbered by the integration if another migration took a later version first):
+  ```sql
+  -- ADR 0049 D16 (user decision 18 (a), 2026-12-16; "pode aplicar" recorded in
+  -- docs/delivery/decisions.md after the preview docs/ops/checks/
+  -- weighing-moisture-snapshot-preview.sql). Data only: freezes, on every
+  -- discount that still follows its code's live mark, the mark it is read with
+  -- now. No figure changes at this moment; later mark changes stop moving
+  -- these tickets. Idempotent: only rows still NULL are written.
+  SET LOCAL lock_timeout = '5s';
+
+  UPDATE weighing.ticket_discounts d
+  SET moisture = da.moisture
+  FROM weighing.discount_aliases da
+  WHERE da.id = d.alias_id AND d.moisture IS NULL;
+  ```
+  One statement in the migration's transaction. It locks only the rows it updates: the import and the corrections of other tickets go on, and a write to a ticket being updated waits at most the statement's time. The migration's own wait for a lock is bounded by the 5 s `lock_timeout`; it fails and is retried at the next start instead of queueing. It runs once per database (sqlx records it), and running its `UPDATE` again writes nothing. **Batching:** not needed below 500 000 rows to update (the preview's total). If the preview shows more, the integration replaces the file before merging with a `-- no-transaction` migration that runs the same `UPDATE` restricted to batches of 10 000 `ticket_id`s until no row is left, each batch committed; same rule, same idempotence. **Down: a no-op** (a comment only): putting the rows back to `NULL` cannot tell which were `NULL` before, and it is not needed, since every reader gives the same figure for a frozen value and for the live mark it was frozen from.
+  - The migration changes no value's meaning (`backend/docs/production-data.md`): each row gets the value it is read with at that moment. It still changes production data, so it waits for the user's "pode aplicar" after the preview, as the user asked.
+- **The preview** (read-only, for the user): **`docs/ops/checks/weighing-moisture-snapshot-preview.sql`** (on this branch). Inside a `READ ONLY` transaction with a 60 s `statement_timeout`, it shows, per company id and harvest name (the harvest of the posted movement's first line, else the ticket's chosen harvest, else "sem safra ou não lançado"): (1) how many tickets and discounts would be frozen as "umidade" and as "sem umidade"; (2) the inbound tickets counted as dried and their **sacas secas** (60 kg) that stop following later mark changes (the `final_kg_with_moisture` rule). No partner, plate, code, name or ticket number. At the moment the backfill runs the figures do not move; the preview says so in its header.
+- **The readers** **keep `COALESCE(d.moisture, da.moisture)`** permanently, as the safety net. After the backfill every row holds a value and the `COALESCE` always returns it, so it costs nothing and protects against a row a future writer forgets. Switching to `d.moisture` alone needs a `NOT NULL` on the column first, a narrowing that needs the user's approval; it is not proposed now.
+- **Tests (S2b and the backfill):**
+  1. Import: a new scale ticket's discounts store their codes' marks; unmarking the code afterwards changes nothing in `find_inbound_totals`, `find_service_tickets` or the ticket's answer for that ticket, and a ticket imported after the change takes the new mark.
+  2. Resend: a resend changing a kept code's kilograms, measured value or percentage keeps the stored flag; a resend adding a new code stores its current mark; a resend removing a code removes the row. The same three cases for a person's correction of a scale ticket.
+  3. A kept discount still `NULL` (seeded as before the release) stays `NULL` through a resend and a correction, and keeps reading the live mark.
+  4. Backfill migration (migration test): with marked and unmarked codes, every `NULL` row gets its code's mark; rows already set are untouched (a manual discount, and a frozen scale one whose code changed since); `find_inbound_totals` and `find_service_tickets` answer the same before and after; a second run of the `UPDATE` writes 0 rows; the down changes nothing.
+  5. The preview runs in a `READ ONLY` transaction and its output columns hold no personal data (checked in the DBA's review of the file).
+
+**D16.2 Decision D-43b (user, 2026-12-16): a unit per discount kind, "Leitura 18,5%".**
+
+- **Field:** `unit: Option<String>` on `DiscountAlias`, so **both** the manual discount kinds and the scale's discount codes have it: the scale sends measured values too, and the review line reads them the same way. Validation: trimmed; blank means none (`null`); 1 to 10 characters, counted after trimming; no control character; else 422 `invalid` on `unit` ("Use no máximo 10 caracteres." / "A unidade não pode ter quebra de linha nem caracteres de controle."). Examples: "%", "g/L", "ppm".
+- **Always the current one, like the name** (D-19): the unit is a label of the kind or code, never snapshotted on a ticket; changing it changes the line on every ticket.
+- **API:**
+  - `GET /manual-discount-kinds` and `/{id}`, `GET /discount-aliases` and `/{id}`: answer `unit` (`null` when none).
+  - `POST /manual-discount-kinds` and `PATCH /manual-discount-kinds/{id}`: accept `unit` (optional; `null` or blank clears it).
+  - `PATCH /discount-aliases/{id}`: accepts `{ unit }` beside `{ moisture }`, either or both (the existing rule "nothing else changes" widens to these two), same permission `discount_alias:update`, users only; an update that changes nothing writes nothing.
+  - Each discount in a ticket's answers carries `unit` (its kind's or code's current one).
+  - Audit: the kind's and the code's records carry `unit` before and after; not personal.
+- **The default "%":** the screens prefill "%" when a kind or code is marked moisture and has no unit; the API stores exactly what is sent and never defaults it (an API or assistant caller that sends no unit gets none).
+- **The line:** "Leitura {valor}{unidade}" when the discount has a `measured_value`, the value in pt-BR (decimal comma, no trailing zeros: "18,5") and the unit appended as stored ("Leitura 18,5%", "Leitura 0,8g/L"); with no unit, "Leitura {valor}"; with no measured value, no line. The screens compose it from `measured_value` and `unit`; the API answers the two fields, not the sentence.
+- **Migration (additive, S2b):** version **`20261218120000_add_discount_alias_unit`**:
+  ```sql
+  SET LOCAL lock_timeout = '5s';
+
+  ALTER TABLE weighing.discount_aliases
+    ADD COLUMN unit TEXT,
+    ADD CONSTRAINT discount_aliases_unit_check
+      CHECK (unit IS NULL OR (char_length(unit) BETWEEN 1 AND 10)) NOT VALID;
+  ```
+  Nullable, no default: every existing row reads `NULL`. The `CHECK` is `NOT VALID` on the new column (B3's precedent), so the table is not scanned. No approval needed. Down: drops the column and the check.
+- **The existing scale codes marked moisture** start with no unit, so their lines read "Leitura 18,5" until someone sets "%". Whether to fill "%" on them once is **Question Q-22 (manual)** below (a data change, so under the same preview and "pode aplicar" as the backfill if chosen).
+- **Export:** `codigos_da_balanca.csv` gains a column "Unidade" (empty when none).
+- **Tests (S2b):** create, update and clear a kind's and a code's unit; 10 accepted, 11 refused, blank stored as `null`, a control character refused; the ticket's discount answers carry the current unit, and changing it changes the answer of a posted ticket; the migration leaves every row `NULL`; a member without `discount_alias:update` gets 403 on the code's `PATCH { unit }`.
+
 ## Slices for backend-dev
 
 Each slice is one branch of at most one day; the module queries run in parallel with S1a.
@@ -412,6 +474,8 @@ Each slice is one branch of at most one day; the module queries run in parallel 
 | S1b | Correction of manual tickets (D12), `CompanyPurged` addition, the B2/B3 exclusions; tests 16, 20, 25 | `backend-dev`, Owns: weighing (same instance) | S1a approved by `backend-qa` (the closed-harvest line of Q-20 (manual) was built in S1a, `agent/s1a` @ `46cc422c`) |
 | S1-I | Integration: `shared_kernel`, `auth` text and docs, `app` adapters, rate limit and wiring, `assistant-operations.txt`, `openapi.json`; test 26; full backend validation | `backend-dev` Integration | S1a, S1b, S1-mod approved |
 | S2 | S2's migration (`ticket_discounts.moisture`, D13); manual discount kinds (D6) with `in_use`; discounts on manual tickets (create and correction) with the current name and the stored moisture flag; the `COALESCE` in the two moisture reads; tests 1 (S2 part), 9, 17, the S2 parts of 21 | `backend-dev`, Owns: weighing | S1-I |
+| S2b | D16 (revision 13): the scale discounts' moisture snapshot on import, resend and correction; the unit (`20261218120000_add_discount_alias_unit`, the field, the routes, the export column); D16.1's tests 1-3 and D16.2's tests | `backend-dev`, Owns: weighing (the S2 developer) | S2's gates passed |
+| S2c | D16.1's backfill migration `20261219120000_backfill_scale_discount_moisture` (and Q-22's fill if chosen), on its own branch and PR; D16.1's test 4 | `backend-dev`, Owns: weighing | S2b released; the user's "pode aplicar" after the preview |
 | later | S3 attachment (#33), S4 duplicate mark, the assistant's tool (opens `weighing_manual_ticket_register`), #101's recipient | per spec | — |
 
 The module docs change in the same branches: `weighing/CLAUDE.md` (permission, glossary "Ticket manual" = `TicketOrigin::Manual`, "Número do ticket manual" = `number`, topic table), a new topic file `weighing/docs/manual-tickets.md` (D1, D3's rule, D4-D8, D11-D13a, the 200-id search limit), and the lines in `tickets.md`, `linking.md`, `stock.md` (alerts), `corrections.md`, `scales-and-import.md` (scale kind), `scale-removals.md` and `integration.md` (queries, audit, export) that D2-D13a touch.
@@ -420,7 +484,15 @@ The module docs change in the same branches: `weighing/CLAUDE.md` (permission, g
 
 Decided: Q-14 (manual) (2026-12-15, revision 4); Q-20 (manual) (2026-12-16, option (a), revision 8, D8 and D12); Q-16 (a), Q-17, Q-18 and Q-19 (manual) (2026-12-16, revision 9, D6, D7.1, D14); Q-21 (manual) (2026-12-16, option (a), revision 10, D7.1).
 
-No question is open.
+Open:
+
+- **Q-22 (manual). Unidade dos códigos de umidade da balança que já existem.** Os códigos de desconto da balança já marcados como umidade começam sem unidade, e a linha do ticket fica "Leitura 18,5", sem o "%".
+  - (a) Preencher "%" uma vez em todos os códigos da balança marcados como umidade hoje, junto com o congelamento da umidade, depois que o senhor vir a prévia (quantos códigos) e disser "pode aplicar".
+  - (b) Deixar sem unidade; quem cuida dos códigos coloca "%" em cada um pela tela.
+  - **Recomendo (a):** são poucos códigos, todos de umidade, e a leitura fica certa em todos os tickets de uma vez; nada de peso, secagem ou taxa muda, só o texto da leitura.
+
+Also waiting for the user (not a question): the "pode aplicar" for D16.1's backfill, after the preview `docs/ops/checks/weighing-moisture-snapshot-preview.sql`.
+
 ## Consequences
 
 - One aggregate, one state machine, no reader of another module changes; the risk moves to the hiding of the manual scale, which is one rule in `ScaleRepository` plus the classified raw SQL of D3, covered by tests 19, 20 and 27.
