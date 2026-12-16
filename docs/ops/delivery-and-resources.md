@@ -87,7 +87,10 @@ Frontend (`frontend/`), what `frontend.yml` runs:
 5. `NEXT_PUBLIC_API_URL=http://localhost:8080 pnpm build` (the build needs it, as in CI)
 6. End-to-end (user, 2026-12-15; it builds into `.next`: one run at a time on the server; check `pgrep -f playwright` first). Build first (`NEXT_PUBLIC_API_URL=http://localhost:8080 pnpm build`), start it (`pnpm start --port <E2E_PORT>`) so Playwright reuses that server, then run with `E2E_PORT=<E2E_PORT>`, and stop the server at the end: a cold build on this server takes longer than Playwright's 240 s webServer timeout.
    - **Per PR:** `pnpm e2e --workers=2 --project=desktop`, plus every spec the PR adds or changes and every spec of the routes the PR touches, in all projects (`pnpm e2e --workers=2 <spec files>`). The PR body lists which specs ran in all projects and why.
-   - **Before a production deploy:** the full matrix (`pnpm e2e --workers=2`, every project: desktop, desktop-dark, tablet, mobile) once on the exact `main` revision to deploy, by the integration or QA agent, recorded in the delivery log. A failure blocks the deploy, not the merges already done; the fix goes in through a PR as usual.
+   - **Before a production deploy:** the full matrix once on the exact `main` revision to deploy, by the integration or QA agent, recorded in the delivery log. A failure blocks the deploy, not the merges already done; the fix goes in through a PR as usual. How it runs (user, 2026-12-16):
+     - **At night, with the server dedicated to it:** no other agent of this project builds or tests while it runs, and it uses `--workers=6` (`pnpm e2e --workers=6`), not 2. Expected time: about 2–3 h.
+     - **Projects:** desktop, tablet and mobile run every spec; **desktop-dark runs only the visual and accessibility specs** (colors, contrast, axe), selected by the `@visual` tag. The per-PR rule above is unchanged.
+     - Each failure is rerun alone (`--workers=1 --retries=0`) before it counts as real.
 
 License gate, what `license-gate.yml` runs:
 1. `node --test .github/scripts/license-gate.test.mjs`
