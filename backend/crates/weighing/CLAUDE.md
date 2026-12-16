@@ -79,7 +79,7 @@ discount_alias:read  discount_alias:update
 manual_ticket:create
 ```
 
-`ticket:update` covers `update` (correcting a ticket), `repost`, `revert`, and the decisions on a ticket deleted or changed at the scale (reason, "Estornar", "Manter no sistema", "Aplicar alteração", "Manter versão do sistema", undoing a redo pair; users only). The presence report uses `ticket:create`, like the import. `manual_ticket:create` (owner-granted, people only): see `docs/manual-tickets.md`. `discount_alias:update` also creates, renames, marks and removes the discount kinds of manual tickets (users only), which `manual_ticket:create`, `ticket:read` and `discount_alias:read` may read.
+`ticket:update` covers `update` (correcting a ticket), `repost`, `revert`, and the decisions on a ticket deleted or changed at the scale (reason, "Estornar", "Manter no sistema", "Aplicar alteração", "Manter versão do sistema", undoing a redo pair; users only). The presence report uses `ticket:create`, like the import. `manual_ticket:create` (owner-granted, people only): see `docs/manual-tickets.md`. `discount_alias:update` also creates, renames, marks and removes the discount kinds of manual tickets (users only), which `manual_ticket:create`, `ticket:read` and `discount_alias:read` may read (users only).
 
 ## Routes
 

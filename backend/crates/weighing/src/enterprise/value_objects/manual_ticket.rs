@@ -17,6 +17,7 @@ pub const MANUAL_OWN_STOCK_CODE: &str = "own_stock";
 pub const WEIGHT_CONFIRMATION_REQUIRED: &str = "weight_confirmation_required";
 pub const MANUAL_DISCOUNT_KIND_NAME_MIN_CHARS: usize = 3;
 pub const MANUAL_DISCOUNT_KIND_NAME_MAX_CHARS: usize = 60;
+pub const MANUAL_DISCOUNT_KIND_NAME_NEEDS_ALNUM: &str = "Use pelo menos uma letra ou um número.";
 const SOURCE_DOCUMENT_MAX_CHARS: usize = 60;
 const NUMBER_PREFIX: &str = "M-";
 
@@ -292,6 +293,9 @@ pub fn manual_discount_kind_name(input: &str) -> Result<String, DomainError> {
     }
     if length > MANUAL_DISCOUNT_KIND_NAME_MAX_CHARS {
         return Err(invalid("name", "Use no máximo 60 caracteres."));
+    }
+    if !name.chars().any(char::is_alphanumeric) {
+        return Err(invalid("name", MANUAL_DISCOUNT_KIND_NAME_NEEDS_ALNUM));
     }
     Ok(name.to_string())
 }
@@ -583,6 +587,19 @@ mod tests {
             ),
             ("name", "Use no máximo 60 caracteres.".to_string())
         );
+    }
+
+    #[test]
+    fn a_discount_kind_name_needs_a_letter_or_a_digit() {
+        for name in ["...", "- / -", "   ---   "] {
+            assert_eq!(
+                field_of(manual_discount_kind_name(name).unwrap_err()),
+                ("name", MANUAL_DISCOUNT_KIND_NAME_NEEDS_ALNUM.to_string()),
+                "{name}"
+            );
+        }
+        assert_eq!(manual_discount_kind_name("Nº 2").unwrap(), "Nº 2");
+        assert_eq!(manual_discount_kind_name("Ç-ã").unwrap(), "Ç-ã");
     }
 
     #[test]

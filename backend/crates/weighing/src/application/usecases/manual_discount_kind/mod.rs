@@ -19,14 +19,16 @@ const KIND_IN_USE: &str = "manual_discount_kind_in_use";
 const KIND_IN_USE_MESSAGE: &str = "Este tipo de desconto está em tickets e não pode ser removido.";
 
 fn require_read(actor: &Actor) -> Result<(), UseCaseError> {
-    if READ_PERMISSIONS
+    if !READ_PERMISSIONS
         .iter()
         .any(|permission| actor.has(permission))
     {
-        Ok(())
-    } else {
-        Err(UseCaseError::Forbidden("discount_alias:read"))
+        return Err(UseCaseError::Forbidden("discount_alias:read"));
     }
+    actor
+        .user_id()
+        .map(|_| ())
+        .ok_or(UseCaseError::Forbidden("user"))
 }
 
 fn require_write(actor: &Actor) -> Result<Uuid, UseCaseError> {

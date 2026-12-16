@@ -68,15 +68,15 @@ mod tests {
             assert_eq!(found.data.kind, kind);
             assert!(!found.data.in_use);
         }
-        assert!(
+        assert!(matches!(
             get(
                 &world,
                 &integration(world.company_id, &["ticket:read"]),
                 kind.id()
             )
-            .await
-            .is_ok()
-        );
+            .await,
+            Err(UseCaseError::Forbidden("user"))
+        ));
         assert!(matches!(
             get(
                 &world,

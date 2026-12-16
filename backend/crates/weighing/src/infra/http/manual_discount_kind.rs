@@ -91,13 +91,13 @@ fn body(view: &ManualDiscountKindView) -> Json<ManualDiscountKindBody> {
     path = "/manual-discount-kinds",
     operation_id = "weighing_manual_discount_kind_list",
     tag = "weighing",
-    security(("session" = []), ("integration_key" = [])),
+    security(("session" = [])),
     params(ManualDiscountKindListQuery),
     responses(
         (status = 200, description = "The company's discount kinds of manual tickets, paginated, ordered by name (without accents or capitals), then `id`; `search` matches part of the name, without accents, capitals, or punctuation; `in_use` tells whether any ticket (removed ones included) uses the kind, which then cannot be removed", body = ManualDiscountKindListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Not the owner and none of `manual_ticket:create`, `ticket:read`, `discount_alias:read` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Not the owner and none of `manual_ticket:create`, `ticket:read`, `discount_alias:read`, or not a person (an integration key) (`forbidden`)", body = ErrorBody),
         (status = 422, description = "Invalid page or search (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -134,13 +134,13 @@ pub async fn list(
     path = "/manual-discount-kinds/{id}",
     operation_id = "weighing_manual_discount_kind_get",
     tag = "weighing",
-    security(("session" = []), ("integration_key" = [])),
+    security(("session" = [])),
     params(("id" = Uuid, Path, description = "The discount kind's id")),
     responses(
         (status = 200, description = "The discount kind, with `in_use`", body = ManualDiscountKindBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Not the owner and none of `manual_ticket:create`, `ticket:read`, `discount_alias:read` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Not the owner and none of `manual_ticket:create`, `ticket:read`, `discount_alias:read`, or not a person (an integration key) (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such discount kind of manual tickets in the company (a scale's discount code is not one) (`not_found`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -173,7 +173,7 @@ pub async fn get(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `discount_alias:update`, or not a person (an integration key) (`forbidden`)", body = ErrorBody),
         (status = 409, description = "Another discount kind has this name (`manual_discount_kind_name_in_use`), or a write at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid name (`invalid` on `name`)", body = ErrorBody),
+        (status = 422, description = "Invalid name: blank, under 3 or over 60 characters, a line break or control character, or no letter or digit (`invalid` on `name`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -219,7 +219,7 @@ pub async fn register(
         (status = 403, description = "Missing `discount_alias:update`, or not a person (an integration key) (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such discount kind of manual tickets in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another discount kind has this name (`manual_discount_kind_name_in_use`), or a write at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid name (`invalid` on `name`)", body = ErrorBody),
+        (status = 422, description = "Invalid name: blank, under 3 or over 60 characters, a line break or control character, or no letter or digit (`invalid` on `name`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

@@ -57,7 +57,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::application::usecases::fixtures::{World, member, owner};
+    use crate::application::usecases::fixtures::{World, integration, member, owner};
     use crate::application::usecases::manual_discount_kind::test_kind;
 
     async fn list(
@@ -113,6 +113,21 @@ mod tests {
         assert_eq!(all.meta.total, 2);
         assert_eq!(names(&moisture), ["Umidade"]);
         assert_eq!(names(&searched), ["Impureza"]);
+    }
+
+    #[tokio::test]
+    async fn an_integration_key_never_lists_the_kinds() {
+        let world = World::new();
+
+        assert!(matches!(
+            ListManualDiscountKindsUseCase::new(world.store.clone())
+                .handle(
+                    &integration(world.company_id, &["discount_alias:read"]),
+                    ListManualDiscountKindsRequest::default()
+                )
+                .await,
+            Err(UseCaseError::Forbidden("user"))
+        ));
     }
 
     #[tokio::test]
