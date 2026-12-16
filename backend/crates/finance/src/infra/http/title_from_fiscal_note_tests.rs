@@ -42,7 +42,7 @@ fn note(invoice_id: Uuid, partner_id: Option<Uuid>) -> NoteForTitle {
             Duplicata {
                 position: 2,
                 number: None,
-                due_on: "2026-12-15".parse().unwrap(),
+                due_on: "2099-12-15".parse().unwrap(),
                 amount: 45_000,
             },
         ],
@@ -193,7 +193,7 @@ async fn the_draft_previews_and_the_confirm_creates_once(pool: PgPool) {
         data["installments"],
         json!([
             { "number": 1, "due_on": "2026-10-15", "amount": 45_000 },
-            { "number": 2, "due_on": "2026-12-15", "amount": 45_000 },
+            { "number": 2, "due_on": "2099-12-15", "amount": 45_000 },
         ])
     );
     assert_eq!(data["note_mark"], "without_xml");
