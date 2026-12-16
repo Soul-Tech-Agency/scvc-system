@@ -1265,3 +1265,7 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 - **Text approved:** "Chaves de integração não alteram dados fiscais nem leem o perfil fiscal."
 - **Security's L1–L6 accepted.**
 - **Monthly check of the vendored fiscal-core (user):** who does it and where it is recorded. Defined by the Maestro: on the first working day of each month, the Maestro starts a QA [Security] agent (read-only) that checks RustSec and the GitHub advisories of fiscal-core / fiscal-rs, compares the vendored copy with upstream (a new release carrying the four fields means: open the task to drop the copy), and reruns the checksum test. The result is recorded in `docs/delivery/log/<YYYY-MM-DD>-fiscal-core-monthly.md` (date, versions checked, advisories found or "none", action taken), and summarized on the board. Starts the month after the copy reaches main.
+
+## 2026-12-16 (America/Sao_Paulo, night), 25
+
+- **25 (a):** before the release that strips the nine fiscal permissions from integration keys, the Maestro sends the user the list: each integration by name (saying whether it is the scale program or the assistant) and which permission it loses. Nothing is installed until the user's ok. The list with key names runs on the user's machine (names-check file); only counts go into the repository.
