@@ -103,7 +103,7 @@ One row per product that has an open debt or a negative total, read with the lis
 | Devido em aberto | `Quantity` in sc with the kilos in parentheses; sum of the open debts of the product (AC-6) | right, `tabular-nums` | `open_quantity` |
 | Estoque total no sistema | `Quantity`, **signed**: the sum of every balance of the product in the company (own stock and partners', positive and negative; AC-7). When below zero: `text-warning`, "−", icon `TriangleAlert` with the hidden text "negativo" | right, `tabular-nums` | `system_total_quantity` |
 
-The `Alert` (warning, `role="status"`) above it appears for each product whose total is below zero, one per product (AC-7): title none; text **"O total de {produto} no sistema está negativo (−{x} sc). Falta registrar entradas (estoque anterior ao sistema ou grão vindo da fazenda): confira antes de decidir sobre as dívidas."** (proposed; the spec's text said "cobrar ou perdoar"; "decidir sobre as dívidas" avoids the second word, which the screen does not use). The alert does not block any action: the server refuses a charge or a "Não cobrar" that the company's own stock cannot cover (AC-10), and the dialogs say so.
+The `Alert` (warning, `role="status"`) above it appears for each product whose total is below zero, one per product (AC-7): title none; text **"O total de {produto} no sistema está negativo (−{x} sc). Falta registrar entradas (estoque anterior ao sistema ou grão vindo da fazenda): confira antes de decidir sobre as dívidas."** (approved 2026-12-16; the spec's text said "cobrar ou perdoar"; "decidir sobre as dívidas" avoids the second word, which the screen does not use). The alert does not block any action: the server refuses a charge or a "Não cobrar" that the company's own stock cannot cover (AC-10), and the dialogs say so.
 
 **Units (user, 2026-12-16):** every quantity on this screen (summary, "Deve", history) is shown in **the product's own unit**, which the API now sends with each quantity (use the field of `schema.ts`). "sc" appears only for grain; another product reads in its unit (L, un, kg), with no kilos in parentheses unless the unit is not kg. "Cobrar" is offered only for grain (the price is per saca, AC-8): for another product's debt the row has "Abater com o saldo" and "Não cobrar" only (see Questions Q-D1).
 
@@ -184,7 +184,7 @@ Without any action permission the row has only the links; the page works read-on
 - **Quitada com grão by "Abater" (the offset action):** "Estornar" (owner or `movement:create`): `ConfirmDialog` `simple`, title "Estornar o abatimento de {x} sc?", body "As {x} sc voltam para {safra de origem} e a dívida em {safra da dívida} volta a ficar em aberto." Call `POST /movements/{id}/reverse` (the ADR makes an offset's `Correction` reversible; Q-D6 answered). The assistant never reverses these (403).
 - A line already reversed shows the badge **Estornado** (`secondary`, `Undo2`) in place of the button, and the original keeps its badge.
 - The covered lines (delivery, other partner, manual, sale) have no "Estornar" here (see Badges).
-- Empty-history note: "O histórico das entregas que cobriram dívidas começa na data da liberação desta tela." (proposed) is drawn under the table in `text-muted-foreground`.
+- Empty-history note: "O histórico das entregas que cobriram dívidas começa na data da liberação desta tela." (approved 2026-12-16) is drawn under the table in `text-muted-foreground`.
 
 ## Actions
 

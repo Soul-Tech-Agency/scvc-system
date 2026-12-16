@@ -170,7 +170,7 @@ Errors:
 | 409 `preview_stale` (a different, expired, or other-actor token: the numbers changed) | in step 2 an `Alert` `destructive` **"Os números mudaram desde a conferência. Confira de novo."** with the button "Conferir de novo", which asks for a new preview with the same values and shows the new step 2 (nothing is confirmed on numbers the person did not see) |
 | 409 `grain_debt_changed`, 404 `grain_debt_not_found`, 422 `grain_debt_exceeded`, 422 `insufficient_stock`, network | as in "Cobrar" (the `insufficient_stock` text is the waiver's, above) |
 | 422 `invalid` on `reason` | back in step 1, under the field |
-| 403 `forbidden` | `Alert` "Só o dono da companhia pode não cobrar." (proposed); permissions are refreshed and the action disappears |
+| 403 `forbidden` | `Alert` "Só o dono da companhia pode não cobrar." (approved 2026-12-16); permissions are refreshed and the action disappears |
 
 ### Estornar o Não cobrado (owner only; from the history)
 
