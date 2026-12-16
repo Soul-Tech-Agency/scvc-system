@@ -1426,6 +1426,48 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_renamed_kind_shows_its_new_name_on_a_saved_ticket() {
+        use crate::application::usecases::manual_discount_kind::update::{
+            UpdateManualDiscountKindRequest, UpdateManualDiscountKindUseCase,
+        };
+        use crate::application::usecases::ticket::get::{GetTicketRequest, GetTicketUseCase};
+        let world = World::new();
+        let umidade = kind(&world, "Umidad", true).await;
+        let ticket = create(
+            &world,
+            RegisterManualTicketRequest {
+                discounts: vec![discount(umidade, "10")],
+                ..manual(&world)
+            },
+        )
+        .await;
+
+        UpdateManualDiscountKindUseCase::new(world.store.clone())
+            .handle(
+                &owner(world.company_id),
+                UpdateManualDiscountKindRequest {
+                    id: umidade,
+                    name: Some("Umidade".to_string()),
+                    moisture: None,
+                    unit: None,
+                },
+            )
+            .await
+            .unwrap();
+        let read = GetTicketUseCase::new(world.store.clone(), world.sources())
+            .handle(
+                &owner(world.company_id),
+                GetTicketRequest { id: ticket.id() },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(read.discounts()[0].name(), Some("Umidade"));
+        assert_eq!(read.discounts()[0].moisture(), Some(true));
+    }
+
+    #[tokio::test]
     async fn a_later_moisture_mark_never_changes_a_saved_discount() {
         let world = World::new();
         let umidade = kind(&world, "Umidade", false).await;
@@ -1447,6 +1489,7 @@ mod tests {
                 id: umidade,
                 name: None,
                 moisture: Some(true),
+                unit: None,
             },
         )
         .await

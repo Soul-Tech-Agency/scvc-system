@@ -46,6 +46,7 @@ async fn call(world: &World, route: Route, actor: &Actor, id: Uuid) -> Result<()
                 RegisterManualDiscountKindRequest {
                     name: format!("Tipo {}", Uuid::now_v7()),
                     moisture: false,
+                    unit: None,
                 },
             )
             .await
@@ -57,6 +58,7 @@ async fn call(world: &World, route: Route, actor: &Actor, id: Uuid) -> Result<()
                     id,
                     name: Some(format!("Novo {}", Uuid::now_v7())),
                     moisture: None,
+                    unit: None,
                 },
             )
             .await
@@ -227,6 +229,7 @@ async fn a_name_without_a_letter_or_a_digit_is_refused_on_register_and_on_rename
                 RegisterManualDiscountKindRequest {
                     name: name.to_string(),
                     moisture: false,
+                    unit: None,
                 },
             )
             .await;
@@ -237,6 +240,7 @@ async fn a_name_without_a_letter_or_a_digit_is_refused_on_register_and_on_rename
                     id,
                     name: Some(name.to_string()),
                     moisture: None,
+                    unit: None,
                 },
             )
             .await;
@@ -270,6 +274,7 @@ async fn renaming_to_a_taken_name_answers_the_decided_conflict_text() {
                 id: other.id(),
                 name: Some("UMIDADE".to_string()),
                 moisture: None,
+                unit: None,
             },
         )
         .await;
@@ -296,6 +301,7 @@ async fn a_kind_may_take_its_own_name_with_other_capitals_and_accents() {
                 id: kind.id(),
                 name: Some("UMIDADE Ã".to_string()),
                 moisture: None,
+                unit: None,
             },
         )
         .await

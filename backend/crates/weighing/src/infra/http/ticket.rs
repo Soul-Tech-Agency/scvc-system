@@ -339,6 +339,8 @@ pub struct TicketDiscountData {
     #[schema(example = "540.5")]
     weight_kg: String,
     moisture: bool,
+    #[schema(required = true, example = "%")]
+    unit: Option<String>,
 }
 
 macro_rules! data_enum {
@@ -1186,6 +1188,7 @@ impl TicketData {
                         moisture: discount
                             .moisture()
                             .unwrap_or_else(|| alias.is_some_and(DiscountAlias::moisture)),
+                        unit: alias.and_then(DiscountAlias::unit).map(str::to_string),
                     }
                 })
                 .collect(),

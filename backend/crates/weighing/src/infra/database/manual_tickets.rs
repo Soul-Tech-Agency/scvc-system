@@ -151,7 +151,7 @@ pub async fn lock_kinds(
         return Ok(Vec::new());
     }
     sqlx::query_as::<_, DiscountAliasRow>(
-        "SELECT id, company_id, scale_id, external_id, name, moisture, created_at
+        "SELECT id, company_id, scale_id, external_id, name, moisture, unit, created_at
          FROM weighing.discount_aliases
          WHERE company_id = $1 AND scale_id = $2 AND id = ANY($3)
          ORDER BY id

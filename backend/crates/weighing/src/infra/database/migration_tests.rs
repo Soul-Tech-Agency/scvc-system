@@ -983,6 +983,8 @@ async fn tickets_written_after_the_grams_keep_their_weights_through_the_kg_drop_
         ),
         grams
     );
+    let mut fraction = fraction;
+    fraction.forget_moisture();
     assert_eq!(pg.stored(fraction.id()).await, fraction);
 }
 

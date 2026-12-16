@@ -6,13 +6,17 @@ use uuid::Uuid;
 
 use super::{kind_json, name_in_use, require_write};
 use crate::application::repositories::traits::manual_discount_kind_repository::{
-    KindWrite, ManualDiscountKindRepository, ManualDiscountKindView,
+    KindUpdate, ManualDiscountKindRepository, ManualDiscountKindView,
 };
+use crate::enterprise::entities::discount_alias::DiscountAlias;
+use crate::enterprise::value_objects::discount_values::discount_unit;
+use crate::enterprise::value_objects::manual_ticket::manual_discount_kind_name;
 
 pub struct UpdateManualDiscountKindRequest {
     pub id: Uuid,
     pub name: Option<String>,
     pub moisture: Option<bool>,
+    pub unit: Option<Option<String>>,
 }
 
 pub struct UpdateManualDiscountKindResponse {
@@ -34,37 +38,58 @@ impl UpdateManualDiscountKindUseCase {
         request: UpdateManualDiscountKindRequest,
     ) -> Result<UpdateManualDiscountKindResponse, UseCaseError> {
         require_write(actor)?;
-        let ManualDiscountKindView { kind, in_use } = self
+        let name = request
+            .name
+            .as_deref()
+            .map(manual_discount_kind_name)
+            .transpose()?;
+        let unit = request
+            .unit
+            .as_ref()
+            .map(|unit| discount_unit(unit.as_deref()))
+            .transpose()?;
+        let in_use = self
             .kind_repository
             .find(actor.company_id(), request.id)
             .await?
-            .ok_or(UseCaseError::NotFound("manual_discount_kind"))?;
-        let previous = kind.clone();
-        let mut kind = kind;
-        if let Some(name) = request.name.as_deref() {
-            kind.rename_kind(name)?;
-        }
-        if let Some(moisture) = request.moisture {
-            kind.mark_moisture(moisture);
-        }
-        if kind == previous {
-            return Ok(UpdateManualDiscountKindResponse {
-                data: ManualDiscountKindView { kind, in_use },
-            });
-        }
-        let action = ActionPerformed::new(
-            actor,
-            "weighing.manual_discount_kind.update",
-            "manual_discount_kind",
-            kind.id(),
-        )
-        .before(kind_json(&previous))
-        .after(kind_json(&kind));
-        match self.kind_repository.update(&kind, &action).await? {
-            KindWrite::Saved(kind) => Ok(UpdateManualDiscountKindResponse {
-                data: ManualDiscountKindView { kind, in_use },
-            }),
-            KindWrite::NameInUse => Err(name_in_use()),
+            .ok_or(UseCaseError::NotFound("manual_discount_kind"))?
+            .in_use;
+        let apply = |current: &DiscountAlias| {
+            let mut kind = current.clone();
+            if let Some(name) = &name {
+                kind.rename_kind(name)?;
+            }
+            if let Some(moisture) = request.moisture {
+                kind.mark_moisture(moisture);
+            }
+            if let Some(unit) = &unit {
+                kind.change_unit(unit.as_deref())?;
+            }
+            if kind == *current {
+                return Ok(None);
+            }
+            let action = ActionPerformed::new(
+                actor,
+                "weighing.manual_discount_kind.update",
+                "manual_discount_kind",
+                kind.id(),
+            )
+            .before(kind_json(current))
+            .after(kind_json(&kind));
+            Ok(Some((kind, action)))
+        };
+        match self
+            .kind_repository
+            .update(actor.company_id(), request.id, &apply)
+            .await?
+        {
+            KindUpdate::Saved(kind) | KindUpdate::Unchanged(kind) => {
+                Ok(UpdateManualDiscountKindResponse {
+                    data: ManualDiscountKindView { kind, in_use },
+                })
+            }
+            KindUpdate::NameInUse => Err(name_in_use()),
+            KindUpdate::NotFound => Err(UseCaseError::NotFound("manual_discount_kind")),
         }
     }
 }
@@ -84,6 +109,7 @@ mod tests {
             id,
             name: name.map(str::to_string),
             moisture,
+            unit: None,
         }
     }
 

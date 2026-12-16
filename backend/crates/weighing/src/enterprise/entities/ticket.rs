@@ -630,6 +630,28 @@ fn split_changes(ticket: &Ticket, changes: TicketChanges) -> (TicketChanges, Tic
     (now, stock)
 }
 
+fn keep_moisture(current: &[Discount], discounts: Vec<Discount>) -> Vec<Discount> {
+    discounts
+        .into_iter()
+        .map(|discount| {
+            match current
+                .iter()
+                .find(|kept| kept.alias_id == discount.alias_id)
+            {
+                Some(kept) => discount.with_moisture(kept.moisture),
+                None => discount,
+            }
+        })
+        .collect()
+}
+
+fn without_moisture(discounts: Vec<Discount>) -> Vec<Discount> {
+    discounts
+        .into_iter()
+        .map(|discount| discount.with_moisture(None))
+        .collect()
+}
+
 fn discount_weights(discounts: &[Discount]) -> Vec<(Uuid, i64)> {
     discounts
         .iter()
@@ -1867,6 +1889,18 @@ impl Ticket {
     }
 
     #[cfg(test)]
+    pub fn forget_moisture(&mut self) {
+        self.discounts = without_moisture(std::mem::take(&mut self.discounts));
+    }
+
+    #[cfg(test)]
+    pub fn read_kind_names(&mut self, name_of: impl Fn(Uuid) -> Option<String>) {
+        for discount in &mut self.discounts {
+            discount.name = name_of(discount.alias_id);
+        }
+    }
+
+    #[cfg(test)]
     pub fn resend(
         &mut self,
         fingerprint: &str,
@@ -2028,15 +2062,17 @@ impl Ticket {
                 stock,
             );
         }
-        if let Some(discounts) = changes.discounts
+        if let Some(discounts) = changes
+            .discounts
+            .map(|discounts| keep_moisture(&next.discounts, discounts))
             && discounts != next.discounts
         {
             let stock = discount_weights(&discounts) != discount_weights(&next.discounts);
             let before = std::mem::replace(&mut next.discounts, discounts.clone());
             changed(
                 "discounts",
-                FieldValue::Discounts(before),
-                FieldValue::Discounts(discounts),
+                FieldValue::Discounts(without_moisture(before)),
+                FieldValue::Discounts(without_moisture(discounts)),
                 stock,
             );
         }

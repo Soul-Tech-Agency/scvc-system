@@ -46,6 +46,7 @@ fn kind_json(kind: &DiscountAlias) -> Value {
         "company_id": kind.company_id(),
         "name": kind.name(),
         "moisture": kind.moisture(),
+        "unit": kind.unit(),
         "created_at": kind.created_at(),
     })
 }
@@ -63,6 +64,7 @@ pub(crate) async fn test_kind(
             register::RegisterManualDiscountKindRequest {
                 name: name.to_string(),
                 moisture,
+                unit: None,
             },
         )
         .await

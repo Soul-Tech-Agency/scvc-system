@@ -563,7 +563,8 @@ impl UpdateTicketUseCase {
                     choice.measured_value,
                     choice.discount_percentage,
                     weight,
-                )?)
+                )?
+                .with_moisture(Some(alias.moisture())))
             })
             .collect()
     }
@@ -2685,6 +2686,7 @@ mod manual_tests {
                 id,
                 name: None,
                 moisture: Some(moisture),
+                unit: None,
             },
         )
         .await

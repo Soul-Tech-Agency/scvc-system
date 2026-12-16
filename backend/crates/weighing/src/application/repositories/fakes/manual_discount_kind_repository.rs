@@ -6,8 +6,8 @@ use uuid::Uuid;
 use super::paginate;
 use super::store::FakeStore;
 use crate::application::repositories::traits::manual_discount_kind_repository::{
-    BuildKind, KindRemoval, KindWrite, ManualDiscountKindFilter, ManualDiscountKindRepository,
-    ManualDiscountKindView,
+    ApplyKind, BuildKind, KindRemoval, KindUpdate, KindWrite, ManualDiscountKindFilter,
+    ManualDiscountKindRepository, ManualDiscountKindView,
 };
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::enterprise::entities::discount_alias::DiscountAlias;
@@ -111,24 +111,33 @@ impl ManualDiscountKindRepository for FakeStore {
 
     async fn update(
         &self,
-        kind: &DiscountAlias,
-        action: &ActionPerformed,
-    ) -> Result<KindWrite, RepositoryError> {
-        if self.name_taken(kind) {
-            return Ok(KindWrite::NameInUse);
+        company_id: Uuid,
+        id: Uuid,
+        apply: &ApplyKind<'_>,
+    ) -> Result<KindUpdate, RepositoryError> {
+        let Some(current) = self
+            .kinds_of(company_id)
+            .into_iter()
+            .find(|kind| kind.id() == id)
+        else {
+            return Ok(KindUpdate::NotFound);
+        };
+        let Some((kind, action)) =
+            apply(&current).map_err(|error| RepositoryError::Unexpected(Box::new(error)))?
+        else {
+            return Ok(KindUpdate::Unchanged(current));
+        };
+        if self.name_taken(&kind) {
+            return Ok(KindUpdate::NameInUse);
         }
         let mut kinds = self.discount_aliases.lock().unwrap();
-        let Some(index) = kinds.iter().position(|stored| {
-            stored.id() == kind.id() && stored.company_id() == kind.company_id()
-        }) else {
-            return Err(RepositoryError::Conflict(
-                "weighing.discount_aliases".to_string(),
-            ));
+        let Some(index) = kinds.iter().position(|stored| stored.id() == kind.id()) else {
+            return Ok(KindUpdate::NotFound);
         };
         kinds[index] = kind.clone();
         drop(kinds);
-        self.record(action, &[]);
-        Ok(KindWrite::Saved(kind.clone()))
+        self.record(&action, &[]);
+        Ok(KindUpdate::Saved(kind))
     }
 
     async fn remove(

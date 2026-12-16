@@ -29,6 +29,24 @@ pub fn weight_field(index: usize) -> &'static str {
         .unwrap_or("discounts.weight_kg")
 }
 
+pub const DISCOUNT_UNIT_MAX_CHARS: usize = 10;
+
+pub fn discount_unit(input: Option<&str>) -> Result<Option<String>, DomainError> {
+    let Some(unit) = input.map(str::trim).filter(|unit| !unit.is_empty()) else {
+        return Ok(None);
+    };
+    if unit.chars().any(char::is_control) {
+        return Err(invalid(
+            "unit",
+            "A unidade não pode ter quebra de linha nem caracteres de controle.",
+        ));
+    }
+    if unit.chars().count() > DISCOUNT_UNIT_MAX_CHARS {
+        return Err(invalid("unit", "Use no máximo 10 caracteres."));
+    }
+    Ok(Some(unit.to_string()))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct DiscountWeight(i64);
 
@@ -258,5 +276,23 @@ mod tests {
                 "{value}"
             );
         }
+    }
+
+    #[test]
+    fn a_unit_is_trimmed_up_to_10_characters_and_blank_is_none() {
+        assert_eq!(discount_unit(Some(" % ")).unwrap().as_deref(), Some("%"));
+        assert_eq!(discount_unit(Some("   ")).unwrap(), None);
+        assert_eq!(discount_unit(None).unwrap(), None);
+        let ten = "µ".repeat(DISCOUNT_UNIT_MAX_CHARS);
+        assert_eq!(discount_unit(Some(&ten)).unwrap(), Some(ten.clone()));
+        assert!(matches!(
+            discount_unit(Some(&format!("{ten}a"))),
+            Err(DomainError::Invalid { field: "unit", message }) if message == "Use no máximo 10 caracteres."
+        ));
+        assert!(matches!(
+            discount_unit(Some("g/\nL")),
+            Err(DomainError::Invalid { field: "unit", message })
+                if message == "A unidade não pode ter quebra de linha nem caracteres de controle."
+        ));
     }
 }

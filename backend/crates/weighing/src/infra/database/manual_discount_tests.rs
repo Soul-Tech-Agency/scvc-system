@@ -54,6 +54,7 @@ async fn kind(pg: &PgWorld, name: &str, moisture: bool) -> Uuid {
             RegisterManualDiscountKindRequest {
                 name: name.to_string(),
                 moisture,
+                unit: None,
             },
         )
         .await
@@ -70,6 +71,7 @@ async fn change_kind(pg: &PgWorld, id: Uuid, name: Option<&str>, moisture: Optio
                 id,
                 name: name.map(str::to_string),
                 moisture,
+                unit: None,
             },
         )
         .await
@@ -147,6 +149,10 @@ async fn the_moisture_column_is_null_on_existing_discounts_and_the_scale_readers
     let pg = PgWorld::new(pool.clone()).await;
     let ticket = pg.import(pg.request()).await;
     pg.link().await;
+    sqlx::query("UPDATE weighing.ticket_discounts SET moisture = NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
     sqlx::query("UPDATE weighing.discount_aliases SET moisture = true")
         .execute(&pool)
         .await
@@ -187,14 +193,14 @@ async fn the_moisture_column_is_null_on_existing_discounts_and_the_scale_readers
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_scale_discount_is_written_without_a_flag_and_follows_its_code_mark(pool: PgPool) {
+async fn a_scale_discount_keeps_its_name_and_its_code_mark_when_saved(pool: PgPool) {
     let pg = PgWorld::new(pool.clone()).await;
     let ticket = pg.import(pg.request()).await;
     pg.link().await;
 
     assert_eq!(
         stored_discounts(&pool, ticket.id()).await,
-        [(Some("Umidade".to_string()), None)]
+        [(Some("Umidade".to_string()), Some(false))]
     );
     let aliases = PgDiscountAliasRepository::new(pool.clone());
     let mut code = aliases
@@ -207,7 +213,7 @@ async fn a_scale_discount_is_written_without_a_flag_and_follows_its_code_mark(po
     let service = find_service_tickets(&pool, pg.company_id(), &[ticket.id()])
         .await
         .unwrap();
-    assert_eq!(service[0].moisture_values, [Decimal::from(18)]);
+    assert!(service[0].moisture_values.is_empty());
 }
 
 #[sqlx::test(migrations = false)]
@@ -394,6 +400,7 @@ async fn two_creates_of_the_same_name_at_once_save_one_and_answer_409_to_the_oth
                     RegisterManualDiscountKindRequest {
                         name: name.to_string(),
                         moisture: true,
+                        unit: None,
                     },
                 )
                 .await
@@ -799,4 +806,40 @@ async fn the_audit_json_of_a_manual_ticket_names_the_kinds_current_name_and_stor
     let after = &records[0]["after"]["discounts"][0];
     assert_eq!(after["kind_id"], serde_json::json!(umidade));
     assert_eq!(after["moisture"], true);
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_changes_of_a_kind_at_once_both_survive(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let umidade = kind(&pg, "Umidad", false).await;
+    let change = |name: Option<&'static str>, moisture: Option<bool>| {
+        let pool = pool.clone();
+        let company_id = pg.company_id();
+        tokio::spawn(async move {
+            UpdateManualDiscountKindUseCase::new(kinds(&pool))
+                .handle(
+                    &owner(company_id),
+                    UpdateManualDiscountKindRequest {
+                        id: umidade,
+                        name: name.map(str::to_string),
+                        moisture,
+                        unit: None,
+                    },
+                )
+                .await
+        })
+    };
+
+    let (renamed, marked) = tokio::join!(change(Some("Umidade"), None), change(None, Some(true)));
+    renamed.unwrap().unwrap();
+    marked.unwrap().unwrap();
+
+    let stored = kinds(&pool)
+        .find(pg.company_id(), umidade)
+        .await
+        .unwrap()
+        .unwrap()
+        .kind;
+    assert_eq!(stored.name(), Some("Umidade"));
+    assert!(stored.moisture());
 }

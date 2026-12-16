@@ -27,6 +27,14 @@ pub enum KindWrite {
     NameInUse,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KindUpdate {
+    Saved(DiscountAlias),
+    Unchanged(DiscountAlias),
+    NameInUse,
+    NotFound,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KindRemoval {
     Removed,
@@ -35,6 +43,12 @@ pub enum KindRemoval {
 
 pub type BuildKind<'a> =
     dyn Fn(&Scale) -> Result<(DiscountAlias, ActionPerformed), DomainError> + Send + Sync + 'a;
+
+/// Applies a change to the kind as it is now; `None` when nothing changes.
+pub type ApplyKind<'a> = dyn Fn(&DiscountAlias) -> Result<Option<(DiscountAlias, ActionPerformed)>, DomainError>
+    + Send
+    + Sync
+    + 'a;
 
 #[async_trait]
 pub trait ManualDiscountKindRepository: Send + Sync {
@@ -61,13 +75,15 @@ pub trait ManualDiscountKindRepository: Send + Sync {
         build: &BuildKind<'_>,
     ) -> Result<KindWrite, RepositoryError>;
 
-    /// Holds the manual scale and saves the name and the mark unless another
-    /// kind of the company has the new `normalized_name`.
+    /// Holds the manual scale, then the kind's row, applies the change to
+    /// that row, and saves it unless another kind of the company has the new
+    /// `normalized_name`.
     async fn update(
         &self,
-        kind: &DiscountAlias,
-        action: &ActionPerformed,
-    ) -> Result<KindWrite, RepositoryError>;
+        company_id: Uuid,
+        id: Uuid,
+        apply: &ApplyKind<'_>,
+    ) -> Result<KindUpdate, RepositoryError>;
 
     /// Holds the manual scale and deletes the kind when no ticket uses it.
     async fn remove(

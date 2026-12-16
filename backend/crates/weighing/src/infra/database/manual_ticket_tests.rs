@@ -157,7 +157,7 @@ const SNAPSHOT: [&str; 10] = [
     "SELECT to_jsonb(r)::text FROM weighing.ticket_corrections r ORDER BY ticket_id",
     "SELECT to_jsonb(a)::text FROM weighing.participant_aliases a ORDER BY id",
     "SELECT to_jsonb(a)::text FROM weighing.product_aliases a ORDER BY id",
-    "SELECT to_jsonb(a)::text FROM weighing.discount_aliases a ORDER BY id",
+    "SELECT (to_jsonb(a) - 'unit')::text FROM weighing.discount_aliases a ORDER BY id",
 ];
 
 async fn snapshot(pool: &PgPool) -> Vec<Vec<String>> {

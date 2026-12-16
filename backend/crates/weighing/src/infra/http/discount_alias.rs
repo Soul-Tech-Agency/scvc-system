@@ -7,7 +7,7 @@ use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::WeighingState;
+use super::{WeighingState, present};
 use crate::application::usecases::AliasLabels;
 use crate::application::usecases::discount_alias::get::GetDiscountAliasRequest;
 use crate::application::usecases::discount_alias::list::ListDiscountAliasesRequest;
@@ -18,6 +18,9 @@ use crate::enterprise::entities::discount_alias::DiscountAlias;
 #[serde(deny_unknown_fields)]
 pub struct UpdateDiscountAliasBody {
     moisture: Option<bool>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>, example = "%")]
+    unit: Option<Option<String>>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -31,6 +34,8 @@ pub struct DiscountAliasData {
     #[schema(required = true, example = "Umidade")]
     name: Option<String>,
     moisture: bool,
+    #[schema(required = true, example = "%")]
+    unit: Option<String>,
     created_at: DateTime<Utc>,
 }
 
@@ -43,6 +48,7 @@ impl DiscountAliasData {
             external_id: alias.external_id().to_string(),
             name: alias.name().map(str::to_string),
             moisture: alias.moisture(),
+            unit: alias.unit().map(str::to_string),
             created_at: alias.created_at(),
         }
     }
@@ -155,7 +161,7 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The discount alias's id")),
     request_body(
         content = UpdateDiscountAliasBody,
-        description = "`{ moisture: true }` marks the code as moisture (umidade), `{ moisture: false }` unmarks it; `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer. Nothing else changes"
+        description = "`{ moisture: true }` marks the code as moisture (umidade), `{ moisture: false }` unmarks it: the mark applies only to discounts saved from then on, each ticket keeps the mark its discount was saved with; `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer. `{ unit }` sets the label of the code's measured value (up to 10 characters, one line; `null` or blank clears it), shown on every ticket with the code. Either or both; nothing else changes"
     ),
     responses(
         (status = 200, description = "The discount kind with its mark", body = DiscountAliasBody),
@@ -164,6 +170,7 @@ pub async fn get(
         (status = 403, description = "Missing `discount_alias:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such discount kind in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The code was changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "A unit over 10 characters or with a control character (`invalid` on `unit`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -180,6 +187,7 @@ pub async fn update(
             UpdateDiscountAliasRequest {
                 id,
                 moisture: body.moisture,
+                unit: body.unit,
             },
         )
         .await?;

@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
+use crate::enterprise::value_objects::discount_values::discount_unit;
 use crate::enterprise::value_objects::manual_ticket::manual_discount_kind_name;
 use crate::enterprise::value_objects::normalized_name::NormalizedName;
 use crate::enterprise::value_objects::text::{DISCOUNT_CODE, DISCOUNT_NAME};
@@ -15,6 +16,7 @@ pub struct DiscountAlias {
     name: Option<String>,
     normalized_name: NormalizedName,
     moisture: bool,
+    unit: Option<String>,
     created_at: DateTime<Utc>,
 }
 
@@ -25,6 +27,7 @@ pub struct DiscountAliasRecord {
     pub external_id: String,
     pub name: Option<String>,
     pub moisture: bool,
+    pub unit: Option<String>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -44,6 +47,7 @@ impl DiscountAlias {
             normalized_name: NormalizedName::new(name.as_deref().unwrap_or_default()),
             name,
             moisture: false,
+            unit: None,
             created_at: Utc::now(),
         })
     }
@@ -53,7 +57,9 @@ impl DiscountAlias {
         scale_id: Uuid,
         name: &str,
         moisture: bool,
+        unit: Option<&str>,
     ) -> Result<Self, DomainError> {
+        let unit = discount_unit(unit)?;
         let name = manual_discount_kind_name(name)?;
         let id = Uuid::now_v7();
         Ok(Self {
@@ -64,6 +70,7 @@ impl DiscountAlias {
             normalized_name: NormalizedName::new(&name),
             name: Some(name),
             moisture,
+            unit,
             created_at: Utc::now(),
         })
     }
@@ -78,6 +85,7 @@ impl DiscountAlias {
             normalized_name: NormalizedName::new(name.as_deref().unwrap_or_default()),
             name,
             moisture: record.moisture,
+            unit: record.unit,
             created_at: record.created_at,
         })
     }
@@ -108,6 +116,15 @@ impl DiscountAlias {
 
     pub fn moisture(&self) -> bool {
         self.moisture
+    }
+
+    pub fn unit(&self) -> Option<&str> {
+        self.unit.as_deref()
+    }
+
+    pub fn change_unit(&mut self, unit: Option<&str>) -> Result<(), DomainError> {
+        self.unit = discount_unit(unit)?;
+        Ok(())
     }
 
     pub fn created_at(&self) -> DateTime<Utc> {
@@ -150,20 +167,42 @@ mod tests {
 
     #[test]
     fn a_manual_kind_is_coded_by_its_own_id_and_searchable_by_its_name() {
-        let kind =
-            DiscountAlias::new_manual_kind(Uuid::now_v7(), Uuid::now_v7(), " Umidade ", true)
-                .unwrap();
+        let kind = DiscountAlias::new_manual_kind(
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            " Umidade ",
+            true,
+            Some(" % "),
+        )
+        .unwrap();
 
         assert_eq!(kind.external_id(), kind.id().to_string());
         assert_eq!(kind.name(), Some("Umidade"));
         assert_eq!(kind.normalized_name().as_str(), "umidade");
         assert!(kind.moisture());
+        assert_eq!(kind.unit(), Some("%"));
+    }
+
+    #[test]
+    fn a_scale_code_starts_without_a_unit_and_takes_one_or_clears_it() {
+        let mut code =
+            DiscountAlias::new(Uuid::now_v7(), Uuid::now_v7(), "1", Some("Umidade")).unwrap();
+        assert_eq!(code.unit(), None);
+
+        code.change_unit(Some("g/L")).unwrap();
+        assert_eq!(code.unit(), Some("g/L"));
+        code.change_unit(Some("   ")).unwrap();
+        assert_eq!(code.unit(), None);
+        assert!(matches!(
+            code.change_unit(Some("12345678901")),
+            Err(DomainError::Invalid { field: "unit", .. })
+        ));
     }
 
     #[test]
     fn renaming_a_manual_kind_follows_the_name_rules() {
         let mut kind =
-            DiscountAlias::new_manual_kind(Uuid::now_v7(), Uuid::now_v7(), "Umidade", false)
+            DiscountAlias::new_manual_kind(Uuid::now_v7(), Uuid::now_v7(), "Umidade", false, None)
                 .unwrap();
 
         kind.rename_kind("Impureza Ñ").unwrap();

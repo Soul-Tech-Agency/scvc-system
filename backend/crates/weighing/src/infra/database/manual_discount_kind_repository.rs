@@ -5,11 +5,12 @@ use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use super::discount_alias_repository::DiscountAliasRow;
 use super::scale_repository::ensure_manual;
 use super::{corrupt, foreign_key_conflict};
 use crate::application::repositories::traits::manual_discount_kind_repository::{
-    BuildKind, KindRemoval, KindWrite, ManualDiscountKindFilter, ManualDiscountKindRepository,
-    ManualDiscountKindView,
+    ApplyKind, BuildKind, KindRemoval, KindUpdate, KindWrite, ManualDiscountKindFilter,
+    ManualDiscountKindRepository, ManualDiscountKindView,
 };
 use crate::enterprise::entities::discount_alias::{DiscountAlias, DiscountAliasRecord};
 
@@ -17,7 +18,8 @@ const KIND_FKEY: &str = "ticket_discounts_alias_id_fkey";
 
 macro_rules! select_kinds {
     () => {
-        "SELECT k.id, k.company_id, k.scale_id, k.external_id, k.name, k.moisture, k.created_at,
+        "SELECT k.id, k.company_id, k.scale_id, k.external_id, k.name, k.moisture, k.unit,
+                k.created_at,
                 EXISTS (SELECT 1 FROM weighing.ticket_discounts d WHERE d.alias_id = k.id)
                   AS in_use
          FROM weighing.discount_aliases k
@@ -41,6 +43,7 @@ struct KindRow {
     external_id: String,
     name: Option<String>,
     moisture: bool,
+    unit: Option<String>,
     created_at: DateTime<Utc>,
     in_use: bool,
 }
@@ -55,6 +58,7 @@ impl KindRow {
                 external_id: self.external_id,
                 name: self.name,
                 moisture: self.moisture,
+                unit: self.unit,
                 created_at: self.created_at,
             })
             .map_err(corrupt)?,
@@ -177,8 +181,9 @@ impl ManualDiscountKindRepository for PgManualDiscountKindRepository {
         }
         sqlx::query(
             "INSERT INTO weighing.discount_aliases
-               (id, company_id, scale_id, external_id, name, normalized_name, moisture, created_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+               (id, company_id, scale_id, external_id, name, normalized_name, moisture, unit,
+                created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
         )
         .bind(kind.id())
         .bind(kind.company_id())
@@ -187,6 +192,7 @@ impl ManualDiscountKindRepository for PgManualDiscountKindRepository {
         .bind(kind.name())
         .bind(kind.normalized_name().as_str())
         .bind(kind.moisture())
+        .bind(kind.unit())
         .bind(kind.created_at())
         .execute(&mut *tx)
         .await?;
@@ -197,17 +203,47 @@ impl ManualDiscountKindRepository for PgManualDiscountKindRepository {
 
     async fn update(
         &self,
-        kind: &DiscountAlias,
-        action: &ActionPerformed,
-    ) -> Result<KindWrite, RepositoryError> {
+        company_id: Uuid,
+        id: Uuid,
+        apply: &ApplyKind<'_>,
+    ) -> Result<KindUpdate, RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        hold_manual_scale(&mut tx, kind.company_id(), kind.scale_id()).await?;
-        if name_taken(&mut tx, kind).await? {
-            return Ok(KindWrite::NameInUse);
+        let scale_id: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM weighing.scales
+             WHERE company_id = $1 AND kind = 'manual'
+             FOR NO KEY UPDATE",
+        )
+        .bind(company_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(scale_id) = scale_id else {
+            return Ok(KindUpdate::NotFound);
+        };
+        let current = sqlx::query_as::<_, DiscountAliasRow>(
+            "SELECT id, company_id, scale_id, external_id, name, moisture, unit, created_at
+             FROM weighing.discount_aliases
+             WHERE id = $1 AND company_id = $2 AND scale_id = $3
+             FOR UPDATE",
+        )
+        .bind(id)
+        .bind(company_id)
+        .bind(scale_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .map(DiscountAliasRow::into_alias)
+        .transpose()?;
+        let Some(current) = current else {
+            return Ok(KindUpdate::NotFound);
+        };
+        let Some((kind, action)) = apply(&current).map_err(corrupt)? else {
+            return Ok(KindUpdate::Unchanged(current));
+        };
+        if name_taken(&mut tx, &kind).await? {
+            return Ok(KindUpdate::NameInUse);
         }
-        let updated = sqlx::query(
+        sqlx::query(
             "UPDATE weighing.discount_aliases
-             SET name = $4, normalized_name = $5, moisture = $6
+             SET name = $4, normalized_name = $5, moisture = $6, unit = $7
              WHERE id = $1 AND company_id = $2 AND scale_id = $3",
         )
         .bind(kind.id())
@@ -216,16 +252,12 @@ impl ManualDiscountKindRepository for PgManualDiscountKindRepository {
         .bind(kind.name())
         .bind(kind.normalized_name().as_str())
         .bind(kind.moisture())
+        .bind(kind.unit())
         .execute(&mut *tx)
         .await?;
-        if updated.rows_affected() != 1 {
-            return Err(RepositoryError::Conflict(
-                "weighing.discount_aliases".to_string(),
-            ));
-        }
-        outbox::enqueue(&mut tx, action, &[]).await?;
+        outbox::enqueue(&mut tx, &action, &[]).await?;
         tx.commit().await?;
-        Ok(KindWrite::Saved(kind.clone()))
+        Ok(KindUpdate::Saved(kind))
     }
 
     async fn remove(

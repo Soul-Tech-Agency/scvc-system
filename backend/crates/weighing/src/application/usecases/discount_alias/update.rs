@@ -9,10 +9,12 @@ use crate::application::repositories::traits::discount_alias_repository::Discoun
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::usecases::AliasLabels;
 use crate::enterprise::entities::discount_alias::DiscountAlias;
+use crate::enterprise::value_objects::discount_values::discount_unit;
 
 pub struct UpdateDiscountAliasRequest {
     pub id: Uuid,
     pub moisture: Option<bool>,
+    pub unit: Option<Option<String>>,
 }
 
 pub struct UpdateDiscountAliasResponse {
@@ -42,6 +44,14 @@ impl UpdateDiscountAliasUseCase {
         request: UpdateDiscountAliasRequest,
     ) -> Result<UpdateDiscountAliasResponse, UseCaseError> {
         actor.require("discount_alias:update")?;
+        if request.unit.is_some() && actor.user_id().is_none() {
+            return Err(UseCaseError::Forbidden("user"));
+        }
+        let unit = request
+            .unit
+            .as_ref()
+            .map(|unit| discount_unit(unit.as_deref()))
+            .transpose()?;
 
         let mut alias = self
             .discount_alias_repository
@@ -49,10 +59,14 @@ impl UpdateDiscountAliasUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("discount_alias"))?;
         let previous = alias.clone();
-        let moisture = request.moisture.unwrap_or(alias.moisture());
-
-        if moisture != previous.moisture() {
+        if let Some(moisture) = request.moisture {
             alias.mark_moisture(moisture);
+        }
+        if let Some(unit) = &unit {
+            alias.change_unit(unit.as_deref())?;
+        }
+
+        if alias != previous {
             let action = ActionPerformed::new(
                 actor,
                 "weighing.discount_alias.update",
@@ -97,6 +111,7 @@ mod tests {
                 UpdateDiscountAliasRequest {
                     id: alias.id(),
                     moisture,
+                    unit: None,
                 },
             )
             .await
@@ -154,7 +169,8 @@ mod tests {
                     &member(world.company_id, &["discount_alias:read"]),
                     UpdateDiscountAliasRequest {
                         id: alias.id(),
-                        moisture: Some(true)
+                        moisture: Some(true),
+                        unit: None,
                     }
                 )
                 .await,
@@ -166,7 +182,8 @@ mod tests {
                     &owner(Uuid::now_v7()),
                     UpdateDiscountAliasRequest {
                         id: alias.id(),
-                        moisture: Some(true)
+                        moisture: Some(true),
+                        unit: None,
                     }
                 )
                 .await,

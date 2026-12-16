@@ -682,10 +682,11 @@ async fn hydrate(
 
     let discounts: Vec<DiscountRow> = sqlx::query_as(
         "SELECT d.ticket_id,
-                CASE WHEN d.moisture IS NULL THEN d.name ELSE da.name END AS name,
+                CASE WHEN s.kind = 'manual' THEN da.name ELSE d.name END AS name,
                 d.alias_id, d.measured_value, d.discount_percentage, d.weight_grams, d.moisture
          FROM weighing.ticket_discounts d
          JOIN weighing.discount_aliases da ON da.id = d.alias_id
+         JOIN weighing.scales s ON s.id = da.scale_id
          WHERE d.ticket_id = ANY($1)
          ORDER BY d.ticket_id, d.position",
     )
@@ -1255,13 +1256,7 @@ async fn write_children(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), 
         .bind(
             discounts
                 .iter()
-                .map(|discount| {
-                    discount
-                        .moisture()
-                        .is_none()
-                        .then(|| discount.name())
-                        .flatten()
-                })
+                .map(|discount| discount.name().filter(|_| ticket.manual().is_none()))
                 .collect::<Vec<_>>(),
         )
         .bind(
@@ -1636,7 +1631,7 @@ async fn resolve(
         .execute(&mut *conn)
         .await?;
         resolved.discounts = sqlx::query_as::<_, DiscountAliasRow>(
-            "SELECT id, company_id, scale_id, external_id, name, moisture, created_at
+            "SELECT id, company_id, scale_id, external_id, name, moisture, unit, created_at
              FROM weighing.discount_aliases
              WHERE scale_id = $1 AND external_id = ANY($2)",
         )

@@ -9,11 +9,13 @@ use crate::application::repositories::traits::manual_discount_kind_repository::{
 };
 use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::scale::Scale;
+use crate::enterprise::value_objects::discount_values::discount_unit;
 use crate::enterprise::value_objects::manual_ticket::manual_discount_kind_name;
 
 pub struct RegisterManualDiscountKindRequest {
     pub name: String,
     pub moisture: bool,
+    pub unit: Option<String>,
 }
 
 pub struct RegisterManualDiscountKindResponse {
@@ -36,12 +38,14 @@ impl RegisterManualDiscountKindUseCase {
     ) -> Result<RegisterManualDiscountKindResponse, UseCaseError> {
         let user_id = require_write(actor)?;
         let name = manual_discount_kind_name(&request.name)?;
+        let unit = discount_unit(request.unit.as_deref())?;
         let build = |scale: &Scale| {
             let kind = DiscountAlias::new_manual_kind(
                 actor.company_id(),
                 scale.id(),
                 &name,
                 request.moisture,
+                unit.as_deref(),
             )?;
             let action = ActionPerformed::new(
                 actor,
@@ -75,6 +79,7 @@ mod tests {
         RegisterManualDiscountKindRequest {
             name: name.to_string(),
             moisture,
+            unit: None,
         }
     }
 

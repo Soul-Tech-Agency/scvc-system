@@ -9,6 +9,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::manual_ticket::ManualTicketState;
+use super::present;
 use crate::application::repositories::traits::manual_discount_kind_repository::ManualDiscountKindView;
 use crate::application::usecases::manual_discount_kind::get::GetManualDiscountKindRequest;
 use crate::application::usecases::manual_discount_kind::list::ListManualDiscountKindsRequest;
@@ -23,6 +24,9 @@ pub struct RegisterManualDiscountKindBody {
     name: String,
     #[serde(default)]
     moisture: Option<bool>,
+    #[serde(default)]
+    #[schema(example = "%")]
+    unit: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -33,6 +37,9 @@ pub struct UpdateManualDiscountKindBody {
     name: Option<String>,
     #[serde(default)]
     moisture: Option<bool>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>, example = "%")]
+    unit: Option<Option<String>>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -41,6 +48,8 @@ pub struct ManualDiscountKindData {
     #[schema(example = "Umidade")]
     name: String,
     moisture: bool,
+    #[schema(required = true, example = "%")]
+    unit: Option<String>,
     in_use: bool,
     created_at: DateTime<Utc>,
 }
@@ -51,6 +60,7 @@ impl ManualDiscountKindData {
             id: view.kind.id(),
             name: view.kind.name().unwrap_or_default().to_string(),
             moisture: view.kind.moisture(),
+            unit: view.kind.unit().map(str::to_string),
             in_use: view.in_use,
             created_at: view.kind.created_at(),
         }
@@ -165,7 +175,7 @@ pub async fn get(
     security(("session" = [])),
     request_body(
         content = RegisterManualDiscountKindBody,
-        description = "A discount kind for manual tickets: `name`, 3 to 60 characters, one line, unique in the company without accents or capitals; `moisture: true` makes its discounts count as moisture for drying and the fee (it applies to discounts saved from then on)"
+        description = "A discount kind for manual tickets: `name`, 3 to 60 characters, one line, unique in the company without accents or capitals; `moisture: true` makes its discounts count as moisture for drying and the fee (it applies to discounts saved from then on); `unit` (optional, up to 10 characters, one line, blank is none) is the label of the measured value, such as `%`, shown with it on every ticket; the API never fills it"
     ),
     responses(
         (status = 201, description = "The discount kind", body = ManualDiscountKindBody),
@@ -173,7 +183,7 @@ pub async fn get(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `discount_alias:update`, or not a person (an integration key) (`forbidden`)", body = ErrorBody),
         (status = 409, description = "Another discount kind has this name (`manual_discount_kind_name_in_use`), or a write at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid name: blank, under 3 or over 60 characters, a line break or control character, or no letter or digit (`invalid` on `name`)", body = ErrorBody),
+        (status = 422, description = "Invalid name: blank, under 3 or over 60 characters, a line break or control character, or no letter or digit (`invalid` on `name`); a unit over 10 characters or with a control character (`invalid` on `unit`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -189,6 +199,7 @@ pub async fn register(
             RegisterManualDiscountKindRequest {
                 name: request.name,
                 moisture: request.moisture.unwrap_or(false),
+                unit: request.unit,
             },
         )
         .await?;
@@ -210,7 +221,7 @@ pub async fn register(
     params(("id" = Uuid, Path, description = "The discount kind's id")),
     request_body(
         content = UpdateManualDiscountKindBody,
-        description = "Only the fields that change. A new `name` shows on every ticket with this kind, posted ones included; a new `moisture` mark applies only to discounts saved from then on (the tickets already saved keep their flag)"
+        description = "Only the fields that change. A new `name` shows on every ticket with this kind, posted ones included; a new `moisture` mark applies only to discounts saved from then on (the tickets already saved keep their flag); a new `unit` (`null` or blank clears it) shows on every ticket"
     ),
     responses(
         (status = 200, description = "The discount kind", body = ManualDiscountKindBody),
@@ -219,7 +230,7 @@ pub async fn register(
         (status = 403, description = "Missing `discount_alias:update`, or not a person (an integration key) (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such discount kind of manual tickets in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another discount kind has this name (`manual_discount_kind_name_in_use`), or a write at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid name: blank, under 3 or over 60 characters, a line break or control character, or no letter or digit (`invalid` on `name`)", body = ErrorBody),
+        (status = 422, description = "Invalid name: blank, under 3 or over 60 characters, a line break or control character, or no letter or digit (`invalid` on `name`); a unit over 10 characters or with a control character (`invalid` on `unit`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -237,6 +248,7 @@ pub async fn update(
                 id,
                 name: request.name,
                 moisture: request.moisture,
+                unit: request.unit,
             },
         )
         .await?;

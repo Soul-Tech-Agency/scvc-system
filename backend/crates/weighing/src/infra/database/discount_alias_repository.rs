@@ -13,7 +13,7 @@ use crate::enterprise::entities::discount_alias::{DiscountAlias, DiscountAliasRe
 
 macro_rules! select_aliases {
     () => {
-        "SELECT id, company_id, scale_id, external_id, name, moisture, created_at
+        "SELECT id, company_id, scale_id, external_id, name, moisture, unit, created_at
          FROM weighing.discount_aliases"
     };
 }
@@ -42,6 +42,7 @@ pub(super) struct DiscountAliasRow {
     external_id: String,
     name: Option<String>,
     moisture: bool,
+    unit: Option<String>,
     created_at: DateTime<Utc>,
 }
 
@@ -54,6 +55,7 @@ impl DiscountAliasRow {
             external_id: self.external_id,
             name: self.name,
             moisture: self.moisture,
+            unit: self.unit,
             created_at: self.created_at,
         })
         .map_err(corrupt)
@@ -152,12 +154,13 @@ impl DiscountAliasRepository for PgDiscountAliasRepository {
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
         let updated = sqlx::query(
-            "UPDATE weighing.discount_aliases SET moisture = $3
+            "UPDATE weighing.discount_aliases SET moisture = $3, unit = $4
              WHERE id = $1 AND company_id = $2",
         )
         .bind(alias.id())
         .bind(alias.company_id())
         .bind(alias.moisture())
+        .bind(alias.unit())
         .execute(&mut *tx)
         .await?;
         if updated.rows_affected() != 1 {

@@ -434,6 +434,19 @@ impl FakeStore {
         }
     }
 
+    fn with_kind_names(&self, mut ticket: Ticket) -> Ticket {
+        if ticket.manual().is_some() {
+            let kinds = self.discount_aliases();
+            ticket.read_kind_names(|id| {
+                kinds
+                    .iter()
+                    .find(|kind| kind.id() == id)
+                    .and_then(|kind| kind.name().map(str::to_string))
+            });
+        }
+        ticket
+    }
+
     fn links_complete(&self, ticket: &Ticket) -> bool {
         self.product_alias_of(ticket)
             .is_some_and(|alias| alias.product_id().is_some())
@@ -539,7 +552,8 @@ impl TicketRepository for FakeStore {
     ) -> Result<Option<Ticket>, RepositoryError> {
         Ok(self
             .ticket(id)
-            .filter(|ticket| ticket.company_id() == company_id))
+            .filter(|ticket| ticket.company_id() == company_id)
+            .map(|ticket| self.with_kind_names(ticket)))
     }
 
     async fn find_by_external_id(
@@ -566,6 +580,7 @@ impl TicketRepository for FakeStore {
             .into_iter()
             .filter(|ticket| ticket.company_id() == company_id && !ticket.is_removed())
             .filter(|ticket| self.matches(ticket, filter))
+            .map(|ticket| self.with_kind_names(ticket))
             .collect();
         tickets.sort_by_key(|ticket| std::cmp::Reverse((ticket.second_weighing_at(), ticket.id())));
         if let Some(review) = filter.scale_review {

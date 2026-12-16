@@ -28,6 +28,8 @@ pub mod queries;
 mod scale_change_notified_migration_tests;
 #[cfg(test)]
 mod scale_change_tests;
+#[cfg(test)]
+mod scale_discount_moisture_tests;
 pub mod scale_repository;
 pub mod ticket_alerts;
 mod ticket_links;

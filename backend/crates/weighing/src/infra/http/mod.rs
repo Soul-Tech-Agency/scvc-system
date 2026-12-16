@@ -1439,6 +1439,101 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn a_code_and_a_kind_take_a_unit_that_every_ticket_answers_as_it_is_now(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let (_, sent) = api.send(&scale["id"], api.ticket()).await;
+        let ticket = sent["data"]["id"].as_str().unwrap().to_string();
+        let (_, codes) = api.owner(Method::GET, "/discount-aliases", None).await;
+        let code = codes["data"][0]["id"].as_str().unwrap().to_string();
+        assert!(codes["data"][0]["unit"].is_null());
+
+        let (set, with_unit) = api
+            .owner(
+                Method::PATCH,
+                &format!("/discount-aliases/{code}"),
+                Some(json!({ "unit": " % " })),
+            )
+            .await;
+        let (_, read) = api
+            .owner(Method::GET, &format!("/tickets/{ticket}"), None)
+            .await;
+        api.owner(
+            Method::PATCH,
+            &format!("/discount-aliases/{code}"),
+            Some(json!({ "unit": "g/L" })),
+        )
+        .await;
+        let (_, reread) = api
+            .owner(Method::GET, &format!("/tickets/{ticket}"), None)
+            .await;
+        let (long, too_long) = api
+            .owner(
+                Method::PATCH,
+                &format!("/discount-aliases/{code}"),
+                Some(json!({ "unit": "12345678901" })),
+            )
+            .await;
+        let (forbidden, _) = api
+            .call(
+                As::Member(&["discount_alias:read"]),
+                Method::PATCH,
+                &format!("/discount-aliases/{code}"),
+                Some(json!({ "unit": "%" })),
+            )
+            .await;
+        let (_, cleared) = api
+            .owner(
+                Method::PATCH,
+                &format!("/discount-aliases/{code}"),
+                Some(json!({ "unit": null })),
+            )
+            .await;
+
+        assert_eq!(set, StatusCode::OK);
+        assert_eq!(with_unit["data"]["unit"], "%");
+        assert_eq!(read["data"]["discounts"][0]["unit"], "%");
+        assert_eq!(read["data"]["discounts"][0]["moisture"], false);
+        assert_eq!(reread["data"]["discounts"][0]["unit"], "g/L");
+        assert_eq!(long, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(too_long["error"]["field"], "unit");
+        assert_eq!(too_long["error"]["message"], "Use no máximo 10 caracteres.");
+        assert_eq!(forbidden, StatusCode::FORBIDDEN);
+        assert!(cleared["data"]["unit"].is_null());
+
+        let (created, kind) = api
+            .owner(
+                Method::POST,
+                "/manual-discount-kinds",
+                Some(json!({ "name": "Umidade", "moisture": true, "unit": "%" })),
+            )
+            .await;
+        let id = kind["data"]["id"].as_str().unwrap().to_string();
+        let (_, blank) = api
+            .owner(
+                Method::PATCH,
+                &format!("/manual-discount-kinds/{id}"),
+                Some(json!({ "unit": "  " })),
+            )
+            .await;
+        let (control, refused) = api
+            .owner(
+                Method::PATCH,
+                &format!("/manual-discount-kinds/{id}"),
+                Some(json!({ "unit": "g\tL" })),
+            )
+            .await;
+        assert_eq!(created, StatusCode::CREATED);
+        assert_eq!(kind["data"]["unit"], "%");
+        assert!(blank["data"]["unit"].is_null());
+        assert_eq!(control, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            refused["error"]["message"],
+            "A unidade não pode ter quebra de linha nem caracteres de controle."
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn a_ticket_reader_sees_the_linked_product_category_subcategory_and_unit(pool: PgPool) {
         let api = api(&pool).await;
         let scale = api.scale().await;

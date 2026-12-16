@@ -288,6 +288,7 @@ fn body(import: &TicketImport, aliases: &TicketAliases) -> Result<TicketBody, Do
                 discount.discount_percentage().map(|value| value.value()),
                 discount.weight(),
             )
+            .map(|discount| discount.with_moisture(Some(alias.moisture())))
         })
         .collect::<Result<_, _>>()?;
     Ok((product, participants, discounts))
