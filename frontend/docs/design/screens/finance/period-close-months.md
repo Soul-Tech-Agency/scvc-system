@@ -33,7 +33,7 @@ Sidebar entry (navigation, section 4): group Financeiro, after "Lançamentos": *
 
 Phone (360 px): each month is a list item: "11/2026" and the state badge on the first line; "2 de 4 contas fechadas" below; the mark on its own line; the whole item is a link. No button column.
 
-The description line is `Último mês fechado no financeiro: {mês por extenso}` (S), or "Nenhum mês fechado ainda." when none. It comes from the status read (AC-29: the finance home shows the same sentence in its own spec).
+The description line is `Último mês fechado no financeiro: {mês por extenso}`, or "Nenhum mês fechado ainda." when none. It comes from the status read (AC-29: the finance home shows the same sentence in its own spec).
 
 ## Components
 
@@ -68,7 +68,7 @@ There are no write actions on this page: closing and reopening start from the mo
 | State | What the user sees |
 |---|---|
 | Loading, first | the real header; 6 skeleton rows (4 list items on a phone) |
-| Empty | `Empty`, icon `CalendarCheck`, title "Nenhuma conta para fechar" (S), text "O fechamento confere cada conta com o extrato do banco, mês a mês. Cadastre as contas da companhia para começar." (S), button "Cadastrar conta" (only with `account:create`, goes to `/financeiro/contas/nova`) |
+| Empty | `Empty`, icon `CalendarCheck`, title "Nenhuma conta para fechar", text "O fechamento confere cada conta com o extrato do banco, mês a mês. Cadastre as contas da companhia para começar.", button "Cadastrar conta" (only with `account:create`, goes to `/financeiro/contas/nova`) |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | No permission | `ForbiddenState` |
 | Month with the mark | the badge "Alterado após o fechamento" beside the state |
@@ -79,9 +79,9 @@ As above. The year `Select` is full width on a phone, 44 px.
 
 ## Accessibility
 
-- Table `caption` "Meses do fechamento, do mais recente para o mais antigo" (S); the month link has the accessible name "Abrir novembro de 2026" (S).
+- Table `caption` "Meses do fechamento, do mais recente para o mais antigo"; the month link has the accessible name "Abrir novembro de 2026".
 - State is a word with an icon; "2 de 4" is read as "2 de 4 contas fechadas" through hidden text.
-- Focus after changing the year goes to the table's first row link; a polite status says "{n} meses." (singular: "1 mês.") (S).
+- Focus after changing the year goes to the table's first row link; a polite status says "{n} meses." (singular: "1 mês.").
 
 ## Acceptance criteria covered
 
