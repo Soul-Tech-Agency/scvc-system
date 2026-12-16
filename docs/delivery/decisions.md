@@ -1117,3 +1117,9 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
   - The Não cobrar / dívida perdoada texts in agent/ux-waive 678a7b37 (patterns-not-charged.md "Texts of the estorno", not-charged-dialog.md §1) are approved as proposed.
   - Release (b): #140 N1 may go to production after N1c, before N1e. The user accepts the risk that a purged partner's Não cobrado reasons appear in clear in compensacoes.csv until N1e. Condition: if a partner data-deletion request arrives before N1e, the Maestro tells the user and that company's export waits. Rejected: (a), holding #140 until N1e (after ADR 0048 E3b).
   - Security L-1 is recorded as an accepted risk, accepted by the user.
+
+## 2026-12-16 (America/Sao_Paulo), three answers ("faça o recomendado")
+
+- **#140 risk acceptance widened:** the user's 2026-12-15 acceptance (a purged partner's Não cobrado reasons in clear until N1e) also covers the title screen (GET /titles/{id}, title:read holders), not only compensacoes.csv. Security N1c I-5 closed as accepted by the user.
+- **#140 expense report help line approved:** "Contas a pagar que o credor perdoou. Não entram em Pago nem no total." for the "Perdoado pelo credor" block (ADR 0042 amendment A14.5).
+- **Q-20 (manual) (a):** a person's correction of a manual ticket that changes its date, product or direction, and a person's repost of a manual ticket, are refused when they fall in a closed harvest, with the creation's text. The system's automatic reposts (closing's sobra) are never blocked. Rejected: (b) creation only.
