@@ -1,7 +1,8 @@
 # ADR 0049: Manual tickets (#132): storage model
 
-**Status:** Proposed, revision 14 (2026-12-16), revision 2 approved by the Database Architect and QA [Security], Software Architect with the Database Architect's view of the migration. Nothing built. Track **Full** (stock, money downstream, a migration on `weighing`'s core tables, a new permission).
+**Status:** Proposed, revision 15 (2026-12-16), revision 2 approved by the Database Architect and QA [Security], Software Architect with the Database Architect's view of the migration. Nothing built. Track **Full** (stock, money downstream, a migration on `weighing`'s core tables, a new permission).
 
+- **Revision 15 (2026-12-16, text only):** the DBA's last change before the S2b and S2c briefs: the batched backfill's loop reads `pending` first and stops at `updated = 0 OR total >= pending`, so it can never run forever (R1); test 4 for the batched variant (R2); Q-22's fill in its own migration if the batched variant is used; the guard reads `:'since'`, the moment the new version started serving.
 - **Revision 14 (2026-12-16):** the DBA's approval of D16 with changes, before S2c: the preview gets a `LEFT JOIN` on the stock row, a total line, grouping by harvest id, the reader's full rule, `ON_ERROR_STOP` and a lock timeout, the Q-22 query, and a rerun on deploy day (P1-P7); the backfill is one checked `DO` block, runs in a stop-then-start deploy, has a batched variant and a `SELECT 1;` down (B1-B4); the unit `CHECK` is validated in its `ALTER` and its down refuses while units exist (U1-U2); a guard test and a guard check `docs/ops/checks/weighing-moisture-null-guard.sql` (item 4).
 - **Revision 13 (2026-12-16):** the user's 18 (a) and D-43b (`docs/delivery/decisions.md` on `agent/delivery-1210`), new section D16. Every scale discount snapshots its code's moisture mark (import; a resend or correction keeps a kept code's flag). A one-time backfill freezes the old ones after the user's "pode aplicar" on a preview (`docs/ops/checks/weighing-moisture-snapshot-preview.sql`); the readers keep the `COALESCE`. An optional `unit` on every discount kind and code gives "Leitura {valor}{unidade}". Slices S2b and S2c; Q-22 (manual) open.
 - **Revision 12 (2026-12-16):** the user's D-19 and D-2 on the manual discount kinds: a ticket's discount reads its kind's current name (no snapshot), and stores the moisture flag as it was when saved, which the drying and fee reads use (D6, D1.3, D2, S2's migration in D13, tests 1, 9, 17); the kinds answer `in_use`; one closed-harvest text for everyone, "A safra {safra} está fechada. Um dono precisa reabrir a safra para lançar um ticket nela." (15 (c), D8); the in-use text "Este tipo de desconto está em tickets e não pode ser removido.".
@@ -452,9 +453,14 @@ CREATE TABLE weighing.manual_tickets (
   -- no-transaction
   DO $$
   DECLARE
+    pending   bigint;
     updated   bigint;
+    total     bigint := 0;
     remaining bigint;
   BEGIN
+    SELECT count(*) INTO pending
+    FROM weighing.ticket_discounts WHERE moisture IS NULL;
+
     LOOP
       PERFORM set_config('lock_timeout', '5s', true);
       UPDATE weighing.ticket_discounts d
@@ -465,18 +471,20 @@ CREATE TABLE weighing.manual_tickets (
           SELECT ticket_id FROM weighing.ticket_discounts
           WHERE moisture IS NULL LIMIT 10000);
       GET DIAGNOSTICS updated = ROW_COUNT;
+      total := total + updated;
       COMMIT;
-      EXIT WHEN updated = 0;
+      EXIT WHEN updated = 0 OR total >= pending;
     END LOOP;
 
     SELECT count(*) INTO remaining
     FROM weighing.ticket_discounts WHERE moisture IS NULL;
     IF remaining <> 0 THEN
-      RAISE EXCEPTION 'moisture backfill: % left', remaining;
+      RAISE EXCEPTION 'moisture backfill: % to freeze, % frozen, % left',
+        pending, total, remaining;
     END IF;
   END $$;
   ```
-  `set_config(..., true)` is local to each batch's transaction, so it is set again after every `COMMIT`. A batch already committed stays (the rule and the idempotence are the same: a rerun continues with the rows still `NULL`).
+  `set_config(..., true)` is local to each batch's transaction, so it is set again after every `COMMIT`. **The loop always ends (DBA R1):** `pending` is read once before it and `total` adds every batch's row count, so the loop stops when a batch writes nothing or when it has written as many rows as there were to freeze; a row that stays `NULL` (whatever the cause) then makes the final check raise instead of looping forever. A batch already committed stays (the rule and the idempotence are the same: a rerun continues with the rows still `NULL`).
   **Down (DBA B4):** `SELECT 1;` with a comment: putting the rows back to `NULL` cannot tell which were `NULL` before, and it is not needed, since every reader gives the same figure for a frozen value and for the live mark it was frozen from.
   - The migration changes no value's meaning (`backend/docs/production-data.md`): each row gets the value it is read with at that moment. It still changes production data, so it waits for the user's "pode aplicar" after the preview, as the user asked.
 - **The preview** (read-only, for the user): **`docs/ops/checks/weighing-moisture-snapshot-preview.sql`**, run **after S2b is released** (so the `NULL` rows are the old ones only). `\set ON_ERROR_STOP on`; a `READ ONLY` transaction with a 60 s `statement_timeout` and a 5 s `lock_timeout`. It shows, without personal data (company and harvest ids, harvest names as labels, counts and sacas; no partner, plate, code, name or ticket number):
@@ -486,14 +494,14 @@ CREATE TABLE weighing.manual_tickets (
   - **3.** for Q-22 (a), per company, the scale codes (`kind = 'scale'`) marked moisture with no unit, with exactly the `WHERE` of the fill.
   Its header says that no figure moves when the backfill runs, and that rows frozen as "sem umidade" also stop following later mark changes.
 - **"Pode aplicar" (DBA P7):** the user's answer is given on the preview's result. If any code's moisture mark or unit changes between that answer and the deploy day, the preview is **run again on the deploy day** and shown again before S2c ships.
-- **The guard (DBA item 4):** a second read-only check, **`docs/ops/checks/weighing-moisture-null-guard.sql`**, counts the discounts with `moisture IS NULL` in total and among the tickets created since a given deploy time (`-v since=...`). After each release with S2b, the count since the deploy must be 0; after S2c, the total must be 0 too. A non-zero answer goes to the Maestro.
-- **Q-22 (a)'s fill, if chosen,** is in the same S2c migration, after the backfill, with exactly the preview's query 3 `WHERE`: `UPDATE weighing.discount_aliases da SET unit = '%' FROM weighing.scales s WHERE s.id = da.scale_id AND s.kind = 'scale' AND da.moisture AND da.unit IS NULL`, inside the same `DO` with the same count-and-refuse check.
+- **The guard (DBA item 4):** a second read-only check, **`docs/ops/checks/weighing-moisture-null-guard.sql`**, counts the discounts with `moisture IS NULL` in total and among the tickets created since `since`, **the moment the new version started serving** (`psql -v since='2026-12-18 00:00:00-03'`, read in the query as `:'since'`). After each release with S2b, the count since the deploy must be 0; after S2c, the total must be 0 too. A non-zero answer goes to the Maestro.
+- **Q-22 (a)'s fill, if chosen,** is in the same S2c migration, after the backfill (or, **if the batched variant is used, in its own ordinary migration right after it**, with its own count-and-refuse `DO`), with exactly the preview's query 3 `WHERE`: `UPDATE weighing.discount_aliases da SET unit = '%' FROM weighing.scales s WHERE s.id = da.scale_id AND s.kind = 'scale' AND da.moisture AND da.unit IS NULL`, inside the same `DO` with the same count-and-refuse check.
 - **The readers** **keep `COALESCE(d.moisture, da.moisture)`** permanently, as the safety net. After the backfill every row holds a value and the `COALESCE` always returns it, so it costs nothing and protects against a row a future writer forgets. Switching to `d.moisture` alone needs a `NOT NULL` on the column first, a narrowing that needs the user's approval; it is not proposed now.
 - **Tests (S2b and the backfill):**
   1. Import: a new scale ticket's discounts store their codes' marks; unmarking the code afterwards changes nothing in `find_inbound_totals`, `find_service_tickets` or the ticket's answer for that ticket, and a ticket imported after the change takes the new mark.
   2. Resend: a resend changing a kept code's kilograms, measured value or percentage keeps the stored flag; a resend adding a new code stores its current mark; a resend removing a code removes the row. The same three cases for a person's correction of a scale ticket.
   3. A kept discount still `NULL` (seeded as before the release) stays `NULL` through a resend and a correction, and keeps reading the live mark.
-  4. Backfill migration (migration test): with marked and unmarked codes, every `NULL` row gets its code's mark; rows already set are untouched (a manual discount, and a frozen scale one whose code changed since); `find_inbound_totals` and `find_service_tickets` answer the same before and after; a second run writes 0 rows and passes its checks (0 to freeze, 0 frozen, 0 left); the `DO` raises, writing nothing, when the counts differ or a `NULL` is left (forced in the test, e.g. a trigger that keeps one row `NULL`); the down (`SELECT 1;`) changes nothing; if the batched variant is used, the same cases with more than one batch. With Q-22 (a), the fill sets "%" only on scale codes marked moisture with no unit (not on a manual kind, an unmarked code, or a code with a unit).
+  4. Backfill migration (migration test): with marked and unmarked codes, every `NULL` row gets its code's mark; rows already set are untouched (a manual discount, and a frozen scale one whose code changed since); `find_inbound_totals` and `find_service_tickets` answer the same before and after; a second run writes 0 rows and passes its checks (0 to freeze, 0 frozen, 0 left); the `DO` raises, writing nothing, when the counts differ or a `NULL` is left (forced in the test, e.g. a trigger that keeps one row `NULL`); the down (`SELECT 1;`) changes nothing; if the batched variant is used, the same cases with more than one batch, and, with a row forced to stay `NULL`, **the batched variant raises; the committed batches stay; a rerun after removing the cause finishes** (DBA R2). With Q-22 (a), the fill sets "%" only on scale codes marked moisture with no unit (not on a manual kind, an unmarked code, or a code with a unit).
   4a. **Guard (S2b):** after every write path (import of a new ticket, resend, a person's correction of a scale ticket, the manual create and correction), no `ticket_discounts` row written by it has `moisture IS NULL`.
   5. The preview and the guard run in a `READ ONLY` transaction and their output columns hold no personal data (checked in the DBA's review of the files); the preview's line 0 equals the backfill's `pending` on the same data.
 
