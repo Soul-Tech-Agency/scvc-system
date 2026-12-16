@@ -166,3 +166,10 @@ Production: build/first-round = main 3c31c945 (PR #14 merged 2026-12-14: scale B
 | Expense report print (expense-report-print.md) with the "Perdoado pelo credor" block | to design | ux-ui-designer, then frontend |
 | Contas list search box (T-4 (não cobrar)) | later | PO/designer |
 | 18 RustSec advisories | CLOSED: the triage ran on a stale checkout (ccb3a3d4). main/production 3c31c945 already has 79928e63 (lettre, rmcp, serde_json 1.0.157, zip, url, sqlx); cargo audit on main: 0 vulnerabilities (only chrono/chrono-tz unmaintained warnings) | none |
+
+## Ready for the user (2026-12-16 night)
+| Item | Status | Next |
+|---|---|---|
+| PR #16 Scale B2/B3 and scale screens (agent/rel-scale e92acba1) | full local verification in the PR body; e2e per PR #15 rule; 19 load-only failures pass alone; gate 0 blocking (vs ed520ad6; int-1216, which contains this branch, also passed vs 3c31c945) | user "pode mergear", then int-1216 PR |
+| PR #15 ops rule (docs-only) | open | user merge |
+| PRODUCTION_REF repo variable is ed520ad6, production is 3c31c945 | stale | user/DevOps update it |
