@@ -143,6 +143,23 @@ mod tests {
     }
 
     #[sqlx::test]
+    async fn a_closed_then_reopened_harvest_of_the_day_is_not_closed(pool: PgPool) {
+        inventory::migrate(&pool).await.unwrap();
+        finance::migrate(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let product_id = soybean(&pool, company_id).await;
+        let harvest_id = harvest_of(&pool, company_id, "Soja 2025/26", "soybean").await;
+        close(&pool, company_id, harvest_id, true).await;
+
+        let found = InventoryFinanceClosedHarvests::new(pool)
+            .closed(company_id, product_id, None, day())
+            .await
+            .unwrap();
+
+        assert_eq!(found, None);
+    }
+
+    #[sqlx::test]
     async fn a_chosen_harvest_is_closed_whatever_the_day(pool: PgPool) {
         inventory::migrate(&pool).await.unwrap();
         finance::migrate(&pool).await.unwrap();
