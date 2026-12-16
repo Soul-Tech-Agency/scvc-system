@@ -1295,3 +1295,18 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 - **Workers (user, 2026-12-16):** the night matrix may use 8, 10 or 12 workers while the server is dedicated to it. PR #18 merged by the Maestro on the user's "pode fazer o merge".
 
 - **PR #19 (desktop-dark @visual):** merged by the Maestro on the user's standing "pode fazer o merge" (user, 2026-12-17).
+
+## 2026-12-17 (America/Sao_Paulo), #144 fractional quantities
+
+- **Q-1 (frac) (b):** a new fractional unit (stored in thousandths) for new products; nothing stored is rescaled.
+- **Q-2 (frac) yes:** read-only count in production of "un" products with movements and balances, before deciding Q-6's tool.
+- **Q-3 (frac) (b):** any "un" product, chosen whole or fractional at creation. **Condition:** the kind cannot change once the product has movements; changing it is only by migration.
+- **Q-4 (frac) (c):** "un" on screens; "Unidade (aceita decimais)" in the product form; never "sc".
+- **Q-5 (frac) (a):** up to 3 decimals, no trailing zeros.
+- **Q-6 (frac) (b), or (a) if the count shows many products:** manual pair of adjustments (out of the old, into the new). **Condition:** the manual adjustment is the owner's.
+- **Q-7 (frac) (a):** the new product keeps the name; the old becomes "{nome} (unidade inteira)". **Condition:** the old product, once zeroed, is deactivated for new entries.
+- **Q-8 (frac) yes:** integrations and the assistant can still create whole "un" products.
+- **Q-9 (frac) yes:** fractional doses in applications.
+- **Q-10 (frac) (a):** existing applications stay; corrections by cancel + register.
+- **Q-11 (frac) yes:** #107 keeps buying seeds in bags with per-product conversion.
+- **Q-0 (frac) still open:** the end of the request was cut off ("API: quantities for count-based products accepted in the new …").
