@@ -883,6 +883,82 @@ mod tests {
         assert!(share["title_overdue"].is_null());
     }
 
+    #[tokio::test]
+    async fn a_share_whose_receivable_is_fully_not_charged_answers_the_not_charged_status_and_the_other_stays_open()
+     {
+        use crate::application::usecases::fixtures::{Kit, sacks};
+        use crate::application::usecases::not_charged::origin_guard::testing::not_charge;
+        use crate::application::usecases::sale::get::{GetSaleRequest, GetSaleUseCase};
+        use crate::application::usecases::sale::reallocation::LineRequest;
+        use crate::application::usecases::sale::set_allocations::{
+            SetSaleAllocationsRequest, SetSaleAllocationsUseCase,
+        };
+        use crate::enterprise::value_objects::contract_kind::ContractKind;
+        use crate::enterprise::value_objects::payment_modality::PaymentModality;
+        use crate::enterprise::value_objects::pricing::Pricing;
+        use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+        let kit = Kit::new();
+        let contracts: Vec<_> = (0..2)
+            .map(|_| {
+                kit.contract(
+                    ContractKind::Sale,
+                    1_000,
+                    Pricing::Fixed(6_500),
+                    PaymentModality::OnDelivery,
+                    None,
+                    None,
+                )
+            })
+            .collect();
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let split = SetSaleAllocationsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                SetSaleAllocationsRequest {
+                    id: sale.id(),
+                    version: sale.version(),
+                    allocations: contracts
+                        .iter()
+                        .map(|contract| LineRequest {
+                            contract_id: contract.id(),
+                            quantity: sacks(40),
+                        })
+                        .collect(),
+                    remainder_price_per_sack: None,
+                    confirm_over_contract: false,
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+        let forgiven_id = split.allocation_of(contracts[0].id()).unwrap().id();
+        let forgiven = kit
+            .store
+            .live_titles()
+            .into_iter()
+            .find(|title| title.origin() == TitleOrigin::SaleAllocation(forgiven_id))
+            .unwrap();
+        not_charge(&kit, &forgiven, forgiven.amount()).await;
+
+        let response = GetSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), GetSaleRequest { id: sale.id() })
+            .await
+            .unwrap();
+        let data = serde_json::to_value(SaleData::new(&response.data, &response.labels)).unwrap();
+
+        let shares = data["allocations"].as_array().unwrap();
+        let status_of = |contract_id: Uuid| {
+            shares
+                .iter()
+                .find(|share| share["contract_id"] == contract_id.to_string())
+                .unwrap()["title_status"]
+                .clone()
+        };
+        assert_eq!(status_of(contracts[0].id()), "not_charged");
+        assert_eq!(status_of(contracts[1].id()), "open");
+    }
+
     #[test]
     fn a_split_sale_answers_each_share_and_its_remainder_without_a_flat_contract() {
         let first = Uuid::now_v7();

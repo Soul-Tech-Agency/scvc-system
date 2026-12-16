@@ -641,3 +641,432 @@ async fn a_sale_blocked_by_a_paid_fixation_keeps_the_settlements_text_when_anoth
     );
     assert_eq!(kit.store.commits(), commits);
 }
+
+mod b_int {
+    use shared_kernel::ErrorKeys;
+
+    use super::*;
+    use crate::application::usecases::sale::reallocation::LineRequest;
+    use crate::application::usecases::sale::set_allocations::{
+        SetSaleAllocationsRequest, SetSaleAllocationsUseCase,
+    };
+    use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
+    use crate::enterprise::entities::contract::Contract;
+    use crate::enterprise::entities::sale::Sale;
+    use crate::enterprise::value_objects::commission_rate::CommissionRate;
+    use crate::enterprise::value_objects::commission_status::CommissionStatus;
+
+    fn fixed(kit: &Kit) -> Contract {
+        kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::Fixed(12_000),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        )
+    }
+
+    async fn set(kit: &Kit, sale: &Sale, lines: &[(&Contract, i64)]) -> Result<Sale, UseCaseError> {
+        SetSaleAllocationsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                SetSaleAllocationsRequest {
+                    id: sale.id(),
+                    version: sale.version(),
+                    allocations: lines
+                        .iter()
+                        .map(|(contract, quantity)| LineRequest {
+                            contract_id: contract.id(),
+                            quantity: *quantity,
+                        })
+                        .collect(),
+                    remainder_price_per_sack: None,
+                    confirm_over_contract: false,
+                },
+            )
+            .await
+            .map(|response| response.data)
+    }
+
+    async fn patch(kit: &Kit, request: UpdateSaleRequest) -> Result<Sale, UseCaseError> {
+        UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), request)
+            .await
+            .map(|response| response.data)
+    }
+
+    fn patch_of(sale: &Sale) -> UpdateSaleRequest {
+        UpdateSaleRequest {
+            id: sale.id(),
+            buyer_id: None,
+            price_per_sack: None,
+            contract_id: None,
+            version: Some(sale.version()),
+            confirm_end_allocations: Some(true),
+        }
+    }
+
+    fn split_locked(result: Result<Sale, UseCaseError>) -> (String, Option<String>, ErrorKeys) {
+        match result {
+            Err(UseCaseError::Detailed {
+                code,
+                message,
+                field,
+                keys,
+            }) => {
+                assert_eq!(code, "sale_split_locked");
+                (message, field.map(|field| field.to_string()), *keys)
+            }
+            other => panic!("expected sale_split_locked, got {other:?}"),
+        }
+    }
+
+    async fn split_with_not_charged_share(kit: &Kit) -> (Sale, Contract, Title) {
+        let contract = fixed(kit);
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let split = set(kit, &sale, &[(&contract, sacks(40))]).await.unwrap();
+        let receivable = kit.store.live_titles().remove(0);
+        not_charge(kit, &receivable, 1_000).await;
+        (split, contract, receivable)
+    }
+
+    #[tokio::test]
+    async fn a_price_patch_over_a_share_with_a_live_not_charged_answers_the_not_charged_text_and_keeps_the_keys()
+     {
+        let kit = Kit::new();
+        let (split, contract, receivable) = split_with_not_charged_share(&kit).await;
+        let commits = kit.store.commits();
+
+        let result = patch(
+            &kit,
+            UpdateSaleRequest {
+                price_per_sack: Some(6_500),
+                ..patch_of(&split)
+            },
+        )
+        .await;
+
+        let (message, field, keys) = split_locked(result);
+        assert_eq!(message, "Estorne o Não cobrado antes.");
+        assert_eq!(field.as_deref(), Some("price_per_sack"));
+        assert_eq!(keys.title_id, Some(receivable.id()));
+        assert_eq!(keys.contract_id, Some(contract.id()));
+        assert_eq!(kit.store.commits(), commits);
+    }
+
+    #[tokio::test]
+    async fn a_contract_patch_over_a_share_with_a_live_not_charged_answers_the_not_charged_text_and_keeps_the_keys()
+     {
+        let kit = Kit::new();
+        let (split, contract, receivable) = split_with_not_charged_share(&kit).await;
+        let other = fixed(&kit);
+        let commits = kit.store.commits();
+
+        let result = patch(
+            &kit,
+            UpdateSaleRequest {
+                contract_id: Some(other.id()),
+                ..patch_of(&split)
+            },
+        )
+        .await;
+
+        let (message, field, keys) = split_locked(result);
+        assert_eq!(message, NOT_CHARGED_LIVE);
+        assert_eq!(field.as_deref(), Some("contract_id"));
+        assert_eq!(keys.title_id, Some(receivable.id()));
+        assert_eq!(keys.contract_id, Some(contract.id()));
+        assert_eq!(kit.store.commits(), commits);
+    }
+
+    #[tokio::test]
+    async fn a_patch_over_a_share_settled_with_money_keeps_the_locked_text_of_the_part() {
+        let kit = Kit::new();
+        let contract = fixed(&kit);
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let split = set(&kit, &sale, &[(&contract, sacks(40))]).await.unwrap();
+        kit.pay(&kit.store.live_titles().remove(0), 1_000);
+
+        let result = patch(
+            &kit,
+            UpdateSaleRequest {
+                price_per_sack: Some(6_500),
+                ..patch_of(&split)
+            },
+        )
+        .await;
+
+        let (message, _, _) = split_locked(result);
+        assert!(message.starts_with("Não é possível mudar o preço: a parte do contrato"));
+        assert!(message.ends_with("Estorne as baixas ou cancele a nota antes."));
+    }
+
+    #[tokio::test]
+    async fn a_reversed_not_charged_on_a_share_leaves_the_patch_free() {
+        use crate::application::usecases::not_charged::reverse::{
+            ReverseOffsetRequest, ReverseOffsetUseCase,
+        };
+
+        let kit = Kit::new();
+        let (split, _, receivable) = split_with_not_charged_share(&kit).await;
+        let offset_id = kit.store.state().offsets[0].id();
+        let version = stored_title(&kit, receivable.id()).version();
+        ReverseOffsetUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                ReverseOffsetRequest {
+                    id: offset_id,
+                    reason: "Lançado por engano.".to_string(),
+                    version,
+                },
+            )
+            .await
+            .unwrap();
+
+        let moved = patch(
+            &kit,
+            UpdateSaleRequest {
+                price_per_sack: Some(6_500),
+                ..patch_of(&split)
+            },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(moved.price_per_sack(), Some(6_500));
+    }
+
+    #[tokio::test]
+    async fn a_detailed_title_has_settlements_gets_the_not_charged_text_and_keeps_its_keys() {
+        let kit = Kit::new();
+        let title = kit.manual_title(TitleKind::Receivable, "2026-04-10", 1_000);
+        not_charge(&kit, &title, 400).await;
+        let contract_id = Uuid::now_v7();
+
+        let refusal = settled_refusal(
+            &kit.repositories,
+            kit.company_id,
+            &[title.id()],
+            UseCaseError::Detailed {
+                code: "title_has_settlements",
+                message: "A conta já tem baixas. Estorne as baixas antes.".to_string(),
+                field: Some("quantity".into()),
+                keys: Box::new(ErrorKeys {
+                    title_id: Some(title.id()),
+                    contract_id: Some(contract_id),
+                    over_contract: Vec::new(),
+                }),
+            },
+        )
+        .await;
+
+        match refusal {
+            UseCaseError::Detailed {
+                code,
+                message,
+                field,
+                keys,
+            } => {
+                assert_eq!(code, "title_has_settlements");
+                assert_eq!(message, NOT_CHARGED_LIVE);
+                assert_eq!(field.as_deref(), Some("quantity"));
+                assert_eq!(keys.title_id, Some(title.id()));
+                assert_eq!(keys.contract_id, Some(contract_id));
+            }
+            other => panic!("expected a detailed refusal, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_detailed_refusal_of_another_code_keeps_its_text_with_a_live_not_charged() {
+        let kit = Kit::new();
+        let title = kit.manual_title(TitleKind::Receivable, "2026-04-10", 1_000);
+        not_charge(&kit, &title, 400).await;
+
+        let refusal = settled_refusal(
+            &kit.repositories,
+            kit.company_id,
+            &[title.id()],
+            UseCaseError::Detailed {
+                code: "sale_split_locked",
+                message: "Outro texto.".to_string(),
+                field: None,
+                keys: Box::default(),
+            },
+        )
+        .await;
+
+        assert!(matches!(
+            refusal,
+            UseCaseError::Detailed { code: "sale_split_locked", message, .. }
+                if message == "Outro texto."
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_detailed_title_has_settlements_settled_with_money_keeps_its_text() {
+        let kit = Kit::new();
+        let title = kit.manual_title(TitleKind::Receivable, "2026-04-10", 1_000);
+        kit.pay(&title, 400);
+
+        let refusal = settled_refusal(
+            &kit.repositories,
+            kit.company_id,
+            &[title.id()],
+            UseCaseError::Detailed {
+                code: "title_has_settlements",
+                message: "Texto da parte.".to_string(),
+                field: None,
+                keys: Box::default(),
+            },
+        )
+        .await;
+
+        assert!(matches!(
+            refusal,
+            UseCaseError::Detailed { message, .. } if message == "Texto da parte."
+        ));
+    }
+
+    #[tokio::test]
+    async fn dropping_a_share_whose_receivable_has_a_live_not_charged_answers_the_not_charged_text()
+    {
+        let kit = Kit::new();
+        let first = fixed(&kit);
+        let second = fixed(&kit);
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let split = set(&kit, &sale, &[(&first, sacks(40)), (&second, sacks(40))])
+            .await
+            .unwrap();
+        let first_origin =
+            TitleOrigin::SaleAllocation(split.allocation_of(first.id()).unwrap().id());
+        not_charge(&kit, &title_of(&kit, first_origin), 1_000).await;
+        let commits = kit.store.commits();
+        let current = kit
+            .repositories
+            .sales
+            .find(kit.company_id, sale.id())
+            .await
+            .unwrap()
+            .unwrap();
+
+        let result = set(&kit, &current, &[(&second, sacks(40))]).await;
+
+        assert_refused_for_not_charged(result);
+        assert_eq!(kit.store.commits(), commits);
+    }
+
+    #[tokio::test]
+    async fn canceling_a_sale_whose_allocation_receivable_has_a_live_not_charged_is_refused() {
+        use crate::application::usecases::sale::cancel::{CancelSaleRequest, CancelSaleUseCase};
+
+        let kit = Kit::new();
+        let (split, _, _) = split_with_not_charged_share(&kit).await;
+        let commits = kit.store.commits();
+
+        let result = CancelSaleUseCase::new(kit.repositories.clone())
+            .handle(&kit.owner(), CancelSaleRequest { id: split.id() })
+            .await
+            .map(|_| ());
+
+        assert_refused_for_not_charged(result);
+        assert_eq!(kit.store.commits(), commits);
+        assert_ne!(
+            kit.store.state().sales[0].status(),
+            crate::enterprise::value_objects::commercial_status::CommercialStatus::Canceled
+        );
+    }
+
+    #[tokio::test]
+    async fn dropping_a_share_settled_with_money_keeps_the_settlements_text() {
+        let kit = Kit::new();
+        let first = fixed(&kit);
+        let second = fixed(&kit);
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let split = set(&kit, &sale, &[(&first, sacks(40)), (&second, sacks(40))])
+            .await
+            .unwrap();
+        let first_origin =
+            TitleOrigin::SaleAllocation(split.allocation_of(first.id()).unwrap().id());
+        kit.pay(&title_of(&kit, first_origin), 1_000);
+        let current = kit
+            .repositories
+            .sales
+            .find(kit.company_id, sale.id())
+            .await
+            .unwrap()
+            .unwrap();
+
+        let result = set(&kit, &current, &[(&second, sacks(40))]).await;
+
+        match result {
+            Err(
+                UseCaseError::Domain(DomainError::Rule { code, message })
+                | UseCaseError::Detailed { code, message, .. },
+            ) => {
+                assert_eq!(code, "title_has_settlements");
+                assert_ne!(message, NOT_CHARGED_LIVE);
+            }
+            other => panic!("expected title_has_settlements, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn shrinking_a_share_fed_by_a_fixation_with_a_live_not_charged_answers_the_not_charged_text()
+     {
+        let kit = Kit::new();
+        let contract = kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::ToBeFixed,
+            PaymentModality::OnFixation,
+            Some(0),
+            None,
+        );
+        let fixation = kit.fixation(&contract, 30, 13_000, "2026-03-05");
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let split = set(&kit, &sale, &[(&contract, sacks(40))]).await.unwrap();
+        let title = title_of(&kit, TitleOrigin::Fixation(fixation.id()));
+        not_charge(&kit, &title, title.amount() - 1_000).await;
+        let commits = kit.store.commits();
+
+        let result = set(&kit, &split, &[(&contract, sacks(5))]).await;
+
+        assert_refused_for_not_charged(result);
+        assert_eq!(kit.store.commits(), commits);
+    }
+
+    #[tokio::test]
+    async fn ending_the_share_of_a_commission_whose_payable_was_forgiven_answers_the_not_charged_text()
+     {
+        let kit = Kit::new();
+        let plain = fixed(&kit);
+        let brokered = fixed(&kit);
+        let brokerage = kit.brokerage(&brokered, CommissionRate::PerSack(10), Some("2026-06-30"));
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let split = set(&kit, &sale, &[(&plain, sacks(40)), (&brokered, sacks(40))])
+            .await
+            .unwrap();
+        let payable = kit.broker_payable(brokerage.id()).unwrap();
+        not_charge(&kit, &payable, payable.amount() / 2).await;
+        let commits = kit.store.commits();
+        let current = kit
+            .repositories
+            .sales
+            .find(kit.company_id, split.id())
+            .await
+            .unwrap()
+            .unwrap();
+
+        let result = set(&kit, &current, &[(&plain, sacks(40))]).await;
+
+        assert_refused_for_not_charged(result);
+        assert_eq!(kit.store.commits(), commits);
+        assert!(
+            kit.commissions()
+                .iter()
+                .all(|commission| commission.status() != CommissionStatus::Reverted)
+        );
+    }
+}

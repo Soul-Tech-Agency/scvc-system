@@ -1182,4 +1182,92 @@ mod tests {
         );
         assert!(of(plain.id()).barter.is_none());
     }
+    #[tokio::test]
+    async fn undoing_a_sale_split_over_two_barter_contracts_reverses_each_offset_and_touches_each_contract_once()
+     {
+        use crate::application::repositories::traits::unit_of_work::Changes;
+        use crate::application::usecases::commercial::undo_sale;
+        use crate::application::usecases::sale::reallocation::LineRequest;
+        use crate::application::usecases::sale::set_allocations::{
+            SetSaleAllocationsRequest, SetSaleAllocationsUseCase,
+        };
+
+        let kit = Kit::new();
+        let (first, first_purchase) = with_barter(&kit).await;
+        let (second, second_purchase) = with_barter(&kit).await;
+        let sale = kit.sale(kit.buyer, 100, "2026-03-20T15:00:00Z");
+        let split = SetSaleAllocationsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                SetSaleAllocationsRequest {
+                    id: sale.id(),
+                    version: sale.version(),
+                    allocations: vec![
+                        LineRequest {
+                            contract_id: first.id(),
+                            quantity: sacks(50),
+                        },
+                        LineRequest {
+                            contract_id: second.id(),
+                            quantity: sacks(50),
+                        },
+                    ],
+                    remainder_price_per_sack: None,
+                    confirm_over_contract: false,
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+        let mut offered: Vec<Uuid> = kit
+            .store
+            .state()
+            .offsets
+            .iter()
+            .filter_map(|offset| offset.contract_id())
+            .collect();
+        offered.sort();
+        let mut expected = vec![first.id(), second.id()];
+        expected.sort();
+        assert_eq!(offered, expected);
+        let mut changes = Changes::default();
+
+        let undone = undo_sale(&kit.repositories, &kit.owner(), split, &mut changes)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            undone.status(),
+            crate::enterprise::value_objects::commercial_status::CommercialStatus::Canceled
+        );
+        let mut touched: Vec<Uuid> = changes
+            .touched_contracts
+            .iter()
+            .map(|contract| contract.id())
+            .collect();
+        touched.sort();
+        assert_eq!(touched, expected);
+        assert_eq!(changes.offsets.len(), 2);
+        assert!(
+            changes
+                .offsets
+                .iter()
+                .all(|stored| stored.entity().is_removed())
+        );
+        for purchase in [&first_purchase, &second_purchase] {
+            let payable = changes
+                .titles
+                .iter()
+                .map(|stored| stored.entity())
+                .find(|title| title.origin() == TitleOrigin::InputPurchase(purchase.id()))
+                .unwrap();
+            assert_eq!(payable.open_amount(), 12_000_000);
+        }
+        let removed = changes
+            .titles
+            .iter()
+            .filter(|stored| stored.entity().is_removed())
+            .count();
+        assert_eq!(removed, 2);
+    }
 }
