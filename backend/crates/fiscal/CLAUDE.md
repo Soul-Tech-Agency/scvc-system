@@ -20,6 +20,7 @@ The detailed rules are in `docs/`. Read only the files the task touches.
 | `docs/invoices.md` | `Invoice`, `IssueData`, keeping a note issued elsewhere (attach), the invoice CRUD and downloads, their routes, errors, and tables | invoices, attach, get, list, update, remove, purge, download, or the invoice tables |
 | `docs/import.md` | import batches (screen, assistant, integration key), confirm and K-B, the hand-attach restore, the A7 detail and partner draft, idempotency, the import jobs and revoked keys | importing notes, batches, the hand attach of a removed key, or the import jobs |
 | `docs/integration.md` | ports, the public query and the data export, events published and consumed, the inbox | another module's data or events, the data export, or the company purge |
+| `docs/period-close.md` | what a closed month (#129, decided, not built) locks in this module | attaching, importing, changing, removing, or canceling a note dated in the past |
 
 ## Glossary
 

@@ -68,6 +68,8 @@ An **offset** (compensação) of a barter settles a receivable and a payable of 
 - ADR 0025 adds the kind `Intercompany { payment_id }`: B's settlement paid with an account another company offered, with no account and no transaction in B (interest and discount allowed). It is removed or corrected only through its payment (`settlement_intercompany`); see `docs/intercompany-payments.md`, which also has the inter-company titles (origins `intercompany_receivable`/`intercompany_payable`, no partner, category fixed: `title_category_fixed`).
 - Routes: each settlement carries `kind` (`payment` / `offset`), `account_id` (`null` for an offset), and `offset` (`id`, `contract_id`, `sale_id`; `null` for a payment); the screen labels an offset "Compensado na troca". `GET /settlements?account_id=` never returns offsets.
 
+**Period close (#129, decided, not built):** a `Payment` settlement whose account is locked for its `settled_on` (up to the end of the account's last closed month) is not registered, corrected or reversed; a title's category or plantio doesn't change while one of its live settlements is on a locked (account, date); a barter `Offset` (no account) is not created or reversed when its `settled_on` is in a closed month of the company (`period_closed`; see The finance lock and Offsets in `docs/period-close.md`). Titles with no settlement on a locked date, and the cancellation of a sale or withdrawal without a settlement, stay free (Q-22 (fech.)).
+
 ### Value objects
 
 - `TitleKind`: `Payable` or `Receivable`. Stored as `payable` / `receivable`.

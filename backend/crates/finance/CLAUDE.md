@@ -41,6 +41,7 @@ This file holds the rules every task in `finance` needs. The rest lives in `docs
 | `docs/sharing-links.md` | `SharingLink` and `AccountOffer` (ADR 0025 S1-A): linking two companies of the same owner, the accounts each offers to the other, `shared_account:use`, who sees what, locks, purge | working on links, offers, offered accounts, or anything that crosses two companies |
 | `docs/intercompany-payments.md` | `IntercompanyPayment` (ADR 0025 S1-B): paying a payable with an account another company offered, the inter-company receivable and payable, the reversal from either side, labels, report exclusions, locks, purge | working on these payments, the settlement kind `intercompany`, the transaction origin `intercompany`, the inter-company titles or categories |
 | `docs/shareholder-position.md` | `ShareholderReferencePrice`, `ShareholderBillMark` (#128 S0, ADR 0042 D8): the sócio's read-only position, the reference price of his grain debt, the bills marked "Pago em nome do sócio", `shareholder_account:*`, `GrainMerchant`-only router | working on the sócio's position, its prices or marks, or on anything that must never count them |
+| `docs/period-close.md` | bank statements and reconciliation, close and reopen per account and per month, the finance lock, the month lock of other modules (#129, decided, not built) | working on any write dated in the past (transactions, transfers, settlements, purchases, withholdings, accounts), on statements, or on closes |
 | `docs/integration.md` | concurrency (`UnitOfWork`, versions, locks), ports, public queries, events, the inbox, audit | writing any usecase that changes data, or touching a port, query, or event |
 
 ## Money, prices, and quantities
@@ -83,7 +84,7 @@ service_statement:create  service_statement:read  service_statement:delete
 shareholder_account:read  shareholder_account:post
 ```
 
-Decided, not built: `price:negotiate` (`docs/stock-and-pricing.md`, #97), `drying_fee_table:update` and `drying_fee_override:update` (`docs/purchases-sales-withdrawals.md`, Withdrawal, #98).
+Decided, not built: `bank_statement:create` and `bank_statement:reconcile` (`docs/period-close.md`, #129; granted only by an owner, never on integration keys), `price:negotiate` (`docs/stock-and-pricing.md`, #97), `drying_fee_table:update` and `drying_fee_override:update` (`docs/purchases-sales-withdrawals.md`, Withdrawal, #98).
 
 `service_*` and `contract:*` grant nothing on each other's contracts; `service_statement:delete` is a statement's reverse (see `docs/service-contracts.md`).
 
@@ -119,3 +120,4 @@ Each topic file lists its own tables; `finance.inbox` is in `docs/integration.md
 
 1. **Funrural not withheld (accountant A1, open):** whether a producer "na folha" still has the SENAR withheld, whether a CNPJ producer never has withholding, other cases. PO recommendation if SENAR stays due: a second tax in the registry. Nothing changes until the answer (`docs/withholdings.md`).
 2. **PIS/COFINS on service revenue (accountant A4, open):** on the service contracts' revenue (#84) and the drying fee; asked with the NFS-e (fiscal Pending 5). Revenue only, no tax (S18), until then.
+3. **Period close (#129, `docs/period-close.md`):** every question is answered (2026-12-15). Statements are OFX only (user, 2026-12-15: no CSV; slice 3 withdrawn). The user delivered a full-month Sicredi OFX (August 2026, 55 entries, BANKID 748, OFX 1.02 SGML, CHARSET 1252), stored privately and never committed (its memos carry third parties' names and CPFs); the account-digit comparison (AC-2) is fixed on it, and any committed sample is masked as in `docs/adr/0045-samples/`.
