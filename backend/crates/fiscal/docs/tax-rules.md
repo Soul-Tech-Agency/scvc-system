@@ -57,6 +57,8 @@ The taxes of one kind of operation, for one kind of customer, in or out of the s
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
 
 - One rule per scope (`operation`, `profile_id`, `destination`, `ncm`) among the rules not removed; another one is `RepositoryError::Conflict`.
+- **Versions (ADR 0050 D2, T1).** `nature`, `cfop`, `taxes` and `additional_info` live in the rule's versions (`TaxRuleVersion`: `valid_from`, a Brasília date or empty for "desde sempre", and that content; `taxes` stays an opaque JSON object). The rule keeps its id, name, scope, removal and a `revision` that every change of the rule or of a version raises. Registering a rule creates its first version, under the rule's own id, from `valid_from` (optional, today or later). The version in force on a day is the latest whose `valid_from` is empty or on or before that day; a rule whose versions all start later has none in force yet and is not chosen. "Nova vigência" adds a version from a required date, today or later, different from the rule's other versions (`tax_rule_version_date_in_use`). A version a note used never changes nor goes (`tax_rule_version_in_use`); an unused one can be changed (a dated one keeps a date of today or later) or removed, unless it is the rule's only one (`tax_rule_last_version`). `PATCH /tax-rules/{id}` keeps its fields: `name` and the scope change the rule, the content changes the version in force today. Every version create, change and removal and every rule change locks the rule's row, checks the version is unused after the lock, and raises `revision`, in one transaction (R3).
+- The legacy `nature`, `cfop` and `taxes` columns of `fiscal.tax_rules` are no longer written (null for rules registered after T1); dropping them is a later contract release, with the user's approval.
 - Tax values are always data from the accountant: never invent a CFOP, a CST, or a rate in code, and never create a rule with values on the company's behalf.
 
 ## Value objects
@@ -91,11 +93,15 @@ The note's `indIEDest` comes from the recipient's state registration, not from t
 | tax rule register / update | owner or `tax_rule:create` / `tax_rule:update` | see TaxRule; a rule used by a note keeps its id, and a note keeps what was issued |
 | tax rule get / list | owner or `tax_rule:read` | filters: `operation`, `profile_id`, `destination`, `ncm`; the frontend shows them as a grid per operation (profiles by destination), with the empty cells |
 | tax rule remove | owner or `tax_rule:delete` | |
+| tax rule versions list | owner or `tax_rule:read` | the rule's versions not removed, by `valid_from` |
+| tax rule version register / update / remove | owner or `tax_rule:create` / `tax_rule:update` / `tax_rule:delete` | see Versions; audited as `fiscal.tax_rule.version_register` / `version_update` / `version_remove` on `entity = tax_rule`, `entity_id` = the rule, `before`/`after` the version |
+| tax rule history | owner or `tax_rule:read` | the rule (removed ones included) of the company, else 404 before any audit read; then its changes and its versions', newest first, at most 100 per page, through the `TaxRuleHistory` port (`app`, over the audit), with `actor_name` for a person and `null` for an integration key or the system |
 
 ## Routes
 
 - `GET /product-taxes`, `GET /product-taxes/{product_id}`, and `PATCH /product-taxes/{product_id}` (creates or changes `ncm` and `unit`), each with `product_name`, `category`, and `subcategory` from `inventory`. The list has only the products with fiscal data, ordered by product id.
-- The standard routes for `/tax-profiles` and `/tax-rules`, without purge. A rule carries its `profile_name`.
+- The standard routes for `/tax-profiles` and `/tax-rules`, without purge. A rule carries its `profile_name`, its `current_version` (in force today, or `null`), `next_change_on` (the next later `valid_from`, for "Muda em {data}"), and, for compatibility, `nature`, `cfop`, `taxes` and `additional_info` from `current_version` (`null` without one).
+- `GET`/`POST /tax-rules/{id}/versions`, `PATCH`/`DELETE /tax-rules/{id}/versions/{version_id}`: every query filters by the company, the rule and the version together; a version of another rule or company is 404 (F8). `GET /tax-rules/{id}/history` (F7).
 - `GET /partner-tax-profiles` (the partners with a profile set, ordered by partner id; filter `profile_id`), `GET /partner-tax-profiles/{partner_id}` (the set or the derived profile, with `source` `set` or `derived`), and `PATCH /partner-tax-profiles/{partner_id}` `{ profile_id }` (`null` goes back to the derived one). Each carries `partner_name`, `partner_document`, `state_registration`, `profile_name`, and the `derived_profile_id` and `derived_profile_name`.
 
 ## Errors
@@ -108,6 +114,11 @@ The note's `indIEDest` comes from the recipient's state registration, not from t
 | `tax_rule_name_in_use` | 409 | Já existe uma regra fiscal com este nome nesta companhia. | tax rule `register` or `update` |
 | `tax_rule_scope_in_use` | 409 | Já existe uma regra fiscal para esta operação, perfil, destino e NCM. Altere a que existe. | tax rule `register` or `update` onto the scope of another rule |
 | `tax_rule_missing` | 422 | see Choosing a note's tax rule | issue or retry |
+| `tax_rule_version_in_use` | 409 | Esta vigência já foi usada em nota e não muda. Crie uma nova vigência. | version update or remove, or a rule `PATCH` of the content, when a note used the version (proposed text) |
+| `tax_rule_last_version` | 422 | A regra precisa de ao menos uma vigência. Para tirá-la, remova a regra. | removing a rule's only version (proposed text) |
+| `tax_rule_version_date_in_use` | 409 | Esta regra já tem uma vigência com esta data. | a version on the date of another version of the rule (proposed text) |
+| `invalid` (`field: valid_from`) | 422 | A vigência deve começar hoje ou depois. / Informe a data em que a nova vigência começa. | a date before today (Brasília), or a new version without one (proposed texts) |
+| `conflict` | 409 | A regra fiscal mudou enquanto a nota era emitida. Emita de novo. | issue or retry whose rule changed while it was built (the revision differs); nothing is numbered (proposed text) |
 
 ## Tables
 
@@ -116,4 +127,5 @@ The note's `indIEDest` comes from the recipient's state registration, not from t
 | `fiscal.product_taxes` | primary key `(company_id, product_id)` |
 | `fiscal.customer_tax_profiles` | the companies' customer tax profiles; unique `(company_id, name)` among those not removed, and `(company_id, system_key)` where `system_key` is set |
 | `fiscal.partner_tax_profiles` | primary key `(company_id, partner_id)` |
-| `fiscal.tax_rules` | unique `(company_id, name)` among those not removed; unique `(company_id, operation, profile_id, destination, ncm)` among those not removed, with `NULLS NOT DISTINCT` |
+| `fiscal.tax_rules` | unique `(company_id, name)` among those not removed; unique `(company_id, operation, profile_id, destination, ncm)` among those not removed, with `NULLS NOT DISTINCT`; `revision BIGINT`; `nature`, `cfop`, `taxes` nullable (legacy, not written since T1) |
+| `fiscal.tax_rule_versions` | a rule's versions (T1, `20261216190000`): unique `(id, rule_id)`; unique `(rule_id, valid_from)` among those not removed, `NULLS NOT DISTINCT`; `issued_invoices.tax_rule_version_id` points at `(id, rule_id)`, so a note's version is of its rule; the company purge deletes versions after the invoices and before the rules. T1 ships in a stop-then-start deploy and its down refuses once a rule was registered without legacy content |

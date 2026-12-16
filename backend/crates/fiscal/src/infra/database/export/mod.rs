@@ -805,11 +805,12 @@ mod tests {
     use crate::infra::database::testing::migrate;
 
     const BOM: &str = "\u{feff}";
-    const TABLES: [&str; 7] = [
+    const TABLES: [&str; 8] = [
         "fiscal/perfil_fiscal.csv",
         "fiscal/perfis_fiscais_de_clientes.csv",
         "fiscal/perfis_fiscais_dos_parceiros.csv",
         "fiscal/regras_fiscais.csv",
+        "fiscal/vigencias_das_regras_fiscais.csv",
         "fiscal/dados_fiscais_dos_produtos.csv",
         "fiscal/notas.csv",
         "fiscal/respostas_da_sefaz.csv",
@@ -1277,6 +1278,7 @@ mod tests {
                 "Id;Nome;Perfil do sistema;Criado em;Removido em",
                 "Id do parceiro;Id do perfil fiscal",
                 "Id;Nome;Operação;Id do perfil fiscal;Destino;NCM;Natureza da operação;CFOP;Impostos;Informações complementares;Criada em;Removida em",
+                "Id;Id da regra;Vale a partir de;Natureza da operação;CFOP;Impostos;Informações complementares;Criada em;Removida em",
                 "Id do produto;NCM;Unidade",
                 "Id;Direção;Espécie;Chave de acesso;Número;Série;Documento do emitente;Nome do emitente;Documento do destinatário;Data de emissão;Valor total;Operação;Id da operação;Situação;Ambiente;Id da regra fiscal;Informações complementares;Motivo do cancelamento;Protocolo do cancelamento;Cancelada em;Criada em;Removida em",
                 "Id da nota;Respondida em;Etapa;Resultado;Código;Mensagem;Referência",
@@ -1324,9 +1326,16 @@ mod tests {
         );
         assert_eq!(
             lines(&files, TABLES[4])[1],
+            format!(
+                "{rule};{rule};;Venda de produção do estabelecimento;5101;\"{{\"\"cst\"\": \"\"41\"\"}}\";Texto legal;15/10/2026 10:30;",
+                rule = company.rule_id
+            )
+        );
+        assert_eq!(
+            lines(&files, TABLES[5])[1],
             format!("{};10059010;KG", company.product_id)
         );
-        let notes = lines(&files, TABLES[5]);
+        let notes = lines(&files, TABLES[6]);
         assert_eq!(notes.len(), 4);
         assert_eq!(
             notes[1],
@@ -1344,7 +1353,7 @@ mod tests {
         );
         assert!(notes[3].starts_with(&format!("{};Recebida;Outra;;77;", company.paper_id)));
         assert_eq!(
-            lines(&files, TABLES[6])[1..],
+            lines(&files, TABLES[7])[1..],
             [
                 format!(
                     "{};15/10/2026 10:31:05;Envio;Autorizada;100;Autorizado o uso da NF-e;141260000000001",
@@ -1593,7 +1602,7 @@ mod tests {
                     && line.ends_with("16/10/2026 10:00"))
         );
         assert!(
-            lines(&exported, TABLES[5])
+            lines(&exported, TABLES[6])
                 .iter()
                 .any(|line| line.starts_with(&removed_note.to_string())
                     && line.ends_with("02/10/2026 11:00"))
@@ -1663,7 +1672,7 @@ mod tests {
         assert!(lines(&files, TABLES[1])[1].contains(";'+Cooperativa;"));
         assert!(lines(&files, TABLES[3])[1].contains(";'-1+1;"));
         assert_eq!(
-            lines(&files, TABLES[5])[1],
+            lines(&files, TABLES[6])[1],
             format!(
                 "{note};Recebida;Outra;;77;;52998224725;\"'=HIPERLINK(\"\"http://x\"\")\";;01/10/2026;21960,50;;;;;;;;;;15/10/2026 10:30;"
             )
@@ -1919,10 +1928,10 @@ mod tests {
         holder.commit().await.unwrap();
         let (files, has_more) = reader.await.unwrap().unwrap();
 
-        assert_eq!(lines(&files, TABLES[5]).len(), 1);
+        assert_eq!(lines(&files, TABLES[6]).len(), 1);
         assert!(!has_more);
         let (later, later_has_more) = page(&pool, company_id, 1).await;
-        assert_eq!(lines(&later, TABLES[5]).len(), 2);
+        assert_eq!(lines(&later, TABLES[6]).len(), 2);
         assert!(later_has_more);
     }
 
@@ -2082,7 +2091,7 @@ mod tests {
                 vec!["Venda", "Dentro do estado", "Fora do estado"],
             ),
             (
-                TABLES[5],
+                TABLES[6],
                 vec![
                     "Emitida",
                     "Recebida",
@@ -2100,7 +2109,7 @@ mod tests {
                 ],
             ),
             (
-                TABLES[6],
+                TABLES[7],
                 vec![
                     "Consulta",
                     "Envio",
@@ -2167,11 +2176,11 @@ mod tests {
 
         let profile = lines(&files, TABLES[0])[1].clone();
         assert!(profile.contains(";'=1+1;'@alvo;"), "{profile}");
-        let note = lines(&files, TABLES[5])[1].clone();
+        let note = lines(&files, TABLES[6])[1].clone();
         assert!(note.contains(";'-cmd;"), "{note}");
         assert!(note.contains(";'+55 pedido;"), "{note}");
         assert!(note.contains(";'=Motivo do cancelamento;"), "{note}");
-        assert!(lines(&files, TABLES[6])[1].contains(";'@mensagem da SEFAZ;"));
+        assert!(lines(&files, TABLES[7])[1].contains(";'@mensagem da SEFAZ;"));
     }
 
     #[sqlx::test(migrations = false)]

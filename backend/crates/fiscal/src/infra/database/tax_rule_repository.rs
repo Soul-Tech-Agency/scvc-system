@@ -687,9 +687,17 @@ mod tests {
 
     use super::*;
     use crate::application::repositories::traits::customer_tax_profile_repository::CustomerTaxProfileRepository;
+    use crate::application::repositories::traits::invoice_repository::RULE_CHANGED_CONFLICT;
+    use crate::application::usecases::fixtures::{
+        COMPANY_CNPJ, FARMER_CPF, date, document, ready_profile,
+    };
     use crate::application::usecases::fixtures::{rule_data, tax_profile, tax_rule};
+    use crate::enterprise::entities::invoice::{Invoice, IssuedDraft};
     use crate::enterprise::entities::tax_rule::TaxRuleData;
+    use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
     use crate::infra::database::customer_tax_profile_repository::PgCustomerTaxProfileRepository;
+    use crate::infra::database::fiscal_profile_repository::PgFiscalProfileRepository;
+    use crate::infra::database::invoice_repository::PgInvoiceRepository;
     use crate::infra::database::testing::{action, migrate};
 
     fn day(text: &str) -> NaiveDate {
@@ -1039,5 +1047,189 @@ mod tests {
             repository.register(&rule, &action(rule.id())).await,
             Err(RepositoryError::Conflict(_))
         ));
+    }
+
+    async fn note_with(pool: &PgPool, rule: &TaxRule, revision: i64) -> (Invoice, RepositoryError) {
+        use crate::application::repositories::traits::fiscal_profile_repository::FiscalProfileRepository;
+        use crate::application::repositories::traits::invoice_repository::InvoiceRepository;
+        PgFiscalProfileRepository::new(pool.clone())
+            .save(
+                &ready_profile(rule.company_id()),
+                &action(rule.company_id()),
+            )
+            .await
+            .unwrap();
+        let note = Invoice::issued(IssuedDraft {
+            company_id: rule.company_id(),
+            number: 1,
+            series: 1,
+            issuer_document: document(COMPANY_CNPJ),
+            issuer_name: "Cerealista Boa Safra Ltda".to_string(),
+            recipient_document: document(FARMER_CPF),
+            issued_on: date("2026-10-15"),
+            total: 100,
+            sale_id: Uuid::now_v7(),
+            environment: NfeEnvironment::Homologation,
+            tax_rule_id: rule.id(),
+            additional_info: None,
+        })
+        .unwrap()
+        .with_rule_version(rule.version().unwrap().id(), revision);
+        let error = PgInvoiceRepository::new(pool.clone())
+            .register_issued(&note, 1, &action(note.id()))
+            .await
+            .err()
+            .unwrap_or(RepositoryError::Conflict("none".to_string()));
+        (note, error)
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_issue_built_from_an_older_revision_of_its_rule_numbers_nothing(pool: PgPool) {
+        use crate::application::repositories::traits::fiscal_profile_repository::FiscalProfileRepository;
+        let (repository, rule) = registered(&pool).await;
+        let later = version_from(&rule, Some("2099-01-01"), "5102");
+        repository
+            .change_version(VersionChange::Register(&later), &action(rule.id()))
+            .await
+            .unwrap();
+
+        let (_, error) = note_with(&pool, &rule, 0).await;
+
+        assert!(matches!(
+            error,
+            RepositoryError::Conflict(name) if name == RULE_CHANGED_CONFLICT
+        ));
+        let profile = PgFiscalProfileRepository::new(pool.clone())
+            .find(rule.company_id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(profile.next_number(), 1);
+        let notes: i64 = sqlx::query_scalar("SELECT count(*) FROM fiscal.invoices")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(notes, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_version_a_note_used_is_never_changed_and_the_note_keeps_it(pool: PgPool) {
+        let (repository, mut rule) = registered(&pool).await;
+        let (note, error) = note_with(&pool, &rule, 0).await;
+        assert!(matches!(error, RepositoryError::Conflict(name) if name == "none"));
+
+        let version = rule.version_mut().unwrap();
+        version
+            .change(VersionData {
+                cfop: Cfop::new("5109").unwrap(),
+                ..version.data()
+            })
+            .unwrap();
+        let version = rule.version().unwrap().clone();
+        let edited = repository
+            .save(&rule, Some(&version), &action(rule.id()))
+            .await;
+        let mut removed = version.clone();
+        removed.remove();
+        let gone = repository
+            .change_version(VersionChange::Remove(&removed), &action(rule.id()))
+            .await;
+
+        for result in [edited, gone] {
+            assert!(matches!(
+                result,
+                Err(RepositoryError::Conflict(name)) if name == VERSION_IN_USE_CONFLICT
+            ));
+        }
+        let stored: (Uuid, String) = sqlx::query_as(
+            "SELECT s.tax_rule_version_id, v.cfop
+             FROM fiscal.issued_invoices s
+             JOIN fiscal.tax_rule_versions v ON v.id = s.tax_rule_version_id
+             WHERE s.invoice_id = $1",
+        )
+        .bind(note.id())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(stored, (rule.id(), "5101".to_string()));
+    }
+
+    const T1_VERSION: i64 = 20_261_216_190_000;
+    const T1_DOWN: &str =
+        include_str!("../../../migrations/20261216190000_add_tax_rule_versions.down.sql");
+
+    async fn revert_t1(pool: &PgPool) -> sqlx::Result<()> {
+        let mut tx = pool.begin().await?;
+        sqlx::raw_sql(T1_DOWN).execute(&mut *tx).await?;
+        sqlx::query("DELETE FROM fiscal._sqlx_migrations WHERE version = $1")
+            .bind(T1_VERSION)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn t1_turns_each_rule_into_its_first_version_and_points_each_note_at_it(pool: PgPool) {
+        migrate(&pool).await;
+        revert_t1(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let profile_id = profile(&pool, company_id).await;
+        let (rule_id, note_id) = (Uuid::now_v7(), Uuid::now_v7());
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO fiscal.tax_rules
+               (id, company_id, name, operation, profile_id, destination, nature, cfop, taxes,
+                additional_info, created_at)
+             VALUES ('{rule_id}', '{company_id}', 'Venda', 'sale', '{profile_id}', 'in_state',
+                     'Venda de produção', '5101', '{{\"cst\": \"41\"}}', NULL, now());
+             INSERT INTO fiscal.invoices
+               (id, company_id, direction, kind, number, series, issuer_document, issuer_name,
+                issued_on, total, created_at, environment)
+             VALUES ('{note_id}', '{company_id}', 'issued', 'nfe', '1', '1', '11222333000181',
+                     'X', CURRENT_DATE, 0, now(), 'homologation');
+             INSERT INTO fiscal.issued_invoices
+               (invoice_id, sale_id, status, environment, tax_rule_id, processing_since)
+             VALUES ('{note_id}', '{}', 'authorized', 'homologation', '{rule_id}', now());",
+            Uuid::now_v7()
+        )))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        crate::migrate(&pool).await.unwrap();
+
+        let repository = PgTaxRuleRepository::new(pool.clone());
+        let rule = repository
+            .find_by_id(company_id, rule_id, day("2026-12-17"))
+            .await
+            .unwrap()
+            .unwrap();
+        let version = rule.version().unwrap();
+        assert_eq!(version.id(), rule_id);
+        assert_eq!(version.valid_from(), None);
+        assert_eq!(version.nature(), "Venda de produção");
+        assert_eq!(version.taxes(), &json!({ "cst": "41" }));
+        assert_eq!(rule.revision(), 0);
+        let used: Uuid = sqlx::query_scalar(
+            "SELECT tax_rule_version_id FROM fiscal.issued_invoices WHERE invoice_id = $1",
+        )
+        .bind(note_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(used, rule_id);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn t1_cannot_be_reverted_once_a_rule_was_registered_without_legacy_content(pool: PgPool) {
+        let (_, _) = registered(&pool).await;
+
+        let refused = revert_t1(&pool).await;
+
+        assert!(
+            refused
+                .as_ref()
+                .is_err_and(|error| error.to_string().contains("T1 cannot be reverted")),
+            "{refused:?}"
+        );
     }
 }
