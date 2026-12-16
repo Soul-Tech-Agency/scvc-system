@@ -59,11 +59,24 @@ Regions: header (title, state badge, statement line, actions); the three figures
 
 Entrada/saída: signed values with the minus sign; no red or green (as `transactions.md`). Rows with 2 or more automatic candidates carry `Sugestão: {n} lançamentos` (n is always 2 or more, so no singular) (`Lightbulb` icon, S) and a "Ver" button: it selects the line and its candidates and scrolls the right pane to the first one. A line shows at most 10 suggestions; when the API says `suggestions_truncated` the row reads "Mais de 10 sugestões" instead of the count, and "Ver" selects the first 10 only; the rest are matched by choosing the rows by hand. Order: date ascending, then amount.
 
-**Duplicates and memos.** Lines of the file that repeat a `FITID` are dropped and counted: the upload answer carries `duplicates`, and when it is above zero the success `Alert` after the upload adds "{n} lançamentos repetidos no arquivo foram ignorados." (singular: "1 lançamento repetido no arquivo foi ignorado.") (S); the counts-only toast below adds the same sentence. The memo shown in the lists is the trimmed form the system stores (spaces at the ends removed), not the raw text of the file (ADR 0045, Revision 4).
+**Duplicates and memos.** Lines of the file that repeat a `FITID` are dropped and counted: the upload answer carries `duplicates`, and when it is above zero the success `Alert` after the upload adds "{n} lançamentos repetidos no arquivo foram ignorados." (singular: "1 lançamento repetido no arquivo foi ignorado.") (S); the counts-only toast below adds the same sentence. The memo shown in the lists is `memo_display`: the memo without the spaces and hyphens at its end and the spaces at its start. The system stores the memo as the bank sent it (`memo`) (ADR 0045 R4.1, R5.1).
 
 **Upload without the full permissions.** A member with `bank_statement:create` who lacks `transaction:read` or `account:read` (or both) can send the file but the answer carries only counts: the dialog closes with the toast "Extrato enviado. {n} lançamentos lidos, {m} conciliados sozinhos." (singular: "1 lançamento lido", "1 conciliado sozinho") (or "Extrato substituído. …"), and, when `dropped_matches` is non-zero, "{k} conciliações feitas à mão foram desfeitas." (singular: "1 conciliação feita à mão foi desfeita.") with no list. The page is not opened afterward (the member goes back to where the dialog started, `period-close-month.md`); the wrong-account refusal then reads only "O extrato é de outra conta." without bank, branch and number.
 
-**The match bar** (sticky below the panes; `FormActions` with `summary`, 6.3): at the left the live sums of the selection: "Extrato {valor} · Sistema {valor}" (S); at the right "Conciliar" (`default`, `Link2`). Enabled only with at least one line on each side and equal signed totals; with different totals the line shows "Os valores não batem: extrato {valor}, sistema {valor}." (AC-8) as text, not as an error toast. Pending "Conciliando…". With nothing selected the bar is not drawn. Selecting is by checkbox or by clicking the row (the whole row is the hit area; the checkbox is the real control). One line to several transactions, several lines to one, and one-to-one are all the same selection.
+**The match bar** (sticky below the panes; `FormActions` with `summary`, 6.3): at the left the live sums of the selection: "Extrato {valor} · Sistema {valor}" (S); at the right "Conciliar" (`default`, `Link2`). "Conciliar" is enabled only when all of these hold (ADR 0045 D6.2): at least one line on each side; **one side has exactly one item** (1:1, 1:n, n:1; never n:m); **at most 50 items on each side**; equal signed totals. Otherwise it is disabled and the bar shows one short reason as text (never an error toast), the first that applies in this order. Pending "Conciliando…". With nothing selected the bar is not drawn. Selecting is by checkbox or by clicking the row (the whole row is the hit area; the checkbox is the real control). The checkboxes are never blocked: the user can select freely and the bar explains.
+
+| Case (in order) | Reason in the bar |
+|---|---|
+| Only one side has items | "Escolha também um lançamento do sistema." / "Escolha também uma linha do extrato." (S) |
+| More than one on both sides (n:m) | "Escolha uma linha de um lado e uma ou mais do outro. Não dá para conciliar várias com várias." (S) |
+| More than 50 on a side | "Dá para conciliar até 50 de cada vez. Você escolheu {n} {no extrato / no sistema}." (S) |
+| Totals differ | "Os valores não batem: extrato {valor}, sistema {valor}." (AC-8) |
+
+The reason sits beside the sums (below them on a phone), in muted text with a `Info` icon (the icon is decoration; the words carry the meaning). The 50 limit and n:m are checked on the client from the counts, and the API stays the authority: a 422 for any of them (`match_totals_differ` or the shape refusal) shows the API's text in the same slot and keeps the selection. Totals are compared as signed values (Q-D1).
+
+**Announcement.** The reason is a `role="status"` (`aria-live="polite"`) text, announced when it changes (at most once per second, same debounce as the sums), without the memo: for example "Não dá para conciliar várias com várias. Escolha uma linha de um lado e uma ou mais do outro." The disabled "Conciliar" uses `aria-disabled="true"` (stays focusable) with `aria-describedby` pointing to the reason, so a keyboard user who reaches the button hears why; activating it does nothing. When the selection becomes valid the status reads "Pode conciliar: extrato {valor}, sistema {valor}." (S).
+
+One line to several transactions, several lines to one, and one-to-one are the valid shapes of the same selection.
 
 **Conciliados** (`Collapsible`, trigger "Conciliados" with "{n} · {total}"; open by default when both "falta" lists are empty, closed otherwise). Table: Data do extrato, Descrição do extrato, Valor, then the matched system rows (Data, Descrição, link), "Como": the badge "Automática" (`outline` neutral, `Wand2`) or "Manual" (`outline` neutral, `Hand`) with "por {nome} em {dd/mm}" for manual; action "Desfazer conciliação" (`ghost` `sm`, `Unlink`; `bank_statement:reconcile`, only while open). A group (1 to n) is one row block with its lines indented. Phone: each pair is a list item.
 
@@ -80,6 +93,10 @@ Entrada/saída: signed values with the minus sign; no red or green (as `transact
 ```
 
 The `MoneyInput` "Saldo contado em {dd/mm/aaaa}" (required, no default, owner only; others see the value "—" and "Falta o dono contar." S). Diferença is computed live as contado − sistema; the close button is enabled only at R$ 0,00; otherwise the line: "O saldo contado ({valor}) difere do saldo do sistema ({valor}). Acerte os lançamentos antes de fechar." (AC-12). Below, the account's lançamentos of the month (newest first, `balance_after` column, as the extrato of `transactions.md`; no filters, no pager beyond 50 per page) with the link "Ver no extrato completo". The counted value is saved when the close is confirmed (it is part of the close, not a draft); if the owner leaves, it is not kept (a counted balance is a fact of the day).
+
+**Account with no movements in the month** (the "Movimentos de novembro de 2026" list is empty): the figures stay (system balance carried from the previous month, counted field, Diferença), and the list is replaced by `Empty`, icon `Inbox`, title "Sem movimentos em {mês por extenso}" (S), text "Nenhum lançamento nesta conta no mês. Se o saldo contado for igual ao saldo do sistema, você pode fechar." (S), and the link "Ver no extrato completo". The heading reads "Movimentos de {mês por extenso} (0)". Closing is not blocked by the empty list; only by the counted balance rule above.
+
+**Mode "Com extrato" is only for bank accounts** (ADR 0045 R2.9 F5). In the account settings dialog (`period-close-dialogs.md`, field "Como esta conta é conferida") the option "Com extrato do banco" is disabled for cash and card accounts, with the visible reason under it: "Só contas bancárias recebem extrato." (S), tied with `aria-describedby`; the option stays visible, `aria-disabled`, not selectable, and "Sem extrato" is the fixed value. If the API still refuses it, the dialog shows the API's text. This page never offers "Enviar extrato" for those accounts.
 
 A card account is the same mode; its text says "fatura" nowhere: a card closes by counted balance (out of scope: card bills).
 
@@ -119,10 +136,12 @@ After "Conciliar", the selection clears, the rows move to Conciliados, the figur
 | No statement yet (open, with extrato) | the figures are replaced by `Empty`, icon `FileUp`, title "Envie o extrato de {mês por extenso}", text "Use o arquivo OFX do Sicredi. O sistema compara com os lançamentos da conta e mostra o que falta." (S), button "Enviar extrato" (`bank_statement:create`); otherwise the text "Peça a quem pode enviar extratos para enviar o arquivo." (S). The system's lançamentos of the month are not listed until the statement arrives |
 | Both lists empty and balances equal | `Alert` success in place of the panes: "Tudo conciliado. Saldos iguais." (S), and the owner's close button enabled; the Conciliados block open |
 | One pane empty | `Empty` inside the pane: "Nada falta no sistema." / "Nada falta no extrato." (S) |
+| Match bar, selection not valid | "Conciliar" disabled with the reason of the table in "The match bar" (S) |
+| Sem extrato, no movements | `Empty` "Sem movimentos em {mês por extenso}" (S), see "Layout: sem extrato" |
 | Closed | read-only, `PeriodLockNotice`, no checkboxes |
 | Error | `Alert` destructive with the API's message, "Tentar de novo" |
 | No permission | `ForbiddenState` |
-| Statement with a matched line still valid after replace | `Alert` info after a replace: "{n} conciliações feitas à mão foram desfeitas porque a linha mudou no novo extrato:" (singular: "1 conciliação feita à mão foi desfeita porque a linha mudou no novo extrato:") with a list (date, amount) once (AC-5); dismissed by the close button; not kept after leaving |
+| Statement with a matched line still valid after replace | `Alert` info after a replace: "{n} conciliações feitas à mão foram desfeitas porque a linha mudou no novo extrato:" (singular: "1 conciliação feita à mão foi desfeita porque a linha mudou no novo extrato:") with a list of the dropped matches, each with its `posted_on` (date) and `total_cents` (amount), no memo (AC-5; ADR 0045 R5.1), shown once; dismissed by the close button; not kept after leaving |
 | 422 `period_closed` on any write | `Alert` destructive with the API's text; the page refetches (the account closed in another tab) |
 
 ## Responsive
@@ -135,7 +154,7 @@ After "Conciliar", the selection clears, the rows move to Conciliados, the figur
 ## Accessibility
 
 - Each list is a `table` with a `caption` ("Lançamentos do extrato que faltam no sistema", "Lançamentos do sistema que faltam no extrato"); checkboxes are named "Selecionar {data}, {valor}" (memo is read as the row text, not in the name).
-- The sticky bar is a `region` named "Conciliação da seleção"; its sums are `aria-live="polite"` (at most once per second, no memo).
+- The sticky bar is a `region` named "Conciliação da seleção"; its sums and the reason for a disabled "Conciliar" are `aria-live="polite"` (at most once per second, no memo); the button is `aria-disabled` with `aria-describedby` on the reason.
 - The state of Diferença is a word and an icon; red is not used alone.
 - Disabled "Fechar" keeps its reason as visible text tied with `aria-describedby`.
 - Keyboard: Tab goes row by row to checkboxes; Space selects; after the last row Tab reaches the bar. No custom shortcuts in slice 1. Focus after each action is set as above; focus returns to the opener when a dialog closes.

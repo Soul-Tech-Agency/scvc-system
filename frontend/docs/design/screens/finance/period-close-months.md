@@ -1,6 +1,6 @@
 # Fechamento: lista dos meses
 
-**Route:** `/financeiro/fechamento` · **Layout:** App · **Users:** the owner (closes, reopens), the finance clerk (uploads and reconciles), anyone who reads accounts (state only) · **Permission to open:** owner, or any of `account:read`, `bank_statement:create`, `bank_statement:reconcile` · **Company kinds:** farm and grain merchant (the Funrural line appears only for a grain merchant)
+**Route:** `/financeiro/fechamento` · **Layout:** App · **Users:** the owner (closes, reopens), the finance clerk (uploads and reconciles), anyone who reads accounts (state only) · **Permission to open:** owner or `account:read` (ADR 0045 R5.3, AC-29; **pending user Q-36 (fech.), recommended (a)**); `bank_statement:create` and `bank_statement:reconcile` add actions only, never the page · **Company kinds:** farm and grain merchant (the Funrural line appears only for a grain merchant)
 
 Rules: `backend/crates/finance/docs/period-close.md` (Required accounts and the month, Who does what). Feature: `docs/product/features/period-close.md`, slices 1 and 2, AC-20, AC-29. Patterns: `design-system.md` 6.1, 6.6, 6.9, 6.28, 7.5, 8. Routes and fields named here are proposed; the Architect decides the contract (usecase names in parentheses).
 
@@ -8,7 +8,7 @@ Rules: `backend/crates/finance/docs/period-close.md` (Required accounts and the 
 
 The home of the close. It answers "até que mês o dinheiro está conferido com o banco?" and "qual mês falta fechar?". One row per month, newest first, with how many accounts are closed and the month's state. A row opens the month (`period-close-month.md`).
 
-Sidebar entry (navigation, section 4): group Financeiro, after "Lançamentos": **Fechamento**, `/financeiro/fechamento`, icon `CalendarCheck`, visible with the permission above, both kinds. (A shared change: see the report.)
+Sidebar entry (navigation, section 4): group Financeiro, after "Lançamentos": **Fechamento**, `/financeiro/fechamento`, icon `CalendarCheck`, visible with the permission above (owner or `account:read`; pending Q-36 (fech.), recommended (a)), both kinds. A member with `bank_statement:*` and without `account:read` does not see the entry; the owner grants `account:read` too. (A shared change: see the report.)
 
 ## Layout
 
