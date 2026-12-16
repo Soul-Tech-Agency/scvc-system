@@ -1243,3 +1243,5 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 - **Q-17 (nfe) approved** (versions "vale a partir de"; the unique-index swap is approved), and it must be ready **before** NF-e issuing goes to production (CBS 2027).
 - **Accountant list:** merge A-12 and A-13 into one question about 2027; confirm the regime (Lucro Real, CRT 3); include the farm if it also issues.
 - **Everything else: as recommended, and all listed texts approved:** 19 yes (screen shows "cancelamento enviado sem resposta"); 20 → ask the accountant, no plates on no-freight sales meanwhile; Q-1..Q-4, Q-6..Q-16, Q-18, Q-19 (nfe) as recommended; F-1..F-11; the 7 discount-kind error texts.
+
+- **RA-12 approved (user, 2026-12-16):** time clock, month closed, for someone who cannot reopen: "Este mês já foi fechado. Alguém com permissão precisa reabrir o mês para ajustar."
