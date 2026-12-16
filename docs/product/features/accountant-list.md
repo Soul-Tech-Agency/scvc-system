@@ -1,0 +1,60 @@
+# The accountant's list (2026-12-16)
+
+What the system needs from the company's accountant, in two parts, ready to send. Part A he fills in himself on the screen, once he has access ([accountant-tax-rules](accountant-tax-rules.md)); Part B needs his written answer. The text to send is in pt-BR below; the codes keep their suffix so they are never confused with other lists. Each answer goes back to the PO, who writes it into the module docs (`fiscal/docs/pending.md`, `tax-rules.md`, `issuing.md`).
+
+Sources: [fiscal, Pending](../../../backend/crates/fiscal/docs/pending.md) items 1, 2, 3, 5, 6; [nfe-correction-letter](nfe-correction-letter.md), [nfe-number-voiding](nfe-number-voiding.md), [nfe-contingency](nfe-contingency.md); backlog #104.
+
+---
+
+## Texto para enviar ao contador
+
+Olá! Estamos colocando a emissão de NF-e da empresa em produção. A empresa é do Lucro Real (CRT 3), em São Paulo, e vende grãos (milho e soja, principalmente). Dividimos o que precisamos em duas partes.
+
+### Parte A: o que você preenche direto no sistema
+
+Você vai receber um acesso só às regras fiscais (não vê financeiro, estoque nem nada mais da empresa). Na tela **Fiscal > Regras fiscais** há uma grade: para cada **operação** (hoje, Venda), cada **tipo de cliente** e cada **destino** (dentro de SP / fora de SP), uma regra. Se uma cultura tiver tributação diferente, você cria a regra só para o NCM dela; a regra sem NCM vale para os demais produtos.
+
+Para cada célula da grade, preencha:
+
+1. **Natureza da operação** (até 60 caracteres).
+2. **CFOP**.
+3. **Texto legal da nota** (dados adicionais), quando a operação pedir: base legal do diferimento, da suspensão etc.
+4. **ICMS:** CST, origem da mercadoria, modalidade da base de cálculo, redução da base (se houver), alíquota, percentual do diferimento (CST 51) e motivo da desoneração (se houver).
+5. **PIS:** CST e alíquota (se tributado).
+6. **COFINS:** CST e alíquota (se tributado).
+7. **IBS e CBS:** CST, classificação tributária (cClassTrib) e alíquotas (veja a pergunta A-12 (nfe) da Parte B).
+
+Os tipos de cliente que o sistema já tem são: **Produtor rural** (CPF com IE), **Empresa contribuinte do ICMS** (CNPJ com IE) e **Não contribuinte** (sem IE ou ISENTO). Se precisar de outro (por exemplo, Cooperativa ou Agroindústria com suspensão de PIS/COFINS), você mesmo cria em **Tipos de cliente** e nos avisa quais clientes entram nele.
+
+Em **Dados fiscais dos produtos**, confira o **NCM** e a unidade (KG) de cada produto vendido.
+
+Depois de preencher, emitimos notas de teste no ambiente de **homologação** da SEFAZ com os seus valores, para você conferir o XML antes de irmos para produção.
+
+### Parte B: o que precisamos que você responda por escrito
+
+**Notas que ainda não emitimos (perguntas de 27/11, continuam abertas)**
+
+- **A2 (contador). Notas do armazém:** quem emite, com qual CFOP e tributação, em cada caso: remessa para depósito; retorno na retirada; compra de grão já depositado (inclusive a fixação de um contrato a fixar); nota de entrada para produtor pessoa física sem nota própria; retirada acima do saldo (hoje registrada como venda da diferença ao produtor). E qual delas fazer primeiro.
+- **A3 (contador). Transferências entre empresas do mesmo dono:** precisa de NF-e entre matriz e filial? E entre inscrições do mesmo CPF? Muda entre estados? Hoje o sistema move o grão sem nota.
+- **A4 (contador). NFS-e da limpeza e secagem (contratos de serviço):** o município, o código do serviço, a alíquota do ISS e se há retenção; padrão nacional ou sistema da prefeitura; PIS/COFINS no Lucro Real sobre essa receita; e se a taxa de secagem cobrada na retirada também precisa de NFS-e.
+- **A5 (contador). Venda a fixar:** o grão sai antes de o preço ser fixado. O que SP aceita: (a) nota de venda a um preço de referência e depois nota complementar (ou de devolução/crédito se o preço fixado for menor); ou (b) nota de remessa para venda a fixar e, a cada fixação, a nota de venda referenciando as remessas? Com quais CFOPs e tributação?
+
+**Vendas divididas e casos especiais (lista de 01/12)**
+
+- **V1 (contador). Uma NF-e por carga dividida:** quando uma carga é dividida entre dois contratos de venda do mesmo comprador, hoje sai uma só nota para a carga. Está certo, ou deve sair uma nota por contrato?
+- **V2 (contador). Venda direta ou venda à ordem:** quando a empresa compra a carga de um produtor e a vende ao comprador do contrato dela, qual nota e qual modalidade?
+- **V3 (contador). Acerto Cevamix / Marco Filho:** o contrato 006 foi vendido em nome do Marco Filho com dinheiro da empresa; registramos como um título ligado à venda do produtor. Qual o documento por trás disso e o tratamento tributário?
+
+**Novas perguntas da emissão de NF-e**
+
+- **A-6 (nfe). Contingência:** quando a SEFAZ-SP sai do ar, qual modalidade a empresa deve usar? (a) **SVC-AN**: a nota é autorizada online por outro autorizador, sem papel especial (nossa preferência, porque o sistema é online); (b) **EPEC**: evento prévio no ambiente nacional, DANFE em papel comum, nota enviada depois; (c) **FS-DA**: DANFE em formulário de segurança comprado pela empresa. Precisa de série separada para contingência?
+- **A-7 (nfe). Nota enviada sem resposta antes da contingência:** se uma nota ficou "em processamento" e a carga sair com outra nota em contingência, o que fazer com a primeira quando a SEFAZ voltar? Nossa proposta: consultar; se tiver sido autorizada, cancelar; se a SEFAZ não a tiver, inutilizar o número.
+- **A-8 (nfe). Números usados nos testes de homologação:** a numeração da série é a mesma nos testes e na produção. Se fizermos as notas de teste 1 a 30 em homologação, a produção começa na 31. Os números 1 a 30 precisam ser inutilizados em produção, ou podemos começar a produção do número 1 (zerando a numeração na troca)?
+- **A-9 (nfe). Prazo da inutilização:** qual o prazo para inutilizar os números não usados de um mês? Quer que o sistema avise antes dele?
+- **A-10 (nfe). Carta de correção (não bloqueia):** há alguma regra de SP além da nacional (prazo, o que pode corrigir)? O cliente precisa receber a carta por e-mail, ou basta guardá-la?
+- **A-11 (nfe). Placas na nota:** a placa do caminhão (e das carretas) deve ir na nota também em venda para fora de SP? Em venda sem pesagem (sem ticket de balança), a nota precisa de placa?
+- **A-12 (nfe). IBS e CBS em 2026:** a empresa já deve preencher o grupo de IBS/CBS nas notas de 2026? Com quais CST, cClassTrib e alíquotas?
+- **A-13 (nfe). Mudanças de 2027:** em que data mudam os tributos das notas de venda (CBS no lugar de PIS e COFINS, IBS), para registrarmos as regras novas com antecedência?
+- **A-14 (nfe). Meio de pagamento na nota:** que meio de pagamento informar nas parcelas da nota (boleto, depósito, PIX, sem pagamento...)? É sempre o mesmo para a empresa, ou muda por venda?
+
+Obrigado!
