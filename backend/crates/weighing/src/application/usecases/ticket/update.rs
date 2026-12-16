@@ -2098,4 +2098,136 @@ mod manual_tests {
         }
         assert_eq!(action.subject_ids, [s.world.marco]);
     }
+
+    #[tokio::test]
+    async fn the_weight_gate_only_looks_at_a_changed_gross_weight_and_its_exact_bounds() {
+        let s = setup();
+        let heavy = s.manual(70_000).await;
+        s.rejected(&heavy);
+
+        let same_gross = s
+            .correct(UpdateTicketRequest {
+                gross_weight_kg: Some(70_000),
+                tractor_plate: Some(Some("XYZ9A87".to_string())),
+                ..UpdateTicketRequest::new(heavy.id(), "Placa digitada errada")
+            })
+            .await
+            .unwrap();
+        assert_eq!(same_gross.gross_weight_kg(), 70_000);
+
+        for (gross, confirmed, accepted) in [
+            (59_999, None, true),
+            (100_000, Some(true), true),
+            (100_000, None, false),
+            (100_001, Some(true), false),
+        ] {
+            s.rejected(&heavy);
+            let result = s
+                .correct(UpdateTicketRequest {
+                    gross_weight_kg: Some(gross),
+                    weight_confirmed: confirmed,
+                    ..UpdateTicketRequest::new(heavy.id(), "Peso digitado errado")
+                })
+                .await;
+            assert_eq!(result.is_ok(), accepted, "{gross} {confirmed:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_correction_needs_ticket_update_and_never_reaches_another_company() {
+        let s = setup();
+        let ticket = s.manual(45_000).await;
+        s.rejected(&ticket);
+        let request = || UpdateTicketRequest {
+            tractor_plate: Some(None),
+            ..UpdateTicketRequest::new(ticket.id(), "Sem placa")
+        };
+        let usecase = UpdateTicketUseCase::new(s.world.store.clone(), s.sources());
+
+        for actor in [
+            member(s.world.company_id, &["manual_ticket:create", "ticket:read"]),
+            crate::application::usecases::fixtures::integration(
+                s.world.company_id,
+                &["ticket:update", "manual_ticket:create"],
+            ),
+        ] {
+            assert!(matches!(
+                usecase.handle(&actor, request()).await,
+                Err(UseCaseError::Forbidden(_))
+            ));
+        }
+        let stranger = member(Uuid::now_v7(), &["ticket:update"]);
+        assert!(matches!(
+            usecase.handle(&stranger, request()).await,
+            Err(UseCaseError::NotFound(_))
+        ));
+        let theirs = UpdateTicketRequest {
+            partners: Some(vec![(PartnerType::Carrier, Some(s.world.joao))]),
+            ..UpdateTicketRequest::new(ticket.id(), "Parceiro de outra empresa")
+        };
+        assert!(matches!(
+            usecase.handle(&stranger, theirs).await,
+            Err(UseCaseError::NotFound(_))
+        ));
+        assert!(s.world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_corrected_product_must_exist_and_be_measured_in_kilograms() {
+        let s = setup();
+        let ticket = s.manual(45_000).await;
+        s.rejected(&ticket);
+
+        let unknown = s
+            .correct(UpdateTicketRequest {
+                product_id: Some(Uuid::now_v7()),
+                ..UpdateTicketRequest::new(ticket.id(), "Produto errado")
+            })
+            .await;
+        assert!(matches!(unknown, Err(UseCaseError::NotFound("product"))));
+        let liquid = s
+            .correct(UpdateTicketRequest {
+                product_id: Some(s.world.diesel),
+                ..UpdateTicketRequest::new(ticket.id(), "Produto errado")
+            })
+            .await;
+        assert!(matches!(
+            liquid,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "product_not_in_kilograms",
+                ..
+            }))
+        ));
+        let corn = s
+            .correct(UpdateTicketRequest {
+                product_id: Some(s.corn),
+                ..UpdateTicketRequest::new(ticket.id(), "Produto errado")
+            })
+            .await
+            .unwrap();
+        assert_ne!(
+            corn.product().unwrap().alias_id(),
+            ticket.product().unwrap().alias_id()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_correction_keeps_the_number_the_reason_and_the_creator() {
+        let s = setup();
+        let ticket = s.manual(45_000).await;
+        s.rejected(&ticket);
+
+        let corrected = s
+            .correct(UpdateTicketRequest {
+                tare_weight_kg: Some(14_000),
+                ..UpdateTicketRequest::new(ticket.id(), "Tara digitada errada")
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(corrected.manual(), ticket.manual());
+        assert_eq!(corrected.scale_code(), "M-1");
+        assert_eq!(corrected.scale_id(), ticket.scale_id());
+        assert!(!corrected.third_party());
+    }
 }
