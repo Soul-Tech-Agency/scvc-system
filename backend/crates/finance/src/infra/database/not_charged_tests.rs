@@ -899,6 +899,12 @@ async fn the_reports_keep_a_not_charged_out_of_done_and_paid(pool: PgPool) {
         .map(|line| line.offset_paid)
         .sum();
     assert_eq!((paid, offset_paid), (3_000, 0));
+    let forgiven: i64 = expenses
+        .iter()
+        .filter(|line| line.category_id == title.category_id())
+        .map(|line| line.forgiven)
+        .sum();
+    assert_eq!(forgiven, 4_000);
 }
 
 #[sqlx::test(migrations = false)]

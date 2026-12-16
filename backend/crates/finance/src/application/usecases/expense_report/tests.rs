@@ -143,6 +143,64 @@ impl<'a> Books<'a> {
             .seed(|state| state.settlements.push(settlement));
     }
 
+    /// #140: a "Não cobrar" offset of `purpose` and its settlement on the payable, live or
+    /// reversed.
+    pub(crate) fn not_charge(
+        &self,
+        title: &Title,
+        purpose: crate::enterprise::value_objects::offset_purpose::OffsetPurpose,
+        amount: i64,
+        on: &str,
+        reversed: bool,
+    ) {
+        use crate::enterprise::entities::offset::{Offset, OffsetRecord};
+
+        let at = reversed.then(Utc::now);
+        let author = Uuid::now_v7();
+        let offset = Offset::restore(OffsetRecord {
+            id: Uuid::now_v7(),
+            company_id: self.kit.company_id,
+            purpose,
+            contract_id: None,
+            sale_id: None,
+            amount,
+            settled_on: date(on),
+            created_at: Utc::now(),
+            deleted_at: at,
+            reason: Some("Combinado com o credor: perdoado.".to_string()),
+            created_by: Some(author),
+            reversed_by: reversed.then_some(author),
+            reversal_reason: reversed.then(|| "Lançado por engano.".to_string()),
+        })
+        .unwrap();
+        let mut settlement = Settlement::offset(
+            self.kit.company_id,
+            offset.id(),
+            title.id(),
+            1,
+            amount,
+            date(on),
+        )
+        .unwrap();
+        if reversed {
+            settlement.remove();
+        }
+        self.kit.store.seed(|state| {
+            state.offsets.push(offset.clone());
+            state.settlements.push(settlement.clone());
+        });
+    }
+
+    pub(crate) fn forgive(&self, title: &Title, amount: i64, on: &str) {
+        self.not_charge(
+            title,
+            crate::enterprise::value_objects::offset_purpose::OffsetPurpose::CreditorForgave,
+            amount,
+            on,
+            false,
+        );
+    }
+
     pub(crate) fn spend(&self, category: &Category, amount: i64, on: &str) -> Transaction {
         let transaction = Transaction::new(TransactionDraft {
             company_id: self.kit.company_id,
@@ -246,6 +304,7 @@ fn amounts(paid: i64, due: i64, previous_paid: i64, year_before_paid: i64) -> Ex
         previous_paid,
         year_before_paid,
         offset_paid: 0,
+        forgiven: ForgivenAmounts::default(),
     }
 }
 
@@ -921,4 +980,242 @@ async fn another_companys_records_never_count() {
     kit.store.seed(|state| state.transactions.push(other));
 
     assert_eq!(report(&kit, &kit.owner()).await.total.paid, 100);
+}
+
+fn forgiven_amounts(forgiven: i64, previous: i64, year_before: i64) -> ForgivenAmounts {
+    ForgivenAmounts {
+        forgiven,
+        previous_forgiven: previous,
+        year_before_forgiven: year_before,
+    }
+}
+
+#[tokio::test]
+async fn a_payable_partly_paid_and_partly_forgiven_shows_the_forgiven_part_apart() {
+    let kit = Kit::new();
+    let books = Books::new(&kit);
+    let fuel = books.system("Combustível");
+    let title = books.payable(
+        &fuel,
+        books.payee("Cooperativa"),
+        TitleOrigin::Manual,
+        &[("2026-03-10", 9_000)],
+    );
+    books.pay(&title, 5_000, 0, 0, "2026-03-11");
+    books.forgive(&title, 4_000, "2026-03-12");
+
+    let report = report(&kit, &kit.owner()).await;
+
+    let line = line(&report, "Combustível").unwrap();
+    assert_eq!((line.amounts.paid, line.amounts.offset_paid), (5_000, 0));
+    assert_eq!(report.total.paid, 5_000);
+    let suppliers = report.suppliers.as_ref().unwrap();
+    assert_eq!(suppliers.top[0].paid, 5_000);
+    let forgiven = report.forgiven.as_ref().unwrap();
+    assert_eq!(forgiven.categories.len(), 1);
+    assert_eq!(forgiven.categories[0].category_name, "Combustível");
+    assert_eq!(
+        forgiven.categories[0].amounts,
+        forgiven_amounts(4_000, 0, 0)
+    );
+    assert_eq!(forgiven.total, forgiven_amounts(4_000, 0, 0));
+    identity_holds(&report);
+}
+
+#[tokio::test]
+async fn a_payable_only_forgiven_adds_no_category_row_and_no_supplier() {
+    let kit = Kit::new();
+    let books = Books::new(&kit);
+    let fuel = books.system("Combustível");
+    let title = books.payable(
+        &fuel,
+        books.payee("Cooperativa"),
+        TitleOrigin::Manual,
+        &[("2026-04-10", 9_000)],
+    );
+    books.forgive(&title, 9_000, "2026-03-12");
+
+    let report = report(&kit, &kit.owner()).await;
+
+    assert!(line(&report, "Combustível").is_none());
+    let suppliers = report.suppliers.as_ref().unwrap();
+    assert!(suppliers.top.is_empty() && suppliers.others.is_none());
+    assert_eq!(report.forgiven.unwrap().categories.len(), 1);
+}
+
+#[tokio::test]
+async fn forgiveness_compares_with_the_previous_range_and_the_year_before() {
+    let kit = Kit::new();
+    let books = Books::new(&kit);
+    let fuel = books.system("Combustível");
+    let title = books.payable(
+        &fuel,
+        books.payee("Cooperativa"),
+        TitleOrigin::Manual,
+        &[("2025-03-10", 9_000)],
+    );
+    books.forgive(&title, 300, "2026-02-10");
+    books.forgive(&title, 200, "2025-03-10");
+
+    let report = report(&kit, &kit.owner()).await;
+
+    assert_eq!(
+        report.forgiven.unwrap().total,
+        forgiven_amounts(0, 300, 200)
+    );
+}
+
+#[tokio::test]
+async fn a_period_in_progress_cuts_the_forgiven_comparison_on_the_same_day() {
+    let kit = Kit::new();
+    let books = Books::new(&kit);
+    let fuel = books.system("Combustível");
+    let title = books.payable(
+        &fuel,
+        books.payee("Cooperativa"),
+        TitleOrigin::Manual,
+        &[("2026-10-10", 9_000)],
+    );
+    books.forgive(&title, 100, "2026-10-07");
+    books.forgive(&title, 900, "2026-10-08");
+    books.forgive(&title, 5, "2026-11-07");
+
+    let report = report_on(
+        &kit,
+        &kit.owner(),
+        ("2026-11-01", "2026-11-30"),
+        "2026-11-07",
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(report.forgiven.unwrap().total, forgiven_amounts(5, 100, 0));
+}
+
+#[tokio::test]
+async fn a_reversed_forgiveness_is_in_no_figure() {
+    use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
+
+    let kit = Kit::new();
+    let books = Books::new(&kit);
+    let fuel = books.system("Combustível");
+    let title = books.payable(
+        &fuel,
+        books.payee("Cooperativa"),
+        TitleOrigin::Manual,
+        &[("2026-06-10", 9_000)],
+    );
+    books.not_charge(
+        &title,
+        OffsetPurpose::CreditorForgave,
+        4_000,
+        "2026-03-12",
+        true,
+    );
+
+    let report = report(&kit, &kit.owner()).await;
+
+    assert_eq!(report.forgiven, None);
+    assert!(line(&report, "Combustível").is_none());
+}
+
+#[tokio::test]
+async fn forgiven_payroll_follows_the_personnel_gate() {
+    let kit = Kit::new();
+    let books = Books::new(&kit);
+    let maintenance = books.system("Manutenção");
+    let wage = books.payable(
+        &maintenance,
+        books.payee("Funcionário"),
+        TitleOrigin::EmployeePayment(Uuid::now_v7()),
+        &[("2026-03-31", 6_000)],
+    );
+    books.forgive(&wage, 1_000, "2026-03-31");
+
+    let allowed = report(&kit, &reader(&kit, &["payroll_summary:read"])).await;
+    let forgiven = allowed.forgiven.unwrap();
+    assert_eq!(forgiven.personnel, Some(forgiven_amounts(1_000, 0, 0)));
+    assert_eq!(forgiven.total, forgiven_amounts(1_000, 0, 0));
+    assert!(forgiven.categories.is_empty());
+
+    let hidden = report(&kit, &reader(&kit, &[])).await;
+    assert_eq!(hidden.forgiven, None);
+    assert_eq!(hidden.personnel, None);
+}
+
+#[tokio::test]
+async fn a_forgiven_grain_purchase_stays_outside_the_forgiven_total() {
+    let kit = Kit::new();
+    let books = Books::new(&kit);
+    let grain = books.system("Compra de grão");
+    let energy = books.system("Energia");
+    let producer = books.payee("Produtor");
+    let purchase = books.payable(
+        &grain,
+        producer,
+        TitleOrigin::Manual,
+        &[("2026-06-10", 80_000)],
+    );
+    let bill = books.payable(
+        &energy,
+        producer,
+        TitleOrigin::Manual,
+        &[("2026-06-10", 500)],
+    );
+    books.forgive(&purchase, 30_000, "2026-03-10");
+    books.forgive(&bill, 500, "2026-03-10");
+
+    let report = report(&kit, &kit.owner()).await;
+
+    let forgiven = report.forgiven.unwrap();
+    assert_eq!(
+        forgiven.outside.grain_purchase,
+        Some(forgiven_amounts(30_000, 0, 0))
+    );
+    assert_eq!(forgiven.outside.withheld_taxes, None);
+    assert_eq!(forgiven.total, forgiven_amounts(500, 0, 0));
+    assert_eq!(report.outside.grain_purchase, None);
+}
+
+#[tokio::test]
+async fn an_intercompany_not_charged_is_in_no_figure() {
+    use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
+    use crate::enterprise::value_objects::system_category::SystemCategory;
+
+    let kit = Kit::new();
+    let books = Books::new(&kit);
+    let intercompany = Category::system(kit.company_id, SystemCategory::IntercompanyPayable);
+    kit.store
+        .seed(|state| state.categories.push(intercompany.clone()));
+    let title = books.payable_to(
+        &intercompany,
+        None,
+        TitleOrigin::Manual,
+        &[("2026-03-10", 9_000)],
+    );
+    books.not_charge(
+        &title,
+        OffsetPurpose::IntercompanyNotCharged,
+        9_000,
+        "2026-03-10",
+        false,
+    );
+
+    let report = report(&kit, &kit.owner()).await;
+
+    assert_eq!(report.forgiven, None);
+    assert!(report.categories.is_empty());
+    assert_eq!(report.total, ExpenseAmounts::default());
+}
+
+#[tokio::test]
+async fn nothing_forgiven_answers_no_block() {
+    let kit = Kit::new();
+    let books = Books::new(&kit);
+    let fuel = books.system("Combustível");
+    books.spend(&fuel, 100, "2026-03-10");
+
+    let report = report(&kit, &kit.owner()).await;
+
+    assert_eq!(report.forgiven, None);
 }
