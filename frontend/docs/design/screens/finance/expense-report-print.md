@@ -61,6 +61,13 @@ The paper (or PDF) put in front of the sócios: **page 1 is the whole summary**,
 | A compra de grão é a mercadoria que a empresa revende. Os        |
 | impostos retidos são dos produtores, só repassados ao governo.   |
 |                                                                  |
+| Perdoado pelo credor                                             |
+| Contas a pagar que o credor perdoou. Não entram em Pago nem no   |
+| total.                                                           |
+| R$ 3.200,00 no período                                           |
+| ↑ R$ 1.200,00 a mais que set/26 (+60,0%)                         |
+| Por categoria, na página 2.                                      |
+|                                                                  |
 | Pago: o que saiu no período, com juros, multa e desconto, mais   |
 | os lançamentos manuais.                                          |
 |------------------------------------------------------------------|
@@ -74,7 +81,8 @@ The paper (or PDF) put in front of the sócios: **page 1 is the whole summary**,
 - **A period not yet ended** [Q-9 (a)]: the line "Comparado até o mesmo dia: {data}." prints right under the two comparisons on page 1 (without the icon, 6.23), and again under the heading "Gastos por categoria"; the comparisons are named by their cut dates, as on the screen. The header's period stays as chosen ("novembro de 2026"), followed by "(em andamento)": "Relatório de gastos · novembro de 2026 (em andamento) · Valores pagos". With Q-9 (b): no sentence, whole earlier periods, and the header keeps "(em andamento)". It adds one line to page 1's budget (35 of about 52).
 - **The comparisons** keep their words and arrows; in "Fora dos gastos" the period is shortened to "set/26" to keep each row on one line (the header already names the period in full).
 - **Without "Pessoal"** (AC-9, AC-22): the label is "Gastos pagos em {período}, sem pessoal" and the line "Pessoal: sem permissão para ver. O total não inclui o pessoal." prints under the figure, with the word, not the `Lock` icon (no images on paper, 6.23). The same for an empty period: "Nenhum gasto neste período." in place of the bars (AC-17).
-- **Page 1 must fit one A4 page** (AC-21). It always does, because its content is bounded: a header, the figure and two lines, at most 6 bars, at most 2 "Fora dos gastos" rows and their sentence, and the explanation. Measured budget at 10pt with 15 mm margins: about 52 lines available, about 34 used in the worst case (both comparisons, 6 bars, 2 outside rows, the permission line, the "permuta" line). The whole summary is one block with `break-inside: avoid` and the detail starts with `break-before: page`.
+- **"Perdoado pelo credor" on page 1** (#140, A14, same content as `expense-report.md`): right after "Fora dos gastos" and its sentence, before the "Pago:" explanation. A heading line "Perdoado pelo credor" (approved), the help line "Contas a pagar que o credor perdoou. Não entram em Pago nem no total." (approved), the figure "R$ {valor} no período" at 10pt semibold (not the 22pt display figure: there is one per page), the two comparison lines as the total's (arrows as text, periods shortened to "set/26" like "Fora dos gastos", "Comparado até o mesmo dia" not repeated), and the line "Por categoria, na página 2." (proposed; the screen's "Por categoria, na tabela abaixo." does not fit paper). No icon (no images on paper). **Drawn only when `forgiven` is not `null`**; otherwise the page is exactly as before. With the personnel permission missing, nothing is added about Pessoal (the line under the figure already says it). The block adds up to 6 lines to the budget below.
+- **Page 1 must fit one A4 page** (AC-21). It always does, because its content is bounded: a header, the figure and two lines, at most 6 bars, at most 2 "Fora dos gastos" rows and their sentence, the "Perdoado pelo credor" block and the explanation. Measured budget at 10pt with 15 mm margins: about 52 lines available, about 40 used in the worst case (both comparisons, 6 bars, 2 outside rows, the forgiven block, the permission line, the "permuta" line). The whole summary is one block with `break-inside: avoid` and the detail starts with `break-before: page`.
 
 ### Page 2 and after: the detail (AC-20)
 
@@ -90,6 +98,19 @@ The paper (or PDF) put in front of the sócios: **page 1 is the whole summary**,
 | ...                                                              |
 | Total      184.320,50  100%  +12.410,00 +7,2%  −3.050,00 −1,6% 190.200,00 |
 |                                                                  |
+| Perdoado pelo credor, por categoria                              |
+| Contas a pagar que o credor perdoou. Não entram em Pago nem no   |
+| total.                                                           |
+| Categoria   Perdoado (R$)  Comparado com    Comparado com       |
+|                            set/2026         out/2025            |
+| Manutenção     2.000,00   +800,00 +66,7%   +2.000,00 (—)       |
+| ...                                                              |
+| Total perdoado 3.200,00 +1.200,00 +60,0%   +3.200,00 (—)        |
+| Fora do total                                                    |
+| Compras de grão  500,00   +500,00 (—)      +500,00 (—)          |
+| Compras de grão e impostos retidos perdoados não entram no       |
+| total acima, como nos gastos.                                    |
+|                                                                  |
 | Maiores fornecedores                                             |
 | Fornecedor               Pago       %     Comparado com set/2026 |
 | Copel               41.880,00   22,7%    +9.880,00  +30,9%       |
@@ -102,6 +123,7 @@ The paper (or PDF) put in front of the sócios: **page 1 is the whole summary**,
 
 - **Tables:** the screen's columns at 9pt. The column headers keep the **full words** of the screen ("Comparado com setembro de 2026"), wrapping on two lines at 9pt; the short "set/2026" of the sketch above is not used (accepted deviation: no ambiguity on paper; only "Fora dos gastos" on page 1 keeps "set/26"). The money columns drop "R$" (the header row says "R$" once: "Pago (R$)") to fit five number columns in 180 mm; each comparison is one line, "+2.100,00 +3,5%". The "antes R$ …" line of the screen does not print (the earlier values are in the difference).
 - **Rows** never split across pages; `thead` repeats on each page; the total row (`tfoot`) stays with at least the last two rows (6.23). Only the frame's `tfoot` (the running footer) repeats; a table's own total row must not repeat at the foot of each page (it is a `table-row-group`, fix c68452e4).
+- **"Perdoado pelo credor, por categoria"** (#140, A14) prints after "Gastos por categoria" and before "Maiores fornecedores", only when `forgiven` is not `null`. Under the heading, the help line "Contas a pagar que o credor perdoou. Não entram em Pago nem no total." (approved; and "Comparado até o mesmo dia: {data}." when the period has not ended). Columns as the screen's `ForgivenTable` at 9pt: Categoria, "Perdoado (R$)" (no "R$" in the cells), the two comparisons ("+800,00 +66,7%"; "(—)" on a zero base; the second absent for a year); no share and no "Venceu" column. "Pessoal" is a row only when `personnel` is not `null`; a removed category keeps "(removida)". **"Total perdoado"** ("Total perdoado, sem pessoal" when `personnel` is `null`) is the last row of the first body (no `tfoot`, so it does not repeat on each page). **"Fora do total"** (approved) follows as a second body: a caption line, then "Compras de grão" and "Impostos retidos repassados", **each drawn only when not zero (not `null`)**, with the same columns, and the sentence "Compras de grão e impostos retidos perdoados não entram no total acima, como nos gastos." (proposed, as on the screen); with both absent, the caption and the sentence do not print. Black and white: text only, no bar, no color, no icon; the total row is told apart by a 0.5pt top rule and semibold, and "Fora do total" by its caption and a 0.5pt rule above it, not by shade. Rows stay whole; `thead` repeats; the total row stays with at least the last two category rows. The block follows the table rules above and the same helpers as the screen.
 - **The suppliers** print only when the member sees them on the screen; otherwise the heading and the line "Fornecedores: sem permissão para ver as contas a pagar." print (AC-12, AC-22) [Q-4] [Q-7].
 - **Links** print as plain text (no URLs written after them). The drill-down menus (and their "Permutas não aparecem no extrato" line) do not print; the "permuta" line under the total does.
 - **The explanation** of "Pago" and "Venceu" prints once, under the category table.
