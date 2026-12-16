@@ -194,6 +194,8 @@ export function aSale(overrides: Partial<SaleData> = {}): SaleData {
     ticket_scale_code: null,
     unpriced_quantity: 0,
     value: 2_925_000,
+    allocations: [],
+    unallocated_quantity: 0,
     ...overrides,
   };
 }

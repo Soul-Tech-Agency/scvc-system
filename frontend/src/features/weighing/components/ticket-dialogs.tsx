@@ -2,7 +2,7 @@
 
 import { useCan } from "@/lib/account/active-company-context";
 
-import { isManualTicket } from "../api/manual-contract";
+import { isManualTicket } from "../lib/manual-ticket";
 import { isHeldAtScale } from "../api/scale-removals";
 import type { Ticket } from "../api/tickets";
 import {

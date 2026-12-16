@@ -10,7 +10,7 @@ import { useCan } from "@/lib/account/active-company-context";
 import { formatDateTime } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 
-import { isManualTicket } from "../api/manual-contract";
+import { isManualTicket } from "../lib/manual-ticket";
 import type { StockStatus, Ticket } from "../api/tickets";
 import { STOCK_STATUS_LABELS, correctionHref } from "../lib/labels";
 import {

@@ -7,7 +7,7 @@ import { createTestQueryClient } from "@/test/render";
 
 import { aManualTicket, serveManual } from "../test/manual";
 import { ticketKeys } from "./keys";
-import { isManualTicket, manualOf } from "./manual-contract";
+import { isManualTicket, manualOf } from "../lib/manual-ticket";
 import { useDuplicateCheck, useRegisterManualTicket } from "./manual-tickets";
 import { aTicket } from "../test/factories";
 

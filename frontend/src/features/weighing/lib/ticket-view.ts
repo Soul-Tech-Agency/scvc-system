@@ -1,7 +1,7 @@
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
 import { kgDecimalToGrams } from "@/lib/units";
 
-import { isManualTicket } from "../api/manual-contract";
+import { isManualTicket } from "./manual-ticket";
 import type { Ticket, TicketParticipant } from "../api/tickets";
 import { IN_STOCK_STATUSES, type PartnerType } from "./labels";
 
@@ -86,7 +86,10 @@ const UNKNOWN_REVERSAL_REJECTION = "O estoque recusou desfazer o lançamento.";
 
 export const REFUSED_BEFORE = "O estoque recusou este ticket antes";
 
-export function rejectionCause(code: string, ticket?: Pick<Ticket, "product" | "participants">): RejectionCause {
+export function rejectionCause(
+  code: string,
+  ticket?: Pick<Ticket, "product" | "participants" | "origin" | "manual">,
+): RejectionCause {
   if (code === "insufficient_stock" && ticket) {
     if (participantOf(ticket, "producer")?.own_stock) return { ...OWN_STOCK_REFUSAL, code: null };
   }
@@ -102,7 +105,10 @@ export function reversalRejection(code: string): { text: string; code: string | 
   return known ? { text: known, code: null } : { text: UNKNOWN_REVERSAL_REJECTION, code };
 }
 
-export function refusedBeforeText(code: string, ticket?: Pick<Ticket, "product" | "participants">): string {
+export function refusedBeforeText(
+  code: string,
+  ticket?: Pick<Ticket, "product" | "participants" | "origin" | "manual">,
+): string {
   const { short } = rejectionCause(code, ticket);
   return short ? `${REFUSED_BEFORE}: ${short}` : `${REFUSED_BEFORE}.`;
 }

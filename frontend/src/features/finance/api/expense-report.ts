@@ -36,23 +36,10 @@ export function useExpenseReport(params: ExpenseReportParams | null) {
   });
 }
 
-export type ForgivenAmounts = { forgiven: number; previous_forgiven: number; year_before_forgiven: number };
+export type ForgivenAmounts = components["schemas"]["ForgivenAmountsData"];
+export type ForgivenCategoryLine = components["schemas"]["ForgivenCategoryData"];
+export type ExpenseForgiven = components["schemas"]["ForgivenData"];
 
-export type ForgivenCategoryLine = ForgivenAmounts & {
-  category_id: string;
-  category_name: string;
-  removed: boolean;
-};
-
-export type ExpenseForgiven = {
-  total: ForgivenAmounts;
-  categories: ForgivenCategoryLine[];
-  personnel: ForgivenAmounts | null;
-  outside: { grain_purchase: ForgivenAmounts | null; withheld_taxes: ForgivenAmounts | null };
-};
-
-export type ExpenseReportForgivenFields = { forgiven?: ExpenseForgiven | null };
-
-export function forgivenOf(report: Pick<ExpenseReport, "period"> & ExpenseReportForgivenFields): ExpenseForgiven | null {
-  return report.forgiven ?? null;
+export function forgivenOf(report: Pick<ExpenseReport, "forgiven">): ExpenseForgiven | null {
+  return report.forgiven;
 }

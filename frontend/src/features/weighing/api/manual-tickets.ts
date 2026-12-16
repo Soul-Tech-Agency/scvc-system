@@ -1,27 +1,19 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { API_BASE_URL, createApiClient, dataOf } from "@/lib/api/client";
+import { api, dataOf } from "@/lib/api/client";
 
+import type { DuplicateCheck, DuplicateCheckBody, ManualTicketBody } from "../lib/manual-ticket";
 import { manualTicketKeys, ticketKeys } from "./keys";
-import type {
-  DuplicateCheck,
-  DuplicateCheckBody,
-  ManualPaths,
-  ManualTicketBody,
-  ManualTicketFields,
-} from "./manual-contract";
 import type { Ticket } from "./tickets";
 
-export type ManualTicket = Ticket & ManualTicketFields;
-
-const manualApi = createApiClient<ManualPaths>(API_BASE_URL);
+export type ManualTicket = Ticket;
 
 export async function registerManualTicket(body: ManualTicketBody): Promise<ManualTicket> {
-  return dataOf(await manualApi.POST("/manual-tickets", { body })).data;
+  return dataOf(await api.POST("/manual-tickets", { body })).data;
 }
 
 export async function checkDuplicates(body: DuplicateCheckBody, signal?: AbortSignal): Promise<DuplicateCheck> {
-  return dataOf(await manualApi.POST("/manual-tickets/duplicate-check", { body, signal })).data;
+  return dataOf(await api.POST("/manual-tickets/duplicate-check", { body, signal })).data;
 }
 
 export function duplicateCheckQueryOptions(body: DuplicateCheckBody) {

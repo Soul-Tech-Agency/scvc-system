@@ -1,15 +1,13 @@
 import { HttpResponse } from "msw";
-import { createOpenApiHttp } from "openapi-msw";
 
-import { API_URL } from "@/test/msw/http";
+import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 
-import type { NotChargedEntry } from "../api/not-charged";
-import type { NotChargedPaths, NotChargedPreview } from "../api/not-charged-paths";
+import type { NotChargedEntry, NotChargedPreview } from "../api/not-charged";
 import type { TitleDetail } from "../api/titles";
 import { TITLE_ID } from "./factories";
 
-export const notChargedHttp = createOpenApiHttp<NotChargedPaths>({ baseUrl: API_URL });
+export const notChargedHttp = http;
 
 export const OFFSET_ID = "01960000-0000-7000-8000-0000000001f1";
 export const REASON = "Combinado com o dono: não será cobrado.";

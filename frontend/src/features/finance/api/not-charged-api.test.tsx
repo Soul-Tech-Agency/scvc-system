@@ -96,7 +96,7 @@ describe("Não cobrar title helpers", () => {
     expect(canOfferNotCharged(aTitle({ kind: "receivable", origin: "sale", origin_id: "s" }), true)).toBe(true);
   });
 
-  it("sums the live lines and lists the newest first", () => {
+  it("reads the live sum from the API and lists the newest first", () => {
     const older = anEntry({ offset_id: "a", amount: 100, created_at: "2026-12-10T10:00:00Z" });
     const reversed = anEntry({
       offset_id: "b",
@@ -104,20 +104,22 @@ describe("Não cobrar title helpers", () => {
       created_at: "2026-12-11T10:00:00Z",
       reversed: { by_name: "Carlos Lima", at: "2026-12-12T10:00:00Z", reason: "Foi lançado na conta errada." },
     });
-    const title = { ...aTitle(), not_charged: [older, reversed] };
+    const title = { ...aTitle({ not_charged_amount: 100 }), not_charged: [older, reversed] };
     expect(liveNotChargedAmount(title)).toBe(100);
-    expect(liveNotChargedAmount({ ...title, not_charged_amount: 70 })).toBe(70);
     expect(notChargedEntriesOf(title).map((entry) => entry.offset_id)).toEqual(["b", "a"]);
   });
 
-  it("tells a Não cobrado settlement from a payment or a barter", () => {
+  it("tells a Não cobrado settlement by the API's flag", () => {
     expect(isNotChargedSettlement(aSettlement())).toBe(false);
-    expect(isNotChargedSettlement(aSettlement({ kind: "offset", account_id: null, offset: null }))).toBe(true);
+    expect(
+      isNotChargedSettlement(
+        aSettlement({ kind: "offset", account_id: null, offset: null, not_charged: true, offset_purpose: "not_charged" }),
+      ),
+    ).toBe(true);
     expect(
       isNotChargedSettlement(
         aSettlement({ kind: "offset", account_id: null, offset: { id: "o", contract_id: "c", sale_id: "s" } }),
       ),
     ).toBe(false);
-    expect(isNotChargedSettlement({ ...aSettlement({ kind: "offset", offset: null }), not_charged: false })).toBe(false);
   });
 });

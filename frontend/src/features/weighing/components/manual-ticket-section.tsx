@@ -2,7 +2,7 @@ import { DateTime } from "@/components/shared/formatted-values";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
 import { formatDateTime } from "@/lib/formatters";
 
-import type { ManualInfo } from "../api/manual-contract";
+import type { ManualInfo } from "../lib/manual-ticket";
 import type { Ticket } from "../api/tickets";
 import { EX_MEMBER, manualReasonText } from "../lib/labels";
 
@@ -21,7 +21,7 @@ export function ManualTicketSection({ ticket, manual }: { ticket: Ticket; manual
       <LabeledValueList>
         <LabeledValue label="Lançado por" value={manual.created_by_name ?? EX_MEMBER} />
         <LabeledValue label="Lançado em" value={<DateTime value={ticket.created_at} />} />
-        <LabeledValue label="Motivo" value={manualReasonText(manual.reason, manual.reason_text)} />
+        <LabeledValue label="Motivo" value={manualReasonText(manual.reason, manual.reason_text ?? null)} />
         <LabeledValue label="Nº do documento de origem" value={manual.source_document} />
       </LabeledValueList>
     </section>

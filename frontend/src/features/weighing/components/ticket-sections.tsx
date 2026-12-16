@@ -21,7 +21,7 @@ import { GRAMS_PER_KG, formatQuantity, kgDecimalToGrams } from "@/lib/units";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 
-import { isManualTicket } from "../api/manual-contract";
+import { isManualTicket } from "../lib/manual-ticket";
 import type { Ticket, TicketParticipant } from "../api/tickets";
 import {
   DIRECTION_LABELS,

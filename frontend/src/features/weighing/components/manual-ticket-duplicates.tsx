@@ -5,7 +5,7 @@ import { LINK_CLASS } from "@/components/shared/text-link";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { cn } from "@/lib/utils";
 
-import type { DuplicateCheck } from "../api/manual-contract";
+import type { DuplicateCheck } from "../lib/manual-ticket";
 import { ticketHref } from "../lib/labels";
 
 export const DUPLICATE_TITLE = "Atenção: pode ser o mesmo caminhão";

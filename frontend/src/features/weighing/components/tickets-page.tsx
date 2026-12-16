@@ -31,7 +31,7 @@ import { PARTNER_TYPES, partnerQueryOptions } from "@/lib/records/partners";
 import { productQueryOptions } from "@/lib/records/products";
 
 import { participantAliasQueryOptions, productAliasQueryOptions } from "../api/aliases";
-import { isManualTicket, manualOf } from "../api/manual-contract";
+import { isManualTicket, manualOf } from "../lib/manual-ticket";
 import { useScales } from "../api/scales";
 import {
   useTicketCount,
@@ -42,7 +42,7 @@ import {
   type TicketListParams,
   type TicketParticipant,
 } from "../api/tickets";
-import type { TicketOrigin } from "../api/manual-contract";
+import type { TicketOrigin } from "../lib/manual-ticket";
 import {
   DIRECTIONS,
   DIRECTION_LABELS,

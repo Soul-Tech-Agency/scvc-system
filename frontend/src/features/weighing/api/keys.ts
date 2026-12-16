@@ -1,11 +1,10 @@
 import type { operations } from "@/lib/api/schema";
 import { SCALE_REVIEW_SUMMARY_KEY } from "@/lib/records/scale-review-summary";
 
-import type { DuplicateCheckBody, ManualListParams } from "./manual-contract";
+import type { DuplicateCheckBody } from "../lib/manual-ticket";
 
 export type ScaleListParams = NonNullable<operations["weighing_scale_list"]["parameters"]["query"]>;
-export type TicketListParams = NonNullable<operations["weighing_ticket_list"]["parameters"]["query"]> &
-  ManualListParams;
+export type TicketListParams = NonNullable<operations["weighing_ticket_list"]["parameters"]["query"]>;
 export type ParticipantAliasListParams = NonNullable<
   operations["weighing_participant_alias_list"]["parameters"]["query"]
 >;

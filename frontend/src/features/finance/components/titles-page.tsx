@@ -289,7 +289,7 @@ function TitlesList({ kind }: { kind: TitleKind }) {
   const notChargedOnly = filters["nao-cobrado"] === "sim";
   const shownStatus: StatusFilter | null = filters.situacao ?? (originOnly || notChargedOnly ? "todas" : null);
   const status: StatusFilter = shownStatus ?? "open";
-  const params: TitleListParams & { not_charged?: boolean } = {
+  const params: TitleListParams = {
     ...pagination.apiParams,
     kind,
     ...periodDateParams(period.value, today),

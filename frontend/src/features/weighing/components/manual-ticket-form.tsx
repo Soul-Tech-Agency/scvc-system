@@ -38,7 +38,7 @@ import { partnerKeys, partnerQueryOptions } from "@/lib/records/partners";
 import { productKeys, productQueryOptions } from "@/lib/records/products";
 import { formatQuantity } from "@/lib/units";
 
-import { MANUAL_REASONS } from "../api/manual-contract";
+import { MANUAL_REASONS } from "../lib/manual-ticket";
 import { useDuplicateCheck, useRegisterManualTicket, type ManualTicket } from "../api/manual-tickets";
 import {
   DIRECTIONS,
@@ -846,7 +846,7 @@ function ManualTicketForm() {
             <>
               {closedHarvest ? <ClosedHarvestAlert message={closedHarvest} onChangeDate={changeDate} /> : null}
               {duplicateBody && duplicates.data && duplicateShown ? (
-                <DuplicateWarning plate={duplicateBody.tractor_plate} answer={duplicates.data} />
+                <DuplicateWarning plate={duplicateBody.tractor_plate ?? ""} answer={duplicates.data} />
               ) : null}
             </>
           ),

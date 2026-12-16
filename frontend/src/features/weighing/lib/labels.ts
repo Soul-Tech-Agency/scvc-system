@@ -1,7 +1,7 @@
 import { formatCount } from "@/lib/formatters";
 import { PARTNER_TYPE_LABELS, type PartnerType } from "@/lib/records/partners";
 
-import type { ManualReason, TicketOrigin } from "../api/manual-contract";
+import type { ManualReason, TicketOrigin } from "./manual-ticket";
 import type { Direction, StockStatus } from "../api/tickets";
 
 export { PARTNER_TYPE_LABELS };

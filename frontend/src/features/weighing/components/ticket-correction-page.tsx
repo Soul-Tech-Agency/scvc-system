@@ -51,7 +51,7 @@ import { notify } from "@/lib/notify";
 import { formatQuantity, kgDecimalToGrams } from "@/lib/units";
 
 import { discountAliasKeys, participantAliasKeys, productAliasKeys } from "../api/keys";
-import { isManualTicket, manualOf, type ManualInfo } from "../api/manual-contract";
+import { isManualTicket, manualOf, type ManualInfo } from "../lib/manual-ticket";
 import { MANUAL_GROSS_CONFIRM_FROM_KG, MANUAL_MAX_TRAILER_PLATES } from "../lib/manual-limits";
 import {
   ticketQueryOptions,
@@ -820,6 +820,7 @@ function CorrectionForm({
   const locked = isInStock(ticket.stock_status);
   const relaunchable = isRepostable(ticket.stock_status);
   const isManual = isManualTicket(ticket);
+  const scaleId = ticket.scale_id;
   const manual = manualOf(ticket);
   const weight = useWeightConfirm<Ticket>({ confirmLabel: "Confirmar e salvar", pendingLabel: "Salvando…" });
   const form = useForm<CorrectionInput, unknown, CorrectionValues>({
@@ -1131,14 +1132,14 @@ function CorrectionForm({
                 />
               ))}
             </>
-          ) : (
+          ) : scaleId === null ? null : (
             <>
           <CodeField
             form={form}
             name="product"
             label="Produto"
             kind="product"
-            scaleId={ticket.scale_id}
+            scaleId={scaleId}
             placeholder="Escolha o produto"
             locked={locked}
           />
@@ -1150,7 +1151,7 @@ function CorrectionForm({
               label={PARTNER_TYPE_LABELS[role]}
               kind="participant"
               partnerType={role}
-              scaleId={ticket.scale_id}
+              scaleId={scaleId}
               placeholder={ROLE_PLACEHOLDERS[role]}
               locked={locked && (role === "producer" || role === "customer")}
             />
@@ -1160,7 +1161,7 @@ function CorrectionForm({
         </FieldSet>
         {isManual ? null : (
           <>
-            <DiscountRows form={form} scaleId={ticket.scale_id} />
+            {scaleId === null ? null : <DiscountRows form={form} scaleId={scaleId} />}
             <section aria-labelledby="secao-avulsa" className="flex flex-col gap-4">
               <SectionTitle id="secao-avulsa">Pesagem avulsa</SectionTitle>
               {avulsaLocked.length > 0 ? <LockedNote fields={avulsaLocked} /> : null}

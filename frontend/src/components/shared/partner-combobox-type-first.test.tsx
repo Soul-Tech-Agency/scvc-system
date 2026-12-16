@@ -54,8 +54,8 @@ describe("PartnerCombobox with a type first", () => {
     await userEvent.type(screen.getByRole("combobox", { name: "Buscar parceiro" }), "Jo");
 
     expect(await screen.findByRole("option", { name: /João da Silva/ })).toBeInTheDocument();
+    await waitFor(() => expect(seen[seen.length - 1]?.searchParams.get("search")).toBe("Jo"));
     const last = seen[seen.length - 1];
-    expect(last?.searchParams.get("search")).toBe("Jo");
     expect(last?.searchParams.has("type")).toBe(false);
     expect(screen.queryByText(SEARCH_ALL_PARTNERS)).not.toBeInTheDocument();
   });

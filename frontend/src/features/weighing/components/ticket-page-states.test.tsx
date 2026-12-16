@@ -524,7 +524,7 @@ describe("TicketPage awaiting links", () => {
         return response(200).json({
           data: {
             id: "01960000-0000-7000-8000-000000000c03",
-            scale_id: ticket.scale_id,
+            scale_id: ticket.scale_id ?? "",
             scale_name: ticket.scale_name,
             external_id: "3",
             name: "MILHO EM GRAO",

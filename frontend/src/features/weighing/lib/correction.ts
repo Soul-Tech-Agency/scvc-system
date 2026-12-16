@@ -2,7 +2,7 @@ import { formatCalendarDate, formatCount, formatDateTime } from "@/lib/formatter
 import { formatQuantity, kgDecimalToGrams } from "@/lib/units";
 import { isCalendarDate } from "@/lib/validators";
 
-import { isManualTicket, manualOf, type ManualPartners } from "../api/manual-contract";
+import { isManualTicket, manualOf, type ManualPartners } from "./manual-ticket";
 import type { Ticket, TicketParticipant, TicketProduct, UpdateTicketBody } from "../api/tickets";
 import {
   brasiliaInstant,

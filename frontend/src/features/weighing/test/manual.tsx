@@ -1,25 +1,17 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NuqsTestingAdapter, type OnUrlUpdateFunction } from "nuqs/adapters/testing";
-import { createOpenApiHttp } from "openapi-msw";
 import type { ReactElement } from "react";
 
 import type { ActiveCompany } from "@/lib/account/active-company-context";
 import { accountKeys } from "@/lib/account/keys";
 import type { components } from "@/lib/api/schema";
-import { aHarvest, aPartner, aProduct, aUser, errorBody, pageOf } from "@/test/factories";
-import { API_URL, http } from "@/test/msw/http";
+import { aHarvest, aPartner, aPartnerDetail, aPartnerListItem, aProduct, aUser, errorBody, pageOf } from "@/test/factories";
+import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { createTestQueryClient, renderInCompany } from "@/test/render";
 
-import type {
-  DuplicateCheck,
-  DuplicateCheckBody,
-  ManualInfo,
-  ManualPaths,
-  ManualTicketBody,
-  ManualTicketFields,
-} from "../api/manual-contract";
+import type { DuplicateCheck, DuplicateCheckBody, ManualInfo, ManualTicketBody } from "../lib/manual-ticket";
 import { ME_ID, aTicket, aTicketParticipant, aTicketProduct, type TicketFixture } from "./factories";
 import { activeCompany } from "./helpers";
 
@@ -28,7 +20,7 @@ type ProductData = components["schemas"]["ProductData"];
 type PartnerData = components["schemas"]["PartnerData"];
 type HarvestData = components["schemas"]["HarvestData"];
 
-export const manualHttp = createOpenApiHttp<ManualPaths>({ baseUrl: API_URL });
+export const manualHttp = http;
 
 export const MANUAL_TICKET_ID = "01960000-0000-7000-8000-000000000e77";
 
@@ -67,7 +59,7 @@ export function aManualInfo(overrides: Partial<ManualInfo> = {}): ManualInfo {
 export function aManualTicket(
   overrides: TicketFixture = {},
   manual: Partial<ManualInfo> = {},
-): TicketData & ManualTicketFields {
+): TicketData {
   return {
     ...aTicket({
       id: MANUAL_TICKET_ID,
@@ -116,10 +108,10 @@ export function serveRecords({
       const product = products.find((each) => each.id === params.id);
       return product ? response(200).json({ data: product }) : response(404).json(errorBody("not_found", "Registro não encontrado."));
     }),
-    http.get("/partners", ({ response }) => response(200).json(pageOf(partners))),
+    http.get("/partners", ({ response }) => response(200).json(pageOf(partners.map(aPartnerListItem)))),
     http.get("/partners/{id}", ({ params, response }) => {
       const partner = partners.find((each) => each.id === params.id);
-      return partner ? response(200).json({ data: partner }) : response(404).json(errorBody("not_found", "Registro não encontrado."));
+      return partner ? response(200).json({ data: aPartnerDetail(partner) }) : response(404).json(errorBody("not_found", "Registro não encontrado."));
     }),
     http.get("/harvests", ({ request, response }) => {
       const crop = new URL(request.url).searchParams.get("crop");
@@ -137,7 +129,7 @@ export function serveManual({
   duplicates = () => ({ count: 0 }),
 }: {
   answer?: (body: ManualTicketBody, call: number) =>
-    | { status: 201; ticket: TicketData & ManualTicketFields }
+    | { status: 201; ticket: TicketData }
     | { status: 403 | 404 | 422; code: string; message: string; field?: string };
   duplicates?: (body: DuplicateCheckBody) => DuplicateCheck;
 } = {}): ManualServed {

@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { formatWeightKg } from "@/lib/units";
 import { notify } from "@/lib/notify";
 
-import { isManualTicket } from "../api/manual-contract";
+import { isManualTicket } from "../lib/manual-ticket";
 import { isHeldAtScale } from "../api/scale-removals";
 import { useRemoveTicket, useRevertTicket, type Ticket } from "../api/tickets";
 import { REFRESH_LABEL } from "../lib/labels";

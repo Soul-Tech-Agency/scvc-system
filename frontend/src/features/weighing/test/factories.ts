@@ -138,6 +138,8 @@ export function aTicket({ corrections = [], ...overrides }: TicketFixture = {}):
     discounts: [aTicketDiscount()],
     created_at: "2026-10-14T12:13:00Z",
     deleted_at: null,
+    origin: "scale",
+    manual: null,
     ...overrides,
   };
 }

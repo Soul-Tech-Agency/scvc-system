@@ -16,7 +16,7 @@ import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { formatDateTime } from "@/lib/formatters";
 
-import { isManualTicket, manualOf } from "../api/manual-contract";
+import { isManualTicket, manualOf } from "../lib/manual-ticket";
 import type { StockStatus, Ticket } from "../api/tickets";
 import {
   EX_MEMBER,

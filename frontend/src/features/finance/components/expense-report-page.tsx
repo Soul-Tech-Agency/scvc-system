@@ -19,7 +19,7 @@ import { todayInBrasilia } from "@/lib/period";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 
-import { forgivenOf, useExpenseReport, type ExpenseReport, type ExpenseReportForgivenFields } from "../api/expense-report";
+import { forgivenOf, useExpenseReport, type ExpenseReport } from "../api/expense-report";
 import {
   expensePeriodLabel,
   expensePeriodQuery,
@@ -72,7 +72,7 @@ export function comparisonNames(report: ExpenseReport): ComparisonNames {
   };
 }
 
-export function isEmptyEverywhere(report: ExpenseReport & ExpenseReportForgivenFields): boolean {
+export function isEmptyEverywhere(report: ExpenseReport): boolean {
   const { total, personnel, outside, suppliers } = report;
   const zero = (a: { paid: number; due: number; previous_paid: number; year_before_paid: number }) =>
     a.paid === 0 && a.due === 0 && a.previous_paid === 0 && a.year_before_paid === 0;

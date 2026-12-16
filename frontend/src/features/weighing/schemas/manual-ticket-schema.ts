@@ -9,7 +9,7 @@ import {
   type ManualPartners,
   type ManualReason,
   type ManualTicketBody,
-} from "../api/manual-contract";
+} from "../lib/manual-ticket";
 import type { Direction } from "../api/tickets";
 import { brasiliaInstant, isTime, normalizePlate } from "./correction-schema";
 

@@ -15,7 +15,7 @@ import {
 
 import { StatusBadge, type StatusBadgeVariant } from "@/components/shared/status-badge";
 
-import { isManualTicket } from "../api/manual-contract";
+import { isManualTicket } from "../lib/manual-ticket";
 import type { Direction, StockStatus, Ticket } from "../api/tickets";
 import { DIRECTION_LABELS, MANUAL_MARK, MANUAL_MARK_TITLE, NOT_LINKED, STOCK_STATUS_LABELS } from "../lib/labels";
 import { RedoMarks, ScaleChangeBadge } from "./scale-change-parts";
@@ -54,7 +54,7 @@ export function TicketMarks({
   ticket,
   manual = false,
 }: {
-  ticket: Pick<Ticket, "corrected" | "third_party">;
+  ticket: Pick<Ticket, "corrected" | "third_party" | "origin" | "manual">;
   manual?: boolean;
 }) {
   return (
@@ -71,7 +71,8 @@ export function SituationWithMarks({
   manual = false,
 }: {
   manual?: boolean;
-  ticket: Pick<Ticket, "stock_status" | "corrected" | "third_party" | "corrections"> & Partial<Pick<Ticket, "scale_removal">>;
+  ticket: Pick<Ticket, "stock_status" | "corrected" | "third_party" | "corrections" | "origin" | "manual"> &
+    Partial<Pick<Ticket, "scale_removal">>;
 }) {
   return (
     <span className="flex flex-wrap items-center gap-1.5">

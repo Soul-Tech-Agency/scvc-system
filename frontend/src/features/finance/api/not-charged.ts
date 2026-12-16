@@ -1,64 +1,32 @@
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
-import { API_BASE_URL, createApiClient, dataOf } from "@/lib/api/client";
+import { api, dataOf } from "@/lib/api/client";
+import type { components } from "@/lib/api/schema";
 
 import { commissionKeys, contractKeys, settlementKeys } from "./keys";
-import type {
-  NotChargedBody,
-  NotChargedPaths,
-  NotChargedPreview,
-  RegisterNotChargedBody,
-  ReverseOffsetBody,
-} from "./not-charged-paths";
 import type { Settlement } from "./settlements";
-import { refreshTitleQueries, type TitleDetail } from "./titles";
+import { refreshTitleQueries, type Installment, type Title, type TitleDetail } from "./titles";
 
-export type { NotChargedBody, NotChargedPreview, RegisterNotChargedBody, ReverseOffsetBody };
+type Schemas = components["schemas"];
 
-export type NotChargedPurpose = "not_charged" | "creditor_forgave" | "intercompany_not_charged";
-
-export type NotChargedEntry = {
-  offset_id: string;
-  purpose: NotChargedPurpose;
-  intercompany_settlement_id: string | null;
-  amount: number;
-  settled_on: string;
-  reason: string | null;
-  created_by_name: string | null;
-  created_at: string;
-  reversed: { by_name: string | null; at: string; reason: string | null } | null;
-};
-
-export type InstallmentNotChargedFields = {
-  settled_money?: number;
-  not_charged?: number;
-};
-
-export type TitleNotChargedFields = {
-  not_charged?: NotChargedEntry[];
-  not_charged_amount?: number;
-  can_not_charge?: boolean;
-};
-
-export type NotChargedTitle = TitleDetail & TitleNotChargedFields;
-
-const notChargedApi = createApiClient<NotChargedPaths>(API_BASE_URL);
+export type NotChargedBody = Schemas["NotChargedBody"];
+export type RegisterNotChargedBody = Schemas["RegisterNotChargedBody"];
+export type ReverseOffsetBody = Schemas["ReverseOffsetBody"];
+export type NotChargedPreview = Schemas["NotChargedPreviewData"];
+export type NotChargedEntry = Schemas["NotChargedData"];
+export type NotChargedTitle = TitleDetail;
 
 export async function previewNotCharged(titleId: string, body: NotChargedBody): Promise<NotChargedPreview> {
-  return dataOf(
-    await notChargedApi.POST("/titles/{id}/not-charged/preview", { params: { path: { id: titleId } }, body }),
-  ).data;
+  return dataOf(await api.POST("/titles/{id}/not-charged/preview", { params: { path: { id: titleId } }, body })).data;
 }
 
 export async function registerNotCharged(titleId: string, body: RegisterNotChargedBody): Promise<TitleDetail> {
-  return dataOf(await notChargedApi.POST("/titles/{id}/not-charged", { params: { path: { id: titleId } }, body }))
-    .data;
+  return dataOf(await api.POST("/titles/{id}/not-charged", { params: { path: { id: titleId } }, body })).data;
 }
 
 export async function reverseNotCharged(offsetId: string, body: ReverseOffsetBody): Promise<TitleDetail> {
-  return dataOf(await notChargedApi.POST("/offsets/{id}/reverse", { params: { path: { id: offsetId } }, body }))
-    .data;
+  return dataOf(await api.POST("/offsets/{id}/reverse", { params: { path: { id: offsetId } }, body })).data;
 }
 
 export const CHANGE_RECORDS_KEY = ["change-records"] as const;
@@ -107,11 +75,11 @@ export function canOfferNotCharged(
   title: Pick<TitleDetail, "open_amount" | "origin" | "origin_status"> & {
     payroll?: boolean;
     category_system_key?: string | null;
-  } & Pick<TitleNotChargedFields, "can_not_charge">,
+  } & { can_not_charge?: boolean | null },
   isOwner: boolean,
 ): boolean {
   if (!isOwner) return false;
-  if (title.can_not_charge !== undefined) return title.can_not_charge;
+  if (typeof title.can_not_charge === "boolean") return title.can_not_charge;
   return (
     title.open_amount > 0 &&
     title.payroll !== true &&
@@ -122,17 +90,17 @@ export function canOfferNotCharged(
 }
 
 export function notChargedEntriesOf(title: NotChargedTitle): NotChargedEntry[] {
-  return [...(title.not_charged ?? [])].reverse();
+  return [...title.not_charged].reverse();
 }
 
-type SplitInstallment = { settled: number; status: string } & InstallmentNotChargedFields;
+type SplitInstallment = Pick<Installment, "settled" | "status" | "settled_money" | "not_charged">;
 
 export function installmentMoney(installment: SplitInstallment): number {
-  return installment.settled_money ?? installment.settled;
+  return installment.settled_money;
 }
 
 export function installmentNotCharged(installment: SplitInstallment): number {
-  return installment.not_charged ?? 0;
+  return installment.not_charged;
 }
 
 export function installmentStatusOf(installment: SplitInstallment): string {
@@ -142,18 +110,14 @@ export function installmentStatusOf(installment: SplitInstallment): string {
   return installment.status;
 }
 
-export function listNotChargedAmount(title: Pick<TitleDetail, "id"> & TitleNotChargedFields): number {
-  return title.not_charged_amount ?? 0;
+export function listNotChargedAmount(title: Pick<Title, "not_charged_amount">): number {
+  return title.not_charged_amount;
 }
 
-export function liveNotChargedAmount(title: NotChargedTitle): number {
-  if (title.not_charged_amount !== undefined) return title.not_charged_amount;
-  return (title.not_charged ?? []).reduce((sum, entry) => (entry.reversed ? sum : sum + entry.amount), 0);
+export function liveNotChargedAmount(title: Pick<Title, "not_charged_amount">): number {
+  return title.not_charged_amount;
 }
 
-type FlaggedSettlement = Settlement & { not_charged?: boolean };
-
-export function isNotChargedSettlement(settlement: FlaggedSettlement): boolean {
-  if (settlement.not_charged !== undefined) return settlement.not_charged;
-  return settlement.kind === "offset" && settlement.offset === null;
+export function isNotChargedSettlement(settlement: Pick<Settlement, "not_charged">): boolean {
+  return settlement.not_charged;
 }
