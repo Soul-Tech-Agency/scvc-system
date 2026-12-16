@@ -1186,3 +1186,13 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 
 - **Q-M6 (manual): yes.** A correction also refuses a future date, with the same text as creating.
 - **Q-M7 (manual): no.** On a closed harvest, a correction that changes only the product or direction shows the closed-harvest alert with no button; "Mudar a data" appears only when the date changed.
+
+## 2026-12-16 (America/Sao_Paulo), #140 D-34 questions, grain-debt owner name, "Estoque da companhia", texts
+
+- **M-1 (a):** moving a forgiven payable into withheld taxes needs no extra confirmation; the warning shows under Categoria before saving, and "Salvar" confirms. Warning text (user's wording): "Esta conta tem R$ X perdoados pelo credor, e impostos retidos não podem ser perdoados. A mudança é permitida, mas o valor perdoado vai aparecer marcado no relatório de gastos."
+- **M-2 (a):** for now the assistant warns only after the change (it repeats the warning from the update's answer); no assistant change now.
+- **M-3 (a):** payroll categories follow the same rule: the move (or turning a category with forgiven titles into payroll) is allowed, warned, and the "Pessoal" row of the forgiven block is marked.
+- **R14 follow-up, 4: yes.** In the grain-debt history the debtor partner's name (`owner_name`) stays visible to integration keys; only the actors' names and the reasons are null.
+- **5: yes.** "Estoque da companhia" replaces "Estoque próprio" across the whole system, including scale tickets and their prints.
+- **8:** the period-lock texts (not in the T-1..T-124 list) go back to "proposed"; the user approves a text only after seeing it. The Maestro sends the list.
+- **9: yes.** The month-close texts also name encontros de contas and payments between companies.
