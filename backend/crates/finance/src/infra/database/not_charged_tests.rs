@@ -860,7 +860,7 @@ async fn the_reports_keep_a_not_charged_out_of_done_and_paid(pool: PgPool) {
     let owner = kit.owner();
     let (repositories, title) = seeded_kind(&pool, &kit, TitleKind::Payable, &[9_000]).await;
     let preview_token = token(&repositories, &kit, &owner, input(&title, 4_000, REASON)).await;
-    register(
+    let saved = register(
         &repositories,
         &kit,
         &owner,
@@ -905,6 +905,34 @@ async fn the_reports_keep_a_not_charged_out_of_done_and_paid(pool: PgPool) {
         .map(|line| line.forgiven)
         .sum();
     assert_eq!(forgiven, 4_000);
+
+    let offset_id: Uuid = sqlx::query_scalar("SELECT id FROM finance.offsets")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    reverse(&repositories, &kit, &owner, offset_id, saved.version())
+        .await
+        .unwrap();
+    let after = repositories
+        .expense_report
+        .sums(kit.company_id, ExpenseRange { from, to }, false)
+        .await
+        .unwrap();
+    let sum = |pick: fn(
+        &crate::application::repositories::traits::expense_report_repository::ExpenseLine,
+    ) -> i64|
+     -> i64 {
+        after
+            .iter()
+            .filter(|line| line.category_id == title.category_id())
+            .map(pick)
+            .sum()
+    };
+    assert_eq!(sum(|line| line.forgiven), 0);
+    assert_eq!(
+        (sum(|line| line.paid), sum(|line| line.offset_paid)),
+        (3_000, 0)
+    );
 }
 
 #[sqlx::test(migrations = false)]
