@@ -483,7 +483,9 @@ function TitlesList({ kind }: { kind: TitleKind }) {
     "nao-cobrado": filters["nao-cobrado"],
   };
 
-  const apply = ({ period: nextPeriod, ...rest }: FilterValues) => {
+  const apply = ({ period: nextPeriod, ...values }: FilterValues) => {
+    const turnsOnNotCharged = values["nao-cobrado"] === "sim" && !notChargedOnly;
+    const rest = turnsOnNotCharged ? { ...values, situacao: null } : values;
     setFilters(rest.origem === filters.origem ? rest : { ...rest, origem_id: null });
     if (nextPeriod !== period.value) period.setValue(nextPeriod);
   };

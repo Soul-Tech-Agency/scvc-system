@@ -121,6 +121,7 @@ export const NOT_CHARGED_TEXTS = {
     reason ? `Estornado por ${memberName(by)} em ${at}: ${reason}` : `Estornado por ${memberName(by)} em ${at}.`,
   intercompanyPrefix: "Não cobrado entre companhias",
   hasNotCharged: "Estorne o Não cobrado antes.",
+  cannotNotCharge: "Esta conta tem comissão de corretor e, por enquanto, não pode deixar de ser cobrada.",
 };
 
 export const NOT_A_MEMBER = "(não é mais membro)";

@@ -289,8 +289,8 @@ function InstallmentsSection({
   onSettle: (number: number) => void;
 }) {
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
-  const settledLabel = INSTALLMENTS_NOT_CHARGED_TEXTS.money;
   const showNotCharged = notChargedAmount > 0;
+  const settledLabel = showNotCharged ? INSTALLMENTS_NOT_CHARGED_TEXTS.money : TITLE_KIND_TEXTS[kind].settledAmount;
   const notChargedLabel = INSTALLMENTS_NOT_CHARGED_TEXTS.column[kind];
   const settleButton = (installment: Installment, wide: boolean) =>
     canSettle && installment.open > 0 ? (

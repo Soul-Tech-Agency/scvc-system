@@ -23,16 +23,13 @@ export const FORGIVEN_TEXTS = {
   total: "Total perdoado",
   totalWithoutPersonnel: "Total perdoado, sem pessoal",
   outsideHeading: "Fora do total",
+  outsideSuffix: ", fora do total",
   grain: "Compras de grão",
   withheld: "Impostos retidos repassados",
   outsideSentence: "Compras de grão e impostos retidos perdoados não entram no total acima, como nos gastos.",
 } as const;
 
-type ForgivenRow = ForgivenAmounts & { key: string; name: ReactNode; helper?: string };
-
-function isZero(amounts: ForgivenAmounts): boolean {
-  return amounts.forgiven === 0 && amounts.previous_forgiven === 0 && amounts.year_before_forgiven === 0;
-}
+type ForgivenRow = ForgivenAmounts & { key: string; name: ReactNode; helper?: string; hiddenSuffix?: string };
 
 function rowsOf(forgiven: ExpenseForgiven): ForgivenRow[] {
   const rows: ForgivenRow[] = forgiven.categories.map((line) => ({
@@ -54,8 +51,10 @@ function rowsOf(forgiven: ExpenseForgiven): ForgivenRow[] {
 export function outsideRowsOf(forgiven: ExpenseForgiven): ForgivenRow[] {
   const { grain_purchase: grain, withheld_taxes: withheld } = forgiven.outside;
   return [
-    ...(grain ? [{ ...grain, key: "grain", name: FORGIVEN_TEXTS.grain }] : []),
-    ...(withheld && !isZero(withheld) ? [{ ...withheld, key: "withheld", name: FORGIVEN_TEXTS.withheld }] : []),
+    ...(grain ? [{ ...grain, key: "grain", name: FORGIVEN_TEXTS.grain, hiddenSuffix: FORGIVEN_TEXTS.outsideSuffix }] : []),
+    ...(withheld
+      ? [{ ...withheld, key: "withheld", name: FORGIVEN_TEXTS.withheld, hiddenSuffix: FORGIVEN_TEXTS.outsideSuffix }]
+      : []),
   ];
 }
 
@@ -109,6 +108,7 @@ function AmountsRow({
         className={cn("h-auto px-3 py-2 align-top whitespace-normal", isTotal ? "font-semibold" : "font-normal")}
       >
         <span className="wrap-anywhere">{row.name}</span>
+        {row.hiddenSuffix ? <span className="sr-only">{row.hiddenSuffix}</span> : null}
         {row.helper ? <span className="block text-sm text-muted-foreground">{row.helper}</span> : null}
       </TableHead>
       <TableCell className={cell}>
@@ -240,34 +240,37 @@ export function ForgivenTable({
             <TableFooter>
               <AmountsRow row={totalRow} yearBefore={yearBefore} isTotal />
             </TableFooter>
+            {outside.length > 0 ? (
+              <TableBody aria-labelledby={outsideId}>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead scope="rowgroup" colSpan={yearBefore ? 4 : 3} className="h-auto px-3 pt-4 pb-1">
+                    <h3 id={outsideId} className="font-semibold text-muted-foreground">
+                      {FORGIVEN_TEXTS.outsideHeading}
+                    </h3>
+                  </TableHead>
+                </TableRow>
+                {outside.map((row) => (
+                  <AmountsRow key={row.key} row={row} yearBefore={yearBefore} />
+                ))}
+              </TableBody>
+            ) : null}
           </Table>
         </div>
       )}
-      {outside.length > 0 ? (
+      {outside.length > 0 && isPhone ? (
         <section aria-labelledby={outsideId} className="flex flex-col gap-2">
           <h3 id={outsideId} className="font-semibold text-muted-foreground">
             {FORGIVEN_TEXTS.outsideHeading}
           </h3>
-          {isPhone ? (
-            <ul aria-labelledby={outsideId} className="divide-y rounded-lg border">
-              {outside.map((row) => (
-                <PhoneRow key={row.key} row={row} names={names} />
-              ))}
-            </ul>
-          ) : (
-            <div className="rounded-lg border">
-              <Table aria-labelledby={outsideId}>
-                <ForgivenHeader names={names} />
-                <TableBody>
-                  {outside.map((row) => (
-                    <AmountsRow key={row.key} row={row} yearBefore={yearBefore} />
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-          <p className="max-w-prose text-sm text-muted-foreground">{FORGIVEN_TEXTS.outsideSentence}</p>
+          <ul aria-labelledby={outsideId} className="divide-y rounded-lg border">
+            {outside.map((row) => (
+              <PhoneRow key={row.key} row={row} names={names} />
+            ))}
+          </ul>
         </section>
+      ) : null}
+      {outside.length > 0 ? (
+        <p className="max-w-prose text-sm text-muted-foreground">{FORGIVEN_TEXTS.outsideSentence}</p>
       ) : null}
     </section>
   );

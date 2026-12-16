@@ -153,6 +153,21 @@ describe("the list's Não cobrado filter (N1c)", () => {
     if (apply) await user.click(apply);
     await waitFor(() => expect(lastQuery(served).get("not_charged")).toBe("true"));
   });
+
+  it("clears the chosen Situação when the filter is turned on (Situação: Todas)", async () => {
+    const served = serveTitles(() => []);
+    serveCategories([]);
+    const user = userEvent.setup();
+    renderPage(<TitlesPage kind="receivable" />, { searchParams: "?situacao=overdue" });
+    await waitFor(() => expect(lastQuery(served).get("status")).toBe("overdue"));
+    await user.click(screen.getByRole("button", { name: /Mais filtros/ }));
+    await user.click(await screen.findByRole("combobox", { name: /Não cobrado/ }));
+    await user.click(await screen.findByRole("option", { name: "Só com Não cobrado" }));
+    const apply = screen.queryByRole("button", { name: /Aplicar|Ver resultados|Mostrar/ });
+    if (apply) await user.click(apply);
+    await waitFor(() => expect(lastQuery(served).get("not_charged")).toBe("true"));
+    expect(lastQuery(served).get("status")).toBeNull();
+  });
 });
 
 const FORGIVEN: ExpenseForgiven = {
@@ -170,7 +185,7 @@ const FORGIVEN: ExpenseForgiven = {
   personnel: { forgiven: 40_000, previous_forgiven: 0, year_before_forgiven: 0 },
   outside: {
     grain_purchase: { forgiven: 50_000, previous_forgiven: 0, year_before_forgiven: 0 },
-    withheld_taxes: { forgiven: 0, previous_forgiven: 0, year_before_forgiven: 0 },
+    withheld_taxes: null,
   },
 };
 
@@ -178,7 +193,7 @@ describe("the expense report's Perdoado pelo credor (A14)", () => {
   it("shows the summary line and the table apart from the total", async () => {
     const report = { ...anExpenseReport(), forgiven: FORGIVEN };
     serveExpenseReport(report);
-    renderPage(<ExpenseReportPage />);
+    renderPage(<ExpenseReportPage />, { searchParams: "?periodo=mes&mes=2026-10" });
     const summary = (await screen.findByRole("heading", { name: "Perdoado pelo credor", level: 3 })).closest("section");
     expect(text(summary)).toContain("Contas a pagar que o credor perdoou. Não entram em Pago nem no total.");
     expect(text(summary)).toContain("R$ 3.200,00no período");
@@ -189,14 +204,15 @@ describe("the expense report's Perdoado pelo credor (A14)", () => {
     expect(within(table).getByRole("rowheader", { name: /Manutenção/ })).toBeInTheDocument();
     expect(within(table).getByRole("rowheader", { name: /Pessoal/ })).toBeInTheDocument();
     expect(text(within(table).getByRole("rowheader", { name: "Total perdoado" }).closest("tr"))).toContain("R$ 3.200,00");
-    const outside = screen.getByRole("heading", { name: "Fora do total" }).closest("section");
-    expect(within(outside as HTMLElement).getByRole("rowheader", { name: "Compras de grão" })).toBeInTheDocument();
-    expect(within(outside as HTMLElement).queryByRole("rowheader", { name: "Impostos retidos repassados" })).not.toBeInTheDocument();
+    expect(within(table).getByRole("heading", { name: "Fora do total" })).toBeInTheDocument();
+    const grain = within(table).getByRole("rowheader", { name: "Compras de grão, fora do total" });
+    expect(grain.closest("tbody")?.previousElementSibling?.tagName).toBe("TFOOT");
+    expect(within(table).queryByRole("rowheader", { name: /Impostos retidos repassados/ })).not.toBeInTheDocument();
   });
 
   it("draws nothing when the block is null", async () => {
     serveExpenseReport(anExpenseReport());
-    renderPage(<ExpenseReportPage />);
+    renderPage(<ExpenseReportPage />, { searchParams: "?periodo=mes&mes=2026-10" });
     await screen.findByRole("heading", { name: "Gastos por categoria" });
     expect(screen.queryByText("Perdoado pelo credor")).not.toBeInTheDocument();
   });
@@ -204,8 +220,20 @@ describe("the expense report's Perdoado pelo credor (A14)", () => {
   it("lists the rows on a phone", async () => {
     setViewportWidth(360);
     serveExpenseReport(Object.assign(anExpenseReport(), { forgiven: { ...FORGIVEN, personnel: null } }));
-    renderPage(<ExpenseReportPage />);
+    renderPage(<ExpenseReportPage />, { searchParams: "?periodo=mes&mes=2026-10" });
     const list = await screen.findByRole("list", { name: /Perdoado pelo credor por categoria/ });
     expect(text(list)).toContain("Total perdoado, sem pessoal");
   });
+
+  it("draws the withheld taxes row whenever the API sends it", async () => {
+    const report = {
+      ...anExpenseReport(),
+      forgiven: { ...FORGIVEN, outside: { grain_purchase: null, withheld_taxes: { forgiven: 10_000, previous_forgiven: 0, year_before_forgiven: 0 } } },
+    };
+    serveExpenseReport(report);
+    renderPage(<ExpenseReportPage />, { searchParams: "?periodo=mes&mes=2026-10" });
+    const table = await screen.findByRole("table", { name: /Perdoado pelo credor por categoria/ });
+    expect(within(table).getByRole("rowheader", { name: "Impostos retidos repassados, fora do total" })).toBeInTheDocument();
+  });
 });
+
