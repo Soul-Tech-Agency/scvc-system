@@ -8,7 +8,7 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import type { MonthPeriodValue } from "@/lib/month-period";
 import type { NumberFieldValue } from "@/lib/form-schemas";
 import type { PeriodValue } from "@/lib/period";
-import { aPartner, pageOf } from "@/test/factories";
+import { pageOf, aPartnerListItem } from "@/test/factories";
 import { seriousAxeViolations } from "@/test/axe";
 import { setCoarsePointer, setViewportWidth } from "@/test/match-media";
 import { API_URL, http } from "@/test/msw/http";
@@ -161,7 +161,7 @@ describe("the popovers of the pickers and filters", () => {
     expect(await seriousAxeViolations(document, { modalOpen: true })).toEqual([]);
     member.unmount();
 
-    server.use(http.get("/partners", ({ response }) => response(200).json(pageOf([aPartner()], 20))));
+    server.use(http.get("/partners", ({ response }) => response(200).json(pageOf([aPartnerListItem()], 20))));
     renderInCompany(<BrokerField />);
     await userEvent.click(screen.getByRole("combobox", { name: "Corretor" }));
     expect(await screen.findByRole("dialog", { name: "Corretor" })).toBeInTheDocument();

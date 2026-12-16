@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
-import { aPartner, anIncompletePartner } from "@/test/factories";
+import { aPartner, aPartnerDetail, aPartnerListItem, anIncompletePartner } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
@@ -43,7 +43,7 @@ function serveSearch(rows: ReturnType<typeof aPartner>[]) {
   server.use(
     http.get("/partners", ({ request, response }) => {
       queries.push(new URL(request.url).searchParams);
-      return response(200).json({ data: rows, meta: { page: 1, per_page: 100, total: rows.length } });
+      return response(200).json({ data: rows.map(aPartnerListItem), meta: { page: 1, per_page: 100, total: rows.length } });
     }),
   );
   return queries;
@@ -292,7 +292,7 @@ describe("partner detail banner", { timeout: 20_000 }, () => {
   beforeEach(() => resetNavigation());
 
   function serveOne(partner: ReturnType<typeof aPartner>) {
-    server.use(http.get("/partners/{id}", ({ response }) => response(200).json({ data: partner })));
+    server.use(http.get("/partners/{id}", ({ response }) => response(200).json({ data: aPartnerDetail(partner) })));
   }
 
   it("lists what is missing and completes by focusing the document", async () => {

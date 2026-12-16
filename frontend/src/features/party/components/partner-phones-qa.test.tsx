@@ -2,7 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { aPartner, errorBody } from "@/test/factories";
+import { aPartner, aPartnerDetail, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
@@ -39,7 +39,7 @@ describe("partner phones, extra QA checks", { timeout: 30_000 }, () => {
   });
 
   it("keeps every stored label when a third phone is added", async () => {
-    server.use(http.get("/partners/{id}", ({ response }) => response(200).json({ data: partner })));
+    server.use(http.get("/partners/{id}", ({ response }) => response(200).json({ data: aPartnerDetail(partner) })));
     const bodies: unknown[] = [];
     server.use(
       http.patch("/partners/{id}", async ({ request, response }) => {
@@ -74,7 +74,7 @@ describe("partner phones, extra QA checks", { timeout: 30_000 }, () => {
     expect(screen.queryByText("Limite de 5 telefones.")).toBeNull();
   });
   it("keeps focus in the phone field while typing with the API phones error on screen", async () => {
-    server.use(http.get("/partners/{id}", ({ response }) => response(200).json({ data: partner })));
+    server.use(http.get("/partners/{id}", ({ response }) => response(200).json({ data: aPartnerDetail(partner) })));
     server.use(
       http.patch("/partners/{id}", ({ response }) =>
         response(422).json(errorBody("invalid", "Telefone inválido.", "phones")),

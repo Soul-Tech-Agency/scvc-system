@@ -4,7 +4,7 @@ import type { ReactElement } from "react";
 import type { ActiveCompany } from "@/lib/account/active-company-context";
 import { accountKeys } from "@/lib/account/keys";
 import type { components } from "@/lib/api/schema";
-import { aCompany, aPartner, aUser, pageOf } from "@/test/factories";
+import { aCompany, aPartner, aPartnerDetail, aUser, pageOf } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { createTestQueryClient, renderInCompany } from "@/test/render";
@@ -70,7 +70,7 @@ export function aPlainAccount(
 
 export function servePartner(partner: PartnerData = PARTNER) {
   server.use(
-    http.get("/partners/{id}", ({ response }) => response(200).json({ data: partner })),
+    http.get("/partners/{id}", ({ response }) => response(200).json({ data: aPartnerDetail(partner) })),
   );
 }
 

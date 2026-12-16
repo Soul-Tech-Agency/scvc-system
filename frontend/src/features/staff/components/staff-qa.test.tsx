@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
 import { seriousAxeViolations } from "@/test/axe";
-import { aMember, aPartner, errorBody } from "@/test/factories";
+import { aMember, errorBody, aPartnerDetail } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
@@ -27,7 +27,7 @@ const FORBIDDEN = errorBody("forbidden", "Você não tem permissão para esta a�
 function servePartner() {
   server.use(
     http.get("/partners/{id}", ({ response }) =>
-      response(200).json({ data: aPartner({ id: PARTNER_ID, name: "José da Silva", phone: "+5514999999999", types: ["employee"] }) }),
+      response(200).json({ data: aPartnerDetail({ id: PARTNER_ID, name: "José da Silva", phone: "+5514999999999", types: ["employee"] }) }),
     ),
   );
 }
