@@ -150,9 +150,9 @@ A caller who is **not an owner** is refused when the payable was created **at or
 `system`, another member's payable, or any payable created before the receivable pass on `settlement:create`. An owner always passes. The receivable's author plays no part.
 
 - **Answer (CR-M1):** 403 `forbidden` through `UseCaseError::ForbiddenBecause { permission: "owner", message }`; no own code, no `detail`. Messages (proposed, for the PO):
-  - own: "Você criou esta conta a pagar depois da dívida do parceiro. Este encontro de contas precisa ser feito por um dono da empresa." (the spec's);
-  - unknown author: "Não se sabe quem lançou esta conta a pagar (ela é anterior a este controle). Este encontro de contas precisa ser feito por um dono da empresa.";
-  - integration: "Esta conta a pagar foi lançada por uma integração depois da dívida do parceiro. Este encontro de contas precisa ser feito por um dono da empresa."
+  - own: "Você criou esta conta a pagar depois da dívida do parceiro. Este encontro de contas precisa ser feito por um dono da companhia." (the spec's);
+  - unknown author: "Não se sabe quem lançou esta conta a pagar (ela é anterior a este controle). Este encontro de contas precisa ser feito por um dono da companhia.";
+  - integration: "Esta conta a pagar foi lançada por uma integração depois da dívida do parceiro. Este encontro de contas precisa ser feito por um dono da companhia."
 - The values read are immutable: no lock needed. The assistant runs it at preview and at apply for the member it acts for.
 - **Accepted residual risks (SEC-F10; for the delivery log):** two members acting together (one creates the payable, the other offsets it); a member who created a payable **before** the receivable (or raised its amount later, an audited edit) and offsets it. Both visible through "Encontros por autor" and the audit; accepted under the user's Q-D decision. The owner-only reversal (Q-2) removes the reversal side of this risk.
 
