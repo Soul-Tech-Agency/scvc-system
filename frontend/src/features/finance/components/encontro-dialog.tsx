@@ -101,7 +101,7 @@ function openInstallmentsOf(title: EncontroTitle): Installment[] {
 }
 
 function isOwnerRefusal(message: string): boolean {
-  return message.endsWith("precisa ser feito por um dono da empresa.");
+  return message.includes("precisa ser feito por um dono da");
 }
 
 function sideOf(field: string | null | undefined): "payable" | "receivable" | null {

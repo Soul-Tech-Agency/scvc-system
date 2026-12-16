@@ -90,7 +90,7 @@ describe("encontro dialog: the date floor (Q-1)", () => {
     renderPayable();
     const dialog = await openDialog();
     await ready(dialog);
-    expect(within(dialog).getByText("A partir de 30/09/2026, a emissão da conta mais nova.")).toBeInTheDocument();
+    expect(within(dialog).getByText("A data pode ser a partir de 30/09/2026, a emissão da conta mais nova.")).toBeInTheDocument();
     await fill(dialog, { date: "29/09/2026" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Conferir" }));
     expect(await within(dialog).findByText("A data do acordo não pode ser antes da emissão das contas.")).toBeInTheDocument();
@@ -109,7 +109,7 @@ describe("encontro dialog: the date floor (Q-1)", () => {
     renderPayable(WRITER, { issued_on: "2026-09-28" });
     const dialog = await openDialog();
     await ready(dialog);
-    expect(within(dialog).getByText("A partir de 28/09/2026, a emissão da conta mais nova.")).toBeInTheDocument();
+    expect(within(dialog).getByText("A data pode ser a partir de 28/09/2026, a emissão da conta mais nova.")).toBeInTheDocument();
   });
 
   it("reads this conta's issue date in Brasília time when the read has no issued_on", async () => {
@@ -117,7 +117,7 @@ describe("encontro dialog: the date floor (Q-1)", () => {
     renderPayable(WRITER, { issued_on: undefined, created_at: "2026-09-24T01:30:00Z" });
     const dialog = await openDialog();
     await ready(dialog);
-    expect(within(dialog).getByText("A partir de 23/09/2026, a emissão da conta mais nova.")).toBeInTheDocument();
+    expect(within(dialog).getByText("A data pode ser a partir de 23/09/2026, a emissão da conta mais nova.")).toBeInTheDocument();
   });
 
   it("draws no floor line before a candidate is chosen", async () => {
@@ -127,7 +127,7 @@ describe("encontro dialog: the date floor (Q-1)", () => {
     renderPayable();
     const dialog = await openDialog();
     await within(dialog).findByRole("radio", { name: /Adubo de setembro/ });
-    expect(within(dialog).queryByText(/A partir de/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/A data pode ser a partir de/)).not.toBeInTheDocument();
   });
 });
 
@@ -276,7 +276,7 @@ describe("encontro dialog: step 1", () => {
     renderPayable();
     const dialog = await openDialog();
     const radio = await within(dialog).findByRole("radio", { name: /Adiantamento/ });
-    expect(radio).toHaveAccessibleDescription(expect.stringContaining("Só um dono da empresa pode fazer este encontro de contas."));
+    expect(radio).toHaveAccessibleDescription(expect.stringContaining("Só um dono da companhia pode fazer este encontro de contas."));
   });
 
   it("offers the link to the sócio position only to who may read it", async () => {
@@ -435,7 +435,7 @@ describe("encontro dialog: failures that keep what was typed", () => {
           status: 403,
           code: "forbidden",
           message:
-            "Você criou esta conta a pagar depois da dívida do parceiro. Este encontro de contas precisa ser feito por um dono da empresa.",
+            "Você criou esta conta a pagar depois da dívida do parceiro. Este encontro de contas precisa ser feito por um dono da companhia.",
         },
       ],
     });

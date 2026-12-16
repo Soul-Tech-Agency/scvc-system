@@ -26,7 +26,7 @@ export const ENCONTRO_DIALOG_TEXTS = {
   amountHelper: (max: number) => `Até ${formatMoney(max)}, o menor valor em aberto das duas contas.`,
   date: "Data do acordo",
   today: "Hoje",
-  dateFloor: (floor: string) => `A partir de ${formatCalendarDate(floor)}, a emissão da conta mais nova.`,
+  dateFloor: (floor: string) => `A data pode ser a partir de ${formatCalendarDate(floor)}, a emissão da conta mais nova.`,
   reason: "Motivo",
   reasonHelper:
     "Obrigatório. Diga o que foi combinado. Se o acordo foi antes da data acima, escreva aqui quando foi. Não escreva dados pessoais.",
@@ -86,14 +86,14 @@ export const ENCONTRO_DIALOG_TEXTS = {
 } as const;
 
 export const OWNER_REASON_TEXTS: Readonly<Record<OwnerReason, string>> = {
-  own: "Você criou esta conta a pagar depois da dívida do parceiro. Este encontro de contas precisa ser feito por um dono da empresa.",
+  own: "Você criou esta conta a pagar depois da dívida do parceiro. Este encontro de contas precisa ser feito por um dono da companhia.",
   unknown:
-    "Não se sabe quem lançou esta conta a pagar (ela é anterior a este controle). Este encontro de contas precisa ser feito por um dono da empresa.",
+    "Não se sabe quem lançou esta conta a pagar (ela é anterior a este controle). Este encontro de contas precisa ser feito por um dono da companhia.",
   integration:
-    "Esta conta a pagar foi lançada por uma integração depois da dívida do parceiro. Este encontro de contas precisa ser feito por um dono da empresa.",
+    "Esta conta a pagar foi lançada por uma integração depois da dívida do parceiro. Este encontro de contas precisa ser feito por um dono da companhia.",
 };
 
-export const OWNER_REASON_GENERIC = "Só um dono da empresa pode fazer este encontro de contas.";
+export const OWNER_REASON_GENERIC = "Só um dono da companhia pode fazer este encontro de contas.";
 
 export const ENCONTRO_MESSAGES = {
   installment: "Escolha a parcela.",

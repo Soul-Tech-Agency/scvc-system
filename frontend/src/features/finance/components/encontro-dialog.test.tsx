@@ -106,7 +106,7 @@ describe("Encontro de contas: step 1", () => {
     expect(within(dialog).getByRole("textbox", { name: "Valor" })).toHaveValue("49.185,00");
     expect(within(dialog).getByRole("textbox", { name: "Data do acordo" })).toHaveValue("");
     expect(within(dialog).getByText(`Até ${formatMoney(4_918_500)}, o menor valor em aberto das duas contas.`)).toBeInTheDocument();
-    expect(within(dialog).getByText("A partir de 23/09/2026, a emissão da conta mais nova.")).toBeInTheDocument();
+    expect(within(dialog).getByText("A data pode ser a partir de 23/09/2026, a emissão da conta mais nova.")).toBeInTheDocument();
   });
 
   it("asks to choose when there are several candidates and keeps the fields locked until then", async () => {
@@ -117,7 +117,7 @@ describe("Encontro de contas: step 1", () => {
     const dialog = await openDialog();
     await within(dialog).findByRole("radio", { name: /Adubo de setembro/ });
     expect(within(dialog).getByRole("textbox", { name: "Valor" })).toBeDisabled();
-    expect(within(dialog).queryByText(/A partir de/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/A data pode ser a partir de/)).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("radio", { name: /Adubo de setembro/ }));
     expect(within(dialog).getByRole("textbox", { name: "Valor" })).toHaveValue("8.000,00");
   });
@@ -304,9 +304,9 @@ describe("Encontro de contas: step 2 and the save", () => {
       {
         status: 403,
         code: "forbidden",
-        message: "Você criou esta conta a pagar depois da dívida do parceiro. Este encontro de contas precisa ser feito por um dono da empresa.",
+        message: "Você criou esta conta a pagar depois da dívida do parceiro. Este encontro de contas precisa ser feito por um dono da companhia.",
       },
-      "Você criou esta conta a pagar depois da dívida do parceiro. Este encontro de contas precisa ser feito por um dono da empresa.",
+      "Você criou esta conta a pagar depois da dívida do parceiro. Este encontro de contas precisa ser feito por um dono da companhia.",
     ],
     ["a lost permission", { status: 403, code: "forbidden", message: "Sem permissão." }, "Você não tem permissão para fazer um encontro de contas."],
     [
