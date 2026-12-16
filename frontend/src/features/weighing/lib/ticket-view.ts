@@ -1,10 +1,11 @@
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
 import { kgDecimalToGrams } from "@/lib/units";
 
+import { isManualTicket } from "../api/manual-contract";
 import type { Ticket, TicketParticipant } from "../api/tickets";
 import { IN_STOCK_STATUSES, type PartnerType } from "./labels";
 
-export type RejectionFix = "product" | "producer" | "correct" | null;
+export type RejectionFix = "product" | "producer" | "correct" | "manual" | null;
 
 export type RejectionCause = {
   text: string;
@@ -52,6 +53,24 @@ const OWN_STOCK_REFUSAL: Omit<RejectionCause, "code"> = {
   fix: null,
 };
 
+const MANUAL_REJECTIONS: Readonly<Record<string, Omit<RejectionCause, "code">>> = {
+  product_not_found: {
+    text: "O produto do ticket não existe mais no estoque. Corrija o ticket, escolha outro produto e relance.",
+    short: "o produto do ticket não existe mais no estoque.",
+    fix: "manual",
+  },
+  product_unit_not_kilogram: {
+    text: "O produto do ticket não é medido em quilos. Corrija o ticket, escolha um produto em quilos e relance.",
+    short: "o produto do ticket não é medido em quilos.",
+    fix: "manual",
+  },
+  owner_not_found: {
+    text: "O produtor do ticket não existe mais no sistema. Corrija o ticket, escolha outro produtor e relance.",
+    short: "o produtor do ticket não existe mais no sistema.",
+    fix: "manual",
+  },
+};
+
 const UNKNOWN_REJECTION =
   "O estoque recusou este ticket. Tente relançar; se recusar de novo, avise quem cuida do sistema.";
 
@@ -71,6 +90,8 @@ export function rejectionCause(code: string, ticket?: Pick<Ticket, "product" | "
   if (code === "insufficient_stock" && ticket) {
     if (participantOf(ticket, "producer")?.own_stock) return { ...OWN_STOCK_REFUSAL, code: null };
   }
+  const manual = ticket && isManualTicket(ticket) && Object.hasOwn(MANUAL_REJECTIONS, code) ? MANUAL_REJECTIONS[code] : undefined;
+  if (manual) return { ...manual, code: null };
   const known = Object.hasOwn(REJECTIONS, code) ? REJECTIONS[code] : undefined;
   if (known) return { ...known, code: null };
   return { text: UNKNOWN_REJECTION, short: null, fix: null, code };

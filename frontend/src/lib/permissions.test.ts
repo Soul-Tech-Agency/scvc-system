@@ -6,6 +6,7 @@ import {
   actionLabel,
   hasPermission,
   impliedLockText,
+  isOwnerGrantedPermission,
   lockedCodes,
   parsePermission,
   permissionLabel,
@@ -182,6 +183,20 @@ describe("resource labels of the design system (6.10)", () => {
     expect(parsePermission(":read")).toBe(null);
     expect(parsePermission("partner:")).toBe(null);
     expect(parsePermission("")).toBe(null);
+  });
+});
+
+describe("Criar ticket manual", () => {
+  it("is owner-granted", () => {
+    expect(isOwnerGrantedPermission("manual_ticket:create")).toBe(true);
+  });
+
+  it("has its own label and line", () => {
+    expect(permissionLabel("manual_ticket:create")).toBe("Criar ticket manual");
+    expect(permissionLines(["ticket:read", "manual_ticket:create"])).toEqual([
+      "Tickets: Ver",
+      "Criar ticket manual",
+    ]);
   });
 });
 
