@@ -16,8 +16,8 @@ export function alsoReopens({
   const accountMonths = preview.account_months
     .filter((later) => later !== month)
     .map((later) => DIALOG_TEXTS.alsoAccount(accountName, later));
-  const companyMonths = preview.company_months.map((candidate, index) =>
-    DIALOG_TEXTS.alsoMonth(candidate, index === 0 ? DIALOG_TEXTS.alsoMonthDetail(withFunrural) : null),
+  const companyMonths = preview.company_months.map((candidate) =>
+    DIALOG_TEXTS.alsoMonth(candidate, DIALOG_TEXTS.alsoMonthDetail(withFunrural)),
   );
   return [...accountMonths, ...companyMonths];
 }

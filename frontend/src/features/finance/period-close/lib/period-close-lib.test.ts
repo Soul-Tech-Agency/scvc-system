@@ -133,7 +133,7 @@ describe("alsoReopens", () => {
     ).toEqual([
       "Sicredi Principal em 12/2026",
       "O mês 11/2026 (notas fiscais, Funrural, folha, encontros de contas e pagamentos entre companhias)",
-      "O mês 12/2026",
+      "O mês 12/2026 (notas fiscais, Funrural, folha, encontros de contas e pagamentos entre companhias)",
     ]);
   });
 
@@ -177,6 +177,15 @@ describe("texts", () => {
     );
     expect(DIALOG_TEXTS.closeMonthBody(false, false)).toBe(
       "O mês volta a travar notas fiscais, folha, encontros de contas e pagamentos entre companhias. As contas continuam fechadas.",
+    );
+    expect(DIALOG_TEXTS.lastAccount("2026-11", false, true)).toBe(
+      "Esta é a última conta aberta: o mês 11/2026 também fecha e trava notas fiscais, folha, encontros de contas, pagamentos entre companhias e estoque.",
+    );
+    expect(DIALOG_TEXTS.closeMonthBody(false, true)).toBe(
+      "O mês volta a travar notas fiscais, folha, encontros de contas, pagamentos entre companhias e estoque. As contas continuam fechadas.",
+    );
+    expect(DIALOG_TEXTS.reopenMonthBody(false, true)).toBe(
+      "Só o mês reabre: notas fiscais, folha, encontros de contas, pagamentos entre companhias e estoque deste mês voltam a aceitar alterações. As contas continuam fechadas.",
     );
     expect(DIALOG_TEXTS.closeMonthBody(true, true)).toBe(
       "O mês volta a travar notas fiscais, Funrural, folha, encontros de contas, pagamentos entre companhias e estoque. As contas continuam fechadas.",

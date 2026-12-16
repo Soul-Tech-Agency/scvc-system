@@ -236,7 +236,7 @@ describe("MonthPage", () => {
     expect(document.activeElement).toBe(within(dialog).getByLabelText("Motivo"));
     expect(await within(dialog).findByText("O mês 07/2026 (notas fiscais, Funrural, folha, encontros de contas e pagamentos entre companhias)")).toBeInTheDocument();
     expect(within(dialog).getByText("Sicredi Principal em 08/2026")).toBeInTheDocument();
-    expect(within(dialog).getByText("O mês 08/2026")).toBeInTheDocument();
+    expect(within(dialog).getByText("O mês 08/2026 (notas fiscais, Funrural, folha, encontros de contas e pagamentos entre companhias)")).toBeInTheDocument();
     expect(
       await within(dialog).findByText("Os outros donos serão avisados por e-mail e WhatsApp, com o seu nome e o motivo."),
     ).toBeInTheDocument();
@@ -245,7 +245,7 @@ describe("MonthPage", () => {
     expect(await within(dialog).findByText("O motivo precisa ter de 10 a 200 caracteres.")).toBeInTheDocument();
     await user.clear(within(dialog).getByLabelText("Motivo"));
     await user.type(within(dialog).getByLabelText("Motivo"), "  Nota de julho chegou depois.  ");
-    expect(within(dialog).getByText("28/200")).toBeInTheDocument();
+    expect(within(dialog).getAllByText("28/200")[0]).toHaveAttribute("aria-hidden", "true");
     await user.click(within(dialog).getByRole("button", { name: "Reabrir conta" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Conta reaberta."));
     expect(body).toEqual({ reason: "Nota de julho chegou depois." });
