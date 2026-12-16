@@ -1207,3 +1207,12 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
   - L-5: "Esta compra é de {mm/aaaa}, que está fechado. Um dono precisa reabrir o mês para desfazer."
 - **General rule (user):** someone who is not an owner never reads "Reabra…"; the text says "Um dono precisa reabrir…".
 - L-9 and L-10 to be resent in full.
+
+## 2026-12-16 (America/Sao_Paulo), finance writers, accountant list, #132 S2 answers
+
+- **A (a), with limits:** at most 2 developers in finance at once. R2 goes first, with one developer; the second takes only work that does not depend on R2. A single agent owns finance's migrations. The heavy-command queue is respected.
+- **B:** the Maestro sends the user the exact list for the accountant when the PO finishes; the user asks for everything at once.
+- **14 (a):** a misspelled manual discount kind already used is only renamed (no "Desativar" for now).
+- **15 (c):** one closed-harvest text for everyone (screen and API, assistant included): "A safra {safra} está fechada. Um dono precisa reabrir a safra para lançar um ticket nela."
+- **17: no.** The kinds page does not list who holds the permission.
+- **16 not approved as designed:** changing a moisture mark must not change already-posted tickets without confirmation. User's preference: the mark applies only to the next tickets (as with the cleaning residue). If old tickets must change, a confirmation with the count: "Isto muda a secagem e a taxa de {n} tickets já lançados". The user first wants to know whether, today, (un)marking moisture changes a fee already charged and tickets of a closed month.
