@@ -21,6 +21,13 @@ use crate::enterprise::value_objects::invoice::{
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
 use crate::enterprise::value_objects::vehicle::{VehicleUf, plate_key};
 
+fn counter_name(environment: NfeEnvironment) -> String {
+    match environment {
+        NfeEnvironment::Homologation => "fiscal.profiles.next_number".to_string(),
+        NfeEnvironment::Production => "fiscal.profiles.next_production_number".to_string(),
+    }
+}
+
 fn environment_of(invoice: &Invoice) -> NfeEnvironment {
     invoice
         .issue()
@@ -507,9 +514,9 @@ impl InvoiceRepository for FakeInvoiceRepository {
         let mut conflicts = self.number_conflicts.lock().unwrap();
         if *conflicts > 0 {
             *conflicts -= 1;
-            return Err(RepositoryError::Conflict(
-                "fiscal.profiles.next_number".to_string(),
-            ));
+            return Err(RepositoryError::Conflict(counter_name(environment_of(
+                invoice,
+            ))));
         }
         drop(conflicts);
         let profiles = self.profiles.lock().unwrap().clone();
@@ -519,9 +526,9 @@ impl InvoiceRepository for FakeInvoiceRepository {
                 profiles.advance(rival.company_id(), environment_of(&rival), number);
             }
             self.invoices.lock().unwrap().push(rival);
-            return Err(RepositoryError::Conflict(
-                "fiscal.profiles.next_number".to_string(),
-            ));
+            return Err(RepositoryError::Conflict(counter_name(environment_of(
+                invoice,
+            ))));
         }
         let mut invoices = self.invoices.lock().unwrap();
         if invoices.iter().any(|stored| {
@@ -541,9 +548,9 @@ impl InvoiceRepository for FakeInvoiceRepository {
         if let Some(profiles) = profiles
             && !profiles.advance(invoice.company_id(), environment_of(invoice), number)
         {
-            return Err(RepositoryError::Conflict(
-                "fiscal.profiles.next_number".to_string(),
-            ));
+            return Err(RepositoryError::Conflict(counter_name(environment_of(
+                invoice,
+            ))));
         }
         invoices.push(invoice.clone());
         drop(invoices);

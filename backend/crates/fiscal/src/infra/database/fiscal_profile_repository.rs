@@ -166,6 +166,10 @@ impl FiscalProfileRepository for PgFiscalProfileRepository {
     ) -> Result<(), RepositoryError> {
         let address = profile.address();
         let mut tx = self.pool.begin().await?;
+        sqlx::query("SELECT 1 FROM fiscal.profiles WHERE company_id = $1 FOR UPDATE")
+            .bind(profile.company_id())
+            .execute(&mut *tx)
+            .await?;
         sqlx::query(
             "INSERT INTO fiscal.profiles
                (company_id, legal_name, trade_name, state_registration, tax_regime, street, number,
@@ -331,6 +335,77 @@ mod tests {
             [expiry(&stored, None)]
         );
         assert!(repository.find(Uuid::now_v7()).await.unwrap().is_none());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_save_waiting_for_an_issue_sees_the_note_it_committed(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgFiscalProfileRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let mut stored = profile(company_id);
+        repository.save(&stored, &action(company_id)).await.unwrap();
+        let (note, tax_profile, rule) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO fiscal.customer_tax_profiles (id, company_id, name, created_at)
+             VALUES ('{tax_profile}', '{company_id}', 'Produtor', now());
+             INSERT INTO fiscal.tax_rules
+               (id, company_id, name, operation, profile_id, destination, nature, cfop, taxes,
+                created_at)
+             VALUES ('{rule}', '{company_id}', 'Venda', 'sale', '{tax_profile}', 'in_state',
+                     'Venda', '5101', '{{}}', now());"
+        )))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let mut issuing = pool.begin().await.unwrap();
+        sqlx::query(
+            "UPDATE fiscal.profiles SET next_number = next_number + 1 WHERE company_id = $1",
+        )
+        .bind(company_id)
+        .execute(&mut *issuing)
+        .await
+        .unwrap();
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO fiscal.invoices
+               (id, company_id, direction, kind, number, series, issuer_document, issuer_name,
+                issued_on, total, created_at, environment)
+             VALUES ('{note}', '{company_id}', 'issued', 'nfe', '1', '1', '11222333000181', 'X',
+                     CURRENT_DATE, 0, now(), 'homologation');
+             INSERT INTO fiscal.issued_invoices
+               (invoice_id, sale_id, status, environment, tax_rule_id, processing_since)
+             VALUES ('{note}', '{}', 'processing', 'homologation', '{rule}', now());",
+            Uuid::now_v7()
+        )))
+        .execute(&mut *issuing)
+        .await
+        .unwrap();
+
+        stored
+            .change(ProfileData {
+                next_number: 900,
+                ..profile_data()
+            })
+            .unwrap();
+        let saving = {
+            let repository = PgFiscalProfileRepository::new(pool.clone());
+            let stored = stored.clone();
+            tokio::spawn(async move { repository.save(&stored, &action(company_id)).await })
+        };
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert!(!saving.is_finished(), "the save must wait for the issue");
+        issuing.commit().await.unwrap();
+        saving.await.unwrap().unwrap();
+
+        assert_eq!(
+            repository
+                .find(company_id)
+                .await
+                .unwrap()
+                .unwrap()
+                .next_number(),
+            2
+        );
     }
 
     #[sqlx::test(migrations = false)]
