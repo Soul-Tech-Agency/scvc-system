@@ -1817,7 +1817,34 @@ mod tests {
         .unwrap()
     }
 
+    const T1_VERSION: i64 = 20_261_216_190_000;
+    const T1_DOWN: &str =
+        include_str!("../../../migrations/20261216190000_add_tax_rule_versions.down.sql");
+
+    async fn revert_t1(pool: &PgPool) -> sqlx::Result<()> {
+        if !applied(pool, T1_VERSION).await {
+            return Ok(());
+        }
+        let mut tx = pool.begin().await?;
+        sqlx::query(
+            "UPDATE fiscal.tax_rules r
+             SET nature = v.nature, cfop = v.cfop, taxes = v.taxes,
+                 additional_info = v.additional_info
+             FROM fiscal.tax_rule_versions v
+             WHERE v.id = r.id AND r.nature IS NULL",
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::raw_sql(T1_DOWN).execute(&mut *tx).await?;
+        sqlx::query("DELETE FROM fiscal._sqlx_migrations WHERE version = $1")
+            .bind(T1_VERSION)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await
+    }
+
     async fn revert_n2(pool: &PgPool) -> sqlx::Result<()> {
+        revert_t1(pool).await?;
         if !applied(pool, N2_VERSION).await {
             return Ok(());
         }

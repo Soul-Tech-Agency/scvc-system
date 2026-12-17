@@ -822,7 +822,10 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(found.version(), rule.version());
+        assert_eq!(
+            found.version().map(TaxRuleVersion::data),
+            rule.version().map(TaxRuleVersion::data)
+        );
         assert_eq!(found.version().unwrap().id(), rule.id());
         let legacy: (Option<String>, Option<String>) =
             sqlx::query_as("SELECT nature, cfop FROM fiscal.tax_rules WHERE id = $1")

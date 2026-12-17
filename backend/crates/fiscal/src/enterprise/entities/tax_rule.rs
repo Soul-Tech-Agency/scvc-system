@@ -264,7 +264,7 @@ impl TaxRuleVersion {
 }
 
 #[cfg(test)]
-pub fn in_force<'a>(versions: &'a [TaxRuleVersion], day: NaiveDate) -> Option<&'a TaxRuleVersion> {
+pub fn in_force(versions: &[TaxRuleVersion], day: NaiveDate) -> Option<&TaxRuleVersion> {
     versions
         .iter()
         .filter(|version| version.is_in_force_on(day))
