@@ -1,13 +1,12 @@
 use async_trait::async_trait;
-use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use super::paginate;
 use super::store::FakeStore;
 use crate::application::repositories::traits::manual_discount_kind_repository::{
-    ApplyKind, BuildKind, KindRemoval, KindUpdate, KindWrite, ManualDiscountKindFilter,
-    ManualDiscountKindRepository, ManualDiscountKindView,
+    ApplyKind, AuditRemoval, BuildKind, KindRemoval, KindUpdate, KindWrite,
+    ManualDiscountKindFilter, ManualDiscountKindRepository, ManualDiscountKindView,
 };
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::enterprise::entities::discount_alias::DiscountAlias;
@@ -142,9 +141,17 @@ impl ManualDiscountKindRepository for FakeStore {
 
     async fn remove(
         &self,
-        kind: &DiscountAlias,
-        action: &ActionPerformed,
+        company_id: Uuid,
+        id: Uuid,
+        audit: &AuditRemoval<'_>,
     ) -> Result<KindRemoval, RepositoryError> {
+        let Some(kind) = self
+            .kinds_of(company_id)
+            .into_iter()
+            .find(|kind| kind.id() == id)
+        else {
+            return Ok(KindRemoval::NotFound);
+        };
         if self.kind_in_use(kind.id()) {
             return Ok(KindRemoval::InUse);
         }
@@ -152,7 +159,7 @@ impl ManualDiscountKindRepository for FakeStore {
             .lock()
             .unwrap()
             .retain(|stored| stored.id() != kind.id());
-        self.record(action, &[]);
-        Ok(KindRemoval::Removed)
+        self.record(&audit(&kind), &[]);
+        Ok(KindRemoval::Removed(kind))
     }
 }

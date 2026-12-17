@@ -552,6 +552,7 @@ async fn the_down_file_gives_back_the_whole_kilograms_of_a_ticket_saved_after_th
         .await
         .unwrap();
 
+    crate::infra::database::testing::forget_moisture_snapshots(&pool).await;
     sqlx::migrate!()
         .undo(&pool, DISCOUNT_GRAMS_VERSION - 1)
         .await
@@ -614,6 +615,7 @@ async fn the_down_file_refuses_a_discount_with_a_fraction_and_changes_nothing(po
         .unwrap();
     let before = grams_of(&pool, reverted).await;
 
+    crate::infra::database::testing::forget_moisture_snapshots(&pool).await;
     let refused = sqlx::migrate!()
         .undo(&pool, DISCOUNT_GRAMS_VERSION - 1)
         .await;
@@ -664,6 +666,7 @@ async fn the_down_file_refuses_a_correction_by_the_scale_and_reverts_once_there_
     let before = rows(&pool, corrections).await;
     assert_eq!(before.len(), 1);
 
+    crate::infra::database::testing::forget_moisture_snapshots(&pool).await;
     let refused = sqlx::migrate!().undo(&pool, SCALE_RESEND_VERSION - 1).await;
 
     assert!(refused.is_err());
@@ -678,6 +681,7 @@ async fn the_down_file_refuses_a_correction_by_the_scale_and_reverts_once_there_
         .execute(&pool)
         .await
         .unwrap();
+    crate::infra::database::testing::forget_moisture_snapshots(&pool).await;
     sqlx::migrate!()
         .undo(&pool, SCALE_RESEND_VERSION - 1)
         .await
@@ -712,6 +716,7 @@ async fn the_legacy_final_weight_kg_column_is_dropped_and_the_down_file_recreate
         (vec![857_000, 100_000], 957_000, 33_343_000, None)
     );
 
+    crate::infra::database::testing::forget_moisture_snapshots(&pool).await;
     sqlx::migrate!()
         .undo(&pool, DROP_FINAL_WEIGHT_KG_VERSION - 1)
         .await
@@ -752,6 +757,7 @@ async fn the_scale_events_are_additive_and_the_down_file_leaves_every_ticket_as_
         before
     );
 
+    crate::infra::database::testing::forget_moisture_snapshots(&pool).await;
     sqlx::migrate!()
         .undo(&pool, SCALE_EVENTS_VERSION - 1)
         .await
@@ -902,6 +908,7 @@ async fn the_kg_columns_are_dropped_when_every_value_matches_and_the_down_file_r
         grams
     );
 
+    crate::infra::database::testing::forget_moisture_snapshots(&pool).await;
     sqlx::migrate!()
         .undo(&pool, DROP_DISCOUNT_WEIGHT_KG_VERSION - 1)
         .await
@@ -961,6 +968,7 @@ async fn tickets_written_after_the_grams_keep_their_weights_through_the_kg_drop_
     assert_eq!(grams.0.0, vec![540_000]);
     assert_eq!(grams.1.0, vec![540_500, 100_000]);
 
+    crate::infra::database::testing::forget_moisture_snapshots(&pool).await;
     sqlx::migrate!()
         .undo(&pool, DROP_DISCOUNT_WEIGHT_KG_VERSION - 1)
         .await
@@ -1047,6 +1055,7 @@ async fn the_rollout_flags_only_the_producer_exits_refused_for_lack_of_balance(p
     // Posted, its revert refused for lack of balance: it stays as it is.
     let posted = import("9007", "outbound", "15").await;
     pg.link().await;
+    crate::infra::database::testing::forget_moisture_snapshots(&pool).await;
     sqlx::migrate!()
         .undo(&pool, NEGATIVE_BALANCE_VERSION - 1)
         .await
@@ -1129,6 +1138,7 @@ async fn the_rollout_flags_only_the_producer_exits_refused_for_lack_of_balance(p
     .unwrap();
     assert!(index.unwrap().contains("WHERE repost_due"));
 
+    crate::infra::database::testing::forget_moisture_snapshots(&pool).await;
     sqlx::migrate!()
         .undo(&pool, NEGATIVE_BALANCE_VERSION - 1)
         .await
@@ -1181,6 +1191,7 @@ async fn the_any_product_rollout_flags_again_only_the_producer_exits_refused_for
     let own_stock = import("9107", "outbound", "16").await;
     let posted = import("9108", "outbound", "15").await;
     pg.link().await;
+    crate::infra::database::testing::forget_moisture_snapshots(&pool).await;
     sqlx::migrate!()
         .undo(&pool, REFUSED_REPOST_VERSION - 1)
         .await
@@ -1243,6 +1254,7 @@ async fn the_any_product_rollout_flags_again_only_the_producer_exits_refused_for
     assert!(pg.stored(refused).await.awaits_rollout_repost());
     assert_eq!(rows(&pool, state).await, before);
 
+    crate::infra::database::testing::forget_moisture_snapshots(&pool).await;
     sqlx::migrate!()
         .undo(&pool, REFUSED_REPOST_VERSION - 1)
         .await
@@ -1374,6 +1386,7 @@ async fn the_scale_removals_go_up_down_and_up_again_and_leave_every_ticket_and_s
     let before = (rows(&pool, tickets).await, rows(&pool, scales).await);
     episode(&pool, ticket, Episode::default()).await.unwrap();
 
+    crate::infra::database::testing::forget_moisture_snapshots(&pool).await;
     sqlx::migrate!()
         .undo(&pool, SCALE_REMOVALS_VERSION - 1)
         .await
@@ -1670,6 +1683,7 @@ async fn the_automatic_reversal_columns_are_additive_and_leave_every_episode_and
     pool: PgPool,
 ) {
     let (pg, ticket) = ticket_for_removals(pool.clone()).await;
+    crate::infra::database::testing::forget_moisture_snapshots(&pool).await;
     sqlx::migrate!()
         .undo(&pool, AUTO_REVERSAL_VERSION - 1)
         .await
@@ -1712,6 +1726,7 @@ async fn the_automatic_reversal_columns_are_additive_and_leave_every_episode_and
     let stored = pg.stored(ticket).await;
     assert!(stored.pending_scale_removal().unwrap().links().is_empty());
 
+    crate::infra::database::testing::forget_moisture_snapshots(&pool).await;
     sqlx::migrate!()
         .undo(&pool, AUTO_REVERSAL_VERSION - 1)
         .await
@@ -1752,6 +1767,7 @@ async fn the_scale_changes_columns_are_additive_and_leave_every_ticket_and_corre
     pool: PgPool,
 ) {
     let (pg, ticket) = ticket_for_removals(pool.clone()).await;
+    crate::infra::database::testing::forget_moisture_snapshots(&pool).await;
     sqlx::migrate!()
         .undo(&pool, SCALE_CHANGES_VERSION - 1)
         .await
@@ -1823,6 +1839,7 @@ async fn the_scale_changes_columns_are_additive_and_leave_every_ticket_and_corre
     assert!(stored.is_corrected());
     assert_eq!(stored.stock().posted_harvest(), None);
 
+    crate::infra::database::testing::forget_moisture_snapshots(&pool).await;
     sqlx::migrate!()
         .undo(&pool, SCALE_CHANGES_VERSION - 1)
         .await

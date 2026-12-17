@@ -481,6 +481,7 @@ fn scale_ticket_json(ticket: &Ticket) -> Value {
             "measured_value": discount.measured_value().map(|value| value.to_string()),
             "discount_percentage": discount.discount_percentage().map(|value| value.to_string()),
             "weight_kg": discount.weight_kg().to_string(),
+            "moisture": discount.moisture(),
         })).collect::<Vec<_>>(),
         "third_party": ticket.third_party(),
         "corrections": ticket.corrections().iter().map(|correction| json!({

@@ -692,7 +692,9 @@ async fn the_repository_refuses_to_delete_a_kind_a_ticket_took_after_the_usecase
     create(&pg, vec![discount(umidade, 10, 1)]).await.unwrap();
 
     let removal = kinds(&pool)
-        .remove(&stale.kind, &action(umidade))
+        .remove(pg.company_id(), stale.kind.id(), &|_: &DiscountAlias| {
+            action(umidade)
+        })
         .await
         .unwrap();
 
@@ -1014,4 +1016,66 @@ async fn the_code_update_never_reaches_a_manual_kind_or_another_companys_code(po
             .await
             .unwrap();
     assert_eq!(marked, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_removal_records_and_answers_the_kind_as_it_is_when_deleted(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let umidade = kind(&pg, "Umidad", false).await;
+    let stale = kinds(&pool)
+        .find(pg.company_id(), umidade)
+        .await
+        .unwrap()
+        .unwrap();
+    change_kind(&pg, umidade, Some("Umidade"), Some(true)).await;
+
+    let removed = RemoveManualDiscountKindUseCase::new(kinds(&pool))
+        .handle(
+            &owner(pg.company_id()),
+            RemoveManualDiscountKindRequest {
+                id: stale.kind.id(),
+            },
+        )
+        .await
+        .unwrap()
+        .data;
+
+    assert_eq!(removed.kind.name(), Some("Umidade"));
+    assert!(removed.kind.moisture());
+    let records = actions(&pool, "weighing.manual_discount_kind.remove").await;
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0]["before"]["name"], "Umidade");
+    assert_eq!(records[0]["before"]["moisture"], true);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_moisture_down_refuses_while_a_snapshot_is_set(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    pg.import(pg.request()).await;
+
+    let refused = sqlx::migrate!().undo(&pool, MOISTURE_VERSION - 1).await;
+
+    assert!(
+        refused
+            .unwrap_err()
+            .to_string()
+            .contains("moisture snapshots are set: roll forward")
+    );
+    let column: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM information_schema.columns
+         WHERE table_schema = 'weighing' AND table_name = 'ticket_discounts'
+           AND column_name = 'moisture'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(column, 1);
+    sqlx::query("UPDATE weighing.ticket_discounts SET moisture = NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::migrate!()
+        .undo(&pool, MOISTURE_VERSION - 1)
+        .await
+        .unwrap();
 }

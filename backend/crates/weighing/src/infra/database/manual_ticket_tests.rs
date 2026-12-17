@@ -173,6 +173,7 @@ async fn the_migration_is_additive_and_leaves_every_existing_row_as_it_was(pool:
     let pg = PgWorld::new(pool.clone()).await;
     let ticket = pg.import(pg.request()).await;
     pg.link().await;
+    crate::infra::database::testing::forget_moisture_snapshots(&pool).await;
     sqlx::migrate!()
         .undo(&pool, MANUAL_VERSION - 1)
         .await
@@ -198,6 +199,7 @@ async fn the_migration_is_additive_and_leaves_every_existing_row_as_it_was(pool:
     assert_eq!(kinds, ["scale"]);
     assert_eq!(pg.stored(ticket.id()).await.origin().as_str(), "scale");
 
+    crate::infra::database::testing::forget_moisture_snapshots(&pool).await;
     sqlx::migrate!()
         .undo(&pool, MANUAL_VERSION - 1)
         .await
@@ -329,6 +331,7 @@ async fn the_down_file_refuses_while_a_manual_scale_exists_and_is_clean_without_
     let pg = PgWorld::new(pool.clone()).await;
     create(&pg, manual(&pg)).await;
 
+    crate::infra::database::testing::forget_moisture_snapshots(&pool).await;
     assert!(
         sqlx::migrate!()
             .undo(&pool, MANUAL_VERSION - 1)
@@ -343,6 +346,7 @@ async fn the_down_file_refuses_while_a_manual_scale_exists_and_is_clean_without_
     ] {
         sqlx::query(statement).execute(&pool).await.unwrap();
     }
+    crate::infra::database::testing::forget_moisture_snapshots(&pool).await;
     assert!(
         sqlx::migrate!()
             .undo(&pool, MANUAL_VERSION - 1)
@@ -352,6 +356,7 @@ async fn the_down_file_refuses_while_a_manual_scale_exists_and_is_clean_without_
     for statement in ["DELETE FROM weighing.manual_ticket_counters"] {
         sqlx::query(statement).execute(&pool).await.unwrap();
     }
+    crate::infra::database::testing::forget_moisture_snapshots(&pool).await;
     sqlx::migrate!()
         .undo(&pool, MANUAL_VERSION - 1)
         .await

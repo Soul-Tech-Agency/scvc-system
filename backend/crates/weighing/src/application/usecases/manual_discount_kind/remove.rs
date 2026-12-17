@@ -9,6 +9,7 @@ use crate::application::repositories::traits::manual_discount_kind_repository::{
     KindRemoval, ManualDiscountKindRepository, ManualDiscountKindView,
 };
 use crate::application::usecases::rule;
+use crate::enterprise::entities::discount_alias::DiscountAlias;
 
 pub struct RemoveManualDiscountKindRequest {
     pub id: Uuid,
@@ -41,16 +42,28 @@ impl RemoveManualDiscountKindUseCase {
         if view.in_use {
             return Err(rule(KIND_IN_USE, KIND_IN_USE_MESSAGE));
         }
-        let action = ActionPerformed::new(
-            actor,
-            "weighing.manual_discount_kind.remove",
-            "manual_discount_kind",
-            view.kind.id(),
-        )
-        .before(kind_json(&view.kind));
-        match self.kind_repository.remove(&view.kind, &action).await? {
-            KindRemoval::Removed => Ok(RemoveManualDiscountKindResponse { data: view }),
+        let audit = |kind: &DiscountAlias| {
+            ActionPerformed::new(
+                actor,
+                "weighing.manual_discount_kind.remove",
+                "manual_discount_kind",
+                kind.id(),
+            )
+            .before(kind_json(kind))
+        };
+        match self
+            .kind_repository
+            .remove(actor.company_id(), view.kind.id(), &audit)
+            .await?
+        {
+            KindRemoval::Removed(kind) => Ok(RemoveManualDiscountKindResponse {
+                data: ManualDiscountKindView {
+                    kind,
+                    in_use: false,
+                },
+            }),
             KindRemoval::InUse => Err(rule(KIND_IN_USE, KIND_IN_USE_MESSAGE)),
+            KindRemoval::NotFound => Err(UseCaseError::NotFound("manual_discount_kind")),
         }
     }
 }

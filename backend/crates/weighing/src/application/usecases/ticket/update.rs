@@ -1152,6 +1152,8 @@ mod tests {
             after["corrections"][0]["reason"],
             "Faltou a segunda carreta"
         );
+        assert_eq!(before["discounts"][0]["moisture"], false);
+        assert_eq!(after["discounts"][0]["moisture"], false);
         for field in [
             "/tractor_plate",
             "/trailer_plates/0",

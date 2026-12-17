@@ -124,7 +124,7 @@ Owner or `manual_ticket:create`, users only. Body `{ tractor_plate, direction, s
 |---|---|
 | `weighing.scales.kind` | `scale` (default) or `manual`; `scales_kind_check`; unique `scales_manual_key (company_id) WHERE kind = 'manual'` |
 | `weighing.manual_ticket_counters` | `company_id` (primary key), `last_number` (`> 0`) |
-| `weighing.ticket_discounts.moisture` | `BOOLEAN`, nullable, no default (S2's migration `20261217120000`, additive): the kind's mark when a manual discount was saved; `NULL` on every scale discount |
+| `weighing.ticket_discounts.moisture` | `BOOLEAN`, nullable, no default (S2's migration `20261217120000`, additive; its down refuses while a snapshot is set): the kind's mark when a manual discount was saved; `NULL` on every scale discount |
 | `weighing.manual_tickets` | `ticket_id` (primary key, references the ticket, `ON DELETE CASCADE`), `company_id`, `number` (unique per company), `reason` (`CHECK` of the four codes), `reason_text` (present exactly with `other`, `manual_tickets_reason_text_check`; at most 200, `manual_tickets_reason_text_length_check`), `source_document` (at most 200, `manual_tickets_source_document_length_check`) and `source_document_key` (not empty, present exactly with the document), `created_by_user_id`, `via_assistant` |
 
 Pre-deploy read-only checks for the Maestro (both expected 0): `SELECT count(*) FROM weighing.scales WHERE btrim(name) = '';` and `SET statement_timeout = '30s'; SELECT count(*) FROM weighing.tickets WHERE scale_code ~* '^M-[0-9]+$';`.

@@ -35,11 +35,15 @@ pub enum KindUpdate {
     NotFound,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KindRemoval {
-    Removed,
+    Removed(DiscountAlias),
     InUse,
+    NotFound,
 }
+
+/// Builds the removal's audit record from the kind as it is now.
+pub type AuditRemoval<'a> = dyn Fn(&DiscountAlias) -> ActionPerformed + Send + Sync + 'a;
 
 pub type BuildKind<'a> =
     dyn Fn(&Scale) -> Result<(DiscountAlias, ActionPerformed), DomainError> + Send + Sync + 'a;
@@ -85,10 +89,12 @@ pub trait ManualDiscountKindRepository: Send + Sync {
         apply: &ApplyKind<'_>,
     ) -> Result<KindUpdate, RepositoryError>;
 
-    /// Holds the manual scale and deletes the kind when no ticket uses it.
+    /// Holds the manual scale, then the kind's row, and deletes the kind
+    /// when no ticket uses it, recording the audit built from that row.
     async fn remove(
         &self,
-        kind: &DiscountAlias,
-        action: &ActionPerformed,
+        company_id: Uuid,
+        id: Uuid,
+        audit: &AuditRemoval<'_>,
     ) -> Result<KindRemoval, RepositoryError>;
 }

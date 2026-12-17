@@ -107,6 +107,26 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
+    /// Clears the moisture snapshots (ADR 0049 D6, D16.1), when the column
+    /// exists, so a test can undo the migrations past the snapshot's down,
+    /// which refuses while one is set.
+    pub async fn forget_moisture_snapshots(pool: &PgPool) {
+        sqlx::query(
+            "DO $$
+             BEGIN
+               IF EXISTS (SELECT 1 FROM information_schema.columns
+                          WHERE table_schema = 'weighing' AND table_name = 'ticket_discounts'
+                            AND column_name = 'moisture') THEN
+                 UPDATE weighing.ticket_discounts SET moisture = NULL;
+               END IF;
+             END
+             $$",
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
     pub async fn outbox_types(pool: &PgPool) -> Vec<String> {
         sqlx::query_scalar("SELECT event_type FROM outbox.events ORDER BY created_at, id")
             .fetch_all(pool)

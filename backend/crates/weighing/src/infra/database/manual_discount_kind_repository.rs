@@ -1,6 +1,5 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
@@ -9,8 +8,8 @@ use super::discount_alias_repository::DiscountAliasRow;
 use super::scale_repository::ensure_manual;
 use super::{corrupt, foreign_key_conflict};
 use crate::application::repositories::traits::manual_discount_kind_repository::{
-    ApplyKind, BuildKind, KindRemoval, KindUpdate, KindWrite, ManualDiscountKindFilter,
-    ManualDiscountKindRepository, ManualDiscountKindView,
+    ApplyKind, AuditRemoval, BuildKind, KindRemoval, KindUpdate, KindWrite,
+    ManualDiscountKindFilter, ManualDiscountKindRepository, ManualDiscountKindView,
 };
 use crate::enterprise::entities::discount_alias::{DiscountAlias, DiscountAliasRecord};
 
@@ -101,6 +100,41 @@ async fn name_taken(
     .bind(kind.id())
     .fetch_one(&mut *conn)
     .await?)
+}
+
+async fn hold_company_manual_scale(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<Option<Uuid>, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT id FROM weighing.scales
+         WHERE company_id = $1 AND kind = 'manual'
+         FOR NO KEY UPDATE",
+    )
+    .bind(company_id)
+    .fetch_optional(&mut *conn)
+    .await?)
+}
+
+async fn lock_kind(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    scale_id: Uuid,
+    id: Uuid,
+) -> Result<Option<DiscountAlias>, RepositoryError> {
+    sqlx::query_as::<_, DiscountAliasRow>(
+        "SELECT id, company_id, scale_id, external_id, name, moisture, unit, created_at
+         FROM weighing.discount_aliases
+         WHERE id = $1 AND company_id = $2 AND scale_id = $3
+         FOR UPDATE",
+    )
+    .bind(id)
+    .bind(company_id)
+    .bind(scale_id)
+    .fetch_optional(&mut *conn)
+    .await?
+    .map(DiscountAliasRow::into_alias)
+    .transpose()
 }
 
 pub struct PgManualDiscountKindRepository {
@@ -208,31 +242,10 @@ impl ManualDiscountKindRepository for PgManualDiscountKindRepository {
         apply: &ApplyKind<'_>,
     ) -> Result<KindUpdate, RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        let scale_id: Option<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM weighing.scales
-             WHERE company_id = $1 AND kind = 'manual'
-             FOR NO KEY UPDATE",
-        )
-        .bind(company_id)
-        .fetch_optional(&mut *tx)
-        .await?;
-        let Some(scale_id) = scale_id else {
+        let Some(scale_id) = hold_company_manual_scale(&mut tx, company_id).await? else {
             return Ok(KindUpdate::NotFound);
         };
-        let current = sqlx::query_as::<_, DiscountAliasRow>(
-            "SELECT id, company_id, scale_id, external_id, name, moisture, unit, created_at
-             FROM weighing.discount_aliases
-             WHERE id = $1 AND company_id = $2 AND scale_id = $3
-             FOR UPDATE",
-        )
-        .bind(id)
-        .bind(company_id)
-        .bind(scale_id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .map(DiscountAliasRow::into_alias)
-        .transpose()?;
-        let Some(current) = current else {
+        let Some(current) = lock_kind(&mut tx, company_id, scale_id, id).await? else {
             return Ok(KindUpdate::NotFound);
         };
         let Some((kind, action)) = apply(&current).map_err(corrupt)? else {
@@ -262,11 +275,17 @@ impl ManualDiscountKindRepository for PgManualDiscountKindRepository {
 
     async fn remove(
         &self,
-        kind: &DiscountAlias,
-        action: &ActionPerformed,
+        company_id: Uuid,
+        id: Uuid,
+        audit: &AuditRemoval<'_>,
     ) -> Result<KindRemoval, RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        hold_manual_scale(&mut tx, kind.company_id(), kind.scale_id()).await?;
+        let Some(scale_id) = hold_company_manual_scale(&mut tx, company_id).await? else {
+            return Ok(KindRemoval::NotFound);
+        };
+        let Some(kind) = lock_kind(&mut tx, company_id, scale_id, id).await? else {
+            return Ok(KindRemoval::NotFound);
+        };
         let in_use: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM weighing.ticket_discounts WHERE alias_id = $1)",
         )
@@ -291,15 +310,10 @@ impl ManualDiscountKindRepository for PgManualDiscountKindRepository {
                 return Ok(KindRemoval::InUse);
             }
             Err(error) => return Err(error),
-            Ok(done) if done.rows_affected() != 1 => {
-                return Err(RepositoryError::Conflict(
-                    "weighing.discount_aliases".to_string(),
-                ));
-            }
             Ok(_) => {}
         }
-        outbox::enqueue(&mut tx, action, &[]).await?;
+        outbox::enqueue(&mut tx, &audit(&kind), &[]).await?;
         tx.commit().await?;
-        Ok(KindRemoval::Removed)
+        Ok(KindRemoval::Removed(kind))
     }
 }
