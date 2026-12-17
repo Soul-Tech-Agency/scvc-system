@@ -87,7 +87,7 @@ test.describe("Posição do sócio with the keyboard only", () => {
         };
       },
     });
-    const opener = page.getByRole("button", { name: "Definir preço de referência do Milho safrinha 2026" });
+    const opener = page.getByRole("button", { name: "Definir preço de referência do Milho" });
     await expect(opener).toBeVisible();
     await skipToContent(page);
     await tabTo(page, opener);

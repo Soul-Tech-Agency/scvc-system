@@ -79,7 +79,7 @@ describe("Posição do sócio (detail)", () => {
     expect(screen.getByText("Posição em 11/12/2026")).toBeInTheDocument();
     expect(screen.getAllByText("Posição para conferência: nada foi lançado.").length).toBeGreaterThan(0);
     const net = screen.getByRole("region", { name: "Saldo após o encontro" });
-    expect(plain(within(net).getByText(/A favor da empresa/))).toBe("A favor da empresa: R$ 70.379,80");
+    expect(plain(within(net).getByText(/A favor da Cerealista/))).toBe("A favor da Cerealista: R$ 70.379,80");
     expect(plain(net)).toContain("A Cerealista deve R$ 150.000,00− o sócio deve R$ 220.379,80");
     expect(net.querySelector(".text-destructive")).toBeNull();
 
@@ -130,7 +130,7 @@ describe("Posição do sócio (detail)", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("Sem preço de referência")).toBeInTheDocument();
     await userEvent.click(within(net).getByRole("button", { name: "Definir preço" }));
-    expect(screen.getByRole("button", { name: "Definir preço de referência do Milho safrinha 2026" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Definir preço de referência do Milho" })).toHaveFocus();
   });
 
   it("tells a non-owner to ask an owner, with no price button (AC-25a)", async () => {
@@ -165,7 +165,7 @@ describe("Posição do sócio (detail)", () => {
     renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />);
 
     await userEvent.click(
-      await screen.findByRole("button", { name: "Definir preço de referência do Milho safrinha 2026" }),
+      await screen.findByRole("button", { name: "Definir preço de referência do Milho" }),
     );
     const dialog = await screen.findByRole("dialog", { name: "Preço de referência do Milho" });
     expect(within(dialog).getByText(/O preço vale para todas as safras de Milho deste sócio\./)).toBeInTheDocument();
@@ -196,7 +196,7 @@ describe("Posição do sócio (detail)", () => {
     renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />);
 
     await userEvent.click(
-      await screen.findByRole("button", { name: "Alterar preço de referência do Milho safrinha 2026" }),
+      await screen.findByRole("button", { name: "Alterar preço de referência do Milho" }),
     );
     const dialog = await screen.findByRole("dialog");
     const field = within(dialog).getByRole("textbox", { name: "Preço de referência" });
@@ -208,11 +208,11 @@ describe("Posição do sócio (detail)", () => {
     expect(await within(dialog).findByText("Informe um valor de até R$ 100.000.000.000,00.")).toBeInTheDocument();
     expect(field).toHaveAttribute("aria-invalid", "true");
 
-    answer = failure(422, "not_a_shareholder", "Só um sócio cadastrado nas configurações tem conta corrente.");
+    answer = failure(422, "not_a_shareholder", "Só sócios cadastrados nas configurações têm conta corrente.");
     await userEvent.type(field, "1");
     await userEvent.click(within(dialog).getByRole("button", { name: "Salvar preço" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "Só um sócio cadastrado nas configurações tem conta corrente.",
+      "Só sócios cadastrados nas configurações têm conta corrente.",
     );
 
     answer = failure(404, "not_found", "Registro não encontrado.");
@@ -332,7 +332,7 @@ describe("Posição do sócio (detail)", () => {
     expect(blob.type).toBe("text/csv;charset=utf-8");
     expect(await screen.findByText("Arquivo baixado.")).toBeInTheDocument();
     expect(
-      screen.getByText("Na janela de impressão, escolha papel A4 e desmarque «Cabeçalhos e rodapés»."),
+      screen.getByText("Na janela de impressão, escolha papel A4 e desmarque “Cabeçalhos e rodapés”."),
     ).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Imprimir ou salvar PDF" }));

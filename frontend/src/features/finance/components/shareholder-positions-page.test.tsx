@@ -44,7 +44,7 @@ describe("Posição dos sócios (list)", () => {
     const link = await screen.findByRole("link", { name: "Ver a posição de Marco Antônio Martins Ramos" });
     expect(link).toHaveAttribute("href", `/financeiro/posicao-de-socios/${PARTNER_ID}`);
     const first = link.closest("tr") as HTMLElement;
-    expect(within(first).getByText("A favor da empresa")).toBeInTheDocument();
+    expect(within(first).getByText("A favor da Cerealista")).toBeInTheDocument();
     expect(within(first).getByText("R$ 70.379,80")).toBeInTheDocument();
     expect(within(first).getByText("R$ 70.379,80")).not.toHaveClass("text-destructive");
     expect(first.textContent).not.toContain("−");
@@ -128,6 +128,6 @@ describe("Posição dos sócios (list)", () => {
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(within(row).getByText("A Cerealista deve")).toBeInTheDocument();
     expect(within(row).getByText("O sócio deve")).toBeInTheDocument();
-    expect(within(row).getByText("A favor da empresa")).toBeInTheDocument();
+    expect(within(row).getByText("A favor da Cerealista")).toBeInTheDocument();
   });
 });

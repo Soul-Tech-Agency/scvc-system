@@ -32,7 +32,7 @@ pub const LINE_LIMIT: usize = 500;
 pub const READ: &str = "shareholder_account:read";
 pub const POST: &str = "shareholder_account:post";
 
-pub const NOT_A_SHAREHOLDER: &str = "Só um sócio cadastrado nas configurações tem conta corrente.";
+pub const NOT_A_SHAREHOLDER: &str = "Só sócios cadastrados nas configurações têm conta corrente.";
 
 pub fn title_has_mark() -> UseCaseError {
     rule("title_has_shareholder_mark", TITLE_HAS_MARK)

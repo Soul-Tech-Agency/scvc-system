@@ -488,7 +488,7 @@ export function GrainDebtList({
                 size="sm"
                 variant={price ? "outline" : "default"}
                 data-grain-line={grainLineKey(line)}
-                aria-label={`${price ? "Alterar" : "Definir"} preço de referência do ${name}`}
+                aria-label={`${price ? "Alterar" : "Definir"} preço de referência do ${line.product_name ?? ""}`}
                 className="shrink-0 max-sm:h-11 max-sm:w-full print:hidden"
                 onClick={() => onSetPrice(line)}
               >
