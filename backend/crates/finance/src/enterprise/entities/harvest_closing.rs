@@ -59,7 +59,7 @@ pub struct ClosingSurplus {
 
 impl ClosingSurplus {
     pub fn quantity_of(tickets_quantity: i64, company_stock: i64) -> i64 {
-        tickets_quantity.saturating_sub(company_stock.max(0)).max(0)
+        tickets_quantity.saturating_sub(company_stock).max(0)
     }
 
     pub fn new(quantity: i64, price_per_sack: Option<i64>) -> Result<Self, DomainError> {
@@ -389,6 +389,15 @@ pub(crate) mod tests {
         );
         assert_eq!(ClosingSurplus::quantity_of(5_000_000, 6_000_000), 0);
         assert_eq!(ClosingSurplus::quantity_of(0, 0), 0);
+    }
+
+    #[test]
+    fn a_negative_company_balance_joins_the_sobra_with_or_without_tickets() {
+        assert_eq!(ClosingSurplus::quantity_of(0, -24_414_000), 24_414_000);
+        assert_eq!(
+            ClosingSurplus::quantity_of(6_000_000, -24_414_000),
+            30_414_000
+        );
     }
 
     #[test]

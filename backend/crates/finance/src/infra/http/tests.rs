@@ -5973,6 +5973,149 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_negative_company_balance_reaches_the_position_and_the_closing_routes(pool: PgPool) {
+    const NEGATIVE_406_90: i64 = -24_414_000;
+    let api = api(&pool).await;
+    api.ok(
+        Method::PATCH,
+        "/finance/settings",
+        Some(json!({ "shareholder_ids": [api.producer] })),
+    )
+    .await;
+    let (created, _) = api
+        .owner(
+            Method::POST,
+            "/board-prices",
+            Some(json!({
+                "product_id": api.soybean,
+                "effective_at": "2026-01-01T12:00:00Z",
+                "price_per_sack": 12_000
+            })),
+        )
+        .await;
+    assert_eq!(created, StatusCode::CREATED);
+    for (owner, grams) in [
+        (Some(api.producer), 1_000 * SACK),
+        (Some(api.buyer), -300 * SACK),
+        (None, NEGATIVE_406_90),
+    ] {
+        api.stock
+            .set(api.company_id, api.soybean, owner, Some(api.harvest), grams);
+    }
+    let house = 1_000 * SACK + NEGATIVE_406_90;
+    let silo = house - 300 * SACK;
+
+    let position = api
+        .ok(
+            Method::GET,
+            &format!(
+                "/finance/reports/harvest-position?harvest_id={}",
+                api.harvest
+            ),
+            None,
+        )
+        .await;
+    let product = &position["data"]["products"][0];
+    assert_eq!(product["company_stock"], NEGATIVE_406_90);
+    assert_eq!(product["house_total"], house);
+    assert_eq!(product["owing_total"], -300 * SACK);
+    assert_eq!(product["silo_total"], silo);
+    assert_eq!(position["data"]["totals"]["owing_total"], -300 * SACK);
+    assert_eq!(position["data"]["totals"]["silo_total"], silo);
+
+    let preview = api
+        .ok(
+            Method::GET,
+            &format!("/harvest-closings/preview?harvest_id={}", api.harvest),
+            None,
+        )
+        .await;
+    let product = &preview["data"]["products"][0];
+    assert_eq!(product["surplus_quantity"], 24_414_000);
+    assert_eq!(product["price_per_sack"], 12_000);
+    assert_eq!(product["surplus_value"], 4_882_800);
+    assert_eq!(product["tickets"], json!([]));
+    assert_eq!(product["house_total"], house);
+    assert_eq!(product["owing_total"], -300 * SACK);
+    assert_eq!(product["silo_total"], silo);
+    assert_eq!(preview["data"]["totals"]["owing_total"], -300 * SACK);
+
+    let closing = api
+        .created(
+            "/harvest-closings",
+            json!({ "harvest_id": api.harvest, "products": [
+                { "product_id": api.soybean, "surplus_price_per_sack": 12_000 }
+            ] }),
+        )
+        .await;
+    assert_eq!(closing["products"][0]["surplus_quantity"], 24_414_000);
+    assert_eq!(closing["products"][0]["surplus_status"], "requested");
+    assert_eq!(closing["products"][0]["house_total"], house);
+    assert_eq!(closing["products"][0]["owing_total"], -300 * SACK);
+    assert_eq!(closing["total_result"], 4_882_800);
+    assert!(
+        outbox_types(&pool)
+            .await
+            .contains(&"HarvestClosed".to_string())
+    );
+
+    let stored = api
+        .ok(
+            Method::GET,
+            &format!("/harvest-closings/{}", id(&closing)),
+            None,
+        )
+        .await;
+    let product = &stored["data"]["products"][0];
+    assert_eq!(product["company_stock"], NEGATIVE_406_90);
+    assert_eq!(product["house_total"], house);
+    assert_eq!(product["owing_total"], -300 * SACK);
+    assert_eq!(product["silo_total"], silo);
+    assert_eq!(stored["data"]["totals"]["owing_total"], -300 * SACK);
+    assert_eq!(stored["data"]["totals"]["silo_total"], silo);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_receiving_capacity_ignores_a_negative_company_balance(pool: PgPool) {
+    let api = api(&pool).await;
+    api.stock.set(
+        api.company_id,
+        api.soybean,
+        Some(api.producer),
+        Some(api.harvest),
+        2_000 * SACK,
+    );
+    let (created, _) = api
+        .owner(
+            Method::POST,
+            "/board-prices",
+            Some(json!({
+                "product_id": api.soybean,
+                "effective_at": "2026-01-01T12:00:00Z",
+                "price_per_sack": 12_000
+            })),
+        )
+        .await;
+    assert_eq!(created, StatusCode::CREATED);
+    let company = |grams| {
+        api.stock
+            .set(api.company_id, api.soybean, None, Some(api.harvest), grams)
+    };
+
+    company(-24_414_000);
+    let negative = api
+        .ok(Method::GET, "/finance/reports/receiving-capacity", None)
+        .await;
+    company(1_875 * SACK);
+    let positive = api
+        .ok(Method::GET, "/finance/reports/receiving-capacity", None)
+        .await;
+
+    assert_eq!(negative["data"], positive["data"]);
+    assert_eq!(negative["data"]["capacity"], -24_000_000);
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_payable_and_an_out_name_a_planting_filter_by_it_and_a_patch_clears_it(pool: PgPool) {
     use crate::application::ports::planting_directory::PlantingInfo;
 

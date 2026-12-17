@@ -27,6 +27,8 @@ use crate::application::usecases::harvest_closing::reopen::{
 use crate::application::usecases::harvest_closing::{
     ClosingInput, ClosingOwnerView, ClosingProductView, ClosingTicketView, ClosingView,
 };
+use crate::application::usecases::harvest_position::{counts_as_owing, counts_in_group_total};
+use crate::enterprise::entities::harvest_closing::ClosingOwner;
 use crate::enterprise::value_objects::owner_group::OwnerGroup;
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -136,16 +138,16 @@ pub struct ClosingProductData {
 
 #[derive(Clone, Copy)]
 enum Sign {
-    Positive,
-    Negative,
+    PositiveOrCompany,
+    PartnerNegative,
     Any,
 }
 
 impl Sign {
-    fn keeps(self, quantity: i64) -> bool {
+    fn keeps(self, owner: &ClosingOwner) -> bool {
         match self {
-            Self::Positive => quantity > 0,
-            Self::Negative => quantity < 0,
+            Self::PositiveOrCompany => counts_in_group_total(owner.owner_id, owner.quantity),
+            Self::PartnerNegative => counts_as_owing(owner.owner_id, owner.quantity),
             Self::Any => true,
         }
     }
@@ -170,7 +172,7 @@ impl ClosingProductData {
                     .filter(|owner| {
                         owner.owner.product_id == product.product_id
                             && group.is_none_or(|group| owner.owner.group == group)
-                            && sign.keeps(owner.owner.quantity)
+                            && sign.keeps(&owner.owner)
                     })
                     .map(|owner| owner.owner.quantity)
                     .sum()
@@ -200,9 +202,9 @@ impl ClosingProductData {
             surplus_movement_id: surplus.movement_id,
             surplus_rejection_code: surplus.rejection_code.clone(),
             owners,
-            house_total: total(Some(OwnerGroup::House), Sign::Positive),
-            third_party_total: total(Some(OwnerGroup::ThirdParty), Sign::Positive),
-            owing_total: total(None, Sign::Negative),
+            house_total: total(Some(OwnerGroup::House), Sign::PositiveOrCompany),
+            third_party_total: total(Some(OwnerGroup::ThirdParty), Sign::PositiveOrCompany),
+            owing_total: total(None, Sign::PartnerNegative),
             silo_total: total(None, Sign::Any),
             tickets: closing
                 .tickets
@@ -234,8 +236,8 @@ fn totals(view: &ClosingView) -> ClosingTotals {
         owing_total: view.owners.as_ref().map(|owners| {
             owners
                 .iter()
+                .filter(|owner| Sign::PartnerNegative.keeps(&owner.owner))
                 .map(|owner| owner.owner.quantity)
-                .filter(|quantity| *quantity < 0)
                 .sum()
         }),
         silo_total: view
@@ -399,7 +401,7 @@ pub struct ReopenHarvestClosingBody {
     security(("session" = []), ("integration_key" = [])),
     params(HarvestClosingPreviewQuery),
     responses(
-        (status = 200, description = "What a closing of the harvest would keep now, writing nothing: the position's figures per grain product (as `GET /finance/reports/harvest-position`), the sobra técnica proposed from the company's own-stock exits the stock refused for lack of balance (`tickets`, weighed from the harvest's start to now, with their buyer), `surplus_quantity` = the tickets' final weight minus the company's own balance, valued at the lousa in effect (`board_price_id`, `price_per_sack`, both `null` without one), the sobra carried from reopened closings, and `total_result`. `partial` is true with unpriced purchases or sales. `owners` and their totals only for the owner or a member who also has `stock_balance:read`. Quantities in grams, prices and money in cents", body = HarvestClosingPreviewBody),
+        (status = 200, description = "What a closing of the harvest would keep now, writing nothing: the position's figures per grain product (as `GET /finance/reports/harvest-position`), the sobra técnica proposed from the company's own-stock exits the stock refused for lack of balance (`tickets`, weighed from the harvest's start to now, with their buyer), `surplus_quantity` = the tickets' final weight minus the company's own balance (a negative balance adds to it; a sobra may have no tickets), valued at the lousa in effect (`board_price_id`, `price_per_sack`, both `null` without one), the sobra carried from reopened closings, and `total_result`. `partial` is true with unpriced purchases or sales. `owners` and their totals only for the owner or a member who also has `stock_balance:read`. Quantities in grams, prices and money in cents", body = HarvestClosingPreviewBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `harvest_closing:create` (`forbidden`)", body = ErrorBody),
@@ -456,7 +458,7 @@ pub async fn preview(
     security(("session" = []), ("integration_key" = [])),
     request_body = CloseHarvestBody,
     responses(
-        (status = 201, description = "The closing kept: the harvest's figures at this moment, never recomputed, and its sobra técnica. `products` carries, for each product with a sobra, its `surplus_price_per_sack` and the proposed tickets the owner leaves out (`excluded_ticket_ids`, which stay refused). A sobra above 0 is `requested` until the stock records it (`recorded`, with `surplus_movement_id`) or refuses it (`rejected`, with `surplus_rejection_code`). `status` `closed`; `total_result` adds the gross results and the sobras", body = HarvestClosingBody),
+        (status = 201, description = "The closing kept: the harvest's figures at this moment, never recomputed, and its sobra técnica. `products` carries, for each product with a sobra, its `surplus_price_per_sack` and the proposed tickets the owner leaves out (`excluded_ticket_ids`, which stay refused). `surplus_quantity` = the tickets' final weight minus the company's own balance (a negative balance adds to it; a sobra may have no tickets). A sobra above 0 is `requested` until the stock records it (`recorded`, with `surplus_movement_id`) or refuses it (`rejected`, with `surplus_rejection_code`). `status` `closed`; `total_result` adds the gross results and the sobras", body = HarvestClosingBody),
         (status = 400, description = "Malformed body (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `harvest_closing:create` (`forbidden`)", body = ErrorBody),
