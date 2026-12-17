@@ -94,7 +94,7 @@ function changesOf(values: IssuerValues, profile: FiscalProfile | null, locked: 
       tax_regime: values.tax_regime,
       address: values.address,
       series: values.series,
-      next_number: values.next_number,
+      last_homologation_number: values.next_number - 1,
     };
   }
   return {
@@ -106,7 +106,9 @@ function changesOf(values: IssuerValues, profile: FiscalProfile | null, locked: 
     ...(values.tax_regime !== profile.tax_regime ? { tax_regime: values.tax_regime } : {}),
     ...(sameAddress(values.address, profile.address) ? {} : { address: values.address }),
     ...(values.series !== profile.series ? { series: values.series } : {}),
-    ...(!locked && values.next_number !== profile.next_number ? { next_number: values.next_number } : {}),
+    ...(!locked && values.next_number !== profile.next_number
+      ? { last_homologation_number: values.next_number - 1 }
+      : {}),
   };
 }
 

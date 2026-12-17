@@ -9,11 +9,18 @@ use crate::enterprise::value_objects::state_registration::StateRegistration;
 use crate::enterprise::value_objects::tax_regime::TaxRegime;
 use crate::enterprise::value_objects::text::{LEGAL_NAME, TRADE_NAME};
 
-pub const MAX_SERIES: i32 = 999;
+pub const MAX_SERIES: i32 = 889;
+pub const MAX_STORED_SERIES: i32 = 999;
 pub const MAX_NUMBER: i64 = 999_999_999;
+pub const MAX_LAST_NUMBER: i64 = MAX_NUMBER - 1;
 
 pub const INCOMPLETE: &str =
     "Para emitir notas, complete o perfil fiscal e envie um certificado digital válido.";
+pub const SERIES_INVALID: &str = "Informe uma série de 0 a 889.";
+pub const LAST_NUMBER_INVALID: &str = "Informe um número de 0 a 999.999.998.";
+pub const SERIES_MISSING: &str =
+    "Falta preencher a série da nota fiscal. Preencha no Perfil fiscal.";
+pub const PRODUCTION_NUMBER_MISSING: &str = "Falta preencher o número da última nota emitida em produção. Preencha no Perfil fiscal antes de passar para produção.";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProfileData {
@@ -22,8 +29,9 @@ pub struct ProfileData {
     pub state_registration: String,
     pub tax_regime: TaxRegime,
     pub address: Address,
-    pub series: i32,
-    pub next_number: i64,
+    pub series: Option<i32>,
+    pub next_number: Option<i64>,
+    pub next_production_number: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,9 +43,9 @@ pub struct FiscalProfile {
     tax_regime: TaxRegime,
     address: Address,
     environment: NfeEnvironment,
-    series: i32,
-    next_number: i64,
-    next_production_number: i64,
+    series: Option<i32>,
+    next_number: Option<i64>,
+    next_production_number: Option<i64>,
     certificate: Option<Certificate>,
     updated_at: DateTime<Utc>,
 }
@@ -46,7 +54,6 @@ pub struct FiscalProfileRecord {
     pub company_id: Uuid,
     pub data: ProfileData,
     pub environment: NfeEnvironment,
-    pub next_production_number: i64,
     pub certificate: Option<Certificate>,
     pub updated_at: DateTime<Utc>,
 }
@@ -58,22 +65,61 @@ pub fn incomplete() -> DomainError {
     }
 }
 
+pub fn typed_series(series: i32) -> Result<i32, DomainError> {
+    if (0..=MAX_SERIES).contains(&series) {
+        Ok(series)
+    } else {
+        Err(DomainError::Invalid {
+            field: "series",
+            message: SERIES_INVALID.to_string(),
+        })
+    }
+}
+
+pub fn next_after_last(field: &'static str, last_number: i64) -> Result<i64, DomainError> {
+    if (0..=MAX_LAST_NUMBER).contains(&last_number) {
+        Ok(last_number + 1)
+    } else {
+        Err(DomainError::Invalid {
+            field,
+            message: LAST_NUMBER_INVALID.to_string(),
+        })
+    }
+}
+
+fn counter_missing(environment: NfeEnvironment) -> String {
+    let name = match environment {
+        NfeEnvironment::Homologation => "homologação",
+        NfeEnvironment::Production => "produção",
+    };
+    format!("Falta preencher o número da última nota emitida em {name}. Preencha no Perfil fiscal.")
+}
+
+fn stored_counter(field: &'static str, counter: Option<i64>) -> Result<(), DomainError> {
+    match counter {
+        Some(counter) if !(1..=MAX_NUMBER).contains(&counter) => Err(DomainError::Invalid {
+            field,
+            message: "O próximo número deve ser um número inteiro de 1 a 999999999.".to_string(),
+        }),
+        _ => Ok(()),
+    }
+}
+
 fn check(data: ProfileData) -> Result<ProfileData, DomainError> {
     let legal_name = LEGAL_NAME.required(&data.legal_name)?;
     let trade_name = TRADE_NAME.optional(data.trade_name.as_deref())?;
     let state_registration = StateRegistration::numeric(&data.state_registration)?;
-    if !(1..=MAX_SERIES).contains(&data.series) {
+    if data
+        .series
+        .is_some_and(|series| !(0..=MAX_STORED_SERIES).contains(&series))
+    {
         return Err(DomainError::Invalid {
             field: "series",
-            message: "Informe a série, um número inteiro de 1 a 999.".to_string(),
+            message: SERIES_INVALID.to_string(),
         });
     }
-    if !(1..=MAX_NUMBER).contains(&data.next_number) {
-        return Err(DomainError::Invalid {
-            field: "next_number",
-            message: "Informe o próximo número, um número inteiro de 1 a 999999999.".to_string(),
-        });
-    }
+    stored_counter("next_number", data.next_number)?;
+    stored_counter("next_production_number", data.next_production_number)?;
     Ok(ProfileData {
         legal_name,
         trade_name,
@@ -99,7 +145,7 @@ impl FiscalProfile {
             environment: NfeEnvironment::Homologation,
             series: data.series,
             next_number: data.next_number,
-            next_production_number: 1,
+            next_production_number: data.next_production_number,
             certificate: None,
             updated_at: shared_kernel::now(),
         })
@@ -107,14 +153,6 @@ impl FiscalProfile {
 
     pub fn restore(record: FiscalProfileRecord) -> Result<Self, DomainError> {
         let data = check(record.data)?;
-        if !(1..=MAX_NUMBER).contains(&record.next_production_number) {
-            return Err(DomainError::Invalid {
-                field: "next_production_number",
-                message:
-                    "O próximo número de produção deve ser um número inteiro de 1 a 999999999."
-                        .to_string(),
-            });
-        }
         Ok(Self {
             company_id: record.company_id,
             legal_name: data.legal_name,
@@ -125,7 +163,7 @@ impl FiscalProfile {
             environment: record.environment,
             series: data.series,
             next_number: data.next_number,
-            next_production_number: record.next_production_number,
+            next_production_number: data.next_production_number,
             certificate: record.certificate,
             updated_at: record.updated_at,
         })
@@ -164,22 +202,38 @@ impl FiscalProfile {
         self.environment
     }
 
-    pub fn series(&self) -> i32 {
+    pub fn series(&self) -> Option<i32> {
         self.series
     }
 
-    pub fn next_number(&self) -> i64 {
+    pub fn next_number(&self) -> Option<i64> {
         self.next_number
     }
 
-    pub fn next_production_number(&self) -> i64 {
+    pub fn next_production_number(&self) -> Option<i64> {
         self.next_production_number
     }
 
-    pub fn next_number_for(&self, environment: NfeEnvironment) -> i64 {
+    pub fn next_number_for(&self, environment: NfeEnvironment) -> Option<i64> {
         match environment {
             NfeEnvironment::Homologation => self.next_number,
             NfeEnvironment::Production => self.next_production_number,
+        }
+    }
+
+    pub fn numbering(&self, environment: NfeEnvironment) -> Result<(i32, i64), DomainError> {
+        match (self.series, self.next_number_for(environment)) {
+            (Some(series), Some(number)) => Ok((series, number)),
+            (series, number) => {
+                let missing = [
+                    series.is_none().then(|| SERIES_MISSING.to_string()),
+                    number.is_none().then(|| counter_missing(environment)),
+                ];
+                Err(DomainError::Rule {
+                    code: "nfe_data_pending",
+                    message: missing.into_iter().flatten().collect::<Vec<_>>().join("\n"),
+                })
+            }
         }
     }
 
@@ -200,6 +254,7 @@ impl FiscalProfile {
             address: self.address.clone(),
             series: self.series,
             next_number: self.next_number,
+            next_production_number: self.next_production_number,
         }
     }
 
@@ -212,6 +267,7 @@ impl FiscalProfile {
         self.address = data.address;
         self.series = data.series;
         self.next_number = data.next_number;
+        self.next_production_number = data.next_production_number;
         self.updated_at = Utc::now();
         Ok(())
     }
@@ -242,6 +298,12 @@ impl FiscalProfile {
     ) -> Result<(), DomainError> {
         if environment == NfeEnvironment::Production {
             self.ready_certificate(now)?;
+            if self.next_production_number.is_none() {
+                return Err(DomainError::Rule {
+                    code: "production_number_missing",
+                    message: PRODUCTION_NUMBER_MISSING.to_string(),
+                });
+            }
         }
         self.environment = environment;
         self.updated_at = Utc::now();
@@ -249,11 +311,7 @@ impl FiscalProfile {
     }
 
     pub fn issued_number(&mut self, environment: NfeEnvironment) -> Result<i64, DomainError> {
-        let counter = match environment {
-            NfeEnvironment::Homologation => &mut self.next_number,
-            NfeEnvironment::Production => &mut self.next_production_number,
-        };
-        let number = *counter;
+        let (_, number) = self.numbering(environment)?;
         if number >= MAX_NUMBER {
             return Err(DomainError::Rule {
                 code: "series_exhausted",
@@ -261,7 +319,11 @@ impl FiscalProfile {
                     .to_string(),
             });
         }
-        *counter = number + 1;
+        let next = Some(number + 1);
+        match environment {
+            NfeEnvironment::Homologation => self.next_number = next,
+            NfeEnvironment::Production => self.next_production_number = next,
+        }
         Ok(number)
     }
 }
@@ -295,8 +357,18 @@ mod tests {
             state_registration: "90.123.456-78".to_string(),
             tax_regime: TaxRegime::Normal,
             address: address(),
-            series: 1,
-            next_number: 1,
+            series: Some(1),
+            next_number: Some(1),
+            next_production_number: None,
+        }
+    }
+
+    fn empty() -> ProfileData {
+        ProfileData {
+            series: None,
+            next_number: None,
+            next_production_number: None,
+            ..data()
         }
     }
 
@@ -335,10 +407,66 @@ mod tests {
     }
 
     #[test]
-    fn refuses_a_series_or_a_number_out_of_the_nfe_range() {
-        for (series, next_number, field) in
-            [(0, 1, "series"), (1000, 1, "series"), (1, 0, "next_number")]
-        {
+    fn a_new_profile_saves_with_the_series_and_both_counters_empty() {
+        let profile = FiscalProfile::new(Uuid::now_v7(), empty()).unwrap();
+
+        assert_eq!(profile.series(), None);
+        assert_eq!(profile.next_number(), None);
+        assert_eq!(profile.next_production_number(), None);
+    }
+
+    #[test]
+    fn a_typed_series_goes_from_zero_to_889() {
+        assert_eq!(typed_series(0).unwrap(), 0);
+        assert_eq!(typed_series(MAX_SERIES).unwrap(), 889);
+        for series in [-1, 890, 900, 999, 1000] {
+            match typed_series(series) {
+                Err(DomainError::Invalid { field, message }) => {
+                    assert_eq!(field, "series");
+                    assert_eq!(message, "Informe uma série de 0 a 889.");
+                }
+                other => panic!("expected invalid series for {series}, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn the_last_number_typed_becomes_the_next_number() {
+        assert_eq!(next_after_last("last_homologation_number", 0).unwrap(), 1);
+        assert_eq!(
+            next_after_last("last_production_number", MAX_LAST_NUMBER).unwrap(),
+            MAX_NUMBER
+        );
+        for last in [-1, MAX_NUMBER] {
+            match next_after_last("last_production_number", last) {
+                Err(DomainError::Invalid { field, message }) => {
+                    assert_eq!(field, "last_production_number");
+                    assert_eq!(message, "Informe um número de 0 a 999.999.998.");
+                }
+                other => panic!("expected invalid last number for {last}, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_stored_series_up_to_999_is_kept_and_one_above_is_refused() {
+        for series in [0, 890, MAX_STORED_SERIES] {
+            assert!(
+                FiscalProfile::new(
+                    Uuid::now_v7(),
+                    ProfileData {
+                        series: Some(series),
+                        ..data()
+                    }
+                )
+                .is_ok()
+            );
+        }
+        for (series, next_number, field) in [
+            (Some(1000), Some(1), "series"),
+            (Some(-1), Some(1), "series"),
+            (Some(1), Some(0), "next_number"),
+        ] {
             match FiscalProfile::new(
                 Uuid::now_v7(),
                 ProfileData {
@@ -351,6 +479,81 @@ mod tests {
                 other => panic!("expected invalid {field}, got {other:?}"),
             }
         }
+    }
+
+    fn pending_message(profile: &FiscalProfile, environment: NfeEnvironment) -> String {
+        match profile.numbering(environment) {
+            Err(DomainError::Rule {
+                code: "nfe_data_pending",
+                message,
+            }) => message,
+            other => panic!("expected nfe_data_pending, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn numbering_names_the_missing_series_and_the_missing_counter_of_the_note_environment() {
+        let profile = FiscalProfile::new(Uuid::now_v7(), empty()).unwrap();
+        assert_eq!(
+            pending_message(&profile, NfeEnvironment::Homologation),
+            "Falta preencher a série da nota fiscal. Preencha no Perfil fiscal.\nFalta preencher o número da última nota emitida em homologação. Preencha no Perfil fiscal."
+        );
+
+        let without_series = FiscalProfile::new(
+            Uuid::now_v7(),
+            ProfileData {
+                series: None,
+                ..data()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            pending_message(&without_series, NfeEnvironment::Homologation),
+            "Falta preencher a série da nota fiscal. Preencha no Perfil fiscal."
+        );
+
+        let profile = FiscalProfile::new(Uuid::now_v7(), data()).unwrap();
+        assert_eq!(
+            pending_message(&profile, NfeEnvironment::Production),
+            "Falta preencher o número da última nota emitida em produção. Preencha no Perfil fiscal."
+        );
+        assert_eq!(
+            profile.numbering(NfeEnvironment::Homologation).unwrap(),
+            (1, 1)
+        );
+    }
+
+    #[test]
+    fn an_empty_counter_takes_no_number() {
+        let mut profile = FiscalProfile::new(Uuid::now_v7(), data()).unwrap();
+
+        assert!(profile.issued_number(NfeEnvironment::Production).is_err());
+        assert_eq!(profile.next_production_number(), None);
+    }
+
+    #[test]
+    fn production_needs_its_counter_after_a_valid_certificate() {
+        let now = Utc::now();
+        let mut profile = FiscalProfile::new(Uuid::now_v7(), data()).unwrap();
+        profile.set_certificate(certificate(now + chrono::TimeDelta::days(10)));
+
+        match profile.set_environment(NfeEnvironment::Production, now) {
+            Err(DomainError::Rule { code, message }) => {
+                assert_eq!(code, "production_number_missing");
+                assert_eq!(message, PRODUCTION_NUMBER_MISSING);
+            }
+            other => panic!("expected production_number_missing, got {other:?}"),
+        }
+        assert_eq!(profile.environment(), NfeEnvironment::Homologation);
+
+        let mut incomplete = FiscalProfile::new(Uuid::now_v7(), data()).unwrap();
+        assert!(matches!(
+            incomplete.set_environment(NfeEnvironment::Production, now),
+            Err(DomainError::Rule {
+                code: "fiscal_profile_incomplete",
+                ..
+            })
+        ));
     }
 
     #[test]
@@ -373,7 +576,14 @@ mod tests {
     #[test]
     fn production_needs_a_certificate_that_has_not_expired() {
         let now = Utc::now();
-        let mut profile = FiscalProfile::new(Uuid::now_v7(), data()).unwrap();
+        let mut profile = FiscalProfile::new(
+            Uuid::now_v7(),
+            ProfileData {
+                next_production_number: Some(1),
+                ..data()
+            },
+        )
+        .unwrap();
 
         assert!(matches!(
             profile.set_environment(NfeEnvironment::Production, now),
@@ -401,7 +611,7 @@ mod tests {
         let mut profile = FiscalProfile::new(
             Uuid::now_v7(),
             ProfileData {
-                next_number: 41,
+                next_number: Some(41),
                 ..data()
             },
         )
@@ -411,15 +621,17 @@ mod tests {
             profile.issued_number(NfeEnvironment::Homologation).unwrap(),
             41
         );
-        assert_eq!(profile.next_number(), 42);
+        assert_eq!(profile.next_number(), Some(42));
     }
 
-    fn record_with(next_production_number: i64) -> FiscalProfileRecord {
+    fn record_with(next_production_number: Option<i64>) -> FiscalProfileRecord {
         FiscalProfileRecord {
             company_id: Uuid::now_v7(),
-            data: data(),
+            data: ProfileData {
+                next_production_number,
+                ..data()
+            },
             environment: NfeEnvironment::Homologation,
-            next_production_number,
             certificate: None,
             updated_at: Utc::now(),
         }
@@ -427,7 +639,7 @@ mod tests {
 
     #[test]
     fn restore_accepts_the_production_counter_between_one_and_the_last_number() {
-        for counter in [1, MAX_NUMBER] {
+        for counter in [None, Some(1), Some(MAX_NUMBER)] {
             let restored = FiscalProfile::restore(record_with(counter)).unwrap();
             assert_eq!(restored.next_production_number(), counter);
         }
@@ -435,7 +647,7 @@ mod tests {
 
     #[test]
     fn restore_refuses_a_production_counter_outside_one_to_the_last_number() {
-        for counter in [0, -1, MAX_NUMBER + 1] {
+        for counter in [Some(0), Some(-1), Some(MAX_NUMBER + 1)] {
             assert!(matches!(
                 FiscalProfile::restore(record_with(counter)),
                 Err(DomainError::Invalid {
@@ -451,13 +663,14 @@ mod tests {
         let mut profile = FiscalProfile::new(
             Uuid::now_v7(),
             ProfileData {
-                next_number: 41,
+                next_number: Some(41),
+                next_production_number: Some(1),
                 ..data()
             },
         )
         .unwrap();
 
-        assert_eq!(profile.next_number_for(NfeEnvironment::Production), 1);
+        assert_eq!(profile.next_number_for(NfeEnvironment::Production), Some(1));
         assert_eq!(
             profile.issued_number(NfeEnvironment::Production).unwrap(),
             1
@@ -466,14 +679,17 @@ mod tests {
             profile.issued_number(NfeEnvironment::Production).unwrap(),
             2
         );
-        assert_eq!(profile.next_production_number(), 3);
-        assert_eq!(profile.next_number(), 41);
+        assert_eq!(profile.next_production_number(), Some(3));
+        assert_eq!(profile.next_number(), Some(41));
         assert_eq!(
             profile.issued_number(NfeEnvironment::Homologation).unwrap(),
             41
         );
-        assert_eq!(profile.next_number_for(NfeEnvironment::Homologation), 42);
-        assert_eq!(profile.next_production_number(), 3);
+        assert_eq!(
+            profile.next_number_for(NfeEnvironment::Homologation),
+            Some(42)
+        );
+        assert_eq!(profile.next_production_number(), Some(3));
     }
 
     #[test]
@@ -481,7 +697,7 @@ mod tests {
         let mut profile = FiscalProfile::new(
             Uuid::now_v7(),
             ProfileData {
-                next_number: MAX_NUMBER - 1,
+                next_number: Some(MAX_NUMBER - 1),
                 ..data()
             },
         )
@@ -501,12 +717,15 @@ mod tests {
             }
             other => panic!("expected series_exhausted, got {other:?}"),
         }
-        assert_eq!(profile.next_number(), MAX_NUMBER);
+        assert_eq!(profile.next_number(), Some(MAX_NUMBER));
     }
 
     #[test]
     fn the_series_and_number_limits_are_inclusive() {
-        for (series, next_number) in [(1, 1), (MAX_SERIES, MAX_NUMBER)] {
+        for (series, next_number) in [
+            (Some(0), Some(1)),
+            (Some(MAX_STORED_SERIES), Some(MAX_NUMBER)),
+        ] {
             assert!(
                 FiscalProfile::new(
                     Uuid::now_v7(),
@@ -523,7 +742,7 @@ mod tests {
             FiscalProfile::new(
                 Uuid::now_v7(),
                 ProfileData {
-                    next_number: MAX_NUMBER + 1,
+                    next_number: Some(MAX_NUMBER + 1),
                     ..data()
                 }
             ),

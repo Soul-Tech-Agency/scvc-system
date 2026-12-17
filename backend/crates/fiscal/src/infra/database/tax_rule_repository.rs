@@ -1478,7 +1478,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(profile.next_number(), 1);
+        assert_eq!(profile.next_number(), Some(1));
         let notes: i64 = sqlx::query_scalar("SELECT count(*) FROM fiscal.invoices")
             .fetch_one(&pool)
             .await
@@ -1611,8 +1611,17 @@ mod tests {
     const T1_DOWN: &str =
         include_str!("../../../migrations/20261216190000_add_tax_rule_versions.down.sql");
 
+    const EMPTY_START_VERSION: i64 = 20_261_217_100_000;
+    const EMPTY_START_DOWN: &str =
+        include_str!("../../../migrations/20261217100000_profile_numbering_starts_empty.down.sql");
+
     async fn revert_t1(pool: &PgPool) -> sqlx::Result<()> {
         let mut tx = pool.begin().await?;
+        sqlx::raw_sql(EMPTY_START_DOWN).execute(&mut *tx).await?;
+        sqlx::query("DELETE FROM fiscal._sqlx_migrations WHERE version = $1")
+            .bind(EMPTY_START_VERSION)
+            .execute(&mut *tx)
+            .await?;
         sqlx::raw_sql(T1_DOWN).execute(&mut *tx).await?;
         sqlx::query("DELETE FROM fiscal._sqlx_migrations WHERE version = $1")
             .bind(T1_VERSION)

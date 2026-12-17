@@ -132,7 +132,7 @@ describe("ProfilePage", () => {
         city_code: "3552205",
       },
       series: 1,
-      next_number: 1,
+      last_homologation_number: 0,
     });
   });
 

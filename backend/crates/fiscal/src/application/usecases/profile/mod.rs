@@ -37,6 +37,7 @@ pub fn profile_json(profile: &FiscalProfile) -> Value {
         "environment": profile.environment().as_str(),
         "series": profile.series(),
         "next_number": profile.next_number(),
+        "next_production_number": profile.next_production_number(),
         "certificate": profile.certificate().map(|certificate| json!({
             "owner": certificate.owner(),
             "expires_at": certificate.expires_at(),

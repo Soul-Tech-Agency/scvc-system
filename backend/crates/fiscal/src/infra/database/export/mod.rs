@@ -114,8 +114,9 @@ struct ProfileRow {
     state: String,
     zip: String,
     environment: String,
-    series: i32,
-    next_number: i64,
+    series: Option<i32>,
+    next_number: Option<i64>,
+    next_production_number: Option<i64>,
     updated_at: DateTime<Utc>,
     certificate_owner: Option<String>,
     certificate_expires_at: Option<DateTime<Utc>>,
@@ -128,7 +129,7 @@ async fn profile(
     let row: Option<ProfileRow> = sqlx::query_as(
         "SELECT p.company_id, p.legal_name, p.trade_name, p.state_registration, p.tax_regime,
                 p.street, p.number, p.complement, p.district, p.city, p.city_code, p.state, p.zip,
-                p.environment, p.series, p.next_number, p.updated_at,
+                p.environment, p.series, p.next_number, p.next_production_number, p.updated_at,
                 c.owner AS certificate_owner, c.expires_at AS certificate_expires_at
          FROM fiscal.profiles p
          LEFT JOIN fiscal.certificates c ON c.company_id = p.company_id
@@ -154,7 +155,8 @@ async fn profile(
         "CEP",
         "Ambiente",
         "Série",
-        "Próximo número",
+        "Próximo número (homologação)",
+        "Próximo número (produção)",
         "Atualizado em",
         "Titular do certificado",
         "Certificado vence em",
@@ -177,8 +179,13 @@ async fn profile(
             CsvField::text(row.state),
             CsvField::text(row.zip),
             CsvField::text(labels::environment(environment)),
-            CsvField::integer(i64::from(row.series)),
-            CsvField::integer(row.next_number),
+            row.series
+                .map(|series| CsvField::integer(i64::from(series)))
+                .unwrap_or_default(),
+            row.next_number.map(CsvField::integer).unwrap_or_default(),
+            row.next_production_number
+                .map(CsvField::integer)
+                .unwrap_or_default(),
             CsvField::date_time(row.updated_at),
             row.certificate_owner
                 .map(CsvField::text)
@@ -1274,7 +1281,7 @@ mod tests {
         assert_eq!(
             headers,
             [
-                "Id da companhia;Razão social;Nome fantasia;Inscrição estadual;Regime tributário;Rua;Número;Complemento;Bairro;Cidade;Código IBGE da cidade;UF;CEP;Ambiente;Série;Próximo número;Atualizado em;Titular do certificado;Certificado vence em",
+                "Id da companhia;Razão social;Nome fantasia;Inscrição estadual;Regime tributário;Rua;Número;Complemento;Bairro;Cidade;Código IBGE da cidade;UF;CEP;Ambiente;Série;Próximo número (homologação);Próximo número (produção);Atualizado em;Titular do certificado;Certificado vence em",
                 "Id;Nome;Perfil do sistema;Criado em;Removido em",
                 "Id do parceiro;Id do perfil fiscal",
                 "Id;Nome;Operação;Id do perfil fiscal;Destino;NCM;Natureza da operação;CFOP;Impostos;Informações complementares;Criada em;Removida em",
@@ -1301,7 +1308,7 @@ mod tests {
         assert_eq!(
             lines(&files, TABLES[0])[1],
             format!(
-                "{};Cerealista Boa Safra Ltda;Boa Safra;9012345678;Regime normal;Rua das Flores;100;;Centro;Curitiba;4106902;PR;80010000;Homologação;1;2;15/10/2026 10:30;TITULAR DO CERTIFICADO;15/10/2027 10:30",
+                "{};Cerealista Boa Safra Ltda;Boa Safra;9012345678;Regime normal;Rua das Flores;100;;Centro;Curitiba;4106902;PR;80010000;Homologação;1;2;;15/10/2026 10:30;TITULAR DO CERTIFICADO;15/10/2027 10:30",
                 company.id
             )
         );
@@ -1936,6 +1943,33 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn an_empty_series_or_counter_is_an_empty_cell_and_each_counter_has_its_column(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let seed = Seed { pool: &pool };
+        let company_id = Uuid::now_v7();
+        seed.profile(company_id).await;
+        sqlx::query(
+            "UPDATE fiscal.profiles SET series = NULL, next_number = NULL, next_production_number = 7
+             WHERE company_id = $1",
+        )
+        .bind(company_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let (files, _) = page(&pool, company_id, 1).await;
+
+        assert_eq!(
+            lines(&files, TABLES[0])[1],
+            format!(
+                "{company_id};Cerealista Boa Safra Ltda;Boa Safra;9012345678;Regime normal;Rua das Flores;100;;Centro;Curitiba;4106902;PR;80010000;Homologação;;;7;15/10/2026 10:30;;"
+            )
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn without_a_certificate_its_owner_and_expiry_are_empty(pool: PgPool) {
         migrate(&pool).await;
         let seed = Seed { pool: &pool };
@@ -1947,7 +1981,7 @@ mod tests {
         assert_eq!(
             lines(&files, TABLES[0])[1],
             format!(
-                "{company_id};Cerealista Boa Safra Ltda;Boa Safra;9012345678;Regime normal;Rua das Flores;100;;Centro;Curitiba;4106902;PR;80010000;Homologação;1;2;15/10/2026 10:30;;"
+                "{company_id};Cerealista Boa Safra Ltda;Boa Safra;9012345678;Regime normal;Rua das Flores;100;;Centro;Curitiba;4106902;PR;80010000;Homologação;1;2;;15/10/2026 10:30;;"
             )
         );
     }

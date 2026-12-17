@@ -52,6 +52,7 @@ impl IssueInvoiceUseCase {
         let now = Utc::now();
 
         let profile = ready_profile(deps, company_id, now).await?;
+        let (series, number) = profile.numbering(profile.environment())?;
         let sale = priced_sale(deps, company_id, request.sale_id).await?;
         already_invoiced(deps, company_id, sale.id, None).await?;
         let total = sale.value;
@@ -60,7 +61,8 @@ impl IssueInvoiceUseCase {
             actor,
             PrepareInput {
                 mode: PrepareMode::Issue,
-                number: profile.next_number_for(profile.environment()),
+                series,
+                number,
                 environment: profile.environment(),
                 profile,
                 sale,
@@ -101,7 +103,7 @@ impl IssueInvoiceUseCase {
             let invoice = Invoice::issued(IssuedDraft {
                 company_id,
                 number,
-                series: prepared.profile.series(),
+                series: prepared.document.series,
                 issuer_document: prepared.issuer_document.clone(),
                 issuer_name: prepared.profile.legal_name().to_string(),
                 recipient_document: prepared.recipient_document.clone(),
@@ -437,7 +439,7 @@ pub(crate) mod tests {
                 .next_number();
             match world.invoices.all().first() {
                 None => {
-                    assert_eq!(next_number, 1, "dropped after {steps} steps");
+                    assert_eq!(next_number, Some(1), "dropped after {steps} steps");
                     assert!(world.invoices.actions().is_empty());
                     assert_eq!(
                         calls_of(&world, |call| matches!(call, Call::Sign { .. })),
@@ -451,7 +453,7 @@ pub(crate) mod tests {
                         Some(IssueStatus::Authorized),
                         "dropped after {steps} steps"
                     );
-                    assert_eq!(next_number, 2);
+                    assert_eq!(next_number, Some(2));
                     assert_eq!(
                         world.invoices.file_kinds(note.id()),
                         [
@@ -489,7 +491,7 @@ pub(crate) mod tests {
         let again = world.issue().await;
 
         assert_eq!(rule_code(again), "sale_already_invoiced");
-        assert_eq!(taken, 2);
+        assert_eq!(taken, Some(2));
         hold.answer();
         let id = world.invoices.all()[0].id();
         settled(&world, id, IssueStatus::Authorized).await;
@@ -500,7 +502,7 @@ pub(crate) mod tests {
                 .stored(world.company_id)
                 .unwrap()
                 .next_number(),
-            2
+            Some(2)
         );
         assert_eq!(
             calls_of(&world, |call| matches!(call, Call::Sign { .. })),
@@ -565,7 +567,7 @@ pub(crate) mod tests {
                 .stored(world.company_id)
                 .unwrap()
                 .next_number(),
-            2
+            Some(2)
         );
         let document = &world.gateway.documents()[0];
         assert_eq!(document.items[0].cfop, "5101");
@@ -910,6 +912,69 @@ pub(crate) mod tests {
         }
     }
 
+    fn pending_message(result: Result<Invoice, UseCaseError>) -> String {
+        match result {
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "nfe_data_pending",
+                message,
+            })) => message,
+            other => panic!(
+                "expected nfe_data_pending, got {:?}",
+                other.map(|invoice| invoice.id())
+            ),
+        }
+    }
+
+    #[tokio::test]
+    async fn refuses_a_profile_without_series_or_counter_before_a_number_is_taken() {
+        let ids = ids();
+        let mut empty = ready_profile(ids.0);
+        empty
+            .change(crate::enterprise::entities::fiscal_profile::ProfileData {
+                series: None,
+                next_number: None,
+                ..empty.data()
+            })
+            .unwrap();
+        let world = world(ids, |_| Options {
+            profile: Some(empty),
+            ..Options::default()
+        });
+
+        assert_eq!(
+            pending_message(world.issue().await),
+            "Falta preencher a série da nota fiscal. Preencha no Perfil fiscal.\nFalta preencher o número da última nota emitida em homologação. Preencha no Perfil fiscal."
+        );
+        assert!(world.invoices.all().is_empty());
+        assert!(world.gateway.calls().is_empty());
+        assert_eq!(
+            world
+                .profiles
+                .stored(world.company_id)
+                .unwrap()
+                .next_number(),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn an_empty_production_counter_does_not_block_a_homologation_note() {
+        let ids = ids();
+        let mut profile = ready_profile(ids.0);
+        profile
+            .change(crate::enterprise::entities::fiscal_profile::ProfileData {
+                next_production_number: None,
+                ..profile.data()
+            })
+            .unwrap();
+        let world = world(ids, |_| Options {
+            profile: Some(profile),
+            ..Options::default()
+        });
+
+        assert!(world.issue().await.is_ok());
+    }
+
     #[tokio::test]
     async fn refuses_a_sale_that_is_not_fully_priced() {
         for (status, fully_priced, label) in [
@@ -1038,7 +1103,7 @@ pub(crate) mod tests {
                 .stored(world.company_id)
                 .unwrap()
                 .next_number(),
-            1
+            Some(1)
         );
     }
 
@@ -1261,7 +1326,7 @@ pub(crate) mod tests {
         let mut exhausted = FiscalProfile::new(
             company_id,
             crate::enterprise::entities::fiscal_profile::ProfileData {
-                next_number: crate::enterprise::entities::fiscal_profile::MAX_NUMBER,
+                next_number: Some(crate::enterprise::entities::fiscal_profile::MAX_NUMBER),
                 ..crate::application::usecases::fixtures::profile_data()
             },
         )

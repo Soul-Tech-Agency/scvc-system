@@ -65,6 +65,7 @@ fn next_number(world: &World) -> i64 {
         .stored(world.company_id)
         .unwrap()
         .next_number()
+        .unwrap()
 }
 
 /// Nothing at all was written or sent: no note, no audit, no number, no tax

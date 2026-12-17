@@ -810,7 +810,10 @@ mod tests {
                         "address": {
                             "street": "Rodovia PR 317", "number": "km 12", "district": "Zona Rural",
                             "city": "Toledo", "city_code": "4127700", "state": "PR", "zip": "85900000"
-                        }
+                        },
+                        "series": 1,
+                        "last_homologation_number": 0,
+                        "last_production_number": 0
                     })),
                 )
                 .await;

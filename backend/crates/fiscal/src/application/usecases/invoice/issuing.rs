@@ -307,6 +307,7 @@ pub struct PrepareInput {
     pub mode: PrepareMode,
     pub profile: FiscalProfile,
     pub sale: SaleInfo,
+    pub series: i32,
     pub number: i64,
     pub environment: NfeEnvironment,
     pub additional_info: Option<String>,
@@ -325,6 +326,7 @@ pub async fn prepare(
         mode,
         profile,
         sale,
+        series,
         number,
         environment,
         additional_info,
@@ -494,7 +496,7 @@ pub async fn prepare(
         .join(" ");
     let document = NfeDocument {
         environment,
-        series: profile.series(),
+        series,
         number,
         issued_at: now,
         nature: version.nature().to_string(),

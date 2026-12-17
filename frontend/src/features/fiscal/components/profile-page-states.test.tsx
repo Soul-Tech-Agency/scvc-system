@@ -451,7 +451,7 @@ describe("IssuerForm states", () => {
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
 
     await waitFor(() => expect(record.bodies).toHaveLength(1));
-    expect(lastBody(record)).not.toHaveProperty("next_number");
+    expect(lastBody(record)).not.toHaveProperty("last_homologation_number");
   });
 
   it("sends the trade name only when it was typed on the first save", async () => {

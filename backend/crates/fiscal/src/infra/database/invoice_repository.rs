@@ -1507,7 +1507,7 @@ mod tests {
                 .unwrap()
                 .unwrap()
                 .next_number(),
-            2
+            Some(2)
         );
         let files = setup
             .repository
@@ -1829,7 +1829,25 @@ mod tests {
     const T1_DOWN: &str =
         include_str!("../../../migrations/20261216190000_add_tax_rule_versions.down.sql");
 
+    const EMPTY_START_VERSION: i64 = 20_261_217_100_000;
+    const EMPTY_START_DOWN: &str =
+        include_str!("../../../migrations/20261217100000_profile_numbering_starts_empty.down.sql");
+
+    async fn revert_empty_start(pool: &PgPool) -> sqlx::Result<()> {
+        if !applied(pool, EMPTY_START_VERSION).await {
+            return Ok(());
+        }
+        let mut tx = pool.begin().await?;
+        sqlx::raw_sql(EMPTY_START_DOWN).execute(&mut *tx).await?;
+        sqlx::query("DELETE FROM fiscal._sqlx_migrations WHERE version = $1")
+            .bind(EMPTY_START_VERSION)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await
+    }
+
     async fn revert_t1(pool: &PgPool) -> sqlx::Result<()> {
+        revert_empty_start(pool).await?;
         if !applied(pool, T1_VERSION).await {
             return Ok(());
         }
@@ -1863,6 +1881,13 @@ mod tests {
             .execute(&mut *tx)
             .await?;
         tx.commit().await
+    }
+
+    async fn clear_production_counter(pool: &PgPool) {
+        sqlx::query("UPDATE fiscal.profiles SET next_production_number = NULL")
+            .execute(pool)
+            .await
+            .unwrap();
     }
 
     async fn revert_n1(pool: &PgPool) -> sqlx::Result<()> {
@@ -1904,7 +1929,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn n1_copies_each_issued_notes_environment_and_starts_production_at_one(pool: PgPool) {
+    async fn n1_copies_each_issued_notes_environment_and_starts_production_empty(pool: PgPool) {
         let setup = setup(&pool).await;
         let note = in_environment(&setup, 1, NfeEnvironment::Homologation);
         setup
@@ -1918,6 +1943,7 @@ mod tests {
             .register_received(&received, &[], &action(received.id()))
             .await
             .unwrap();
+        clear_production_counter(&pool).await;
         revert_n1(&pool).await.unwrap();
 
         crate::migrate(&pool).await.unwrap();
@@ -1927,14 +1953,14 @@ mod tests {
             Some("homologation")
         );
         assert_eq!(environment_column(&pool, received.id()).await, None);
-        let (homologation, production): (i64, i64) = sqlx::query_as(
+        let (homologation, production): (i64, Option<i64>) = sqlx::query_as(
             "SELECT next_number, next_production_number FROM fiscal.profiles WHERE company_id = $1",
         )
         .bind(setup.company_id)
         .fetch_one(&pool)
         .await
         .unwrap();
-        assert_eq!((homologation, production), (2, 1));
+        assert_eq!((homologation, production), (2, None));
         let highest: Option<i64> = sqlx::query_scalar(
             "SELECT max(CASE WHEN number ~ '^[0-9]{1,9}$' THEN number::bigint END)
              FROM fiscal.invoices
@@ -1957,6 +1983,7 @@ mod tests {
             .register_received(&received, &[], &action(received.id()))
             .await
             .unwrap();
+        clear_production_counter(&pool).await;
         revert_n1(&pool).await.unwrap();
         sqlx::query(
             "INSERT INTO fiscal.issued_invoices
@@ -1989,6 +2016,7 @@ mod tests {
             .register_issued(&note, 1, &action(note.id()))
             .await
             .unwrap();
+        clear_production_counter(&pool).await;
         revert_n1(&pool).await.unwrap();
         sqlx::query("UPDATE fiscal.issued_invoices SET environment = 'production'")
             .execute(&pool)
@@ -2011,6 +2039,96 @@ mod tests {
         .await
         .unwrap();
         assert!(!applied);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_empty_start_keeps_every_stored_series_and_counter(pool: PgPool) {
+        let setup = setup(&pool).await;
+        revert_empty_start(&pool).await.unwrap();
+        sqlx::query(
+            "UPDATE fiscal.profiles SET series = 950, next_number = 77, next_production_number = NULL
+             WHERE company_id = $1",
+        )
+        .bind(setup.company_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        crate::migrate(&pool).await.unwrap();
+
+        let stored: (Option<i32>, Option<i64>, Option<i64>) = sqlx::query_as(
+            "SELECT series, next_number, next_production_number FROM fiscal.profiles
+             WHERE company_id = $1",
+        )
+        .bind(setup.company_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(stored, (Some(950), Some(77), None));
+        let columns: Vec<(String, String, Option<String>)> = sqlx::query_as(
+            "SELECT column_name::text, is_nullable::text, column_default::text
+             FROM information_schema.columns
+             WHERE table_schema = 'fiscal' AND table_name = 'profiles'
+               AND column_name IN ('series', 'next_number', 'next_production_number')
+             ORDER BY column_name",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            columns,
+            [
+                ("next_number".to_string(), "YES".to_string(), None),
+                (
+                    "next_production_number".to_string(),
+                    "YES".to_string(),
+                    None
+                ),
+                ("series".to_string(), "YES".to_string(), None),
+            ]
+        );
+        for (series, accepted) in [(0, true), (999, true), (1000, false), (-1, false)] {
+            let saved = sqlx::query("UPDATE fiscal.profiles SET series = $1 WHERE company_id = $2")
+                .bind(series)
+                .bind(setup.company_id)
+                .execute(&pool)
+                .await;
+            assert_eq!(saved.is_ok(), accepted, "series {series}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_empty_start_cannot_be_reverted_with_an_empty_series_counter_or_series_zero(
+        pool: PgPool,
+    ) {
+        let setup = setup(&pool).await;
+        for change in [
+            "UPDATE fiscal.profiles SET series = NULL, next_number = 1 WHERE company_id = $1",
+            "UPDATE fiscal.profiles SET series = 1, next_number = NULL WHERE company_id = $1",
+            "UPDATE fiscal.profiles SET series = 0, next_number = 1 WHERE company_id = $1",
+        ] {
+            sqlx::query(change)
+                .bind(setup.company_id)
+                .execute(&pool)
+                .await
+                .unwrap();
+
+            let refused = revert_empty_start(&pool).await;
+
+            assert!(
+                refused
+                    .as_ref()
+                    .is_err_and(|error| error.to_string().contains("cannot be reverted")),
+                "{change}: {refused:?}"
+            );
+        }
+        sqlx::query("UPDATE fiscal.profiles SET series = 1, next_number = 1 WHERE company_id = $1")
+            .bind(setup.company_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        revert_empty_start(&pool).await.unwrap();
+        crate::migrate(&pool).await.unwrap();
     }
 
     #[sqlx::test(migrations = false)]
@@ -2044,10 +2162,7 @@ mod tests {
             "{with_counter:?}"
         );
 
-        sqlx::query("UPDATE fiscal.profiles SET next_production_number = 1")
-            .execute(&pool)
-            .await
-            .unwrap();
+        clear_production_counter(&pool).await;
         revert_n1(&pool).await.unwrap();
         crate::migrate(&pool).await.unwrap();
     }
@@ -2079,8 +2194,8 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(profile.next_production_number(), 2);
-        assert_eq!(profile.next_number(), 1);
+        assert_eq!(profile.next_production_number(), Some(2));
+        assert_eq!(profile.next_number(), Some(1));
         assert_eq!(
             environment_column(&pool, production.id()).await.as_deref(),
             Some("production")
@@ -2115,11 +2230,11 @@ mod tests {
         let changed = FiscalProfile::restore(FiscalProfileRecord {
             company_id: setup.company_id,
             data: ProfileData {
-                next_number: 500,
+                next_number: Some(500),
+                next_production_number: Some(77),
                 ..stored.data()
             },
             environment: stored.environment(),
-            next_production_number: 77,
             certificate: stored.certificate().cloned(),
             updated_at: Utc::now(),
         })
@@ -2131,8 +2246,8 @@ mod tests {
             .unwrap();
 
         let saved = profiles.find(setup.company_id).await.unwrap().unwrap();
-        assert_eq!(saved.next_number(), 500);
-        assert_eq!(saved.next_production_number(), 2);
+        assert_eq!(saved.next_number(), Some(500));
+        assert_eq!(saved.next_production_number(), Some(2));
     }
 
     async fn issue_in(setup: &Setup, number: i64, environment: NfeEnvironment) -> Invoice {
@@ -2284,11 +2399,11 @@ mod tests {
         FiscalProfile::restore(FiscalProfileRecord {
             company_id: stored.company_id(),
             data: ProfileData {
-                next_number,
+                next_number: Some(next_number),
+                next_production_number: Some(next_production_number),
                 ..stored.data()
             },
             environment: stored.environment(),
-            next_production_number,
             certificate: stored.certificate().cloned(),
             updated_at: Utc::now(),
         })
@@ -2340,8 +2455,8 @@ mod tests {
             Some("homologation")
         );
         let saved = profiles.find(setup.company_id).await.unwrap().unwrap();
-        assert_eq!(saved.next_number(), 2);
-        assert_eq!(saved.next_production_number(), 77);
+        assert_eq!(saved.next_number(), Some(2));
+        assert_eq!(saved.next_production_number(), Some(77));
     }
 
     #[sqlx::test(migrations = false)]
@@ -2382,11 +2497,11 @@ mod tests {
             );
         }
         let saved = profiles.find(other.company_id).await.unwrap().unwrap();
-        assert_eq!(saved.next_number(), 500);
-        assert_eq!(saved.next_production_number(), 77);
+        assert_eq!(saved.next_number(), Some(500));
+        assert_eq!(saved.next_production_number(), Some(77));
         let untouched = profiles.find(issuer.company_id).await.unwrap().unwrap();
-        assert_eq!(untouched.next_number(), 2);
-        assert_eq!(untouched.next_production_number(), 2);
+        assert_eq!(untouched.next_number(), Some(2));
+        assert_eq!(untouched.next_production_number(), Some(2));
     }
 
     #[sqlx::test(migrations = false)]
@@ -2755,7 +2870,8 @@ mod tests {
                         .await
                         .unwrap()
                         .unwrap()
-                        .next_number();
+                        .next_number()
+                        .unwrap();
                     let invoice = Invoice::issued(IssuedDraft {
                         company_id,
                         number,
@@ -2796,7 +2912,7 @@ mod tests {
             .unwrap()
             .unwrap()
             .next_number();
-        assert_eq!(next, 9);
+        assert_eq!(next, Some(9));
         let stored: i64 = sqlx::query_scalar(
             "SELECT count(DISTINCT number) FROM fiscal.invoices WHERE company_id = $1",
         )
@@ -2856,7 +2972,7 @@ mod tests {
             .unwrap()
             .unwrap()
             .next_number();
-        assert_eq!(next, 3);
+        assert_eq!(next, Some(3));
     }
 
     #[sqlx::test(migrations = false)]
@@ -2882,7 +2998,7 @@ mod tests {
             .unwrap()
             .unwrap()
             .next_number();
-        assert_eq!(next, 2);
+        assert_eq!(next, Some(2));
     }
 
     #[sqlx::test(migrations = false)]
@@ -3121,7 +3237,8 @@ mod tests {
                         .await
                         .unwrap()
                         .unwrap()
-                        .next_number();
+                        .next_number()
+                        .unwrap();
                     let invoice = Invoice::issued(IssuedDraft {
                         company_id,
                         number,
@@ -3166,7 +3283,7 @@ mod tests {
             .unwrap()
             .unwrap()
             .next_number();
-        assert_eq!(next, 2);
+        assert_eq!(next, Some(2));
         let stored: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM fiscal.invoices WHERE company_id = $1 AND direction = 'issued'",
         )

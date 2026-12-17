@@ -172,6 +172,7 @@ impl PreviewInvoiceUseCase {
         let now = Utc::now();
 
         let profile = ready_profile(deps, company_id, now).await?;
+        let (series, number) = profile.numbering(profile.environment())?;
         let sale = priced_sale(deps, company_id, sale_id).await?;
         already_invoiced(deps, company_id, sale.id, None).await?;
         let prepared = prepare(
@@ -179,7 +180,8 @@ impl PreviewInvoiceUseCase {
             actor,
             PrepareInput {
                 mode: PrepareMode::Preview,
-                number: profile.next_number_for(profile.environment()),
+                series,
+                number,
                 environment: profile.environment(),
                 profile,
                 sale,
@@ -230,13 +232,14 @@ impl PreviewInvoiceUseCase {
         let sale = priced_sale(deps, company_id, sale_id).await?;
         already_invoiced(deps, company_id, sale_id, Some(invoice.id())).await?;
         let vehicles = VehicleSource::Stored(stored_vehicles(&invoice));
-        let mut prepared = prepare(
+        let prepared = prepare(
             deps,
             actor,
             PrepareInput {
                 mode: PrepareMode::Preview,
                 profile,
                 sale,
+                series,
                 number,
                 environment,
                 additional_info,
@@ -246,7 +249,6 @@ impl PreviewInvoiceUseCase {
             },
         )
         .await?;
-        prepared.document.series = series;
         check_plates(&prepared.document.transport.vehicles)?;
         deps.gateway.validate(&prepared.document).await?;
         Ok(Previewed {
@@ -367,6 +369,7 @@ mod tests {
             .stored(world.company_id)
             .unwrap()
             .next_number()
+            .unwrap()
     }
 
     fn signed(world: &World) -> usize {
@@ -388,6 +391,40 @@ mod tests {
         )
         .await
         .unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_empty_series_refuses_the_issue_preview_but_never_a_retry_of_a_numbered_note() {
+        let world = world(ids(), |_| rejecting());
+        let rejected = issue(&world, None).await.unwrap();
+        assert_eq!(rejected.status(), Some(IssueStatus::Rejected));
+        let mut stored = world.profiles.stored(world.company_id).unwrap();
+        stored
+            .change(crate::enterprise::entities::fiscal_profile::ProfileData {
+                series: None,
+                ..stored.data()
+            })
+            .unwrap();
+        FiscalProfileRepository::save(
+            world.profiles.as_ref(),
+            &stored,
+            &ActionPerformed::new(
+                &owner(world.company_id),
+                "fiscal.profile.update",
+                "fiscal_profile",
+                world.company_id,
+            ),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            failure(preview_issue(&world).await),
+            "nfe_data_pending: Falta preencher a série da nota fiscal. Preencha no Perfil fiscal."
+        );
+        let preview = preview_retry(&world, rejected.id()).await.unwrap();
+        assert_eq!((preview.series, preview.expected_number), (1, 1));
+        assert!(retry(&world, rejected.id(), None).await.is_ok());
     }
 
     #[tokio::test]

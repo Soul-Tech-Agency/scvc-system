@@ -11897,10 +11897,21 @@ export interface components {
             /** @example homologation */
             environment: string;
             legal_name: string;
-            /** Format: int64 */
-            next_number: number;
-            /** Format: int32 */
-            series: number;
+            /**
+             * Format: int64
+             * @example 1235
+             */
+            next_number: number | null;
+            /**
+             * Format: int64
+             * @example 1235
+             */
+            next_production_number: number | null;
+            /**
+             * Format: int32
+             * @example 1
+             */
+            series: number | null;
             state_registration: string;
             /** @example normal */
             tax_regime: string;
@@ -16840,13 +16851,18 @@ export interface components {
         };
         UpdateProfileBody: {
             address?: components["schemas"]["AddressBody"] | null;
-            /** @example Cerealista Boa Safra Ltda */
-            legal_name?: string | null;
             /**
              * Format: int64
-             * @example 1
+             * @example 1234
              */
-            next_number?: number | null;
+            last_homologation_number?: number | null;
+            /**
+             * Format: int64
+             * @example 1234
+             */
+            last_production_number?: number | null;
+            /** @example Cerealista Boa Safra Ltda */
+            legal_name?: string | null;
             /**
              * Format: int32
              * @example 1
@@ -30960,7 +30976,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description Only the fields that change; the first save creates the profile (in homologation) and needs every field but `trade_name`, `series` (default 1), and `next_number` (default 1). `trade_name: null` clears it. The environment and the certificate have their own routes, and any other field answers 400 */
+        /** @description Only the fields that change; the first save creates the profile (in homologation) and needs every field but `trade_name`, `series`, `last_homologation_number`, and `last_production_number`, which start empty. `series` is 0 to 889. Each last number is the number of the last note issued in this series in that environment (0 to 999,999,998; 0 when none was issued); the profile stores it plus 1 as that environment's `next_number` / `next_production_number`. `trade_name: null` clears it. The environment and the certificate have their own routes, and any other field answers 400 */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateProfileBody"];
@@ -31021,7 +31037,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`), or `next_number` changed after the first issued note (`next_number_locked`) */
+            /** @description Invalid data (`invalid`, with `field`: `series` outside 0 to 889, a last number outside 0 to 999,999,998), or an environment's counter changed after that environment's first issued note (`next_number_locked`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -31231,7 +31247,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description An unknown environment (`invalid`), or production without a valid certificate (`fiscal_profile_incomplete`) */
+            /** @description An unknown environment (`invalid`), production without a valid certificate (`fiscal_profile_incomplete`), checked first, or production without its counter (`production_number_missing`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -35970,7 +35986,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (the accountant's data is not defined yet), `nfe_not_buildable` (a text over its NF-e limit, a plate that is not 7 letters and digits, more than 5 trailers, or data the engine can't build), `vehicle_uf_missing` (field `vehicles`: a plate of the ticket without its UF), `series_exhausted`, or invalid data (`invalid`, with `field`, also a `document_sha256` that is not 64 lowercase hex characters, or a UF that is not one of the 27 states, field `vehicles`); no number is taken */
+            /** @description `fiscal_profile_incomplete`, `nfe_data_pending` (the profile has no series, or no counter for the note's environment: one sentence per missing item), `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (the accountant's data is not defined yet), `nfe_not_buildable` (a text over its NF-e limit, a plate that is not 7 letters and digits, more than 5 trailers, or data the engine can't build), `vehicle_uf_missing` (field `vehicles`: a plate of the ticket without its UF), `series_exhausted`, or invalid data (`invalid`, with `field`, also a `document_sha256` that is not 64 lowercase hex characters, or a UF that is not one of the 27 states, field `vehicles`); no number is taken */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -36062,7 +36078,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The check that fails first, in the issue's order, with the issue's code and message: `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`, `series_exhausted`, or invalid data (`invalid`, with `field`) */
+            /** @description The check that fails first, in the issue's order, with the issue's code and message: `fiscal_profile_incomplete`, `nfe_data_pending` (an issue preview whose profile has no series, or no counter for the note's environment), `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`, `series_exhausted`, or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;

@@ -49,9 +49,9 @@ struct ProfileRow {
     state: String,
     zip: String,
     environment: String,
-    series: i32,
-    next_number: i64,
-    next_production_number: i64,
+    series: Option<i32>,
+    next_number: Option<i64>,
+    next_production_number: Option<i64>,
     updated_at: DateTime<Utc>,
     pfx: Option<Vec<u8>>,
     password: Option<Vec<u8>>,
@@ -103,12 +103,12 @@ impl ProfileRow {
                 .map_err(corrupt)?,
                 series: self.series,
                 next_number: self.next_number,
+                next_production_number: self.next_production_number,
             },
             environment: self
                 .environment
                 .parse::<NfeEnvironment>()
                 .map_err(corrupt)?,
-            next_production_number: self.next_production_number,
             certificate,
             updated_at: self.updated_at,
         })
@@ -387,7 +387,7 @@ mod tests {
 
         stored
             .change(ProfileData {
-                next_number: 900,
+                next_number: Some(900),
                 ..profile_data()
             })
             .unwrap();
@@ -408,7 +408,7 @@ mod tests {
                 .unwrap()
                 .unwrap()
                 .next_number(),
-            2
+            Some(2)
         );
     }
 
@@ -450,7 +450,7 @@ mod tests {
 
         stored
             .change(ProfileData {
-                next_number: 900,
+                next_number: Some(900),
                 ..profile_data()
             })
             .unwrap();
@@ -463,7 +463,7 @@ mod tests {
                 .unwrap()
                 .unwrap()
                 .next_number(),
-            1
+            Some(1)
         );
     }
 

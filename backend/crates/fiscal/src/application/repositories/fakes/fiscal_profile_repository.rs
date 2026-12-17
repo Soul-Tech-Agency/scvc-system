@@ -50,7 +50,7 @@ impl FakeFiscalProfileRepository {
         else {
             return false;
         };
-        profile.next_number_for(environment) == expected
+        profile.next_number_for(environment) == Some(expected)
             && profile.issued_number(environment).is_ok()
     }
 

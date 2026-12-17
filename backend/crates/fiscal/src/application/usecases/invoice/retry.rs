@@ -120,13 +120,14 @@ impl RetryInvoiceUseCase {
         let profile = ready_profile(deps, company_id, now).await?;
         let sale = priced_sale(deps, company_id, sale_id).await?;
         already_invoiced(deps, company_id, sale_id, Some(invoice.id())).await?;
-        let mut prepared = prepare(
+        let prepared = prepare(
             deps,
             actor,
             PrepareInput {
                 mode: PrepareMode::Issue,
                 profile,
                 sale,
+                series,
                 number,
                 environment,
                 additional_info: additional_info.clone(),
@@ -136,7 +137,6 @@ impl RetryInvoiceUseCase {
             },
         )
         .await?;
-        prepared.document.series = series;
         check_plates(&prepared.document.transport.vehicles)?;
         deps.gateway.validate(&prepared.document).await?;
         note_vehicles(&prepared.document.transport.vehicles)?;

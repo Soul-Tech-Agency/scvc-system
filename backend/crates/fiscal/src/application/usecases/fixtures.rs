@@ -102,8 +102,9 @@ pub fn profile_data() -> ProfileData {
         state_registration: "9012345678".to_string(),
         tax_regime: TaxRegime::Normal,
         address: address("PR"),
-        series: 1,
-        next_number: 1,
+        series: Some(1),
+        next_number: Some(1),
+        next_production_number: Some(1),
     }
 }
 

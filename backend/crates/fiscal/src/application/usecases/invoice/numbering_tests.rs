@@ -29,7 +29,7 @@ fn production_profile(company_id: Uuid) -> FiscalProfile {
     let mut profile = ready_profile(company_id);
     profile
         .change(ProfileData {
-            next_number: 41,
+            next_number: Some(41),
             ..profile.data()
         })
         .unwrap();
@@ -113,8 +113,8 @@ async fn a_production_note_takes_its_number_from_the_production_counter_only() {
         NfeEnvironment::Production
     );
     let profile = world.profiles.stored(world.company_id).unwrap();
-    assert_eq!(profile.next_production_number(), 2);
-    assert_eq!(profile.next_number(), 41);
+    assert_eq!(profile.next_production_number(), Some(2));
+    assert_eq!(profile.next_number(), Some(41));
     assert_eq!(world.gateway.signed_documents()[0].number, 1);
 }
 
@@ -136,8 +136,8 @@ async fn a_homologation_note_leaves_the_production_counter_alone() {
         .unwrap();
 
     let profile = world.profiles.stored(world.company_id).unwrap();
-    assert_eq!(profile.next_number(), 2);
-    assert_eq!(profile.next_production_number(), 1);
+    assert_eq!(profile.next_number(), Some(2));
+    assert_eq!(profile.next_production_number(), Some(1));
 }
 
 #[tokio::test]
@@ -155,8 +155,8 @@ async fn a_production_note_that_loses_the_number_is_retried_on_the_production_co
     let issued = issued.unwrap().data;
     assert_eq!(issued.number(), "2");
     let profile = world.profiles.stored(world.company_id).unwrap();
-    assert_eq!(profile.next_production_number(), 3);
-    assert_eq!(profile.next_number(), 41);
+    assert_eq!(profile.next_production_number(), Some(3));
+    assert_eq!(profile.next_number(), Some(41));
 }
 
 #[tokio::test]
@@ -177,7 +177,7 @@ async fn a_production_note_gives_up_after_three_lost_numbers_and_names_the_produ
     ));
     assert!(world.invoices.all().is_empty());
     let profile = world.profiles.stored(world.company_id).unwrap();
-    assert_eq!(profile.next_production_number(), 1);
+    assert_eq!(profile.next_production_number(), Some(1));
 }
 
 #[tokio::test]
@@ -204,7 +204,7 @@ async fn an_exhausted_homologation_series_does_not_stop_production() {
     let mut profile = ready_profile(ids.0);
     profile
         .change(ProfileData {
-            next_number: MAX_NUMBER,
+            next_number: Some(MAX_NUMBER),
             ..profile.data()
         })
         .unwrap();
@@ -231,9 +231,11 @@ async fn the_production_counter_at_its_last_number_issues_nothing_and_stays() {
     let stored = production_profile(ids.0);
     let profile = FiscalProfile::restore(FiscalProfileRecord {
         company_id: ids.0,
-        data: stored.data(),
+        data: ProfileData {
+            next_production_number: Some(MAX_NUMBER),
+            ..stored.data()
+        },
         environment: stored.environment(),
-        next_production_number: MAX_NUMBER,
         certificate: stored.certificate().cloned(),
         updated_at: Utc::now(),
     })

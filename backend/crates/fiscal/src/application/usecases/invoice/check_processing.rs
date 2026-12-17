@@ -186,13 +186,14 @@ impl CheckProcessingInvoicesUseCase {
                     .and_then(|series| series.parse().ok())
                     .ok_or_else(unusable)?;
                 let sale = priced_sale(deps, actor.company_id(), sale_id).await?;
-                let mut prepared = prepare(
+                let prepared = prepare(
                     deps,
                     actor,
                     PrepareInput {
                         mode: PrepareMode::Issue,
                         profile,
                         sale,
+                        series,
                         number,
                         environment: issue.environment,
                         additional_info: issue.additional_info.clone(),
@@ -202,7 +203,6 @@ impl CheckProcessingInvoicesUseCase {
                     },
                 )
                 .await?;
-                prepared.document.series = series;
                 sign_and_send(
                     deps,
                     actor,

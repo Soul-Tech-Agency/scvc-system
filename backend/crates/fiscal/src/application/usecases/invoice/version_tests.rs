@@ -245,7 +245,10 @@ async fn a_rule_with_only_future_versions_is_not_chosen() {
         })
     ));
     assert!(world.invoices.all().is_empty());
-    assert_eq!(world.profiles.stored(company_id).unwrap().next_number(), 1);
+    assert_eq!(
+        world.profiles.stored(company_id).unwrap().next_number(),
+        Some(1)
+    );
 }
 
 #[tokio::test]
@@ -280,7 +283,7 @@ async fn a_rule_edited_while_the_note_is_issued_answers_conflict_numbers_nothing
             .stored(scene.world.company_id)
             .unwrap()
             .next_number(),
-        1
+        Some(1)
     );
 }
 

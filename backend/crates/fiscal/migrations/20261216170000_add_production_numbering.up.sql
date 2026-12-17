@@ -11,7 +11,7 @@ END
 $$;
 
 ALTER TABLE fiscal.profiles
-  ADD COLUMN next_production_number BIGINT NOT NULL DEFAULT 1
+  ADD COLUMN next_production_number BIGINT
     CONSTRAINT profiles_next_production_number_check
     CHECK (next_production_number BETWEEN 1 AND 999999999);
 
