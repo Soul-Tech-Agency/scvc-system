@@ -39,6 +39,8 @@ pub mod shareholder;
 pub mod sharing;
 pub mod shortfall_charge;
 pub mod title;
+#[cfg(test)]
+mod title_reversal_tests;
 pub mod transaction;
 pub mod withdrawal;
 pub mod withholding;

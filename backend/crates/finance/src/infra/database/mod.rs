@@ -220,6 +220,8 @@ mod shortfall_charge_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod title_reversal_pointer_tests;
+#[cfg(test)]
 mod transaction_correction_tests;
 #[cfg(test)]
 mod withdrawal_waiver_tests;
@@ -236,7 +238,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 16] = [
+    const LATEST: [(&str, &str, &str); 18] = [
         (
             "20261202100000",
             include_str!(
@@ -354,6 +356,16 @@ pub(crate) mod testing {
             include_str!(
                 "../../../migrations/20261216140100_validate_offsets_reversal_purpose.down.sql"
             ),
+        ),
+        (
+            "20261216150000",
+            include_str!("../../../migrations/20261216150000_add_titles_reversal_pointer.up.sql"),
+            include_str!("../../../migrations/20261216150000_add_titles_reversal_pointer.down.sql"),
+        ),
+        (
+            "20261216150100",
+            include_str!("../../../migrations/20261216150100_drop_titles_origin_key.up.sql"),
+            include_str!("../../../migrations/20261216150100_drop_titles_origin_key.down.sql"),
         ),
     ];
 

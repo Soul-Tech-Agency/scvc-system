@@ -1839,7 +1839,8 @@ const HARVEST_CLOSING_TICKETS_HEADER: &str = "Id do fechamento;Id do ticket;Id d
                                               Quantidade (kg);Data da 2ª pesagem;Id do comprador";
 const BARTER_PURCHASES_HEADER: &str = "Id do contrato;Id da compra de insumos;Criada em";
 const OFFSETS_HEADER: &str = "Id;Id do contrato;Id da venda;Valor;Data;Criada em;Estornada em;\
-                              Finalidade;Motivo;Criada por;Estornada por;Motivo do estorno";
+                              Finalidade;Motivo;Criada por;Estornada por;Motivo do estorno;\
+                              Código do motivo";
 const CONTRACT_BUYERS_HEADER: &str = "Id do contrato;Id do comprador;Adicionado em";
 const PARTNER_CONTRACTS_HEADER: &str = "Id;Número;Id do vendedor;Id do comprador;Id do produto;Id da safra;Quantidade (kg);Preço por saca;Entrega de;Entrega até;Observações;Encerrado em;Encerrado por;Removido em;Removido por;Criado em;Criado por";
 const PARTNER_ATTACHMENTS_HEADER: &str = "Id;Id do contrato;Tipo do contrato;Número do contrato;Id da carga;Caminho no arquivo;Tipo;Formato;Tamanho em bytes;SHA-256;Enviado por;Enviado em;Removido por;Removido em";

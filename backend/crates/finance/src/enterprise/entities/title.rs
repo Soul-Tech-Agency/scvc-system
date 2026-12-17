@@ -2,6 +2,8 @@ use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
+use crate::enterprise::entities::offset::{Offset, PlannedOffset, ReversalDraft};
+use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::installment_status::InstallmentStatus;
 use crate::enterprise::value_objects::money::cents;
 use crate::enterprise::value_objects::text::DESCRIPTION;
@@ -97,6 +99,8 @@ pub struct Title {
     version: i64,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    origin_seq: i16,
+    reversed_by_offset_id: Option<Uuid>,
     settled_when_loaded: bool,
 }
 
@@ -124,6 +128,8 @@ pub struct TitleRecord {
     pub version: i64,
     pub created_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
+    pub origin_seq: i16,
+    pub reversed_by_offset_id: Option<Uuid>,
 }
 
 fn invalid_installments(message: &str) -> DomainError {
@@ -163,10 +169,22 @@ fn number(mut drafts: Vec<InstallmentDraft>) -> Result<Vec<Installment>, DomainE
 /// `not_charged`, `creditor_forgave` and `intercompany_not_charged` add up to everything settled)
 /// is `not_charged`; any other title keeps its installments' status.
 pub fn title_status(title: &Title, live_not_charged: i64) -> &'static str {
-    if live_not_charged > 0 && live_not_charged == title.settled() && title.open_amount() == 0 {
+    if title.is_reversed() {
+        "reversed"
+    } else if live_not_charged > 0
+        && live_not_charged == title.settled()
+        && title.open_amount() == 0
+    {
         "not_charged"
     } else {
         title.status().as_str()
+    }
+}
+
+pub fn title_reversed() -> DomainError {
+    DomainError::Rule {
+        code: "title_reversed",
+        message: "Esta conta foi estornada e não pode ser reaberta.".to_string(),
     }
 }
 
@@ -234,6 +252,8 @@ impl Title {
             version: 0,
             created_at: Utc::now(),
             deleted_at: None,
+            origin_seq: 1,
+            reversed_by_offset_id: None,
             settled_when_loaded: false,
         })
     }
@@ -261,6 +281,8 @@ impl Title {
             version: record.version,
             created_at: record.created_at,
             deleted_at: record.deleted_at,
+            origin_seq: record.origin_seq,
+            reversed_by_offset_id: record.reversed_by_offset_id,
             settled_when_loaded: status_of(amount, settled) == InstallmentStatus::Settled,
         })
     }
@@ -349,6 +371,34 @@ impl Title {
 
     pub fn is_removed(&self) -> bool {
         self.deleted_at.is_some()
+    }
+
+    /// Its place in its origin's history: 1 for the first title, one more for each re-issue
+    /// (ADR 0037 amendment R2 §10.5).
+    pub fn origin_seq(&self) -> i16 {
+        self.origin_seq
+    }
+
+    /// The `reversal` offset that closed this title for good (ADR 0042 D2.R 1); written once.
+    pub fn reversed_by_offset_id(&self) -> Option<Uuid> {
+        self.reversed_by_offset_id
+    }
+
+    pub fn is_reversed(&self) -> bool {
+        self.reversed_by_offset_id.is_some()
+    }
+
+    /// A re-issue takes the number after the last title of its origin (R2 §10.5).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "R2 1-0c2 writes the first re-issue")
+    )]
+    pub fn number_after(&mut self, last: i16) -> Result<(), DomainError> {
+        self.origin_seq = last.checked_add(1).ok_or_else(|| DomainError::Invalid {
+            field: "origin_seq",
+            message: "Reemissões demais para esta operação.".to_string(),
+        })?;
+        Ok(())
     }
 
     pub fn amount(&self) -> i64 {
@@ -529,6 +579,9 @@ impl Title {
     }
 
     pub fn unsettle(&mut self, number: i16, amount: i64) -> Result<(), DomainError> {
+        if self.is_reversed() {
+            return Err(title_reversed());
+        }
         let installment = self.installment_mut(number)?;
         installment.settled = (installment.settled - amount).max(0);
         Ok(())
@@ -540,6 +593,9 @@ impl Title {
         old_amount: i64,
         new_amount: i64,
     ) -> Result<(), DomainError> {
+        if self.is_reversed() {
+            return Err(title_reversed());
+        }
         let mut resettled = self.clone();
         resettled.unsettle(number, old_amount)?;
         resettled.settle(number, new_amount)?;
@@ -645,11 +701,78 @@ impl Title {
             self.deleted_at = Some(Utc::now());
         }
     }
+
+    /// ADR 0042 D2.R 1: a no-bank `reversal` of this receivable. A `sale` or `sale_allocation`
+    /// receivable with no settlement is reversed in full and retired (its pointer is set, so it
+    /// never reopens); a `fixation` receivable is reversed in part and stays active. Any other
+    /// title is refused. The caller writes the offset and its settlements before this title
+    /// (R2 §14.3).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "R2 1-0c2 writes the first reversal")
+    )]
+    pub fn reverse(&mut self, draft: ReversalDraft) -> Result<PlannedOffset, DomainError> {
+        if self.is_reversed() {
+            return Err(title_reversed());
+        }
+        if self.is_removed() {
+            return Err(DomainError::Rule {
+                code: "title_removed",
+                message: "Esta conta foi removida.".to_string(),
+            });
+        }
+        if draft.settled_on > today() {
+            return Err(DomainError::Invalid {
+                field: "settled_on",
+                message: "A data do estorno não pode ser futura.".to_string(),
+            });
+        }
+        let full = match (self.kind, self.origin.kind()) {
+            (TitleKind::Receivable, TitleOriginKind::Sale | TitleOriginKind::SaleAllocation) => {
+                true
+            }
+            (TitleKind::Receivable, TitleOriginKind::Fixation) => false,
+            _ => {
+                return Err(DomainError::Invalid {
+                    field: "origin",
+                    message: "Esta conta não pode ser estornada.".to_string(),
+                });
+            }
+        };
+        let amount = match (full, draft.amount) {
+            (true, None) => {
+                if self.has_settlements() {
+                    return Err(title_has_settlements());
+                }
+                self.open_amount()
+            }
+            (false, Some(amount)) if amount > 0 && amount <= self.open_amount() => amount,
+            (false, Some(_)) => {
+                return Err(DomainError::Invalid {
+                    field: "amount",
+                    message: "O valor do estorno passa do que está em aberto.".to_string(),
+                });
+            }
+            _ => {
+                return Err(DomainError::Invalid {
+                    field: "amount",
+                    message: "Esta conta não aceita este estorno.".to_string(),
+                });
+            }
+        };
+        let planned = Offset::reversal(draft, self, amount)?;
+        if full {
+            self.reversed_by_offset_id = Some(planned.offset.id());
+        }
+        Ok(planned)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
+    use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 
     fn date(text: &str) -> NaiveDate {
         text.parse().unwrap()
@@ -758,6 +881,8 @@ mod tests {
             version: 3,
             created_at: Utc::now(),
             deleted_at: None,
+            origin_seq: 1,
+            reversed_by_offset_id: None,
         };
 
         let settled = Title::restore(record(300)).unwrap();
@@ -1445,5 +1570,202 @@ mod tests {
 
         assert_eq!(title_status(&partial, 400), partial.status().as_str());
         assert_ne!(title_status(&partial, 400), "not_charged");
+    }
+
+    fn receivable(origin: TitleOrigin, amounts: &[i64]) -> Title {
+        Title::new(TitleDraft {
+            company_id: Uuid::now_v7(),
+            kind: TitleKind::Receivable,
+            partner_id: Some(Uuid::now_v7()),
+            description: "Venda de soja",
+            category_id: Uuid::now_v7(),
+            origin,
+            installments: amounts
+                .iter()
+                .enumerate()
+                .map(|(index, amount)| InstallmentDraft {
+                    due_on: today() + chrono::Duration::days(10 * (index as i64 + 1)),
+                    amount: *amount,
+                })
+                .collect(),
+        })
+        .unwrap()
+    }
+
+    fn reversal(reason: ReversalReason, amount: Option<i64>) -> ReversalDraft {
+        ReversalDraft {
+            settled_on: today(),
+            reason,
+            month_closed: false,
+            created_by: None,
+            sale_id: None,
+            amount,
+        }
+    }
+
+    #[test]
+    fn a_sale_receivable_is_reversed_in_full_and_retired() {
+        let mut title = receivable(TitleOrigin::Sale(Uuid::now_v7()), &[600, 400]);
+
+        let planned = title
+            .reverse(reversal(ReversalReason::SaleCanceled, None))
+            .unwrap();
+
+        assert_eq!(planned.offset.purpose(), OffsetPurpose::Reversal);
+        assert_eq!(planned.offset.amount(), 1_000);
+        assert_eq!(planned.offset.reason(), Some("Venda cancelada"));
+        assert_eq!(
+            planned.offset.reason_code(),
+            Some(ReversalReason::SaleCanceled)
+        );
+        assert_eq!(planned.offset.contract_id(), None);
+        assert_eq!(planned.settlements.len(), 2);
+        assert_eq!(title.reversed_by_offset_id(), Some(planned.offset.id()));
+        assert_eq!(title.open_amount(), 0);
+        assert_eq!(title_status(&title, 0), "reversed");
+    }
+
+    #[test]
+    fn a_sale_allocation_receivable_is_reversed_in_full() {
+        let mut title = receivable(TitleOrigin::SaleAllocation(Uuid::now_v7()), &[700]);
+
+        let planned = title
+            .reverse(reversal(ReversalReason::AllocationEnded, None))
+            .unwrap();
+
+        assert!(title.is_reversed());
+        assert_eq!(planned.offset.reason(), Some("Parte encerrada na divisão"));
+    }
+
+    #[test]
+    fn a_fixation_receivable_is_reversed_in_part_and_stays_active() {
+        let mut title = receivable(TitleOrigin::Fixation(Uuid::now_v7()), &[1_000]);
+
+        let planned = title
+            .reverse(reversal(ReversalReason::FixationReleased, Some(300)))
+            .unwrap();
+
+        assert_eq!(planned.offset.amount(), 300);
+        assert!(!title.is_reversed());
+        assert_eq!(title.open_amount(), 700);
+        assert!(matches!(
+            title.reverse(reversal(ReversalReason::FixationReleased, Some(701))),
+            Err(DomainError::Invalid {
+                field: "amount",
+                ..
+            })
+        ));
+        assert!(matches!(
+            title.reverse(reversal(ReversalReason::FixationReleased, None)),
+            Err(DomainError::Invalid {
+                field: "amount",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn a_reversed_title_never_reopens() {
+        let mut title = receivable(TitleOrigin::Sale(Uuid::now_v7()), &[500]);
+        title
+            .reverse(reversal(ReversalReason::SaleCanceled, None))
+            .unwrap();
+
+        for result in [
+            title.unsettle(1, 500),
+            title.resettle(1, 500, 400),
+            title
+                .reverse(reversal(ReversalReason::SaleCanceled, None))
+                .map(|_| ()),
+        ] {
+            assert!(matches!(
+                result,
+                Err(DomainError::Rule {
+                    code: "title_reversed",
+                    ..
+                })
+            ));
+        }
+        assert_eq!(title.open_amount(), 0);
+    }
+
+    #[test]
+    fn a_sale_receivable_with_a_settlement_is_never_fully_reversed() {
+        let mut title = receivable(TitleOrigin::Sale(Uuid::now_v7()), &[500]);
+        title.settle(1, 100).unwrap();
+
+        let result = title.reverse(reversal(ReversalReason::SaleCanceled, None));
+
+        assert!(matches!(
+            result,
+            Err(DomainError::Rule {
+                code: "title_has_settlements",
+                ..
+            })
+        ));
+        assert!(!title.is_reversed());
+    }
+
+    #[test]
+    fn rejects_reversing_any_other_title_or_a_partial_sale_reversal() {
+        let mut manual = receivable(TitleOrigin::Manual, &[500]);
+        let mut payable = title(
+            TitleOrigin::Purchase(Uuid::now_v7()),
+            vec![installment("2026-04-10", 200)],
+        );
+        let mut sale = receivable(TitleOrigin::Sale(Uuid::now_v7()), &[500]);
+
+        assert!(matches!(
+            manual.reverse(reversal(ReversalReason::SaleCanceled, None)),
+            Err(DomainError::Invalid {
+                field: "origin",
+                ..
+            })
+        ));
+        assert!(matches!(
+            payable.reverse(reversal(ReversalReason::SaleCanceled, None)),
+            Err(DomainError::Invalid {
+                field: "origin",
+                ..
+            })
+        ));
+        assert!(matches!(
+            sale.reverse(reversal(ReversalReason::SaleCanceled, Some(100))),
+            Err(DomainError::Invalid {
+                field: "amount",
+                ..
+            })
+        ));
+        assert!(!sale.is_reversed());
+    }
+
+    #[test]
+    fn rejects_a_reversal_dated_after_today() {
+        let mut title = receivable(TitleOrigin::Sale(Uuid::now_v7()), &[500]);
+        let mut draft = reversal(ReversalReason::SaleCanceled, None);
+        draft.settled_on = today() + chrono::Duration::days(1);
+
+        assert!(matches!(
+            title.reverse(draft),
+            Err(DomainError::Invalid {
+                field: "settled_on",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn a_reversal_moved_past_a_closed_month_says_so_in_its_reason() {
+        let mut title = receivable(TitleOrigin::Sale(Uuid::now_v7()), &[500]);
+        let mut draft = reversal(ReversalReason::TicketReversed, None);
+        draft.month_closed = true;
+        let expected = format!(
+            "Ticket estornado (mês fechado: lançado em {})",
+            draft.settled_on.format("%d/%m/%Y")
+        );
+
+        let planned = title.reverse(draft).unwrap();
+
+        assert_eq!(planned.offset.reason(), Some(expected.as_str()));
     }
 }

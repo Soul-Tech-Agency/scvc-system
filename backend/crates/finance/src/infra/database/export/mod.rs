@@ -2519,6 +2519,7 @@ struct OffsetRow {
     created_by: Option<Uuid>,
     reversed_by: Option<Uuid>,
     reversal_reason: Option<String>,
+    reason_code: Option<String>,
 }
 
 async fn offsets(
@@ -2538,11 +2539,12 @@ async fn offsets(
         "Criada por",
         "Estornada por",
         "Motivo do estorno",
+        "Código do motivo",
     ]);
     each_row(
         conn,
         "SELECT id, contract_id, sale_id, amount, settled_on, created_at, deleted_at, purpose,
-                reason, created_by, reversed_by, reversal_reason
+                reason, created_by, reversed_by, reversal_reason, reason_code
          FROM finance.offsets
          WHERE company_id = $1 AND id > $2
          ORDER BY id
@@ -2564,6 +2566,7 @@ async fn offsets(
                 row.created_by.map(CsvField::uuid).unwrap_or_default(),
                 row.reversed_by.map(CsvField::uuid).unwrap_or_default(),
                 row.reversal_reason.map(CsvField::text).unwrap_or_default(),
+                row.reason_code.map(CsvField::text).unwrap_or_default(),
             ]);
             Ok(())
         },

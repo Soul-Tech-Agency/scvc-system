@@ -187,7 +187,8 @@ pub struct TitleData {
     /// The live "Não cobrado" / "Perdoado pelo credor" (#140)
     not_charged_amount: i64,
     open_amount: i64,
-    /// `open`, `partial`, `settled`, or `not_charged` (closed only by "Não cobrar", #140 W-8 (a))
+    /// `open`, `partial`, `settled`, `not_charged` (closed only by "Não cobrar", #140 W-8 (a)), or
+    /// `reversed` ("Estornado": closed for good by a reversal, ADR 0042 D2.R 1)
     #[schema(example = "partial")]
     status: String,
     overdue: bool,

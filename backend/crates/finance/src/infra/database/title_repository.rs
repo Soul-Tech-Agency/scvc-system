@@ -18,7 +18,7 @@ macro_rules! select_titles {
     () => {
         "SELECT t.id, t.company_id, t.kind, t.partner_id, t.description, t.category_id, t.origin,
                 t.origin_id, t.planting_id, t.fiscal_invoice_id, t.version, t.created_at,
-                t.deleted_at
+                t.deleted_at, t.origin_seq, t.reversed_by_offset_id
          FROM finance.titles t"
     };
 }
@@ -85,6 +85,8 @@ pub(super) struct TitleRow {
     version: i64,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    origin_seq: i16,
+    reversed_by_offset_id: Option<Uuid>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -138,6 +140,8 @@ pub(super) async fn assemble(
                 version: row.version,
                 created_at: row.created_at,
                 deleted_at: row.deleted_at,
+                origin_seq: row.origin_seq,
+                reversed_by_offset_id: row.reversed_by_offset_id,
             })
             .map_err(corrupt)
         })
@@ -348,7 +352,7 @@ impl TitleRepository for PgTitleRepository {
             filter,
             " SELECT t.id, t.company_id, t.kind, t.partner_id, t.description, t.category_id,
                      t.origin, t.origin_id, t.planting_id, t.fiscal_invoice_id, t.version, t.created_at,
-                     t.deleted_at
+                     t.deleted_at, t.origin_seq, t.reversed_by_offset_id
               FROM filtered f JOIN finance.titles t ON t.id = f.id
               ORDER BY f.next_due_on ASC NULLS LAST, t.created_at DESC, t.id DESC
               LIMIT $12 OFFSET $13",

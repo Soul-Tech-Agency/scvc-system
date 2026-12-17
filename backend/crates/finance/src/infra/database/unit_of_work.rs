@@ -507,8 +507,8 @@ pub(super) async fn write_title(
             sqlx::query(
                 "INSERT INTO finance.titles
                    (id, company_id, kind, partner_id, description, category_id, origin, origin_id,
-                    version, created_at, deleted_at, planting_id, fiscal_invoice_id)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+                    version, created_at, deleted_at, planting_id, fiscal_invoice_id, origin_seq)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
             )
             .bind(title.id())
             .bind(title.company_id())
@@ -523,6 +523,7 @@ pub(super) async fn write_title(
             .bind(title.deleted_at())
             .bind(title.planting_id())
             .bind(title.fiscal_invoice_id())
+            .bind(title.origin_seq())
             .execute(&mut *conn)
             .await?;
             insert_installments(conn, title).await
@@ -543,7 +544,7 @@ pub(super) async fn write_title(
             let updated = sqlx::query(
                 "UPDATE finance.titles
                  SET description = $4, category_id = $5, partner_id = $6, deleted_at = $7,
-                     planting_id = $8, version = version + 1
+                     planting_id = $8, reversed_by_offset_id = $9, version = version + 1
                  WHERE id = $1 AND company_id = $2 AND version = $3",
             )
             .bind(title.id())
@@ -554,6 +555,7 @@ pub(super) async fn write_title(
             .bind(title.partner_id())
             .bind(title.deleted_at())
             .bind(title.planting_id())
+            .bind(title.reversed_by_offset_id())
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;
@@ -740,12 +742,12 @@ async fn write_offset(
             sqlx::query(
                 "INSERT INTO finance.offsets
                    (id, company_id, contract_id, sale_id, amount, settled_on, created_at,
-                    deleted_at, allocation_id, purpose, reason, created_by)
+                    deleted_at, allocation_id, purpose, reason, created_by, reason_code)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
                          (SELECT a.id FROM finance.sale_allocations a
                           WHERE a.sale_id = $4 AND a.contract_id = $3 AND a.company_id = $2
                             AND a.ended_at IS NULL),
-                         $9, $10, $11)",
+                         $9, $10, $11, $12)",
             )
             .bind(offset.id())
             .bind(offset.company_id())
@@ -758,6 +760,7 @@ async fn write_offset(
             .bind(offset.purpose().as_str())
             .bind(offset.reason())
             .bind(offset.created_by())
+            .bind(offset.reason_code().map(|code| code.as_str()))
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;
@@ -1454,7 +1457,7 @@ pub(super) async fn apply_months(
         let rows = sqlx::query_as::<_, TitleRow>(
             "SELECT t.id, t.company_id, t.kind, t.partner_id, t.description, t.category_id,
                     t.origin, t.origin_id, t.planting_id, t.fiscal_invoice_id, t.version, t.created_at,
-                    t.deleted_at
+                    t.deleted_at, t.origin_seq, t.reversed_by_offset_id
              FROM finance.titles t
              WHERE t.company_id = $1 AND t.origin = 'monthly_withholding' AND t.origin_id = $2
                AND t.deleted_at IS NULL
@@ -2518,8 +2521,30 @@ impl PgUnitOfWork {
         for fixation in &changes.deleted_fixations {
             delete_fixation(&mut tx, fixation).await?;
         }
+        let reversals: Vec<Uuid> = changes
+            .offsets
+            .iter()
+            .filter_map(|change| match change {
+                Stored::New(offset) if offset.is_reversal() => Some(offset.id()),
+                _ => None,
+            })
+            .collect();
+        for change in &changes.offsets {
+            if reversals.contains(&change.entity().id()) {
+                write_offset(&mut tx, change).await?;
+            }
+        }
+        for change in &changes.settlements {
+            if change
+                .entity()
+                .offset_id()
+                .is_some_and(|offset_id| reversals.contains(&offset_id))
+            {
+                write_settlement(&mut tx, change).await?;
+            }
+        }
         let mut titles: Vec<&Stored<Title>> = changes.titles.iter().collect();
-        titles.sort_by_key(|change| change.entity().id());
+        titles.sort_by_key(|change| (matches!(change, Stored::New(_)), change.entity().id()));
         for change in titles {
             write_title(&mut tx, change).await?;
         }
@@ -2536,7 +2561,9 @@ impl PgUnitOfWork {
             .await?;
         }
         for change in &changes.offsets {
-            write_offset(&mut tx, change).await?;
+            if !reversals.contains(&change.entity().id()) {
+                write_offset(&mut tx, change).await?;
+            }
         }
         for change in &changes.intercompany_payments {
             if let Stored::New(payment) = change {
@@ -2544,7 +2571,13 @@ impl PgUnitOfWork {
             }
         }
         for change in &changes.settlements {
-            write_settlement(&mut tx, change).await?;
+            if !change
+                .entity()
+                .offset_id()
+                .is_some_and(|offset_id| reversals.contains(&offset_id))
+            {
+                write_settlement(&mut tx, change).await?;
+            }
         }
         lock_changed_transactions(&mut tx, &changes.transactions).await?;
         for change in &changes.transactions {

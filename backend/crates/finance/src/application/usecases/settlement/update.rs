@@ -11,7 +11,7 @@ use crate::application::usecases::title::check_version;
 use crate::application::usecases::transaction::transaction_json;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, rule};
 use crate::enterprise::entities::account::Account;
-use crate::enterprise::entities::offset::Offset;
+use crate::enterprise::entities::offset::{Offset, reversal_is_final};
 use crate::enterprise::entities::settlement::{Settlement, SettlementCorrection};
 
 pub const NOT_CHARGED_NOT_EDITABLE: &str =
@@ -58,16 +58,18 @@ impl UpdateSettlementUseCase {
             .find(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("settlement"))?;
-        if let Some(offset_id) = first.offset_id()
-            && self
+        if let Some(offset_id) = first.offset_id() {
+            let offsets = self
                 .repositories
                 .settlements
                 .offsets(actor.company_id(), &[offset_id])
-                .await?
-                .iter()
-                .any(Offset::is_not_charged)
-        {
-            return Err(rule("settlement_is_offset", NOT_CHARGED_NOT_EDITABLE));
+                .await?;
+            if offsets.iter().any(Offset::is_reversal) {
+                return Err(reversal_is_final().into());
+            }
+            if offsets.iter().any(Offset::is_not_charged) {
+                return Err(rule("settlement_is_offset", NOT_CHARGED_NOT_EDITABLE));
+            }
         }
         first.check_correctable()?;
         let mut title = self

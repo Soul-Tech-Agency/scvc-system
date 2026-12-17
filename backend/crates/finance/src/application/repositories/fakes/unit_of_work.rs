@@ -807,16 +807,19 @@ fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
         let title = change.entity();
         if title.origin().id().is_some()
             && !title.is_removed()
+            && !title.is_reversed()
             && state.titles.iter().any(|stored| {
                 stored.id() != title.id()
                     && !stored.is_removed()
+                    && !stored.is_reversed()
                     && stored.origin() == title.origin()
                     && !changes.titles.iter().any(|other| {
-                        other.entity().id() == stored.id() && other.entity().is_removed()
+                        other.entity().id() == stored.id()
+                            && (other.entity().is_removed() || other.entity().is_reversed())
                     })
             })
         {
-            return Err(conflict("titles_origin_key"));
+            return Err(conflict("titles_origin_active_key"));
         }
     }
     for change in &changes.purchases {
