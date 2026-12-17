@@ -322,6 +322,41 @@ async fn a_reversed_titles_installments_cannot_grow_or_be_added(pool: PgPool) {
     }
 }
 
+async fn delete_installments_of_a_reversed_title(pool: PgPool, only_the_second: bool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    let repositories = seeded(&pool, &kit).await;
+    let (title, _) = reversed(&repositories, &kit, TitleOrigin::Sale(Uuid::now_v7())).await;
+    let filter = if only_the_second {
+        " AND number = 2"
+    } else {
+        ""
+    };
+    let statement = format!(
+        "DELETE FROM finance.installments WHERE title_id = '{}'{filter}",
+        title.id()
+    );
+    let mut tx = pool.begin().await.unwrap();
+
+    let outcome = match run(&mut tx, &statement).await {
+        Ok(()) => tx.commit().await.map_err(|error| error.to_string()),
+        Err(error) => Err(error),
+    };
+
+    assert!(outcome.is_err(), "{statement}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_reversed_title_never_loses_all_its_installments(pool: PgPool) {
+    delete_installments_of_a_reversed_title(pool, false).await;
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "expected failure until fixed: deleting one installment of a reversed title commits"]
+async fn a_reversed_title_never_loses_one_installment(pool: PgPool) {
+    delete_installments_of_a_reversed_title(pool, true).await;
+}
+
 #[sqlx::test(migrations = false)]
 async fn the_compensacoes_export_labels_a_reversal_and_carries_its_reason_code(pool: PgPool) {
     migrate(&pool).await;
