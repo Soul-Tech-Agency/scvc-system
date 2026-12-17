@@ -177,10 +177,20 @@ BEGIN
     changed_title := NEW.title_id;
   END IF;
   IF EXISTS (SELECT 1 FROM finance.titles t
-              WHERE t.id = changed_title AND t.reversed_by_offset_id IS NOT NULL
+              JOIN finance.offsets o ON o.id = t.reversed_by_offset_id
+              WHERE t.id = changed_title
                 AND (NOT EXISTS (SELECT 1 FROM finance.installments i WHERE i.title_id = t.id)
+                     OR (SELECT coalesce(sum(i.amount), 0) FROM finance.installments i
+                          WHERE i.title_id = t.id) <> o.amount
                      OR EXISTS (SELECT 1 FROM finance.installments i
-                                 WHERE i.title_id = t.id AND i.settled <> i.amount))) THEN
+                                 WHERE i.title_id = t.id
+                                   AND (i.settled <> i.amount
+                                        OR i.amount <> (SELECT coalesce(sum(s.amount), 0)
+                                                          FROM finance.settlements s
+                                                         WHERE s.title_id = t.id
+                                                           AND s.offset_id = o.id
+                                                           AND s.installment_number = i.number
+                                                           AND s.deleted_at IS NULL))))) THEN
     RAISE EXCEPTION 'finance.installments: the reversed title % must stay fully settled',
       changed_title
       USING ERRCODE = 'check_violation';

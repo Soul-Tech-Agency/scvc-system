@@ -352,7 +352,6 @@ async fn a_reversed_title_never_loses_all_its_installments(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-#[ignore = "expected failure until fixed: deleting one installment of a reversed title commits"]
 async fn a_reversed_title_never_loses_one_installment(pool: PgPool) {
     delete_installments_of_a_reversed_title(pool, true).await;
 }
