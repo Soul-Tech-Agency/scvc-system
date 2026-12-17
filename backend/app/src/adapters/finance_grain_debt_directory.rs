@@ -112,4 +112,99 @@ mod tests {
                 .is_empty()
         );
     }
+
+    async fn seed_board_price_and_sale_title(pool: &PgPool, company_id: Uuid) -> (Uuid, Uuid) {
+        let (product_id, movement_id, sale_id, category_id) = (
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+        );
+        sqlx::query(
+            "INSERT INTO finance.board_prices (id, company_id, product_id, effective_at, price_per_sack, created_at)
+             VALUES ($1, $2, $3, now() - interval '1 day', 12500, now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(company_id)
+        .bind(product_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO finance.sales
+               (id, company_id, movement_id, movement_kind, buyer_id, product_id, quantity,
+                sold_on, occurred_at, status, created_at)
+             VALUES ($1, $2, $3, 'exit', $4, $5, 60000, CURRENT_DATE, now(), 'pending', now())",
+        )
+        .bind(sale_id)
+        .bind(company_id)
+        .bind(movement_id)
+        .bind(Uuid::now_v7())
+        .bind(product_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO finance.categories (id, company_id, name, kind, created_at)
+             VALUES ($1, $2, 'Vendas', 'income', now())",
+        )
+        .bind(category_id)
+        .bind(company_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO finance.titles
+               (id, company_id, kind, partner_id, description, category_id, origin, origin_id, created_at)
+             VALUES ($1, $2, 'receivable', $3, 'Venda', $4, 'sale', $5, now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(company_id)
+        .bind(Uuid::now_v7())
+        .bind(category_id)
+        .bind(sale_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        (product_id, movement_id)
+    }
+
+    #[sqlx::test]
+    async fn another_company_board_price_and_sale_title_answer_empty_maps(pool: PgPool) {
+        finance::migrate(&pool).await.unwrap();
+        let (company_id, other_company) = (Uuid::now_v7(), Uuid::now_v7());
+        let (product_id, movement_id) = seed_board_price_and_sale_title(&pool, other_company).await;
+        let directory = FinanceGrainDebtDirectory::new(pool);
+
+        assert_eq!(
+            directory
+                .in_effect(other_company, &[product_id], Utc::now())
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            directory
+                .titles_by_movement(other_company, &[movement_id])
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(
+            directory
+                .in_effect(company_id, &[product_id], Utc::now())
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            directory
+                .titles_by_movement(company_id, &[movement_id])
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
 }

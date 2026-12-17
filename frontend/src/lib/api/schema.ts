@@ -5400,6 +5400,54 @@ export interface paths {
         patch: operations["fiscal_tax_rule_update"];
         trace?: never;
     };
+    "/tax-rules/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["fiscal_tax_rule_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tax-rules/{id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["fiscal_tax_rule_version_list"];
+        put?: never;
+        post: operations["fiscal_tax_rule_version_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tax-rules/{id}/versions/{version_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["fiscal_tax_rule_version_remove"];
+        options?: never;
+        head?: never;
+        patch: operations["fiscal_tax_rule_version_update"];
+        trace?: never;
+    };
     "/tickets": {
         parameters: {
             query?: never;
@@ -9871,12 +9919,23 @@ export interface components {
              */
             series: number;
             tax_rule: components["schemas"]["InvoicePreviewTaxRule"];
+            vehicles: components["schemas"]["InvoicePreviewVehicle"][];
         };
         InvoicePreviewTaxRule: {
             /** Format: uuid */
             id: string;
             /** @example Venda a produtor rural dentro do estado */
             name: string;
+        };
+        InvoicePreviewVehicle: {
+            /** @example ABC1D23 */
+            plate: string;
+            /** @example tractor */
+            role: string;
+            /** @example SP */
+            suggested_uf: string | null;
+            /** @example SP */
+            uf: string | null;
         };
         InvoiceProtocolData: {
             /** @example 135261000000001 */
@@ -9904,6 +9963,8 @@ export interface components {
         IssueData: {
             answers: components["schemas"]["SefazAnswerData"][];
             cancellation: components["schemas"]["InvoiceCancellationData"] | null;
+            /** Format: date-time */
+            cancellation_pending_since: string | null;
             /** @example homologation */
             environment: string;
             /** @example authorized */
@@ -9920,12 +9981,14 @@ export interface components {
             document_sha256?: string | null;
             /** Format: uuid */
             sale_id: string;
+            vehicles?: components["schemas"]["VehicleBody"][] | null;
         };
         IssuePreviewBody: {
             /** @example Pedido 123 */
             additional_info?: string | null;
             /** Format: uuid */
             sale_id: string;
+            vehicles?: components["schemas"]["VehicleBody"][] | null;
         };
         LastRejectionData: {
             codec: string | null;
@@ -13385,6 +13448,24 @@ export interface components {
             /** Format: uuid */
             profile_id: string;
             taxes: Record<string, never>;
+            /**
+             * Format: date
+             * @example 2027-01-01
+             */
+            valid_from?: string | null;
+        };
+        RegisterTaxRuleVersionBody: {
+            additional_info?: string | null;
+            /** @example 5101 */
+            cfop: string;
+            /** @example Venda de produção do estabelecimento */
+            nature: string;
+            taxes: Record<string, never>;
+            /**
+             * Format: date
+             * @example 2027-01-01
+             */
+            valid_from: string;
         };
         RegisterTicketBody: {
             /**
@@ -15493,12 +15574,24 @@ export interface components {
         TaxRuleBody: {
             data: components["schemas"]["TaxRuleData"];
         };
+        TaxRuleChangeData: {
+            /** @example fiscal.tax_rule.version_register */
+            action: string;
+            /** @example Maria Souza */
+            actor_name: string | null;
+            after: Record<string, never> | null;
+            /** Format: date-time */
+            at: string;
+            before: Record<string, never> | null;
+            by_assistant: boolean;
+        };
         TaxRuleData: {
             additional_info: string | null;
             /** @example 5101 */
-            cfop: string;
+            cfop: string | null;
             /** Format: date-time */
             created_at: string;
+            current_version: components["schemas"]["TaxRuleVersionData"] | null;
             /** Format: date-time */
             deleted_at: string | null;
             /** @example in_state */
@@ -15506,20 +15599,53 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
-            nature: string;
+            nature: string | null;
             /** @example 10059010 */
             ncm: string | null;
+            /**
+             * Format: date
+             * @example 2027-01-01
+             */
+            next_change_on: string | null;
             /** @example sale */
             operation: string;
             /** Format: uuid */
             profile_id: string;
             /** @example Produtor rural */
             profile_name: string | null;
-            taxes: Record<string, never>;
+            taxes: Record<string, never> | null;
+        };
+        TaxRuleHistoryBody: {
+            data: components["schemas"]["TaxRuleChangeData"][];
+            meta: components["schemas"]["PageMeta"];
         };
         TaxRuleListBody: {
             data: components["schemas"]["TaxRuleData"][];
             meta: components["schemas"]["PageMeta"];
+        };
+        TaxRuleVersionBody: {
+            data: components["schemas"]["TaxRuleVersionData"];
+        };
+        TaxRuleVersionData: {
+            additional_info: string | null;
+            /** @example 5101 */
+            cfop: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            nature: string;
+            /** Format: uuid */
+            rule_id: string;
+            taxes: Record<string, never>;
+            /**
+             * Format: date
+             * @example 2027-01-01
+             */
+            valid_from: string | null;
+        };
+        TaxRuleVersionListBody: {
+            data: components["schemas"]["TaxRuleVersionData"][];
         };
         TerminateEmployeeBody: {
             /**
@@ -16977,6 +17103,14 @@ export interface components {
             profile_id?: string | null;
             taxes?: Record<string, never> | null;
         };
+        UpdateTaxRuleVersionBody: {
+            additional_info?: string | null;
+            cfop?: string | null;
+            nature?: string | null;
+            taxes?: Record<string, never> | null;
+            /** Format: date */
+            valid_from?: string | null;
+        };
         UpdateTicketBody: {
             /** @example inbound */
             direction?: string | null;
@@ -17136,6 +17270,12 @@ export interface components {
             detected: components["schemas"]["DetectedData"];
             employees: number;
             totals: components["schemas"]["TotalsData"];
+        };
+        VehicleBody: {
+            /** @example ABC1D23 */
+            plate: string;
+            /** @example SP */
+            uf: string;
         };
         VersionBody: {
             /**
@@ -35769,7 +35909,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description Issues the NF-e of a priced sale: the rule is chosen from the buyer and the sale, the next number is taken, and the note is signed and sent to SEFAZ in the same request (it can take several seconds). With `document_sha256` (the one `POST /invoices/issue/preview` answered), the note is issued only if what would be sent is still what the preview showed; the assistant must send it */
+        /** @description Issues the NF-e of a priced sale: the rule is chosen from the buyer and the sale, the next number is taken, and the note is signed and sent to SEFAZ in the same request (it can take several seconds). `vehicles` gives the UF of each plate of the sale's ticket (`plate` as the preview shows it, matched without hyphens, spaces, or case); every plate of the ticket needs one, and a plate not on the ticket is ignored. With `document_sha256` (the one `POST /invoices/issue/preview` answered), the note is issued only if what would be sent is still what the preview showed; the assistant must send it */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["IssueInvoiceBody"];
@@ -35830,7 +35970,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (the accountant's data is not defined yet), `nfe_not_buildable` (a text over its NF-e limit, or data the engine can't build), `series_exhausted`, or invalid data (`invalid`, with `field`, also a `document_sha256` that is not 64 lowercase hex characters); no number is taken */
+            /** @description `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (the accountant's data is not defined yet), `nfe_not_buildable` (a text over its NF-e limit, a plate that is not 7 letters and digits, more than 5 trailers, or data the engine can't build), `vehicle_uf_missing` (field `vehicles`: a plate of the ticket without its UF), `series_exhausted`, or invalid data (`invalid`, with `field`, also a `document_sha256` that is not 64 lowercase hex characters, or a UF that is not one of the 27 states, field `vehicles`); no number is taken */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -35870,14 +36010,14 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description The issue's body without `document_sha256`. Runs every check of the issue and builds the note it would send, without taking a number, saving, signing, or calling SEFAZ */
+        /** @description The issue's body without `document_sha256`. Runs every check of the issue and builds the note it would send, without taking a number, saving, signing, or calling SEFAZ. `vehicles` is optional here: a plate without a UF is not refused, it comes back in `vehicles` with `uf` null */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["IssuePreviewBody"];
             };
         };
         responses: {
-            /** @description The note as it would be sent (`document`: emitter, recipient, items with their taxes, transport, installments, total, and additional information, in cents and grams; no number nor emission time), the series and the number it would take (`expected_number`, informative), the buyer's real name, the rule, the screen's notes, and `document_sha256`, to send with the issue */
+            /** @description The note as it would be sent (`document`: emitter, recipient, items with their taxes, transport, installments, total, and additional information, in cents and grams; no number nor emission time), the series and the number it would take (`expected_number`, informative), the buyer's real name, the rule, the screen's notes, the plates of the sale's ticket in its order (`vehicles`: `role` tractor or trailer, `plate` as on the ticket, the `uf` sent, and `suggested_uf`, the last UF used with that plate on a note of the company, or null), and `document_sha256`, to send with the issue */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -36318,7 +36458,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description SEFAZ could not be reached (`gateway_error`) */
+            /** @description SEFAZ could not be reached (`gateway_error`; the note keeps a mark that a cancellation was sent without an answer, and the next cancellation asks SEFAZ first), or SEFAZ could not say whether an earlier unanswered cancellation was registered (`cancel_status_unknown`; nothing was sent) */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -57919,7 +58059,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description One rule per scope (`operation`, `profile_id`, `destination`, and `ncm`, `null` for every product). `taxes` is the accountant's data, kept as given (a JSON object): its fields are still being defined with the accountant */
+        /** @description One rule per scope (`operation`, `profile_id`, `destination`, and `ncm`, `null` for every product). `taxes` is the accountant's data, kept as given (a JSON object): its fields are still being defined with the accountant. The content becomes the rule's first version; `valid_from` (optional, today or later in Brasília) is when it starts, empty for "desde sempre" */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RegisterTaxRuleBody"];
@@ -58167,7 +58307,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change; `ncm: null` makes it a rule for every product and `additional_info: null` clears the text. The rule keeps its id; notes already issued keep what they carried. Any other field answers 400 */
+        /** @description Only the fields that change; `ncm: null` makes it a rule for every product and `additional_info: null` clears the text. `name` and the scope change the rule; `nature`, `cfop`, `taxes` and `additional_info` change the version in force today, which must not have been used by a note. The rule keeps its id; notes already issued keep what they carried. Any other field answers 400 */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateTaxRuleBody"];
@@ -58210,7 +58350,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such rule or profile in the company, or it was removed (`not_found`) */
+            /** @description No such rule or profile in the company, or it was removed, or the version in force was removed meanwhile (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -58219,7 +58359,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Another rule has this name (`tax_rule_name_in_use`) or this scope (`tax_rule_scope_in_use`), or it was changed at the same time (`conflict`) */
+            /** @description Another rule has this name (`tax_rule_name_in_use`) or this scope (`tax_rule_scope_in_use`), the version in force today was used by a note (`tax_rule_version_in_use`), or it was changed at the same time (`conflict`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -58229,6 +58369,455 @@ export interface operations {
                 };
             };
             /** @description Invalid data (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_tax_rule_history: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The rule's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rule's changes and its versions', newest first: the action, who made it (`actor_name`, `null` for an integration key or the system), whether through the assistant, and the rule or version before and after */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxRuleHistoryBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `tax_rule:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such rule in the company, removed ones included (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page (`invalid`, with `field`; at most 100 per page) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The audit could not be read (`gateway_error`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_tax_rule_version_list: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The rule's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rule's versions not removed, by `valid_from` ("desde sempre" first) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxRuleVersionListBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `tax_rule:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such rule in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_tax_rule_version_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The rule's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description "Nova vigência": the whole content of a new version, from `valid_from` (required, today or later in Brasília, not the date of another version of the rule). Any other field answers 400 */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterTaxRuleVersionBody"];
+            };
+        };
+        responses: {
+            /** @description The new version */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxRuleVersionBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `tax_rule:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such rule in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The rule already has a version from this date (`tax_rule_version_date_in_use`), or it was changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid data (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_tax_rule_version_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The rule's id */
+                id: string;
+                /** @description The version's id */
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The version was removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `tax_rule:delete` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such rule or version in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A note used this version (`tax_rule_version_in_use`), or it was changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description It is the rule's only version (`tax_rule_last_version`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_tax_rule_version_update: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The rule's id */
+                id: string;
+                /** @description The version's id */
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Only the fields that change, of a version no note has used. A dated version keeps a date of today or later and never becomes "desde sempre": `valid_from: null` on it answers 422 `invalid` on `valid_from`. Only the rule's first version, copied without a date, stays without one. Any other field answers 400 */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateTaxRuleVersionBody"];
+            };
+        };
+        responses: {
+            /** @description The version with the changes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxRuleVersionBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `tax_rule:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such rule or version in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A note used this version (`tax_rule_version_in_use`), another version has this date (`tax_rule_version_date_in_use`), or it was changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid data (`invalid`, with `field`), including `valid_from: null` on a dated version */
             422: {
                 headers: {
                     [name: string]: unknown;

@@ -14,7 +14,7 @@ use utoipa::ToSchema;
 use utoipa_scalar::{Scalar, Servable};
 
 use crate::adapters::{
-    FarmingFieldDirectory, FarmingPlantingDirectory, FinanceCostDirectory,
+    AuditTaxRuleHistory, FarmingFieldDirectory, FarmingPlantingDirectory, FinanceCostDirectory,
     FinanceGrainDebtDirectory, FinanceHarvestClosingDirectory, FinancePayrollDirectory,
     FinancePlantingExpenses, FinanceSalaryDirectory, FiscalNoteDirectory,
     InventoryFinanceClosedHarvests, InventoryHarvestCatalog, InventoryProductCatalog,
@@ -553,12 +553,13 @@ fn api_routes(
 
     Ok(match &gateways.fiscal {
         Some(fiscal_gateways) => routes.merge(company_kind::serving(
-            fiscal::router(
+            fiscal::router_with_history(
                 pool.clone(),
                 fiscal_ports(&pool),
                 fiscal_gateways.clone(),
                 gateways.file_storage.clone(),
                 config.fiscal_retention_purge_enabled,
+                Arc::new(AuditTaxRuleHistory::new(pool.clone())),
             ),
             fiscal::COMPANY_KINDS,
         )),
@@ -3829,9 +3830,11 @@ mod tests {
             "companhia/documentos_fiscais.csv",
             "estoque/produtos.csv",
             "estoque/safras.csv",
+            "estoque/acoes_dividas_de_grao.csv",
             "balanca/balancas.csv",
             "financeiro/contas.csv",
             "fiscal/perfil_fiscal.csv",
+            "fiscal/vigencias_das_regras_fiscais.csv",
             "tarefas/areas.csv",
             "funcionarios/funcionarios.csv",
             "compras_internas/pedidos_de_compra.csv",

@@ -77,6 +77,8 @@ export function aTaxRule(overrides: Partial<TaxRuleData> = {}): TaxRuleData {
     cfop: "5101",
     taxes: {},
     additional_info: null,
+    current_version: null,
+    next_change_on: null,
     created_at: "2026-10-02T12:00:00Z",
     deleted_at: null,
     ...overrides,

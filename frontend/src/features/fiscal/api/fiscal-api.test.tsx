@@ -245,8 +245,8 @@ describe("tax profile and rule hooks", () => {
         operation: "sale",
         profile_id: rule.profile_id,
         destination: "in_state",
-        nature: rule.nature,
-        cfop: rule.cfop,
+        nature: rule.nature ?? "",
+        cfop: rule.cfop ?? "",
         taxes: {},
       }),
     );

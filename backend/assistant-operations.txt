@@ -317,10 +317,15 @@ fiscal_tax_profile_register                write      -        Cadastrar perfil 
 fiscal_tax_profile_remove                  write      soft     Remover perfil tributário
 fiscal_tax_profile_update                  write      -        Atualizar perfil tributário
 fiscal_tax_rule_get                        read       -        Consultar regra tributária
+fiscal_tax_rule_history                    full_read  -        Consultar histórico da regra tributária
 fiscal_tax_rule_list                       read       -        Listar regras tributárias
 fiscal_tax_rule_register                   write      -        Cadastrar regra tributária
 fiscal_tax_rule_remove                     write      soft     Remover regra tributária
 fiscal_tax_rule_update                     write      -        Atualizar regra tributária
+fiscal_tax_rule_version_list               read       -        Listar vigências da regra tributária
+fiscal_tax_rule_version_register           closed     -        Cadastrar vigência da regra tributária
+fiscal_tax_rule_version_remove             closed     soft     Remover vigência da regra tributária
+fiscal_tax_rule_version_update             closed     -        Atualizar vigência da regra tributária
 inventory_grain_debt_charge                closed     -        Cobrar dívida de grão
 inventory_grain_debt_history               full_read  -        Consultar histórico da dívida de grão
 inventory_grain_debt_list                  read       -        Listar dívidas de grão

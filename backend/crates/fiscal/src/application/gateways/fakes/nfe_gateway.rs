@@ -47,6 +47,7 @@ pub fn authorized() -> SefazReply {
     reply(IssueStatus::Authorized, "100", Some("141260000000001"))
 }
 
+#[allow(dead_code)]
 pub fn registered_cancellation() -> CancellationStatus {
     CancellationStatus::Registered(RegisteredCancellation {
         code: "101".to_string(),

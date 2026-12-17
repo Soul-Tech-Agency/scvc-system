@@ -413,7 +413,10 @@ impl Journey {
     }
 
     pub(super) async fn next_number(&self) -> i64 {
-        sqlx::query_scalar("SELECT next_number::bigint FROM fiscal.profiles")
+        sqlx::query_scalar(
+            "SELECT (CASE environment WHEN 'production' THEN next_production_number ELSE next_number END)::bigint
+             FROM fiscal.profiles",
+        )
             .fetch_one(&self.api.pool)
             .await
             .unwrap()

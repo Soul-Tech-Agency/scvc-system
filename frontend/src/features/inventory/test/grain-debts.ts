@@ -1,5 +1,6 @@
 import { HttpResponse, http as rawHttp } from "msw";
 
+import type { components } from "@/lib/api/schema";
 import { API_URL, http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 
@@ -96,6 +97,12 @@ export function anAction(overrides: Partial<GrainDebtAction> = {}): GrainDebtAct
   });
 }
 
+type ContractEntry = components["schemas"]["GrainDebtHistoryEntryData"];
+
+function asContract(entry: GrainDebtHistoryEntry): ContractEntry {
+  return { ...entry, source: entry.source as ContractEntry["source"] };
+}
+
 function meta(query: URLSearchParams, total: number) {
   return { page: Number(query.get("page") ?? 1), per_page: Number(query.get("per_page") ?? 20), total };
 }
@@ -137,7 +144,7 @@ export function serveHistory(
       served.queries.push(query);
       const rows = pick(query);
       if (rows instanceof Response) return response.untyped(rows);
-      return response.untyped(HttpResponse.json({ data: rows, meta: meta(query, rows.length) }));
+      return response(200).json({ data: rows.map(asContract), meta: meta(query, rows.length) });
     }),
   );
   return served;
@@ -150,9 +157,8 @@ export function serveCharge(answer: (body: ChargeGrainDebtBody) => Response | Gr
       const body = await request.json();
       bodies.push(body);
       const result = answer(body);
-      return response.untyped(
-        result instanceof Response ? result : HttpResponse.json({ data: result }, { status: 201 }),
-      );
+      if (result instanceof Response) return response.untyped(result);
+      return response(201).json({ data: asContract(result) });
     }),
   );
   return bodies;
