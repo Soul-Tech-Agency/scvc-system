@@ -19,6 +19,8 @@ pub const INCOMPLETE: &str =
     "Para emitir notas, complete o perfil fiscal e envie um certificado digital válido.";
 pub const SERIES_INVALID: &str = "Informe uma série de 0 a 889.";
 pub const LAST_NUMBER_INVALID: &str = "Informe um número de 0 a 999.999.998.";
+pub const SERIES_EXHAUSTED: &str =
+    "A série chegou ao último número. Mude a série no perfil fiscal.";
 pub const SERIES_MISSING: &str =
     "Falta preencher a série da nota fiscal. Preencha no Perfil fiscal.";
 pub const PRODUCTION_NUMBER_MISSING: &str = "Falta preencher o número da última nota emitida em produção. Preencha no Perfil fiscal antes de passar para produção.";
@@ -100,7 +102,7 @@ fn stored_counter(field: &'static str, counter: Option<i64>) -> Result<(), Domai
     match counter {
         Some(counter) if !(1..=EXHAUSTED).contains(&counter) => Err(DomainError::Invalid {
             field,
-            message: "O próximo número deve ser um número inteiro de 1 a 999999999.".to_string(),
+            message: "O próximo número deve ser um número inteiro de 1 a 1000000000.".to_string(),
         }),
         _ => Ok(()),
     }
@@ -224,6 +226,10 @@ impl FiscalProfile {
 
     pub fn numbering(&self, environment: NfeEnvironment) -> Result<(i32, i64), DomainError> {
         match (self.series, self.next_number_for(environment)) {
+            (Some(_), Some(number)) if number > MAX_NUMBER => Err(DomainError::Rule {
+                code: "series_exhausted",
+                message: SERIES_EXHAUSTED.to_string(),
+            }),
             (Some(series), Some(number)) => Ok((series, number)),
             (series, number) => {
                 let missing = [
@@ -313,13 +319,6 @@ impl FiscalProfile {
 
     pub fn issued_number(&mut self, environment: NfeEnvironment) -> Result<i64, DomainError> {
         let (_, number) = self.numbering(environment)?;
-        if number > MAX_NUMBER {
-            return Err(DomainError::Rule {
-                code: "series_exhausted",
-                message: "A série chegou ao último número. Mude a série no perfil fiscal."
-                    .to_string(),
-            });
-        }
         let next = Some(number + 1);
         match environment {
             NfeEnvironment::Homologation => self.next_number = next,
@@ -522,6 +521,26 @@ mod tests {
             profile.numbering(NfeEnvironment::Homologation).unwrap(),
             (1, 1)
         );
+    }
+
+    #[test]
+    fn numbering_refuses_an_exhausted_counter_before_anything_is_built() {
+        let profile = FiscalProfile::new(
+            Uuid::now_v7(),
+            ProfileData {
+                next_number: Some(EXHAUSTED),
+                ..data()
+            },
+        )
+        .unwrap();
+
+        match profile.numbering(NfeEnvironment::Homologation) {
+            Err(DomainError::Rule { code, message }) => {
+                assert_eq!(code, "series_exhausted");
+                assert_eq!(message, SERIES_EXHAUSTED);
+            }
+            other => panic!("expected series_exhausted, got {other:?}"),
+        }
     }
 
     #[test]

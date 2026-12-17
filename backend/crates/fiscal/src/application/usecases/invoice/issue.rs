@@ -1334,6 +1334,7 @@ pub(crate) mod tests {
         exhausted.set_certificate(certificate(200));
         let world = world((company_id, sale_id, buyer_id, product_id), |_| Options {
             profile: Some(exhausted),
+            gateway: FakeNfeGateway::authorizing().refusing("A nota não devia ser montada."),
             ..Options::default()
         });
 
@@ -1348,13 +1349,8 @@ pub(crate) mod tests {
             other => panic!("expected series_exhausted, got {:?}", other.map(|i| i.id())),
         }
         assert!(world.invoices.all().is_empty());
-        assert!(
-            world
-                .gateway
-                .calls()
-                .iter()
-                .all(|call| !matches!(call, Call::Sign { .. } | Call::Transmit))
-        );
+        assert!(world.gateway.calls().is_empty());
+        assert!(world.gateway.documents().is_empty());
     }
 
     #[tokio::test]
