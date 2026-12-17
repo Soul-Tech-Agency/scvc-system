@@ -2,6 +2,8 @@
 
 **Routes:** `/financeiro/posicao-de-socios` (the list of sócios) and `/financeiro/posicao-de-socios/{partner_id}` (one sócio's position) · **Layout:** App · **Users:** the owner (first user: reading Dr. Marco's position to settle with him), and the member the owner gave "Ver conta corrente de sócios" · **Permission to open:** owner or `shareholder_account:read` (Q-6; no `title:read` needed to read the lines) · **Reference price:** owner only · **Mark and unmark a bill:** owner, or `shareholder_account:read` **and** `shareholder_account:post` **and** `title:read` (decided by the Maestro on the designer's recommendation, Q-1; the user may revise) · **Company kinds:** `grain_merchant` only (a farm: `NotAvailableState` without calling the API; the API answers 404 there)
 
+Texts: approved by the user 2026-12-17 (72 items, with the changes listed in docs/delivery/decisions.md, 2026-12-17).
+
 Rules: `docs/product/features/partner-current-account.md` (#128, slice S0: AC-25, AC-25a, AC-26, AC-26a, AC-27, AC-28, AC-29, AC-29a, AC-9, AC-22; decisions E-1 to E-13). Contract: ADR 0042 D8 and `0042-shared-no-bank-settlement-and-waiver.openapi.yaml` (`finance_shareholder_position_list`, `finance_shareholder_position_get`, `finance_shareholder_reference_price_set`, `finance_shareholder_bill_mark_register`, `finance_shareholder_bill_mark_unmark`, and `shareholder_mark` on `GET /titles/{id}`). The ADR is under revision; D8's shape is stable, so the names here follow it and the ADR wins. Patterns: `patterns-dialogs.md` (6.4, 6.5), `patterns-states.md` (6.6 to 6.8), `patterns-print.md` (6.23), `inputs-numbers-dates.md` (7.1, 7.2), `permissions-errors.md` (8, 9), `accessibility.md` (10).
 
 ## Purpose
