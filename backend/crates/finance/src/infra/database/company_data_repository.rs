@@ -21,7 +21,6 @@ const PAYMENT_EXPENSE_SIDE: &str = "UPDATE finance.intercompany_payments
      WHERE expense_company_id = $1";
 
 const PURGE_ORDER: [&str; 67] = [
-    // ADR 0042 D9.R: opens `finance.guard_reversal()` for this company in this transaction only.
     "SELECT set_config('finance.purging_company', $1::text || ':' || txid_current()::text, true)",
     // ADR 0025 S1-B (Delta 4 D4.3): the company's payment rows locked first, in id order, so the
     // purges of both sides and a reversal take them in one order.

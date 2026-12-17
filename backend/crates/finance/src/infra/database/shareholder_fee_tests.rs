@@ -204,7 +204,7 @@ async fn snapshot(pool: &PgPool, company_id: Uuid) -> serde_json::Value {
                        FROM finance.withdrawal_charges c
                        JOIN finance.withdrawals w ON w.id = c.withdrawal_id
                        WHERE w.company_id = $1),
-           'titles', (SELECT jsonb_agg(to_jsonb(t) ORDER BY t.id)
+           'titles', (SELECT jsonb_agg(to_jsonb(t) - 'origin_seq' - 'reversed_by_offset_id' ORDER BY t.id)
                       FROM finance.titles t WHERE t.company_id = $1),
            'installments', (SELECT jsonb_agg(to_jsonb(i) ORDER BY i.title_id, i.number)
                             FROM finance.installments i

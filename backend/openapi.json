@@ -90637,7 +90637,7 @@
               },
               "status": {
                 "type": "string",
-                "description": "`open`, `partial`, `settled`, or `not_charged` (closed only by \"Não cobrar\", #140 W-8 (a))",
+                "description": "`open`, `partial`, `settled`, `not_charged` (closed only by \"Não cobrar\", #140 W-8 (a)), or\n`reversed` (\"Estornado\": closed for good by a reversal, ADR 0042 D2.R 1)",
                 "example": "partial"
               },
               "version": {

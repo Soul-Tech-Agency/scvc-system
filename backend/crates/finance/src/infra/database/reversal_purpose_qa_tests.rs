@@ -380,18 +380,16 @@ async fn the_sum_rule_does_not_touch_other_purposes_or_settlements_without_an_of
 async fn a_reversal_offset_alone_is_deleted_only_by_the_purge_of_its_company(pool: PgPool) {
     migrate(&pool).await;
     let kit = Kit::new();
-    let mut conn = pool.acquire().await.unwrap();
-    let id = offset(&mut conn, kit.company_id, "reversal", 500).await;
-    let delete = format!("DELETE FROM finance.offsets WHERE id = '{id}'");
-    drop(conn);
+    let delete = |id: Uuid| format!("DELETE FROM finance.offsets WHERE id = '{id}'");
 
     for setting in [String::new(), purging(Uuid::now_v7())] {
         let mut tx = pool.begin().await.unwrap();
+        let id = offset(&mut tx, kit.company_id, "reversal", 500).await;
         if !setting.is_empty() {
             run(&mut tx, &setting).await.unwrap();
         }
 
-        let error = run(&mut tx, &delete).await.unwrap_err();
+        let error = run(&mut tx, &delete(id)).await.unwrap_err();
 
         assert!(
             error.contains("DELETE of a reversal is not allowed"),
@@ -399,8 +397,9 @@ async fn a_reversal_offset_alone_is_deleted_only_by_the_purge_of_its_company(poo
         );
     }
     let mut tx = pool.begin().await.unwrap();
+    let id = offset(&mut tx, kit.company_id, "reversal", 500).await;
     run(&mut tx, &purging(kit.company_id)).await.unwrap();
-    run(&mut tx, &delete).await.unwrap();
+    run(&mut tx, &delete(id)).await.unwrap();
 }
 
 #[sqlx::test(migrations = false)]
@@ -509,7 +508,6 @@ async fn the_purge_of_one_company_keeps_the_settlements_and_titles_of_the_other(
 }
 
 #[sqlx::test(migrations = false)]
-#[ignore = "expected failure until the C1 fix: a reversal with no settlement is never checked"]
 async fn c1_a_reversal_offset_with_no_settlement_is_refused_at_commit(pool: PgPool) {
     migrate(&pool).await;
     let kit = Kit::new();
@@ -525,7 +523,6 @@ async fn c1_a_reversal_offset_with_no_settlement_is_refused_at_commit(pool: PgPo
 }
 
 #[sqlx::test(migrations = false)]
-#[ignore = "expected failure until the C2 fix: re-pointing a settlement onto a reversal escapes the guard and the sum"]
 async fn c2_a_plain_settlement_cannot_be_re_pointed_onto_a_reversal(pool: PgPool) {
     migrate(&pool).await;
     let kit = Kit::new();
@@ -557,7 +554,6 @@ async fn c2_a_plain_settlement_cannot_be_re_pointed_onto_a_reversal(pool: PgPool
 }
 
 #[sqlx::test(migrations = false)]
-#[ignore = "expected failure until the C2 fix: re-pointing a settlement onto a reversal escapes the guard and the sum"]
 async fn c2_a_settlement_of_another_offset_cannot_be_re_pointed_onto_a_reversal(pool: PgPool) {
     migrate(&pool).await;
     let kit = Kit::new();

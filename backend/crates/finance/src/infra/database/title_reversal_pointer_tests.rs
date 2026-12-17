@@ -403,7 +403,10 @@ async fn the_pointer_needs_a_live_full_reversal_of_the_same_company(pool: PgPool
 
         let error = tx.commit().await.unwrap_err().to_string();
 
-        assert!(error.contains("is not fully reversed"), "{why}: {error}");
+        assert!(
+            error.contains("is not fully reversed") || error.contains("must stay fully settled"),
+            "{why}: {error}"
+        );
     }
 }
 

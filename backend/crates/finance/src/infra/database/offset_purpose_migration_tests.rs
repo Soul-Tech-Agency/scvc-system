@@ -728,7 +728,7 @@ async fn an_offset_of_another_purpose_has_no_contract_sale_or_author_missing(poo
 
 #[sqlx::test(migrations = false)]
 async fn an_offset_of_another_purpose_decodes_without_contract_or_sale(pool: PgPool) {
-    migrate(&pool).await;
+    migrate_all(&pool).await;
     let mut conn = pool.acquire().await.unwrap();
     let id = not_charged(&mut conn, "not_charged", "Cliente quitou por fora", None)
         .await
