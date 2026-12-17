@@ -6,6 +6,7 @@ use shared_kernel::{RepositoryError, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use super::write_error;
 use crate::application::repositories::traits::residue_setting_repository::{
     ResidueSettingChange, ResidueSettingRepository,
 };
@@ -105,7 +106,8 @@ impl ResidueSettingRepository for PgResidueSettingRepository {
         .bind(company_id)
         .bind(&locked)
         .fetch_all(&mut *tx)
-        .await?;
+        .await
+        .map_err(write_error)?;
         let stored: HashMap<Uuid, (bool, String, Option<Uuid>)> = rows
             .into_iter()
             .map(|(id, active, category, residue)| (id, (active, category, residue)))
@@ -455,5 +457,59 @@ mod tests {
                 .await
                 .unwrap()
         );
+    }
+
+    fn find_key<'a>(value: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+        match value {
+            serde_json::Value::Object(fields) => fields
+                .get(key)
+                .or_else(|| fields.values().find_map(|inner| find_key(inner, key))),
+            serde_json::Value::Array(items) => items.iter().find_map(|inner| find_key(inner, key)),
+            _ => None,
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_removal_audit_records_the_residue_setting_it_cleared(pool: PgPool) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let (grain, residue) = (soybean(company_id), meal(company_id));
+        store(&pool, &[&grain, &residue]).await;
+        PgResidueSettingRepository::new(pool.clone())
+            .save(company_id, &[change(&grain, Some(&residue), None)], &[])
+            .await
+            .unwrap();
+        let mut removed_grain = grain.clone();
+        removed_grain.remove();
+        let removal = shared_kernel::events::ActionPerformed::new(
+            &shared_kernel::Caller::system(None),
+            "inventory.product.remove",
+            "product",
+            grain.id(),
+        )
+        .before(serde_json::json!({ "id": grain.id() }))
+        .after(serde_json::json!({ "id": grain.id() }));
+
+        PgProductRepository::new(pool.clone())
+            .save(&removed_grain, &removal)
+            .await
+            .unwrap();
+
+        let payloads: Vec<serde_json::Value> = sqlx::query_scalar(
+            "SELECT payload FROM outbox.events
+             WHERE event_type = 'ActionPerformed' AND payload::text LIKE '%inventory.product.remove%'",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(payloads.len(), 1);
+        let before = find_key(&payloads[0], "before").unwrap();
+        let after = find_key(&payloads[0], "after").unwrap();
+        assert_eq!(
+            before["residue_product_id"],
+            serde_json::json!(residue.id())
+        );
+        assert_eq!(after["residue_product_id"], serde_json::Value::Null);
+        assert!(after.get("residue_product_id").is_some());
     }
 }

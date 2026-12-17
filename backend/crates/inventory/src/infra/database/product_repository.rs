@@ -268,18 +268,39 @@ impl ProductRepository for PgProductRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        let stored: Option<(Option<DateTime<Utc>>, Option<Uuid>)> = sqlx::query_as(
-            "SELECT deleted_at, residue_product_id FROM inventory.products
-             WHERE id = $1 AND company_id = $2
-             FOR UPDATE",
+        let seen: Option<Uuid> = sqlx::query_scalar::<_, Option<Uuid>>(
+            "SELECT residue_product_id FROM inventory.products
+             WHERE id = $1 AND company_id = $2",
         )
         .bind(product.id())
         .bind(product.company_id())
         .fetch_optional(&mut *tx)
-        .await?;
-        let Some((stored, residue_product_id)) = stored else {
+        .await?
+        .flatten();
+        let mut ids: Vec<Uuid> = std::iter::once(product.id()).chain(seen).collect();
+        ids.sort();
+        let locked: Vec<(Uuid, Option<DateTime<Utc>>, Option<Uuid>)> = sqlx::query_as(
+            "SELECT id, deleted_at, residue_product_id FROM inventory.products
+             WHERE company_id = $1 AND id = ANY($2)
+             ORDER BY id
+             FOR UPDATE",
+        )
+        .bind(product.company_id())
+        .bind(&ids)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(write_error)?;
+        let mut action = action.clone();
+        let Some((stored, residue_product_id)) = locked
+            .iter()
+            .find(|(id, _, _)| *id == product.id())
+            .map(|(_, deleted_at, residue)| (*deleted_at, *residue))
+        else {
             return Err(RepositoryError::Conflict("inventory.products".to_string()));
         };
+        if residue_product_id != seen {
+            return Err(RepositoryError::Conflict("inventory.products".to_string()));
+        }
         if stored.is_none() && product.deleted_at().is_some() {
             let has_stock: bool = sqlx::query_scalar(
                 "SELECT EXISTS (
@@ -311,16 +332,6 @@ impl ProductRepository for PgProductRepository {
             }
             if let Some(residue_id) = residue_product_id {
                 sqlx::query(
-                    "SELECT id FROM inventory.products
-                     WHERE company_id = $1 AND id = $2
-                     FOR UPDATE",
-                )
-                .bind(product.company_id())
-                .bind(residue_id)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(write_error)?;
-                sqlx::query(
                     "UPDATE inventory.products SET residue_product_id = NULL
                      WHERE id = $1 AND company_id = $2",
                 )
@@ -329,6 +340,14 @@ impl ProductRepository for PgProductRepository {
                 .execute(&mut *tx)
                 .await?;
                 clear_residue_marks(&mut tx, product.company_id(), &[residue_id]).await?;
+                for (state, value) in [
+                    (&mut action.before, serde_json::json!(residue_id)),
+                    (&mut action.after, serde_json::Value::Null),
+                ] {
+                    if let Some(serde_json::Value::Object(fields)) = state {
+                        fields.insert("residue_product_id".to_string(), value);
+                    }
+                }
             }
         }
         let updated = sqlx::query(
@@ -345,7 +364,7 @@ impl ProductRepository for PgProductRepository {
         if updated.rows_affected() != 1 {
             return Err(RepositoryError::Conflict("inventory.products".to_string()));
         }
-        outbox::enqueue(&mut tx, action, &[]).await?;
+        outbox::enqueue(&mut tx, &action, &[]).await?;
         tx.commit().await?;
         Ok(())
     }
