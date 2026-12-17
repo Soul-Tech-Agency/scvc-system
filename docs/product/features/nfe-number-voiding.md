@@ -1,6 +1,6 @@
 # Voiding unused NF-e numbers (inutilização)
 
-**Status:** ready (user answers 2026-12-16: Q-3, Q-4, Q-6 (nfe) as recommended; Q-5 (nfe) corrected by the user to one counter per environment, slice 0; texts approved). Slice 0 is **a prerequisite of production issuing**; slice 1 after it; slice 2 after slice 1 · **Backlog:** #17 · **Modules:** `fiscal`; `app` (the 5-minute check, the assistant's class); `mcp` (the enricher); frontend · **Company kinds:** `Farm`, `GrainMerchant`
+**Status:** ready (user answers 2026-12-16: Q-3, Q-4, Q-6 (nfe) as recommended; Q-5 (nfe) corrected by the user to one counter per environment, slice 0; texts approved; 2026-12-17: Q-25 (nfe) (b), the series and last number start empty, AC-24 to AC-30, texts proposed, Q-26 and Q-27 (nfe) open). Slice 0 is **a prerequisite of production issuing**; slice 1 after it; slice 2 after slice 1 · **Backlog:** #17 · **Modules:** `fiscal`; `app` (the 5-minute check, the assistant's class); `mcp` (the enricher); frontend · **Company kinds:** `Farm`, `GrainMerchant`
 
 Rules today: [fiscal, Issuing a note for a sale](../../../backend/crates/fiscal/docs/issuing.md#issuing-a-note-for-a-sale) (the numbering, a rejected note keeps its number, a denied one too), [fiscal, invoices](../../../backend/crates/fiscal/docs/invoices.md) (`IssueStatus`, unique `(company_id, series, number)` for issued notes), [fiscal, FiscalProfile](../../../backend/crates/fiscal/docs/profile-and-certificate.md#fiscalprofile) (one `series`, one `next_number`, today shared by homologation and production), [mcp-assistant](mcp-assistant.md) AC-36a, AC-38a. The rules below are decided (2026-12-16); the developer moves them into `fiscal/docs/issuing.md` and `profile-and-certificate.md` as they are built.
 
@@ -58,9 +58,27 @@ Decided by the user 2026-12-16 (Q-5 (nfe)): at SEFAZ, homologation and productio
 
 - **AC-18** The fiscal profile keeps **one next number per environment** of its series: homologation and production. An issue takes the number from the counter of the environment the note is built for; a retry and the 5-minute check keep the note's own number, as today.
 - **AC-19** Given a note number 1 of series 1 in homologation, then a note number 1 of series 1 in production can exist: an issued note's number is unique per company, **environment**, series, and number.
-- **AC-20** Each counter can be set by the owner until the first note of **its** environment is issued; after that it is controlled by the system (`next_number_locked`, per environment). So the owner sets the production counter before the first production note, with the series and last number the company uses today elsewhere (a setting, no longer asked of the accountant as A-8 (nfe); user, 2026-12-17), whatever the tests used.
-- **AC-21** The switch to production (owner only, as today) shows the production next number before confirming, so a company that already issues elsewhere doesn't start over at 1 by mistake.
-- **AC-22** At release, the current `next_number` becomes the homologation counter (every note issued so far was built for the environment stored on it; the read-only check of production data confirms no production note exists yet), and the production counter starts at 1. If the check finds production notes, the release stops and the Maestro brings it to the user.
+- **AC-20** Each counter can be set by the owner until the first note of **its** environment is issued; after that it is controlled by the system (`next_number_locked`, per environment). So the owner sets the production counter before the first production note, with the series and last number the company uses today elsewhere (a setting, no longer asked of the accountant as A-8 (nfe); user, 2026-12-17; typed as in AC-25), whatever the tests used.
+- **AC-21** The switch to production (owner only, as today) shows the production next number before confirming ("A próxima nota em produção será a nº {n}.", proposed), so a company that already issues elsewhere doesn't start over by mistake. Given the production counter empty, then the dialog shows the AC-26 sentence instead; whether the switch is then refused is Q-27 (nfe).
+- **AC-22** At release, the current `next_number` becomes the homologation counter (every note issued so far was built for the environment stored on it; the read-only check of production data confirms no production note exists yet), and the production counter starts **empty** on every profile (AC-24, AC-28; it is a new value, so nothing stored changes). If the check finds production notes, the release stops and the Maestro brings it to the user.
+
+#### Series and last number start empty (Q-25 (nfe) (b), user 2026-12-17)
+
+Rule: [fiscal, Series and last number start empty](../../../backend/crates/fiscal/docs/profile-and-certificate.md#series-and-last-number-start-empty). Replaces the earlier "series 1, next number 1" defaults. Texts below are **proposed, not approved**.
+
+- **AC-24** Given a company with no fiscal profile, when the owner saves the profile the first time without a series or a last number, then the profile is saved with the series and both counters **empty**: no default 1, nothing suggested, nothing copied from another company.
+- **AC-25** Given the owner on "Perfil fiscal", then he types "Série" (whole number, 1 to 999, as today; Q-26 (nfe) on 0) and, per environment, "Número da última nota emitida nesta série" (whole number, 0 to 999.999.998; 0 = "nenhuma nota emitida ainda nesta série", proposed, Q-26 (nfe)). When he types L, then the screen shows under the field "A próxima nota será a nº {L + 1}." (proposed), and on save the system stores L + 1 as that environment's next number. So the previous system's sequence goes on without repeating or skipping a number. Out of range or not a whole number: 422 `invalid` on the field, "Informe um número de 0 a 999.999.998." (proposed).
+- **AC-26** Given the profile without a series, or without the counter of the environment the note is built for, when a note is issued or previewed, then 422 `nfe_data_pending`, no number is taken, and after the sentences of [accountant-tax-rules](accountant-tax-rules.md) AC-2b (rules, then the payment means) come, each on its own line:
+  | Missing | Message (pt-BR) | Status |
+  |---|---|---|
+  | the profile's series | "Falta preencher a série da nota fiscal. Preencha no Perfil fiscal." | proposed |
+  | the counter of the note's environment | "Falta preencher o número da última nota emitida em {produção / homologação}. Preencha no Perfil fiscal." | proposed |
+
+  Given the production counter empty and the profile in homologation, then homologation notes issue normally (only the note's own environment counts). A retry keeps its note's series and number and is never refused for this. Rule: [fiscal, issuing, Errors](../../../backend/crates/fiscal/docs/issuing.md#errors).
+- **AC-27** Given a member who is not the owner, when he tries to set the series or a last number, then 403, whatever permissions he holds (Q-21 (nfe) (a), [accountant-tax-rules](accountant-tax-rules.md) AC-7). Given the first note of an environment issued, then that environment's field is read-only and shows the next number ("Próximo número: {n}", proposed); a change answers `next_number_locked` (AC-20).
+- **AC-28** Given a profile saved **before** this rule (in production), then its series and `next_number` stay exactly as stored, even a 1 filled by the old default: the release never blanks, recomputes, or changes them (`backend/docs/production-data.md`). Its production counter (new, AC-22) starts empty, so the owner types the last production number before the first production note.
+- **AC-29** The profile's screen shows an empty series or counter as empty, never as 1; the accountant with `fiscal_profile:read` sees it empty too.
+- **AC-30** An empty series or counter is `null` in the audit's before and after (`fiscal.profile.update`) and an empty cell in `perfil_fiscal.csv` ("Série", "Próximo número (homologação)", "Próximo número (produção)", AC-23).
 - **AC-23** The voiding (slice 1), the list of slice 2, and the checks of AC-3 and AC-4 use the counter and notes of their own environment. The profile's audit (`fiscal.profile.update`) shows both counters before and after; `perfil_fiscal.csv` in the data export carries both ("Próximo número (homologação)", "Próximo número (produção)").
 
 **For the Architect and the DBA (schema):** today the profile has one `next_number` column (`fiscal.profiles`), and `fiscal.invoices` has the unique `(company_id, series, number)` for issued notes, while the environment lives in `fiscal.issued_invoices`. Slice 0 needs a counter per environment (an added column or table: additive) and the unique number per environment (the current unique index replaced: a constraint change, which needs the user's **explicit approval** under `backend/docs/production-data.md`; the user approved the tax rules' index swap of #143, not this one). The Maestro asks for it with the DBA's migration plan.
@@ -101,7 +119,7 @@ Decided by the user 2026-12-16 (Q-5 (nfe)): at SEFAZ, homologation and productio
 | void, its preview | owner or `invoice:update` (Q-3 (nfe)) |
 | see voidings, download the XML, the list of slice 2 | owner or `invoice:read` |
 | the 5-minute resolution | `System` |
-| set a counter (slice 0), switch to production | owner only, as the profile today |
+| set the series or a counter from the last number issued (slice 0), switch to production | owner only, as the profile today (Q-21 (nfe) (a)) |
 
 ## Out of scope
 
@@ -111,4 +129,11 @@ Decided by the user 2026-12-16 (Q-5 (nfe)): at SEFAZ, homologation and productio
 
 ## Open questions
 
-For the user: the explicit approval of slice 0's unique index change (asked by the Maestro with the DBA's plan). A-8 (nfe) is no longer asked (user, 2026-12-17): the production counter is a setting the owner fills before the first production note (AC-20). For the user (moved from the accountant): A-9 (nfe) (the reminder before the deadline, AC-17). Technical, for the Architect: slice 0's schema, the lost answer (AC-8), the new status value (`voided`, an added value in a `CHECK`), the tables, and the export's page weight.
+Resolved 2026-12-17: Q-25 (nfe) (b) → AC-21, AC-22, AC-24 to AC-30 (series and last number start empty; the note is refused until filled; the owner types the last number issued).
+
+For the user (in pt-BR, asked by the Maestro):
+- **Q-26 (nfe).** Limites dos campos: (a) "Número da última nota emitida" aceita 0 para "nenhuma nota emitida ainda nesta série", e a série aceita de 0 a 999 (a série 0 é válida na NF-e e um sistema anterior pode usá-la); (b) número de 1 em diante e série de 1 a 999, como hoje (uma empresa sem notas não teria como dizer "nenhuma"). Recomendação: (a).
+- **Q-27 (nfe).** Passar para produção com o número de produção vazio: (a) permite, avisa no diálogo e as notas são recusadas até preencher; (b) recusa a troca até preencher. Recomendação: (b), para a empresa não ficar em produção sem conseguir emitir.
+- The texts of AC-21, AC-25 to AC-27 (proposed).
+
+Also for the user: the explicit approval of slice 0's unique index change (asked by the Maestro with the DBA's plan). A-8 (nfe) is no longer asked (user, 2026-12-17): the production counter is a setting the owner fills before the first production note (AC-20). For the user (moved from the accountant): A-9 (nfe) (the reminder before the deadline, AC-17). Technical, for the Architect: slice 0's schema, the lost answer (AC-8), the new status value (`voided`, an added value in a `CHECK`), the tables, and the export's page weight.

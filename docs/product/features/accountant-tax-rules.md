@@ -57,7 +57,7 @@ But today **no one can create a rule**: the shape of the taxes (`TaxRule.taxes`,
   | the taxes of the rule `{regra}` (its name) | "Falta preencher os impostos na regra fiscal {regra}. Preencha em Fiscal > Regras fiscais." | approved 2026-12-17 |
   | the installments' payment means of the fiscal profile | "Falta preencher o meio de pagamento das parcelas. Preencha no Perfil fiscal." | approved 2026-12-17 |
 
-  Given both are missing, then both sentences show. The old text ("...ainda não foram definidos com o contador.") is gone. This check has no other missing item: the IBS/CBS group left empty is a choice (AC-1a), not a gap; a missing rule stays `tax_rule_missing`, a missing NCM `product_without_ncm`, and an incomplete profile (IE, regime, address, certificate) `fiscal_profile_incomplete`, each with its own message. Rule: [fiscal, issuing, Errors](../../../backend/crates/fiscal/docs/issuing.md#errors).
+  Given both are missing, then both sentences show. The old text ("...ainda não foram definidos com o contador.") is gone. After them come the profile's series and the counter of the note's environment when empty (Q-25 (nfe) (b), 2026-12-17; texts proposed in [nfe-number-voiding](nfe-number-voiding.md) AC-26). This check has no other missing item: the IBS/CBS group left empty is a choice (AC-1a), not a gap; a missing rule stays `tax_rule_missing`, a missing NCM `product_without_ncm`, and an incomplete profile (IE, regime, address, certificate) `fiscal_profile_incomplete`, each with its own message. Rule: [fiscal, issuing, Errors](../../../backend/crates/fiscal/docs/issuing.md#errors).
 - **AC-3** "Cadastrar regra" is enabled: the notice "Os campos dos tributos ainda estão sendo definidos com o contador…" goes away and "Tributos" shows the fields of AC-1 (`tax-rule-form.md` is updated by `ux-ui-designer`). A rule is never saved with empty taxes (Q51 stands).
 - **AC-4** Given a rule with its taxes, when a note is issued in **homologation**, then SEFAZ's test environment authorizes it with those values; this is how the accountant checks his grid before production (fiscal, Homologation first).
 
@@ -109,6 +109,6 @@ Decided 2026-12-16 (Q-17 (nfe) (b)); the unique index swap is approved by the us
 
 Nothing for the accountant any more (user, 2026-12-17): Part A of [accountant-list](accountant-list.md), A-8, A-12, A-14, A-15 (nfe) are settings he fills in the system. A-16 (nfe), the farm, is a setting too (its own company, profile and grid), except a regime other than normal ([fiscal, Pending 1](../../../backend/crates/fiscal/docs/pending.md)). None blocks slices 1 to 4.
 
-None open for the user. Resolved 2026-12-17 (second round): Q-20 (nfe) (a) → AC-1a; Q-21 (nfe) (a) → AC-2a, AC-7; Q-22 (nfe) → AC-2b; Q-23 (nfe) (a) → AC-1b; Q-24 (nfe) (a) → AC-10a.
+None open for the user. Resolved 2026-12-17 (second round): Q-20 (nfe) (a) → AC-1a; Q-21 (nfe) (a) → AC-2a, AC-7; Q-22 (nfe) → AC-2b; Q-23 (nfe) (a) → AC-1b; Q-24 (nfe) (a) → AC-10a. Q-25 (nfe) (b) (the series and last number start empty) → [nfe-number-voiding](nfe-number-voiding.md) AC-24 to AC-30, where Q-26 and Q-27 (nfe) are open.
 
 Technical, for the Architect: the shape in `tax-rules.md`, the history read, the versions' table and the index swap.

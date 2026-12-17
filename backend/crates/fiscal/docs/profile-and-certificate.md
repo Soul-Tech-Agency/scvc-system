@@ -13,8 +13,8 @@ The company as the issuer of notes. One per company.
 | tax_regime | `TaxRegime` | required |
 | address | `Address` (shared_kernel) | required |
 | environment | `NfeEnvironment` | starts as `Homologation` |
-| series | `i32` | default 1 |
-| next_number | `i64` | the next note's number in the series; starts at 1, or after the last note issued elsewhere |
+| series | `i32` | 1 to 999; **starts empty**, filled only by the owner (see Series and last number start empty). Today the first save fills 1 |
+| next_number | `i64` | the next note's number in the series, 1 to 999,999,999; **starts empty**: the owner types the last number issued and the system stores it plus 1 (see Series and last number start empty). Today the first save fills 1 |
 | certificate | `Option<Certificate>` | the A1 certificate, once uploaded: the `.pfx` file and its password, encrypted, the `owner` (the name in it), `expires_at`, and `last_warned_days` (see Certificate and Certificate expiry warning) |
 | updated_at | `DateTime<Utc>` | |
 
@@ -31,6 +31,19 @@ The company as the issuer of notes. One per company.
 - An issued note's number is unique per company, environment, series, and number.
 - Each counter is set by the owner until the first note of its environment; then `next_number_locked` applies to that counter. The switch to production shows the production next number before confirming.
 - The schema change (a counter per environment; the issued notes' unique number per environment, replacing the current unique index) goes to the Architect and the DBA; replacing the index needs the user's explicit approval (`backend/docs/production-data.md`).
+
+## Series and last number start empty
+
+> Decided, not built (user, 2026-12-17, Q-25 (nfe) (b); `docs/product/features/nfe-number-voiding.md` AC-24 to AC-30 at the repository root). Texts proposed, not approved.
+
+| Rule | |
+|---|---|
+| Empty start | a new profile has no series and no counter in either environment: no default 1, nothing suggested or copied from another company. The profile saves without them |
+| The input | the owner types the series and, per environment, "Número da última nota emitida nesta série"; the system stores the counter as that number plus 1, so the previous system's sequence goes on without repeating or skipping a number. 0 means no note issued yet (proposed, Q-26 (nfe)); so the input is 0 to 999,999,998 |
+| Who | the owner only (Q-21 (nfe) (a)); each counter until the first note of its environment, then `next_number_locked` |
+| Refusal | an issue, or its preview, whose profile has no series, or no counter for the environment the note is built for, is refused with `nfe_data_pending`, one sentence per missing item (see Errors in `docs/issuing.md`); no number is taken. A counter of the other environment left empty doesn't block. A retry keeps its note's own series and number and is not refused for this |
+| Existing profiles | a release never blanks, recomputes, or changes a stored series or counter (`backend/docs/production-data.md`): profiles saved before this rule keep their series and `next_number` as stored, even the 1 filled by default. The production counter added by Numbering per environment is a new value: it starts empty on every profile, since no production note exists yet (AC-22's check) |
+| Audit and export | an empty series or counter is `null` in the audit's before and after (`fiscal.profile.update`) and an empty cell in `perfil_fiscal.csv` |
 
 ## Value objects
 
@@ -66,7 +79,7 @@ The company as the issuer of notes. One per company.
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| profile get / update | owner only (`get` also `fiscal_profile:read`: decided, not built, #142) | `update` changes everything but `environment`, `next_number` after the first issued note, and the certificate. No permission lets anyone else change the profile, the accountant included: he sees it and asks the owner (user, 2026-12-17, Q-21 (nfe) (a)). Decided, not built (#142): the installments' payment means joins the profile, starting empty (Q-23 (nfe) (a)) |
+| profile get / update | owner only (`get` also `fiscal_profile:read`: decided, not built, #142) | `update` changes everything but `environment`, `next_number` after the first issued note, and the certificate. The series and counters start empty and the counter is set from the last number issued (Series and last number start empty; decided, not built). No permission lets anyone else change the profile, the accountant included: he sees it and asks the owner (user, 2026-12-17, Q-21 (nfe) (a)). Decided, not built (#142): the installments' payment means joins the profile, starting empty (Q-23 (nfe) (a)) |
 | profile set certificate | owner only | see Certificate |
 | profile set environment | owner only | see Homologation first |
 | alert_expiring_certificates | `System` only | `AlertExpiringCertificatesUseCase`, run daily by `app`; see Certificate expiry warning |
