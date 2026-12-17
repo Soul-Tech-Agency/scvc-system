@@ -29,7 +29,7 @@ flowchart TD
 | Screen | Where | Visible when |
 |---|---|---|
 | Conta's page (`title.md`) | the menu "Mais ações", item **Não cobrar** (a payable: **Dívida perdoada pelo credor**), before the `Separator` that precedes "Remover". It is not a button next to "Dar baixa": "Dar baixa" stays the one primary action | the owner and `can_not_charge` is `true` (`GET /titles/{id}` answers it: owner, open conta, an allowed origin, no live broker's commission). The server also decides `open_amount` above 0, origin not `employee_payment` or `monthly_withholding` (nor a payroll conta), `origin_status` not `reverted`; an inter-company origin opens the other dialog (`not-charged-pair.md`); a payable too (W-2 (a), decided) |
-| Lists (`titles.md`), row menu "Ações da conta {descrição}" | the same item. The list items carry no `can_not_charge`, so the owner sees the item when the row is open (`open_amount` above 0) and its origin is not one of the excluded ones; the item opens the dialog, which first reads `GET /titles/{id}` (fresh `version` and `can_not_charge`). When `can_not_charge` comes `false` the dialog shows only an `Alert` `warning` with the API's reason (a live commission: 422 `not_charged_commission_pending`; proposed fallback text "Esta conta tem comissão de corretor e, por enquanto, não pode deixar de ser cobrada.") and "Fechar" | same |
+| Lists (`titles.md`), row menu "Ações da conta {descrição}" | the same item. The list items carry no `can_not_charge`, so the owner sees the item when the row is open (`open_amount` above 0) and its origin is not one of the excluded ones; the item opens the dialog, which first reads `GET /titles/{id}` (fresh `version` and `can_not_charge`). When `can_not_charge` comes `false` the dialog shows only an `Alert` `warning` with the API's reason (a live commission: 422 `not_charged_commission_pending`; text if the API sends none, version (A), approved 2026-12-17: "Esta conta tem comissão de corretor e, por enquanto, não pode deixar de ser cobrada.") and "Fechar" | same |
 | Launching a manual receivable (N4, `title-form.md`) | not in this spec; the tick "Não cobrar" at launch is N4 | N4 |
 
 Item in the menu (visible text and accessible name; proposed, 2026-12-15):
@@ -84,7 +84,7 @@ Fields, rules and messages: `patterns-not-charged.md` section 3. Mapping:
 | Estornar a comissão também? | `reverse_commission` (boolean; provisional name) | **Not drawn and not sent until slice N1d.** The N1c backend has no such field in the request (`deny_unknown_fields`), its preview always answers `commission.present: false`, and a conta with a live commission is refused. When N1d lands: `RadioGroup`, "Não" preselected, drawn only when the preview says the conta has a commission |
 | (hidden) | `version` | the conta's `version` read when the dialog opened |
 
-A payable (decided): title "Dívida perdoada pelo credor", the amount label "Valor perdoado", the motivo label "Motivo", and under the description an `Alert` `info`: "A conta fica fechada neste valor, sem pagamento. A despesa, a categoria e o custo do plantio não mudam." (proposed).
+A payable (decided): title "Dívida perdoada pelo credor", the amount label "Valor perdoado", the motivo label "Motivo", and under the description an `Alert` `info`: "A conta fica fechada neste valor, sem pagamento. A despesa, a categoria e o custo do plantio não mudam." (approved, 2026-12-17).
 
 "Conferir" (pending "Conferindo…") calls `POST /titles/{id}/not-charged/preview` with `{ amount, settled_on, reason, version }`.
 
@@ -112,18 +112,18 @@ A payable (decided): title "Dívida perdoada pelo credor", the amount label "Val
 |       sistema propõe um débito de R$ 70,00 ao corretor, a    |
 |       descontar das próximas comissões.  (only when paid)    |
 |                                                              |
-| Nenhuma conta do banco é mexida. Só um dono pode estornar,   |
-| com um motivo.                                               |
+| Nenhum saldo bancário muda. Só um dono pode estornar, com    |
+| um motivo.                                                   |
 |                                                              |
 |                       [ Voltar ] [ Confirmar ]               |
 +--------------------------------------------------------------+
 ```
 
 - Source: `NotChargedPreview` (`title.description`, `partner_name`, `issued_on`, `title.amount`, `title.open_amount`, `amount`, `open_after`, `installments[]`, `settled_on`, `reason`). The figures are the API's, not recomputed.
-- "Fica em aberto" at R$ 0,00 reads "R$ 0,00 (a conta fica fechada)" (proposed) so the consequence is a sentence, not only a figure; above 0 it reads "R$ {x}" alone.
+- "Fica em aberto" at R$ 0,00 reads "R$ 0,00 (a conta fica fechada)" (approved, 2026-12-17) so the consequence is a sentence, not only a figure; above 0 it reads "R$ {x}" alone.
 - "Confirmar" (`destructive`; pending "Confirmando…") calls `POST /titles/{id}/not-charged` with the same body plus `preview_token`. On 201 the answer carries the conta with its `not_charged` lines: the page uses it and still reads the list again.
 - A large amount is shown exactly like a small one: no threshold, no second question (D-13).
-- **Slice N1d, not N1c:** the commission question in the wireframes above and the block below are drawn only when N1d exists; until then the preview's `commission` is `{ present: false, ... }` and nothing of it is shown (the step-2 line "A comissão não muda." is not drawn either).
+- **Slice N1d, not N1c:** the commission question in the wireframes above and the block below are drawn only when N1d exists; until then the preview's `commission` is `{ present: false, ... }` and nothing of it is shown (the step-2 line "A comissão não muda.", approved 2026-12-17, is not drawn either). The fixed line of step 2 is "Nenhum saldo bancário muda. Só um dono pode estornar, com um motivo." ("Nenhum saldo bancário muda." replaces "Nenhuma conta do banco é mexida.", user, 2026-12-17).
 - With "Sim" the preview adds the commission block (`commission_reversal`, `broker_debit_proposal`; provisional names, figures from the API; texts in `patterns-not-charged.md` section 3). The broker debit is a **proposal** the preview shows, not something the person edits here; the answer of the register says whether it was created. Illustrative figures only.
 - Errors: `patterns-not-charged.md` section 3 (409 `preview_stale` returns to the new preview in this same step).
 
@@ -200,7 +200,7 @@ Checked against the list items (`GET /titles`, the same `TitleData` as the get, 
 | Part | Change |
 |---|---|
 | Situação column and the phone item | the badges of `patterns-not-charged.md` section 5, from the item's own fields: `status` `not_charged` shows the status "Não cobrado" (payable: "Perdoado pelo credor"; `secondary`, `CircleSlash`) in place of Paga/Recebida; `not_charged_amount` above 0 with any other `status` shows the selo "Não cobrado: R$ {x}" beside Paga/Recebida, Parcial or Em aberto. The mark Vencida follows. In the cell the selo's reason is never shown (the list has no reason) |
-| Filter "Não cobrado" | a `Select` "Não cobrado: Todas" with the options "Todas" and "Só com Não cobrado" (`not_charged=true`: the conta has a **live** Não cobrado; one that was estornado does not count), in "Mais filtros" (6.26; until the list migrates, the sixth control of its bar). URL `nao-cobrado=sim`. Chip "Só com Não cobrado" (`secondary` button named "Só com Não cobrado (remover filtro)"). **A payable list** says it in the creditor's words (proposed): the control "Perdoado pelo credor: Todas", the option "Só com Perdoado pelo credor", the chip the same; the URL stays `nao-cobrado=sim` |
+| Filter "Não cobrado" | a `Select` "Não cobrado: Todas" with the options "Todas" and "Só com Não cobrado" (`not_charged=true`: the conta has a **live** Não cobrado; one that was estornado does not count), in "Mais filtros" (6.26; until the list migrates, the sixth control of its bar). URL `nao-cobrado=sim`. Chip "Só com Não cobrado" (`secondary` button named "Só com Não cobrado (remover filtro)"). **A payable list** says it in the creditor's words (approved, 2026-12-17): the control "Perdoado pelo credor: Todas", the option "Só com Perdoado pelo credor", the chip the same; the URL stays `nao-cobrado=sim` |
 | The default Situação | choosing "Só com Não cobrado" sets "Situação: Todas" (no `status` sent): a conta fully not charged has `status` `not_charged`, which is **neither "Em aberto" nor "Pagas"/"Recebidas"** (`settled` never holds it), so without this it would vanish from both. "Limpar filtros" restores the defaults (Em aberto, no Não cobrado). The user can still pick another Situação afterwards; the combination is honest (for example "Em aberto" plus the filter shows contas partly waived and still open) |
 | Column "Não cobrado" (payable: "Perdoado") | only while the filter is on; `Money`, right, `tabular-nums`, `not_charged_amount`; below 1280 px it is a line of the first column ("Não cobrado R$ …", under the "{parceiro} · {categoria}" line) |
 | "Pagas" and "Recebidas" | unchanged, and honest: they list `status` `settled` only. A conta closed only by Não cobrado is **not** in them; it is found with the filter or with "Situação: Todas". A conta closed by money plus Não cobrado is in them, with its selo |
@@ -209,7 +209,7 @@ Checked against the list items (`GET /titles`, the same `TitleData` as the get, 
 | Attention strip | unchanged (a Não cobrado is not overdue) |
 | Search box | none for now (user, T-4); the API's `q` is not used |
 
-**Empty with the filter on.** When "Só com Não cobrado" is the **only** change from the defaults (route kind aside; "Situação: Todas" being the one it sets itself) and the answer has no item: `Empty` `CircleSlash`, title "Nenhuma conta com Não cobrado", text "Quando você deixar de cobrar uma conta, ela aparece aqui, com o valor." (proposed); a payable list: title "Nenhuma conta com Perdoado pelo credor", text "Quando o credor perdoar uma conta, ela aparece aqui, com o valor." (proposed). With any other filter also changed (parceiro, categoria, origem, vencimento, talhão, another Situação), the generic "Nada encontrado" with "Limpar filtros" stays, because the filter alone might have results. No create button (the action is on a conta, not here). The rest of the lists' states stay.
+**Empty with the filter on.** When "Só com Não cobrado" is the **only** change from the defaults (route kind aside; "Situação: Todas" being the one it sets itself) and the answer has no item: `Empty` `CircleSlash`, title "Nenhuma conta com Não cobrado", text "Quando você deixar de cobrar uma conta, ela aparece aqui, com o valor." (approved, 2026-12-17); a payable list: title "Nenhuma conta com Perdoado pelo credor", text "Quando o credor perdoar uma conta, ela aparece aqui, com o valor." (approved, 2026-12-17). With any other filter also changed (parceiro, categoria, origem, vencimento, talhão, another Situação), the generic "Nada encontrado" with "Limpar filtros" stays, because the filter alone might have results. No create button (the action is on a conta, not here). The rest of the lists' states stay.
 
 ## 5. States
 

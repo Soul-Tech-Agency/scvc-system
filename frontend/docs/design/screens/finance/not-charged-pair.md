@@ -37,7 +37,7 @@ Until the API says whether the caller meets the policy, the item shows for every
 |                                                              |
 | (i) Vale para as duas companhias ao mesmo tempo. A conta     |
 |     aqui e a conta da Fazenda São Carlos deixam de ser       |
-|     cobradas. Nenhuma conta do banco é mexida.               |
+|     cobradas. Nenhum saldo bancário muda.                    |
 |                                                              |
 | Valor que não será cobrado                                   |
 | [ R$ 8.000,00 ]                              [ Tudo ]        |
@@ -55,7 +55,7 @@ Until the API says whether the caller meets the policy, the item shows for every
 ```
 
 - Fields, defaults and messages: `patterns-not-charged.md` section 3 (same three fields). The helper under the amount names **only this company's** open amount: "Em aberto nesta companhia: {R$}."
-- The notice is an `Alert` `info` with `Building2`, static, tied to the dialog's description; it names the other company (its name is allowed, from `counterpart_company_name`): "Vale para as duas companhias ao mesmo tempo. A conta aqui e a conta da {outra companhia} deixam de ser cobradas. Nenhuma conta do banco é mexida." (proposed).
+- The notice is an `Alert` `info` with `Building2`, static, tied to the dialog's description; it names the other company (its name is allowed, from `counterpart_company_name`): "Vale para as duas companhias ao mesmo tempo. A conta aqui e a conta da {outra companhia} deixam de ser cobradas. Nenhum saldo bancário muda." (approved, 2026-12-17; the last sentence replaced "Nenhuma conta do banco é mexida.").
 - "Conferir" calls `POST /intercompany-settlements/preview` with `{ kind: "not_charged", title_id, amount, settled_on, reason, version }`.
 
 ### Step 2: "Confira antes de confirmar" (both sides)
@@ -90,15 +90,15 @@ Until the API says whether the caller meets the policy, the item shows for every
 ```
 
 - Source: `data.this_company` and `data.other_company` (`company_name`, `title_kind`, `description`, `amount`, `open_amount`, `open_after`), `data.amount`, `settled_on`, `reason`. The kind badge reads "A receber" or "A pagar" from `title_kind`. The two blocks are `section`s with the company name as their heading; the amount appears once, above them, because it is the same on both sides.
-- The last sentence is W-3 (a), decided: "Para estornar depois, é preciso ser dono das duas companhias." (proposed). It is a plain sentence in the step, not a tooltip: the user must know the consequence (AC-14).
-- "Confirmar" (`destructive`; pending "Confirmando…") calls `POST /intercompany-settlements` with the same body plus `preview_token`. On 201 the dialog closes, toast "Não cobrado registrado nas duas companhias." (proposed), the page reads the conta again (this company's side only), focus on the "Não cobrado" section heading.
+- The last sentence is W-3 (a), decided: "Para estornar depois, é preciso ser dono das duas companhias." (approved, 2026-12-17). It is a plain sentence in the step, not a tooltip: the user must know the consequence (AC-14).
+- "Confirmar" (`destructive`; pending "Confirmando…") calls `POST /intercompany-settlements` with the same body plus `preview_token`. On 201 the dialog closes, toast "Não cobrado registrado nas duas companhias." (approved, 2026-12-17), the page reads the conta again (this company's side only), focus on the "Não cobrado" section heading.
 
 ## 3. How it shows after (this company's side)
 
 On the conta's page (`title.md`) and in the list, exactly as `not-charged-dialog.md` sections 3 and 4, with these differences:
 
 - The status and the selo are the same words (status "Não cobrado" or selo "Não cobrado: R$ x").
-- The line in "Não cobrado" has the prefix "Não cobrado entre companhias: R$ 8.000,00 · {motivo} · {quem}, {data}" and the muted second line "Feito junto com a {outra companhia}." (proposed). `not_charged[].purpose` is `intercompany_not_charged`.
+- The line in "Não cobrado" has the prefix "Não cobrado entre companhias: R$ 8.000,00 · {motivo} · {quem}, {data}" and the muted second line "Feito junto com a {outra companhia}." (approved, 2026-12-17). `not_charged[].purpose` is `intercompany_not_charged`.
 - The line's "Estornar" (owner who meets the policy) opens the pair estorno of section 4 and calls the **pair** route, never `/offsets/{id}/reverse`.
 - The other company's own page shows its own line, with its own ids, and names this company; neither page shows the other's reason separately: the reason is the one typed, stored in each company's record.
 - The expense reports and the plantio cost do not change (the inter-company titles are outside them, #78); nothing here draws a report.
@@ -125,20 +125,20 @@ A `Dialog` (a field), `sm:max-w-md`, opened by "Estornar" on a line of purpose `
 ```
 
 - Field and messages: as the single-company estorno (`patterns-not-charged.md` section 6). Call: `POST /intercompany-settlements/{pair_id}/reverse` `{ reason, version }` (Shared change B: the line must carry the pair's id). Works from either company.
-- Success: toast "Não cobrado estornado nas duas companhias." (proposed); the page reads again; focus on the section heading.
+- Success: toast "Não cobrado estornado nas duas companhias." (approved, 2026-12-17); the page reads again; focus on the section heading.
 - Errors: 404 "Este Não cobrado já foi estornado." (toast, dialog closes); 409 `conflict` with `Atualizar`; 403: the API's message in an `Alert` (it is the same for every caller who may not, with no hint about the other company); 422 `intercompany_payment_side_purged` / `intercompany_settlement_side_purged`: `Alert` with the API's message ("A outra companhia foi excluída; …") and only "Fechar".
 
 ## 5. Errors of the register (and of the preview)
 
 | Answer | Where | Text |
 |---|---|---|
-| 422 `settlement_exceeds_installment` **this side** | under "Valor" | "O valor passa do que está em aberto nesta companhia." (proposed) |
-| 422 `settlement_exceeds_installment` **the other side** | under "Valor" | "O valor passa do que está em aberto na outra companhia." (proposed) |
+| 422 `settlement_exceeds_installment` **this side** | under "Valor" | "O valor passa do que está em aberto nesta companhia." (approved, 2026-12-17) |
+| 422 `settlement_exceeds_installment` **the other side** | under "Valor" | "O valor passa do que está em aberto na outra companhia." (approved, 2026-12-17) |
 | 422 `invalid` (amount, date, reason) | under the field | the same texts as N1 |
 | 422 `intercompany_settlement_titles` (not a valid pair, or one side already closed) | `Alert` destructive | the API's message; "Atualizar" |
 | 422 `intercompany_payment_side_purged`, `intercompany_settlement_side_purged` | `Alert` destructive, only "Fechar" | the API's message ("A outra companhia foi excluída; …") |
 | 409 `conflict`, 409 `preview_stale`, 404, network | as N1 (`patterns-not-charged.md` section 3); `preview_stale` also covers a change on the other side without saying which |  |
-| 403 `forbidden` | `Alert` destructive; permissions are refreshed and the item disappears | the API's message. Same text for a non-owner and for an owner who fails the policy. Proposed text if the API sends none: "Só quem é dono das duas companhias pode não cobrar um acerto entre companhias." (W-3 (a), decided) |
+| 403 `forbidden` | `Alert` destructive; permissions are refreshed and the item disappears | the API's message. Same text for a non-owner and for an owner who fails the policy. Text if the API sends none: "Só quem é dono das duas companhias pode não cobrar um acerto entre companhias." (W-3 (a), decided; approved, 2026-12-17) |
 
 The screen never writes a figure of the other company in an error, never repeats the other side's open amount to explain a refusal, and never says whether the other company "has" the title.
 
