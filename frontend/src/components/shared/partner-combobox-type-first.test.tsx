@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
 
-import { aPartner, pageOf } from "@/test/factories";
+import { aPartner, aPartnerListItem, pageOf } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { renderInCompany, restrictedTo } from "@/test/render";
@@ -34,7 +34,7 @@ function servePartners(byType: (type: string | null, search: string | null) => R
       const url = new URL(request.url);
       seen.push(url);
       const list = byType(url.searchParams.get("type"), url.searchParams.get("search"));
-      return response(200).json(pageOf(list, list.length));
+      return response(200).json(pageOf(list.map(aPartnerListItem), list.length));
     }),
   );
   return seen;

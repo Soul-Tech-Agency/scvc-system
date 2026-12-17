@@ -194,6 +194,7 @@ fn single(actor: &Actor, scale: &DueScale, alert: &DueAlert) -> EventEnvelope {
     EventEnvelope::new(
         actor,
         &TicketAwaitingLinkDetected {
+            owner_to_confirm: false,
             company_id: scale.company_id,
             scale_id: scale.scale_id,
             scale_name: scale.scale_name.clone(),

@@ -134,7 +134,7 @@ mod tests {
         );
         assert_eq!(
             texts(TransferPurpose::ALL, TransferPurpose::as_str),
-            ["purchase", "sale", "correction"]
+            ["purchase", "sale", "correction", "debt_waived"]
         );
         assert_eq!(
             texts(CompanyKind::ALL, CompanyKind::as_str),

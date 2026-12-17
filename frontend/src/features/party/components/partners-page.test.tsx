@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ActiveCompany } from "@/lib/account/active-company-context";
 import { notify } from "@/lib/notify";
-import { aPartner, errorBody } from "@/test/factories";
+import { aPartner, aPartnerListItem, errorBody } from "@/test/factories";
 import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -38,7 +38,7 @@ function servePartners(
       served.queries.push(query);
       const rows = pick(query);
       return response(200).json({
-        data: rows,
+        data: rows.map(aPartnerListItem),
         meta: { page: Number(query.get("page")), per_page: 20, total: total ?? rows.length },
       });
     }),
@@ -308,7 +308,7 @@ describe("PartnersPage", { timeout: 20_000 }, () => {
       http.get("/partners", ({ response }) =>
         fail
           ? response(500).json(errorBody("internal", "Erro interno. Tente novamente."))
-          : response(200).json({ data: [joao], meta: { page: 1, per_page: 20, total: 1 } }),
+          : response(200).json({ data: [joao].map(aPartnerListItem), meta: { page: 1, per_page: 20, total: 1 } }),
       ),
     );
     renderPartners();

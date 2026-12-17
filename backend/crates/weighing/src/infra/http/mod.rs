@@ -1106,6 +1106,8 @@ mod tests {
         deliver(EventEnvelope::new(
             &Caller::system(None),
             &TicketStockPosted {
+                residue: None,
+                residue_skipped: None,
                 ticket_id: id,
                 company_id: api.world.company_id,
                 movement_id: Uuid::now_v7(),
@@ -1172,6 +1174,8 @@ mod tests {
             .handle(&EventEnvelope::new(
                 &Caller::system(None),
                 &TicketStockPosted {
+                    residue: None,
+                    residue_skipped: None,
                     ticket_id: id,
                     company_id: api.world.company_id,
                     movement_id: Uuid::now_v7(),

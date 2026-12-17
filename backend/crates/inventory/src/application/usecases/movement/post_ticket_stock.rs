@@ -159,6 +159,8 @@ impl PostTicketStockUseCase {
                         EventEnvelope::new(
                             actor,
                             &TicketStockPosted {
+                                residue: None,
+                                residue_skipped: None,
                                 ticket_id: request.ticket_id,
                                 company_id,
                                 movement_id: movement.id(),

@@ -3142,6 +3142,38 @@ export interface paths {
         patch: operations["party_partner_update"];
         trace?: never;
     };
+    "/partners/{id}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["party_partner_document_list"];
+        put?: never;
+        post: operations["party_partner_document_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/partners/{id}/documents/{document_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["party_partner_document_remove"];
+        options?: never;
+        head?: never;
+        patch: operations["party_partner_document_update"];
+        trace?: never;
+    };
     "/partners/{id}/payment-accounts": {
         parameters: {
             query?: never;
@@ -8502,6 +8534,8 @@ export interface components {
             /** Format: int64 */
             overdue: number;
         };
+        /** @enum {string} */
+        FiscalMissingFieldData: "address" | "state_registration";
         FixationBody: {
             data: components["schemas"]["FixationData"];
         };
@@ -9547,6 +9581,13 @@ export interface components {
             /** Format: int64 */
             uncovered: number;
         };
+        MatchedDocumentData: {
+            /** Format: uuid */
+            id: string;
+            /** @example 11.222.***\/0001-** */
+            masked: string;
+            unit_name: string | null;
+        };
         MemberBody: {
             data: components["schemas"]["MemberData"];
         };
@@ -10343,6 +10384,59 @@ export interface components {
             state_registration: string | null;
             types: components["schemas"]["PartnerType"][];
         };
+        PartnerDetailBody: {
+            data: components["schemas"]["PartnerDetailData"];
+        };
+        PartnerDetailData: components["schemas"]["PartnerData"] & {
+            /** @description The partner's active fiscal documents, all equal (none is principal), by unit name (unnamed last) then document; `document` and `state_registration` above stay as the old single fields. */
+            documents: components["schemas"]["PartnerDocumentData"][];
+        };
+        PartnerDocumentBody: {
+            data: components["schemas"]["PartnerDocumentData"];
+        };
+        PartnerDocumentData: {
+            address: components["schemas"]["PartnerAddressData"] | null;
+            /** @example 11222333000181 */
+            document: string;
+            /** @description What the document lacks to issue a note (`address`, `state_registration`); empty when complete. */
+            fiscal_missing_fields: components["schemas"]["FiscalMissingFieldData"][];
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["PartnerDocumentKindData"];
+            /** Format: uuid */
+            partner_id: string;
+            /** Format: date-time */
+            removed_at: string | null;
+            /** @example 9012345678 */
+            state_registration: string | null;
+            /** @example Unidade Norte */
+            unit_name: string | null;
+            /** Format: int64 */
+            version: number;
+        };
+        PartnerDocumentInputBody: {
+            address?: components["schemas"]["PartnerAddressInput"] | null;
+            /**
+             * @description CPF (11) or CNPJ (14, alphanumeric allowed), with or without punctuation.
+             * @example 11.222.333/0001-81
+             */
+            document: string;
+            /**
+             * @description Digits or `ISENTO`; blank or `null` means none.
+             * @example 9012345678
+             */
+            state_registration?: string | null;
+            /**
+             * @description Trimmed; blank or `null` means none; 1 to 200 characters, without control or invisible characters.
+             * @example Unidade Norte
+             */
+            unit_name?: string | null;
+        };
+        /** @enum {string} */
+        PartnerDocumentKindData: "cpf" | "cnpj";
+        PartnerDocumentListBody: {
+            data: components["schemas"]["PartnerDocumentData"][];
+        };
         PartnerDraftBody: {
             data: components["schemas"]["PartnerDraftData"];
         };
@@ -10366,8 +10460,16 @@ export interface components {
             types: string[];
         };
         PartnerListBody: {
-            data: components["schemas"]["PartnerData"][];
+            data: components["schemas"]["PartnerListItemData"][];
             meta: components["schemas"]["PageMeta"];
+        };
+        PartnerListItemData: components["schemas"]["PartnerData"] & {
+            /**
+             * Format: int64
+             * @description How many active fiscal documents the partner has.
+             */
+            documents_count: number;
+            matched_document: components["schemas"]["MatchedDocumentData"] | null;
         };
         /** @enum {string} */
         PartnerPaymentMethod: "pix" | "bank_account" | "boleto" | "check" | "cash";
@@ -11555,6 +11657,7 @@ export interface components {
              * @example 6000000
              */
             receivable_titles: number;
+            service_clients: components["schemas"]["ServiceClientData"][];
             shareholders: components["schemas"]["ShareholderData"][];
             terms: components["schemas"]["PaymentTermsData"] | null;
             third_party: components["schemas"]["ThirdPartyGrainData"][];
@@ -13671,6 +13774,21 @@ export interface components {
             /** Format: date-time */
             server_time: string;
         };
+        ServiceClientData: {
+            /** Format: uuid */
+            partner_id: string;
+            /** @example Porto Cereais */
+            partner_name: string | null;
+            /** Format: uuid */
+            product_id: string;
+            /** @example Soja */
+            product_name: string | null;
+            /**
+             * Format: int64
+             * @example 300000000
+             */
+            quantity: number;
+        };
         ServiceContractBody: {
             data: components["schemas"]["ServiceContractData"];
         };
@@ -15410,7 +15528,7 @@ export interface components {
             transfer_id: string;
         };
         /** @enum {string} */
-        TransferPurpose: "purchase" | "sale" | "correction";
+        TransferPurpose: "purchase" | "sale" | "correction" | "debt_waived";
         TransferResultBody: {
             data: components["schemas"]["TransferData"];
         };
@@ -15689,6 +15807,20 @@ export interface components {
             /** Format: int64 */
             quantity?: number | null;
             /** Format: int64 */
+            version: number;
+        };
+        UpdatePartnerDocumentBody: {
+            address?: components["schemas"]["PartnerAddressInput"] | null;
+            /** @example 11.222.333/0001-81 */
+            document: string;
+            /** @example 9012345678 */
+            state_registration?: string | null;
+            /** @example Unidade Norte */
+            unit_name?: string | null;
+            /**
+             * Format: int64
+             * @description The `version` read with the document; another one answers 409 `conflict`.
+             */
             version: number;
         };
         UpdatePartnerTaxProfileBody: {
@@ -29547,7 +29679,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description How much grain the company can still receive from third parties, computed now: `cash` (every account not removed, each in `accounts`) + `receivable` (`receivable_titles`, the open amount of the receivables of sales and fixations, plus `contracts_to_deliver`, the open sale contracts' priced quantity still to deliver) − `producer_payables` (`producer_payable_titles`, the open payables of purchases, plus `pending_purchases_value`, the purchases without a price at the lousa in effect) − the value of `third_party` (per grain product, the balances of every harvest and sem safra whose owner is neither the company nor a sócio, at the lousa in effect). `per_product` is the `capacity` in grams at each lousa in effect; `no_cash` is true when `capacity` is below 0. While `missing_board_prices` lists a product with third-party grain or a purchase without a price and no lousa in effect, `capacity`, `per_product`, and `no_cash` are `null` (and `pending_purchases_value` and `producer_payables` when that product has a purchase without a price). `terms` is `null` while either payment term isn't set; dates are business days (Monday to Friday) from today in Brasília. Money in cents, quantities in grams */
+            /** @description How much grain the company can still receive from third parties, computed now: `cash` (every account not removed, each in `accounts`) + `receivable` (`receivable_titles`, the open amount of the receivables of sales and fixations, plus `contracts_to_deliver`, the open sale contracts' priced quantity still to deliver) − `producer_payables` (`producer_payable_titles`, the open payables of purchases, plus `pending_purchases_value`, the purchases without a price at the lousa in effect) − the value of `third_party` (per grain product, the balances of every harvest and sem safra whose owner is neither the company, nor a sócio, nor the client of an open service contract of that product, at the lousa in effect). `service_clients` lists, per client and product, the grams left out of `third_party` because of an open service contract (balances above 0 of every harvest and sem safra, never valued), by product name, then client name; empty when there is none. `per_product` is the `capacity` in grams at each lousa in effect; `no_cash` is true when `capacity` is below 0. While `missing_board_prices` lists a product with third-party grain or a purchase without a price and no lousa in effect, `capacity`, `per_product`, and `no_cash` are `null` (and `pending_purchases_value` and `producer_payables` when that product has a purchase without a price). `terms` is `null` while either payment term isn't set; dates are business days (Monday to Friday) from today in Brasília. Money in cents, quantities in grams */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -39959,7 +40091,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's partners, newest first; `search` matches the name without accents or case, or the start of the document; `incomplete` keeps only the incomplete (`true`) or complete (`false`) ones */
+            /** @description The company's partners, newest first; `search` matches the name without accents or case, or the start of the document or of any active fiscal document (`matched_document` says which); `incomplete` keeps only the incomplete (`true`) or complete (`false`) ones */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -40131,13 +40263,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The partner */
+            /** @description The partner with its active fiscal documents */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PartnerBody"];
+                    "application/json": components["schemas"]["PartnerDetailBody"];
                 };
             };
             /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
@@ -40343,7 +40475,354 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`) */
+            /** @description Invalid data (`invalid`, with `field`), or a document or IE change on a partner with several fiscal documents (`partner_has_several_documents`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    party_partner_document_list: {
+        parameters: {
+            query?: {
+                /** @description `true` lists the removed documents too. */
+                include_removed?: boolean;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The partner's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The partner's fiscal documents, all equal (none is principal), ordered by unit name (unnamed last) then document; removed ones only with `include_removed=true` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerDocumentListBody"];
+                };
+            };
+            /** @description Malformed id or query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `partner:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such partner in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    party_partner_document_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The partner's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartnerDocumentInputBody"];
+            };
+        };
+        responses: {
+            /** @description The document; the partner's single document fields follow it */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerDocumentBody"];
+                };
+            };
+            /** @description Malformed request or unknown field (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `partner:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such partner in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Written at the same time by another request (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invalid` on `document`, `state_registration`, `address` or `unit_name`; `partner_documents_not_open` (a second document, not open yet); `document_root_mismatch`; `document_taken`; `state_registration_taken` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    party_partner_document_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The partner's id */
+                id: string;
+                /** @description The document's id */
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed (soft); the partner's single document fields follow the documents left */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `partner:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such partner, or the document is not this partner's or is of another company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Written at the same time by another request (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    party_partner_document_update: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The partner's id */
+                id: string;
+                /** @description The document's id */
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description The whole document (as in the register) with the `version` read; omitted `unit_name`, `state_registration` or `address` clear them */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePartnerDocumentBody"];
+            };
+        };
+        responses: {
+            /** @description The document with the changes and its new version */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerDocumentBody"];
+                };
+            };
+            /** @description Malformed request or unknown field (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `partner:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such partner, or the document is not this partner's or is of another company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another `version` (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description As in the register: `invalid`, `document_root_mismatch`, `document_taken`, `state_registration_taken` */
             422: {
                 headers: {
                     [name: string]: unknown;

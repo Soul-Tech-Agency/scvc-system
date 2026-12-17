@@ -191,6 +191,8 @@ mod tests {
                 let ticket = self.requested().await;
                 let movement_id = Uuid::now_v7();
                 self.deliver(&TicketStockPosted {
+                    residue: None,
+                    residue_skipped: None,
                     ticket_id: ticket.id(),
                     company_id: self.pg.company_id(),
                     movement_id,
@@ -242,6 +244,8 @@ mod tests {
 
             delivery
                 .deliver(&TicketStockPosted {
+                    residue: None,
+                    residue_skipped: None,
                     ticket_id: ticket.id(),
                     company_id: delivery.pg.company_id(),
                     movement_id,
@@ -282,6 +286,7 @@ mod tests {
             );
             delivery
                 .deliver(&TicketStockReversed {
+                    residue_reversal_id: None,
                     ticket_id: ticket.id(),
                     company_id: delivery.pg.company_id(),
                     movement_id,
@@ -300,6 +305,8 @@ mod tests {
 
             delivery
                 .deliver(&TicketStockPosted {
+                    residue: None,
+                    residue_skipped: None,
                     ticket_id: ticket.id(),
                     company_id: delivery.pg.company_id(),
                     movement_id: Uuid::now_v7(),
@@ -380,6 +387,7 @@ mod tests {
 
             delivery
                 .deliver(&TicketStockReversed {
+                    residue_reversal_id: None,
                     ticket_id: ticket.id(),
                     company_id: delivery.pg.company_id(),
                     movement_id,
@@ -483,6 +491,7 @@ mod tests {
             revert().await;
             delivery
                 .deliver(&TicketStockReversed {
+                    residue_reversal_id: None,
                     ticket_id,
                     company_id,
                     movement_id: first_movement,
@@ -514,6 +523,8 @@ mod tests {
             let second_movement = Uuid::now_v7();
             delivery
                 .deliver(&TicketStockPosted {
+                    residue: None,
+                    residue_skipped: None,
                     ticket_id,
                     company_id,
                     movement_id: second_movement,

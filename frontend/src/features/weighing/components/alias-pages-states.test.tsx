@@ -5,7 +5,7 @@ import type { OnUrlUpdateFunction } from "nuqs/adapters/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
-import { aPartner, aProduct, errorBody } from "@/test/factories";
+import { aProduct, errorBody, aPartnerListItem } from "@/test/factories";
 import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -115,7 +115,7 @@ describe("ParticipantAliasesPage states", () => {
   it("sets the view to 'Só vinculados' when a partner is chosen while 'Sem vínculo' is on, and the person can change it back", async () => {
     server.use(
       http.get("/partners", ({ response }) =>
-        response(200).json({ data: [aPartner({ id: "p7", name: "Pedro Transportes" })], meta: { page: 1, per_page: 20, total: 1 } }),
+        response(200).json({ data: [aPartnerListItem({ id: "p7", name: "Pedro Transportes" })], meta: { page: 1, per_page: 20, total: 1 } }),
       ),
     );
     const served = serveParticipantAliases([joao]);
@@ -341,7 +341,7 @@ describe("ParticipantAliasesPage states", () => {
     const bodies: unknown[] = [];
     server.use(
       http.get("/partners", ({ response }) =>
-        response(200).json({ data: [aPartner({ id: "p7", name: "Pedro Transportes" })], meta: { page: 1, per_page: 20, total: 1 } }),
+        response(200).json({ data: [aPartnerListItem({ id: "p7", name: "Pedro Transportes" })], meta: { page: 1, per_page: 20, total: 1 } }),
       ),
       http.patch("/participant-aliases/{id}", async ({ request, response }) => {
         bodies.push(await request.json());
@@ -372,7 +372,7 @@ describe("ParticipantAliasesPage states", () => {
     serveParticipantAliases([marco]);
     server.use(
       http.get("/partners", ({ response }) =>
-        response(200).json({ data: [aPartner({ id: "p7", name: "Pedro Transportes" })], meta: { page: 1, per_page: 20, total: 1 } }),
+        response(200).json({ data: [aPartnerListItem({ id: "p7", name: "Pedro Transportes" })], meta: { page: 1, per_page: 20, total: 1 } }),
       ),
       http.patch("/participant-aliases/{id}", async ({ response }) => {
         await hold;
@@ -396,7 +396,7 @@ describe("ParticipantAliasesPage states", () => {
     serveParticipantAliases([marco]);
     server.use(
       http.get("/partners", ({ response }) =>
-        response(200).json({ data: [aPartner({ id: "p7", name: "Pedro Transportes" })], meta: { page: 1, per_page: 20, total: 1 } }),
+        response(200).json({ data: [aPartnerListItem({ id: "p7", name: "Pedro Transportes" })], meta: { page: 1, per_page: 20, total: 1 } }),
       ),
     );
     const { http: raw, HttpResponse } = await import("msw");
@@ -420,7 +420,7 @@ describe("ParticipantAliasesPage states", () => {
     serveParticipantAliases([marco]);
     server.use(
       http.get("/partners", ({ response }) =>
-        response(200).json({ data: [aPartner({ id: "p7", name: "Pedro Transportes" })], meta: { page: 1, per_page: 20, total: 1 } }),
+        response(200).json({ data: [aPartnerListItem({ id: "p7", name: "Pedro Transportes" })], meta: { page: 1, per_page: 20, total: 1 } }),
       ),
       http.patch("/participant-aliases/{id}", ({ response }) =>
         response(403).json(errorBody("forbidden", "Você não tem permissão para esta ação.")),

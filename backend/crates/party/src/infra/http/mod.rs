@@ -3,13 +3,14 @@ mod company;
 mod company_link;
 mod member;
 mod partner;
+mod partner_document;
 mod payment_account;
 mod user;
 
 use std::sync::Arc;
 
 use axum::Router;
-use axum::routing::{delete, get, post, put};
+use axum::routing::{delete, get, patch, post, put};
 use sqlx::PgPool;
 use utoipa::openapi::{Ref, RefOr};
 use utoipa::{Modify, OpenApi};
@@ -18,6 +19,7 @@ use crate::application::repositories::traits::company_link_repository::CompanyLi
 use crate::application::repositories::traits::company_repository::CompanyRepository;
 use crate::application::repositories::traits::contact_change_repository::ContactChangeRepository;
 use crate::application::repositories::traits::member_repository::MemberRepository;
+use crate::application::repositories::traits::partner_document_repository::PartnerDocumentRepository;
 use crate::application::repositories::traits::partner_repository::PartnerRepository;
 use crate::application::repositories::traits::payment_account_repository::PaymentAccountRepository;
 use crate::application::repositories::traits::user_repository::UserRepository;
@@ -45,6 +47,11 @@ use crate::application::usecases::partner::purge::PurgePartnerUseCase;
 use crate::application::usecases::partner::register::RegisterPartnerUseCase;
 use crate::application::usecases::partner::remove::RemovePartnerUseCase;
 use crate::application::usecases::partner::update::UpdatePartnerUseCase;
+use crate::application::usecases::partner_document::SEVERAL_DOCUMENTS_OPEN;
+use crate::application::usecases::partner_document::list::ListPartnerDocumentsUseCase;
+use crate::application::usecases::partner_document::register::RegisterPartnerDocumentUseCase;
+use crate::application::usecases::partner_document::remove::RemovePartnerDocumentUseCase;
+use crate::application::usecases::partner_document::update::UpdatePartnerDocumentUseCase;
 use crate::application::usecases::payment_account::get::GetPaymentAccountUseCase;
 use crate::application::usecases::payment_account::list::ListPaymentAccountsUseCase;
 use crate::application::usecases::payment_account::register::RegisterPaymentAccountUseCase;
@@ -60,6 +67,7 @@ use crate::infra::database::company_link_repository::PgCompanyLinkRepository;
 use crate::infra::database::company_repository::PgCompanyRepository;
 use crate::infra::database::contact_change_repository::PgContactChangeRepository;
 use crate::infra::database::member_repository::PgMemberRepository;
+use crate::infra::database::partner_document_repository::PgPartnerDocumentRepository;
 use crate::infra::database::partner_repository::PgPartnerRepository;
 use crate::infra::database::payment_account_repository::PgPaymentAccountRepository;
 use crate::infra::database::user_repository::PgUserRepository;
@@ -95,6 +103,10 @@ struct UseCases {
     update_partner: UpdatePartnerUseCase,
     remove_partner: RemovePartnerUseCase,
     purge_partner: PurgePartnerUseCase,
+    list_partner_documents: ListPartnerDocumentsUseCase,
+    register_partner_document: RegisterPartnerDocumentUseCase,
+    update_partner_document: UpdatePartnerDocumentUseCase,
+    remove_partner_document: RemovePartnerDocumentUseCase,
     register_payment_account: RegisterPaymentAccountUseCase,
     list_payment_accounts: ListPaymentAccountsUseCase,
     get_payment_account: GetPaymentAccountUseCase,
@@ -111,6 +123,8 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         Arc::new(PgContactChangeRepository::new(pool.clone()));
     let members: Arc<dyn MemberRepository> = Arc::new(PgMemberRepository::new(pool.clone()));
     let partners: Arc<dyn PartnerRepository> = Arc::new(PgPartnerRepository::new(pool.clone()));
+    let documents: Arc<dyn PartnerDocumentRepository> =
+        Arc::new(PgPartnerDocumentRepository::new(pool.clone()));
     let company_links: Arc<dyn CompanyLinkRepository> =
         Arc::new(PgCompanyLinkRepository::new(pool.clone()));
     let payment_accounts: Arc<dyn PaymentAccountRepository> =
@@ -150,11 +164,25 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         remove_member: RemoveMemberUseCase::new(companies.clone()),
         purge_member: PurgeMemberUseCase::new(companies.clone()),
         register_partner: RegisterPartnerUseCase::new(partners.clone()),
-        list_partners: ListPartnersUseCase::new(partners.clone()),
-        get_partner: GetPartnerUseCase::new(partners.clone()),
-        update_partner: UpdatePartnerUseCase::new(partners.clone()),
+        list_partners: ListPartnersUseCase::new(partners.clone(), documents.clone()),
+        get_partner: GetPartnerUseCase::new(partners.clone(), documents.clone()),
+        update_partner: UpdatePartnerUseCase::new(partners.clone(), documents.clone()),
         remove_partner: RemovePartnerUseCase::new(partners.clone()),
         purge_partner: PurgePartnerUseCase::new(partners.clone()),
+        list_partner_documents: ListPartnerDocumentsUseCase::new(
+            partners.clone(),
+            documents.clone(),
+        ),
+        register_partner_document: RegisterPartnerDocumentUseCase::new(
+            partners.clone(),
+            documents.clone(),
+            SEVERAL_DOCUMENTS_OPEN,
+        ),
+        update_partner_document: UpdatePartnerDocumentUseCase::new(
+            partners.clone(),
+            documents.clone(),
+        ),
+        remove_partner_document: RemovePartnerDocumentUseCase::new(partners.clone(), documents),
         register_payment_account: RegisterPaymentAccountUseCase::new(
             payment_accounts.clone(),
             partners.clone(),
@@ -225,6 +253,14 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         )
         .route("/partners/{id}/purge", post(partner::purge))
         .route(
+            "/partners/{id}/documents",
+            post(partner_document::register).get(partner_document::list),
+        )
+        .route(
+            "/partners/{id}/documents/{document_id}",
+            patch(partner_document::update).delete(partner_document::remove),
+        )
+        .route(
             "/partners/{id}/payment-accounts",
             post(payment_account::register).get(payment_account::list),
         )
@@ -272,6 +308,10 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         partner::update,
         partner::remove,
         partner::purge,
+        partner_document::list,
+        partner_document::register,
+        partner_document::update,
+        partner_document::remove,
         payment_account::register,
         payment_account::list,
         payment_account::get,
@@ -329,6 +369,17 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         partner::PartnerData,
         partner::PartnerBody,
         partner::PartnerListBody,
+        partner::PartnerDetailData,
+        partner::PartnerDetailBody,
+        partner::MatchedDocumentData,
+        partner::PartnerListItemData,
+        partner_document::PartnerDocumentKindData,
+        partner_document::FiscalMissingFieldData,
+        partner_document::PartnerDocumentData,
+        partner_document::PartnerDocumentBody,
+        partner_document::PartnerDocumentListBody,
+        partner_document::PartnerDocumentInputBody,
+        partner_document::UpdatePartnerDocumentBody,
         payment_account::PartnerPaymentMethod,
         payment_account::PartnerPixKeyType,
         payment_account::PartnerBankAccountKind,
@@ -351,7 +402,7 @@ pub struct ApiDoc;
 
 const COMPANY_HEADER: &str = "#/components/parameters/XCompanyId";
 
-const COMPANY_PATHS: [&str; 15] = [
+const COMPANY_PATHS: [&str; 17] = [
     "/company",
     "/company-links",
     "/company-links/{id}",
@@ -365,6 +416,8 @@ const COMPANY_PATHS: [&str; 15] = [
     "/partners",
     "/partners/{id}",
     "/partners/{id}/purge",
+    "/partners/{id}/documents",
+    "/partners/{id}/documents/{document_id}",
     "/partners/{id}/payment-accounts",
     "/partners/{id}/payment-accounts/{account_id}",
 ];
@@ -2629,7 +2682,8 @@ mod tests {
         let pool = PgPool::connect_lazy("postgres://nobody@localhost:1/none").unwrap();
         let uri = path
             .replace("{id}", &Uuid::now_v7().to_string())
-            .replace("{account_id}", &Uuid::now_v7().to_string());
+            .replace("{account_id}", &Uuid::now_v7().to_string())
+            .replace("{document_id}", &Uuid::now_v7().to_string());
         let mut request = Request::builder()
             .method(method.clone())
             .uri(uri)
@@ -2651,7 +2705,7 @@ mod tests {
     async fn every_documented_operation_is_routed() {
         let operations = documented_operations();
 
-        assert_eq!(operations.len(), 37);
+        assert_eq!(operations.len(), 41);
         for (method, path) in operations {
             let status = status_without_credentials(&method, &path).await;
             assert!(
@@ -4878,6 +4932,329 @@ mod tests {
 
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(body["error"]["code"], "bad_request");
+    }
+
+    async fn frangos(pool: &PgPool, owner: &User, company: &Company) -> String {
+        let (_, created) = send(
+            pool,
+            As::Owner(owner.id(), company.id()),
+            Method::POST,
+            "/partners",
+            Some(partner_request("11.444.777/0001-61")),
+        )
+        .await;
+        created["data"]["id"].as_str().unwrap().to_string()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_partner_documents_are_read_changed_searched_and_removed_through_their_routes(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let (owner, _, company) = seed(&pool).await;
+        let partner_id = frangos(&pool, &owner, &company).await;
+        let who = || As::Owner(owner.id(), company.id());
+        let documents = format!("/partners/{partner_id}/documents");
+
+        let (listed, list) = send(&pool, who(), Method::GET, &documents, None).await;
+        let document_id = list["data"][0]["id"].as_str().unwrap().to_string();
+        let (changed, change) = send(
+            &pool,
+            who(),
+            Method::PATCH,
+            &format!("{documents}/{document_id}"),
+            Some(json!({
+                "unit_name": " Matriz ",
+                "document": "11444777000161",
+                "state_registration": "110.042.490.114",
+                "address": {
+                    "street": "Rua A", "number": "1", "district": "Centro", "city": "Bauru",
+                    "city_code": "3506003", "state": "SP", "zip": "17010-000"
+                },
+                "version": 0
+            })),
+        )
+        .await;
+        let (stale, _) = send(
+            &pool,
+            who(),
+            Method::PATCH,
+            &format!("{documents}/{document_id}"),
+            Some(json!({ "document": "11444777000161", "version": 0 })),
+        )
+        .await;
+        let (_, detail) = send(
+            &pool,
+            who(),
+            Method::GET,
+            &format!("/partners/{partner_id}"),
+            None,
+        )
+        .await;
+        let (second, second_body) = send(
+            &pool,
+            who(),
+            Method::POST,
+            &documents,
+            Some(json!({ "document": "11.444.777/0002-42" })),
+        )
+        .await;
+        let (_, found) = send(
+            &pool,
+            who(),
+            Method::GET,
+            "/partners?search=11.444.777/0001",
+            None,
+        )
+        .await;
+        let (removed, _) = send(
+            &pool,
+            who(),
+            Method::DELETE,
+            &format!("{documents}/{document_id}"),
+            None,
+        )
+        .await;
+        let (_, after) = send(
+            &pool,
+            who(),
+            Method::GET,
+            &format!("/partners/{partner_id}"),
+            None,
+        )
+        .await;
+        let (_, with_removed) = send(
+            &pool,
+            who(),
+            Method::GET,
+            &format!("{documents}?include_removed=true"),
+            None,
+        )
+        .await;
+
+        assert_eq!(listed, StatusCode::OK);
+        assert_eq!(list["data"][0]["kind"], "cnpj");
+        assert_eq!(
+            list["data"][0]["fiscal_missing_fields"],
+            json!(["address", "state_registration"])
+        );
+        assert_eq!(changed, StatusCode::OK);
+        assert_eq!(change["data"]["unit_name"], "Matriz");
+        assert_eq!(change["data"]["version"], 1);
+        assert_eq!(change["data"]["fiscal_missing_fields"], json!([]));
+        assert_eq!(stale, StatusCode::CONFLICT);
+        assert_eq!(detail["data"]["documents"][0]["unit_name"], "Matriz");
+        assert_eq!(detail["data"]["state_registration"], "110042490114");
+        assert_eq!(detail["data"]["address"]["city"], "Bauru");
+        assert_eq!(second, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(second_body["error"]["code"], "partner_documents_not_open");
+        assert_eq!(found["data"][0]["documents_count"], 1);
+        assert_eq!(
+            found["data"][0]["matched_document"]["masked"],
+            "11.444.***/0001-**"
+        );
+        assert_eq!(found["data"][0]["matched_document"]["unit_name"], "Matriz");
+        assert_eq!(removed, StatusCode::NO_CONTENT);
+        assert_eq!(after["data"]["document"], Value::Null);
+        assert_eq!(after["data"]["documents"], json!([]));
+        assert_eq!(after["data"]["incomplete"], true);
+        assert!(with_removed["data"][0]["removed_at"].is_string());
+        let audits = audits_of(&pool, "party.partner_document.").await;
+        assert_eq!(audits.len(), 2);
+        assert_eq!(audits[0]["subject_ids"], json!([partner_id]));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_document_is_reached_only_through_its_own_partner_and_company(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, _, company) = seed(&pool).await;
+        let frangos_id = frangos(&pool, &owner, &company).await;
+        let joao_id = joao(&pool, &owner, &company).await;
+        let who = || As::Owner(owner.id(), company.id());
+        let (_, list) = send(
+            &pool,
+            who(),
+            Method::GET,
+            &format!("/partners/{frangos_id}/documents"),
+            None,
+        )
+        .await;
+        let document_id = list["data"][0]["id"].as_str().unwrap().to_string();
+        let other = company_owned_by(owner.id());
+
+        let (crossed, crossed_body) = send(
+            &pool,
+            who(),
+            Method::DELETE,
+            &format!("/partners/{joao_id}/documents/{document_id}"),
+            None,
+        )
+        .await;
+        let (foreign, _) = send(
+            &pool,
+            As::Owner(owner.id(), other.id()),
+            Method::PATCH,
+            &format!("/partners/{frangos_id}/documents/{document_id}"),
+            Some(json!({ "document": "11444777000161", "version": 0 })),
+        )
+        .await;
+
+        assert_eq!(crossed, StatusCode::NOT_FOUND);
+        assert_eq!(crossed_body["error"]["code"], "not_found");
+        assert_eq!(foreign, StatusCode::NOT_FOUND);
+        let (_, still) = send(
+            &pool,
+            who(),
+            Method::GET,
+            &format!("/partners/{frangos_id}/documents"),
+            None,
+        )
+        .await;
+        assert_eq!(still["data"].as_array().unwrap().len(), 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn document_writes_need_partner_update_and_refuse_unknown_fields(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, ana, company) = seed(&pool).await;
+        let partner_id = frangos(&pool, &owner, &company).await;
+        let documents = format!("/partners/{partner_id}/documents");
+
+        let (forbidden, _) = send(
+            &pool,
+            As::Member(ana.id(), company.id(), &["partner:read"]),
+            Method::POST,
+            &documents,
+            Some(json!({ "document": "11444777000242" })),
+        )
+        .await;
+        let (readable, _) = send(
+            &pool,
+            As::Member(ana.id(), company.id(), &["partner:read"]),
+            Method::GET,
+            &documents,
+            None,
+        )
+        .await;
+        let (unknown, _) = send(
+            &pool,
+            As::Owner(owner.id(), company.id()),
+            Method::POST,
+            &documents,
+            Some(json!({ "document": "11444777000242", "is_default": true })),
+        )
+        .await;
+
+        assert_eq!(forbidden, StatusCode::FORBIDDEN);
+        assert_eq!(readable, StatusCode::OK);
+        assert_eq!(unknown, StatusCode::BAD_REQUEST);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_documents_of_another_companys_partner_are_a_404_to_read_and_write(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, ana, company) = seed(&pool).await;
+        let partner_id = frangos(&pool, &owner, &company).await;
+        let other = Company::new(
+            "Fazenda",
+            shared_kernel::value_objects::Document::new("11444777000161").unwrap(),
+            shared_kernel::value_objects::CompanyKind::Farm,
+            ana.id(),
+        )
+        .unwrap();
+        let action = ActionPerformed::new(&anonymous(), "test", "company", other.id());
+        PgCompanyRepository::new(pool.clone())
+            .register(&other, &action)
+            .await
+            .unwrap();
+        let documents = format!("/partners/{partner_id}/documents");
+        let theirs = || As::Owner(ana.id(), other.id());
+
+        let (read, _) = send(&pool, theirs(), Method::GET, &documents, None).await;
+        let (written, _) = send(
+            &pool,
+            theirs(),
+            Method::POST,
+            &documents,
+            Some(json!({ "document": "11444777000242" })),
+        )
+        .await;
+
+        assert_eq!(read, StatusCode::NOT_FOUND);
+        assert_eq!(written, StatusCode::NOT_FOUND);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_partner_routes_keep_the_single_document_in_sync_and_a_taken_one_is_refused(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let (owner, _, company) = seed(&pool).await;
+        let who = || As::Owner(owner.id(), company.id());
+        let first = frangos(&pool, &owner, &company).await;
+        let second = joao(&pool, &owner, &company).await;
+
+        let (changed, _) = send(
+            &pool,
+            who(),
+            Method::PATCH,
+            &format!("/partners/{first}"),
+            Some(json!({ "document": "11.444.777/0002-42" })),
+        )
+        .await;
+        let (_, after_change) = send(
+            &pool,
+            who(),
+            Method::GET,
+            &format!("/partners/{first}/documents"),
+            None,
+        )
+        .await;
+        let (_, second_documents) = send(
+            &pool,
+            who(),
+            Method::GET,
+            &format!("/partners/{second}/documents"),
+            None,
+        )
+        .await;
+        let second_document = second_documents["data"][0]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let (taken, taken_body) = send(
+            &pool,
+            who(),
+            Method::PATCH,
+            &format!("/partners/{second}/documents/{second_document}"),
+            Some(json!({ "document": "11444777000242", "version": 0 })),
+        )
+        .await;
+        let (removed, _) = send(
+            &pool,
+            who(),
+            Method::DELETE,
+            &format!("/partners/{first}"),
+            None,
+        )
+        .await;
+        let still_active: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM party.partner_documents WHERE partner_id = $1::uuid AND removed_at IS NULL",
+        )
+        .bind(first.clone())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+        assert_eq!(changed, StatusCode::OK);
+        assert_eq!(after_change["data"].as_array().unwrap().len(), 1);
+        assert_eq!(after_change["data"][0]["document"], "11444777000242");
+        assert_eq!(taken, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(taken_body["error"]["code"], "document_taken");
+        assert!(!taken_body.to_string().contains("11444777000242"));
+        assert_eq!(second_documents["data"].as_array().unwrap().len(), 1);
+        assert_eq!(removed, StatusCode::OK);
+        assert_eq!(still_active, 0);
     }
 }
 

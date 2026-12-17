@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   aHarvest,
   aMovement,
-  aPartner,
+  aPartnerDetail,
+  aPartnerListItem,
   aProduct,
   aStockBalance,
   aTicketFreight,
@@ -64,7 +65,7 @@ describe("record fetchers", () => {
     server.use(
       http.get("/partners", ({ request, response }) => {
         record(request);
-        return response(200).json(pageOf([aPartner()]));
+        return response(200).json(pageOf([aPartnerListItem()]));
       }),
       http.get("/products", ({ request, response }) => {
         record(request);
@@ -96,12 +97,12 @@ describe("record fetchers", () => {
 
   it("read one record by its id", async () => {
     server.use(
-      http.get("/partners/{id}", ({ response }) => response(200).json({ data: aPartner() })),
+      http.get("/partners/{id}", ({ response }) => response(200).json({ data: aPartnerDetail() })),
       http.get("/products/{id}", ({ response }) => response(200).json({ data: aProduct() })),
       http.get("/harvests/{id}", ({ response }) => response(200).json({ data: aHarvest() })),
     );
 
-    expect(await fetchPartner("b1")).toEqual(aPartner());
+    expect(await fetchPartner("b1")).toEqual(aPartnerDetail());
     expect(await fetchProduct("d1")).toEqual(aProduct());
     expect(await fetchHarvest("f1")).toEqual(aHarvest());
   });
@@ -138,7 +139,7 @@ describe("record fetchers", () => {
     server.use(
       http.get("/partners", ({ request, response }) => {
         seen.push(new URL(request.url).search);
-        return response(200).json(pageOf([anIncompletePartner()], 1));
+        return response(200).json(pageOf([aPartnerListItem(anIncompletePartner())], 1));
       }),
     );
 

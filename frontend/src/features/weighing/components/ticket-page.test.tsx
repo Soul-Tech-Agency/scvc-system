@@ -2,7 +2,7 @@ import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { aHarvest, aPartner, errorBody } from "@/test/factories";
+import { aHarvest, errorBody, aPartnerListItem } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
@@ -480,7 +480,7 @@ describe("TicketPage", () => {
     serveTicket(() => ticket);
     server.use(
       http.get("/partners", ({ response }) =>
-        response(200).json({ data: [aPartner({ id: "p1" })], meta: { page: 1, per_page: 20, total: 1 } }),
+        response(200).json({ data: [aPartnerListItem({ id: "p1" })], meta: { page: 1, per_page: 20, total: 1 } }),
       ),
     );
     const bodies: unknown[] = [];

@@ -4,7 +4,7 @@ import { HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
-import { aPartner, errorBody } from "@/test/factories";
+import { aPartner, aPartnerListItem, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
@@ -338,7 +338,7 @@ describe("FreightCreatePage: API failures", () => {
       http.post("/freights", ({ response }) => response(404).json(errorBody("not_found", "Registro não encontrado."))),
       http.get("/partners", ({ response }) => {
         partnerReads += 1;
-        return response(200).json({ data: [alfa], meta: { page: 1, per_page: 20, total: 1 } });
+        return response(200).json({ data: [alfa].map(aPartnerListItem), meta: { page: 1, per_page: 20, total: 1 } });
       }),
     );
     renderPage(<FreightCreatePage />);

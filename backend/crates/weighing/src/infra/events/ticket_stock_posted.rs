@@ -117,6 +117,8 @@ mod tests {
         let mut event = EventEnvelope::new(
             &Caller::system(None),
             &TicketStockPosted {
+                residue: None,
+                residue_skipped: None,
                 ticket_id: Uuid::now_v7(),
                 company_id: Uuid::now_v7(),
                 movement_id: Uuid::now_v7(),

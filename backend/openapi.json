@@ -17764,7 +17764,7 @@
         ],
         "responses": {
           "200": {
-            "description": "How much grain the company can still receive from third parties, computed now: `cash` (every account not removed, each in `accounts`) + `receivable` (`receivable_titles`, the open amount of the receivables of sales and fixations, plus `contracts_to_deliver`, the open sale contracts' priced quantity still to deliver) − `producer_payables` (`producer_payable_titles`, the open payables of purchases, plus `pending_purchases_value`, the purchases without a price at the lousa in effect) − the value of `third_party` (per grain product, the balances of every harvest and sem safra whose owner is neither the company nor a sócio, at the lousa in effect). `per_product` is the `capacity` in grams at each lousa in effect; `no_cash` is true when `capacity` is below 0. While `missing_board_prices` lists a product with third-party grain or a purchase without a price and no lousa in effect, `capacity`, `per_product`, and `no_cash` are `null` (and `pending_purchases_value` and `producer_payables` when that product has a purchase without a price). `terms` is `null` while either payment term isn't set; dates are business days (Monday to Friday) from today in Brasília. Money in cents, quantities in grams",
+            "description": "How much grain the company can still receive from third parties, computed now: `cash` (every account not removed, each in `accounts`) + `receivable` (`receivable_titles`, the open amount of the receivables of sales and fixations, plus `contracts_to_deliver`, the open sale contracts' priced quantity still to deliver) − `producer_payables` (`producer_payable_titles`, the open payables of purchases, plus `pending_purchases_value`, the purchases without a price at the lousa in effect) − the value of `third_party` (per grain product, the balances of every harvest and sem safra whose owner is neither the company, nor a sócio, nor the client of an open service contract of that product, at the lousa in effect). `service_clients` lists, per client and product, the grams left out of `third_party` because of an open service contract (balances above 0 of every harvest and sem safra, never valued), by product name, then client name; empty when there is none. `per_product` is the `capacity` in grams at each lousa in effect; `no_cash` is true when `capacity` is below 0. While `missing_board_prices` lists a product with third-party grain or a purchase without a price and no lousa in effect, `capacity`, `per_product`, and `no_cash` are `null` (and `pending_purchases_value` and `producer_payables` when that product has a purchase without a price). `terms` is `null` while either payment term isn't set; dates are business days (Monday to Friday) from today in Brasília. Money in cents, quantities in grams",
             "content": {
               "application/json": {
                 "schema": {
@@ -32004,7 +32004,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The company's partners, newest first; `search` matches the name without accents or case, or the start of the document; `incomplete` keeps only the incomplete (`true`) or complete (`false`) ones",
+            "description": "The company's partners, newest first; `search` matches the name without accents or case, or the start of the document or of any active fiscal document (`matched_document` says which); `incomplete` keeps only the incomplete (`true`) or complete (`false`) ones",
             "content": {
               "application/json": {
                 "schema": {
@@ -32224,11 +32224,11 @@
         ],
         "responses": {
           "200": {
-            "description": "The partner",
+            "description": "The partner with its active fiscal documents",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PartnerBody"
+                  "$ref": "#/components/schemas/PartnerDetailBody"
                 }
               }
             }
@@ -32493,7 +32493,480 @@
             }
           },
           "422": {
-            "description": "Invalid data (`invalid`, with `field`)",
+            "description": "Invalid data (`invalid`, with `field`), or a document or IE change on a partner with several fiscal documents (`partner_has_several_documents`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/partners/{id}/documents": {
+      "get": {
+        "tags": [
+          "party"
+        ],
+        "operationId": "party_partner_document_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The partner's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "include_removed",
+            "in": "query",
+            "description": "`true` lists the removed documents too.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The partner's fiscal documents, all equal (none is principal), ordered by unit name (unnamed last) then document; removed ones only with `include_removed=true`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerDocumentListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id or query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `partner:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such partner in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "party"
+        ],
+        "operationId": "party_partner_document_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The partner's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartnerDocumentInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The document; the partner's single document fields follow it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerDocumentBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or unknown field (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `partner:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such partner in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Written at the same time by another request (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid` on `document`, `state_registration`, `address` or `unit_name`; `partner_documents_not_open` (a second document, not open yet); `document_root_mismatch`; `document_taken`; `state_registration_taken`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/partners/{id}/documents/{document_id}": {
+      "delete": {
+        "tags": [
+          "party"
+        ],
+        "operationId": "party_partner_document_remove",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The partner's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "document_id",
+            "in": "path",
+            "description": "The document's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed (soft); the partner's single document fields follow the documents left"
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `partner:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such partner, or the document is not this partner's or is of another company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Written at the same time by another request (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "party"
+        ],
+        "operationId": "party_partner_document_update",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The partner's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "document_id",
+            "in": "path",
+            "description": "The document's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The whole document (as in the register) with the `version` read; omitted `unit_name`, `state_registration` or `address` clear them",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePartnerDocumentBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The document with the changes and its new version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerDocumentBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or unknown field (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `partner:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such partner, or the document is not this partner's or is of another company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another `version` (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "As in the register: `invalid`, `document_root_mismatch`, `document_taken`, `state_registration_taken`",
             "content": {
               "application/json": {
                 "schema": {
@@ -68312,6 +68785,13 @@
           }
         }
       },
+      "FiscalMissingFieldData": {
+        "type": "string",
+        "enum": [
+          "address",
+          "state_registration"
+        ]
+      },
       "FixationBody": {
         "type": "object",
         "required": [
@@ -71557,6 +72037,30 @@
           }
         }
       },
+      "MatchedDocumentData": {
+        "type": "object",
+        "required": [
+          "id",
+          "unit_name",
+          "masked"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "masked": {
+            "type": "string",
+            "example": "11.222.***/0001-**"
+          },
+          "unit_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "MemberBody": {
         "type": "object",
         "required": [
@@ -74073,6 +74577,186 @@
           }
         }
       },
+      "PartnerDetailBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PartnerDetailData"
+          }
+        }
+      },
+      "PartnerDetailData": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PartnerData"
+          },
+          {
+            "type": "object",
+            "required": [
+              "documents"
+            ],
+            "properties": {
+              "documents": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PartnerDocumentData"
+                },
+                "description": "The partner's active fiscal documents, all equal (none is principal), by unit name (unnamed last) then document; `document` and `state_registration` above stay as the old single fields."
+              }
+            }
+          }
+        ]
+      },
+      "PartnerDocumentBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PartnerDocumentData"
+          }
+        }
+      },
+      "PartnerDocumentData": {
+        "type": "object",
+        "required": [
+          "id",
+          "partner_id",
+          "unit_name",
+          "document",
+          "kind",
+          "state_registration",
+          "address",
+          "fiscal_missing_fields",
+          "removed_at",
+          "version"
+        ],
+        "properties": {
+          "address": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PartnerAddressData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "document": {
+            "type": "string",
+            "example": "11222333000181"
+          },
+          "fiscal_missing_fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FiscalMissingFieldData"
+            },
+            "description": "What the document lacks to issue a note (`address`, `state_registration`); empty when complete."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PartnerDocumentKindData"
+          },
+          "partner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "removed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "state_registration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "9012345678"
+          },
+          "unit_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Unidade Norte"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "PartnerDocumentInputBody": {
+        "type": "object",
+        "required": [
+          "document"
+        ],
+        "properties": {
+          "address": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PartnerAddressInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "document": {
+            "type": "string",
+            "description": "CPF (11) or CNPJ (14, alphanumeric allowed), with or without punctuation.",
+            "example": "11.222.333/0001-81"
+          },
+          "state_registration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Digits or `ISENTO`; blank or `null` means none.",
+            "example": "9012345678"
+          },
+          "unit_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Trimmed; blank or `null` means none; 1 to 200 characters, without control or invisible characters.",
+            "example": "Unidade Norte",
+            "maxLength": 200
+          }
+        },
+        "additionalProperties": false
+      },
+      "PartnerDocumentKindData": {
+        "type": "string",
+        "enum": [
+          "cpf",
+          "cnpj"
+        ]
+      },
+      "PartnerDocumentListBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PartnerDocumentData"
+            }
+          }
+        }
+      },
       "PartnerDraftBody": {
         "type": "object",
         "required": [
@@ -74178,13 +74862,45 @@
           "data": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/PartnerData"
+              "$ref": "#/components/schemas/PartnerListItemData"
             }
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
           }
         }
+      },
+      "PartnerListItemData": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PartnerData"
+          },
+          {
+            "type": "object",
+            "required": [
+              "documents_count",
+              "matched_document"
+            ],
+            "properties": {
+              "documents_count": {
+                "type": "integer",
+                "format": "int64",
+                "description": "How many active fiscal documents the partner has."
+              },
+              "matched_document": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/MatchedDocumentData",
+                    "description": "The document the `search` matched, when it matched one; `null` otherwise."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ]
       },
       "PartnerPaymentMethod": {
         "type": "string",
@@ -77711,6 +78427,7 @@
           "pending_purchases_value",
           "producer_payables",
           "shareholders",
+          "service_clients",
           "third_party",
           "capacity",
           "per_product",
@@ -77791,6 +78508,12 @@
             "type": "integer",
             "format": "int64",
             "example": 6000000
+          },
+          "service_clients": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServiceClientData"
+            }
           },
           "shareholders": {
             "type": "array",
@@ -84071,6 +84794,45 @@
           }
         }
       },
+      "ServiceClientData": {
+        "type": "object",
+        "required": [
+          "partner_id",
+          "partner_name",
+          "product_id",
+          "product_name",
+          "quantity"
+        ],
+        "properties": {
+          "partner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Porto Cereais"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Soja"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "example": 300000000
+          }
+        }
+      },
       "ServiceContractBody": {
         "type": "object",
         "required": [
@@ -89468,7 +90230,8 @@
         "enum": [
           "purchase",
           "sale",
-          "correction"
+          "correction",
+          "debt_waived"
         ]
       },
       "TransferResultBody": {
@@ -90496,6 +91259,50 @@
           "version": {
             "type": "integer",
             "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdatePartnerDocumentBody": {
+        "type": "object",
+        "required": [
+          "document",
+          "version"
+        ],
+        "properties": {
+          "address": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PartnerAddressInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "document": {
+            "type": "string",
+            "example": "11.222.333/0001-81"
+          },
+          "state_registration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "9012345678"
+          },
+          "unit_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Unidade Norte",
+            "maxLength": 200
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The `version` read with the document; another one answers 409 `conflict`."
           }
         },
         "additionalProperties": false

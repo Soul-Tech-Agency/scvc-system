@@ -18,6 +18,8 @@ pub struct TicketStockRequested {
     pub harvest_id: Option<Uuid>,
     pub quantity_grams: i64,
     pub occurred_at: DateTime<Utc>,
+    #[serde(default)]
+    pub impurity_grams: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,6 +27,8 @@ pub struct TicketStockReversalRequested {
     pub ticket_id: Uuid,
     pub company_id: Uuid,
     pub movement_id: Uuid,
+    #[serde(default)]
+    pub residue_movement_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,6 +53,8 @@ pub struct TicketAwaitingLinkDetected {
     pub missing_product: Option<MissingProduct>,
     pub missing_producer: Option<MissingProducer>,
     pub held: bool,
+    #[serde(default)]
+    pub owner_to_confirm: bool,
 }
 
 impl fmt::Debug for TicketAwaitingLinkDetected {
@@ -61,6 +67,7 @@ impl fmt::Debug for TicketAwaitingLinkDetected {
             .field("ticket_id", &self.ticket_id)
             .field("second_weighing_at", &self.second_weighing_at)
             .field("held", &self.held)
+            .field("owner_to_confirm", &self.owner_to_confirm)
             .finish_non_exhaustive()
     }
 }
@@ -172,6 +179,7 @@ mod tests {
 
     fn ticket_awaiting_link_detected() -> TicketAwaitingLinkDetected {
         TicketAwaitingLinkDetected {
+            owner_to_confirm: false,
             company_id: Uuid::now_v7(),
             scale_id: Uuid::now_v7(),
             scale_name: "Balança 1".to_string(),
@@ -189,6 +197,35 @@ mod tests {
             }),
             held: false,
         }
+    }
+
+    #[test]
+    fn weighing_events_written_before_the_residue_and_the_owner_mark_have_neither() {
+        let requested: TicketStockRequested = serde_json::from_value(serde_json::json!({
+            "ticket_id": Uuid::now_v7(),
+            "company_id": Uuid::now_v7(),
+            "kind": TicketStockKind::Entry,
+            "product_id": Uuid::now_v7(),
+            "owner_id": null,
+            "counterparty_id": null,
+            "harvest_id": null,
+            "quantity_grams": 1_000,
+            "occurred_at": Utc::now(),
+        }))
+        .unwrap();
+        let reversal: TicketStockReversalRequested = serde_json::from_value(serde_json::json!({
+            "ticket_id": Uuid::now_v7(),
+            "company_id": Uuid::now_v7(),
+            "movement_id": Uuid::now_v7(),
+        }))
+        .unwrap();
+        let mut payload = serde_json::to_value(ticket_awaiting_link_detected()).unwrap();
+        payload.as_object_mut().unwrap().remove("owner_to_confirm");
+        let detected: TicketAwaitingLinkDetected = serde_json::from_value(payload).unwrap();
+
+        assert_eq!(requested.impurity_grams, None);
+        assert_eq!(reversal.residue_movement_id, None);
+        assert!(!detected.owner_to_confirm);
     }
 
     #[test]
@@ -211,6 +248,7 @@ mod tests {
         let id = Uuid::now_v7;
 
         assert_round_trip(TicketStockRequested {
+            impurity_grams: None,
             ticket_id: id(),
             company_id: id(),
             kind: TicketStockKind::Exit,
@@ -222,6 +260,7 @@ mod tests {
             occurred_at: Utc::now(),
         });
         assert_round_trip(TicketStockReversalRequested {
+            residue_movement_id: None,
             ticket_id: id(),
             company_id: id(),
             movement_id: id(),

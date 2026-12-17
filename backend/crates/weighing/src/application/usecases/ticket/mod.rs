@@ -702,6 +702,7 @@ pub fn stock_requested(actor: &Actor, ticket: &Ticket, request: StockRequest) ->
     EventEnvelope::new(
         actor,
         &TicketStockRequested {
+            impurity_grams: None,
             ticket_id: ticket.id(),
             company_id: ticket.company_id(),
             kind: request.kind,
