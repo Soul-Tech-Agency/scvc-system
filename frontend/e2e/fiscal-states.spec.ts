@@ -123,6 +123,7 @@ test.describe("Perfil fiscal, one situation at a time", () => {
         "/fiscal/perfil",
         api({ "GET /fiscal-profile": () => ({ status: 200, body: { data: situation.profile } }) }),
       );
+      await waitForHydration(page);
 
       await expect(page.getByRole("heading", { name: situation.title, exact: true })).toBeVisible();
       if (situation.badge) await expect(page.getByText(situation.badge, { exact: typeof situation.badge === "string" }).first()).toBeVisible();

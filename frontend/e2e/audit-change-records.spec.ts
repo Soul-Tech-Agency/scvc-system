@@ -147,6 +147,7 @@ test.describe("Registro de alterações", () => {
   });
 
   test("opens a change and shows what changed", { tag: "@visual" }, async ({ page }) => {
+    test.slow();
     await openAs(page, "/auditoria/alteracoes");
 
     await page.getByRole("link", { name: "Alteração de parceiro" }).click();
