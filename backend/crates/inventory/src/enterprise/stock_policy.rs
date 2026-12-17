@@ -10,8 +10,8 @@ pub enum NegativePolicy {
     Always,
 }
 
-/// A partner's balance of any product may go below zero; the company's own
-/// stock (no owner) never does.
+/// A partner's balance of any product may go below zero by the partner's
+/// rules; the company's own stock (no owner) only as `negative_policy` caps it.
 pub fn balance_may_go_negative(owner_id: Option<uuid::Uuid>) -> bool {
     owner_id.is_some()
 }
@@ -23,14 +23,29 @@ fn within_company(movement: &Movement) -> bool {
         .all(|line| line.company_id() == movement.company_id())
 }
 
-/// ADR 0031 D1: how a decreasing line may take its balance below zero.
-pub fn negative_policy(movement: &Movement, number: usize) -> NegativePolicy {
+/// ADR 0031 D1 and ADR 0052 D1: how a decreasing line may take its balance
+/// below zero. The company's own stock follows the partner's answer only for
+/// a `Grain` product, capped at `OnConfirmation`.
+pub fn negative_policy(movement: &Movement, number: usize, grain: bool) -> NegativePolicy {
     let Some(line) = movement.lines().get(number) else {
         return NegativePolicy::Never;
     };
-    if line.quantity() >= 0 || !balance_may_go_negative(line.owner_id()) {
+    if line.quantity() >= 0 {
         return NegativePolicy::Never;
     }
+    let policy = partner_policy(movement, number);
+    if balance_may_go_negative(line.owner_id()) {
+        return policy;
+    }
+    match policy {
+        NegativePolicy::OnConfirmation if grain => NegativePolicy::OnConfirmation,
+        NegativePolicy::Never | NegativePolicy::OnConfirmation | NegativePolicy::Always => {
+            NegativePolicy::Never
+        }
+    }
+}
+
+fn partner_policy(movement: &Movement, number: usize) -> NegativePolicy {
     let origin = movement.origin().kind();
     match movement.kind() {
         MovementKind::Exit => match origin {
@@ -127,7 +142,21 @@ mod tests {
     }
 
     fn first(movement: &Movement) -> NegativePolicy {
-        negative_policy(movement, 0)
+        negative_policy(movement, 0, false)
+    }
+
+    fn company(
+        kind: MovementKind,
+        origin: MovementOrigin,
+        purpose: Option<TransferPurpose>,
+    ) -> (NegativePolicy, NegativePolicy, NegativePolicy) {
+        let partner = movement(kind, origin, purpose, Some(Uuid::now_v7()));
+        let own = movement(kind, origin, purpose, None);
+        (
+            negative_policy(&partner, 0, false),
+            negative_policy(&own, 0, true),
+            negative_policy(&own, 0, false),
+        )
     }
 
     #[test]
@@ -171,26 +200,94 @@ mod tests {
     }
 
     #[test]
-    fn the_company_stock_never_goes_negative() {
-        for (kind, origin, purpose) in [
-            (
-                MovementKind::Exit,
-                MovementOrigin::Ticket(Uuid::now_v7()),
-                None,
-            ),
-            (MovementKind::Exit, MovementOrigin::Manual, None),
-            (
-                MovementKind::Transfer,
-                MovementOrigin::Manual,
-                Some(TransferPurpose::Correction),
-            ),
-            (MovementKind::Adjustment, MovementOrigin::Manual, None),
+    fn the_company_grain_takes_the_manual_confirmation_and_non_grain_never() {
+        for (kind, purpose) in [
+            (MovementKind::Exit, None),
+            (MovementKind::Transfer, Some(TransferPurpose::Correction)),
+            (MovementKind::Adjustment, None),
         ] {
             assert_eq!(
-                first(&movement(kind, origin, purpose, None)),
-                NegativePolicy::Never
+                company(kind, MovementOrigin::Manual, purpose),
+                (
+                    NegativePolicy::OnConfirmation,
+                    NegativePolicy::OnConfirmation,
+                    NegativePolicy::Never
+                )
             );
         }
+    }
+
+    #[test]
+    fn what_a_partner_always_may_the_company_never_does() {
+        assert_eq!(
+            company(
+                MovementKind::Exit,
+                MovementOrigin::Ticket(Uuid::now_v7()),
+                None
+            ),
+            (
+                NegativePolicy::Always,
+                NegativePolicy::Never,
+                NegativePolicy::Never
+            )
+        );
+    }
+
+    #[test]
+    fn the_never_flows_stay_never_for_the_company_grain() {
+        for (kind, origin) in [
+            (MovementKind::Loss, MovementOrigin::Manual),
+            (
+                MovementKind::Exit,
+                MovementOrigin::FieldApplication(Uuid::now_v7()),
+            ),
+        ] {
+            assert_eq!(
+                company(kind, origin, None),
+                (
+                    NegativePolicy::Never,
+                    NegativePolicy::Never,
+                    NegativePolicy::Never
+                )
+            );
+        }
+        let sale = movement(
+            MovementKind::Transfer,
+            MovementOrigin::Manual,
+            Some(TransferPurpose::Sale),
+            None,
+        );
+        assert_eq!(negative_policy(&sale, 0, true), NegativePolicy::Never);
+    }
+
+    #[test]
+    fn a_transfer_of_the_company_grain_to_another_company_never_goes_negative() {
+        let company_id = Uuid::now_v7();
+        let product_id = Uuid::now_v7();
+        let correction = Movement::new(MovementDraft {
+            company_id,
+            kind: MovementKind::Transfer,
+            origin: MovementOrigin::Manual,
+            transfer_purpose: None,
+            reason: None,
+            counterparty_id: None,
+            used_in_harvest_id: None,
+            occurred_at: Utc::now(),
+            lines: vec![
+                MovementLine::new(company_id, product_id, None, None, -10, LineCost::Known(0)),
+                MovementLine::new(
+                    Uuid::now_v7(),
+                    product_id,
+                    None,
+                    None,
+                    10,
+                    LineCost::Known(0),
+                ),
+            ],
+        })
+        .unwrap();
+
+        assert_eq!(negative_policy(&correction, 0, true), NegativePolicy::Never);
     }
 
     #[test]
@@ -230,7 +327,7 @@ mod tests {
             Some(TransferPurpose::Purchase),
             joao,
         );
-        assert_eq!(negative_policy(&purchase, 1), NegativePolicy::Never);
+        assert_eq!(negative_policy(&purchase, 1, true), NegativePolicy::Never);
         assert_eq!(
             first(&movement(
                 MovementKind::Exit,
@@ -282,16 +379,26 @@ mod reversal_tests {
         let reversal = Movement::reversal(&increase(Some(Uuid::now_v7())), Utc::now()).unwrap();
 
         assert_eq!(
-            negative_policy(&reversal, 0),
+            negative_policy(&reversal, 0, false),
             NegativePolicy::OnConfirmation
         );
     }
 
     #[test]
-    fn the_reversal_of_a_manual_increase_of_the_company_stock_never_goes_negative() {
+    fn the_reversal_of_a_manual_increase_of_the_company_grain_needs_the_confirmation() {
         let reversal = Movement::reversal(&increase(None), Utc::now()).unwrap();
 
-        assert_eq!(negative_policy(&reversal, 0), NegativePolicy::Never);
+        assert_eq!(
+            negative_policy(&reversal, 0, true),
+            NegativePolicy::OnConfirmation
+        );
+    }
+
+    #[test]
+    fn the_reversal_of_a_manual_increase_of_a_company_product_outside_grain_never_goes_negative() {
+        let reversal = Movement::reversal(&increase(None), Utc::now()).unwrap();
+
+        assert_eq!(negative_policy(&reversal, 0, false), NegativePolicy::Never);
     }
 
     #[test]
@@ -322,6 +429,7 @@ mod reversal_tests {
         .unwrap();
         let reversal = Movement::reversal(&sale, Utc::now()).unwrap();
 
-        assert_eq!(negative_policy(&reversal, 1), NegativePolicy::Never);
+        assert_eq!(negative_policy(&reversal, 1, false), NegativePolicy::Never);
+        assert_eq!(negative_policy(&reversal, 1, true), NegativePolicy::Never);
     }
 }

@@ -373,6 +373,70 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn ac15_a_negative_company_grain_balance_is_listed_and_counted_by_the_negative_filter(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let soybean = soybean(company_id);
+        PgProductRepository::new(pool.clone())
+            .register(&soybean, &action(soybean.id()))
+            .await
+            .unwrap();
+        let joao = Uuid::now_v7();
+        for owner_id in [None, Some(joao)] {
+            sqlx::query(
+                "INSERT INTO inventory.stock_balances
+                   (company_id, product_id, owner_id, harvest_id, quantity, value)
+                 VALUES ($1, $2, $3, NULL, -700, 0)",
+            )
+            .bind(company_id)
+            .bind(soybean.id())
+            .bind(owner_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let repository = PgStockBalanceRepository::new(pool.clone());
+        let list = |filter: StockBalanceFilter, per_page: Option<u32>| {
+            let repository = &repository;
+            async move {
+                repository
+                    .list(
+                        company_id,
+                        &filter,
+                        &PageRequest::new(None, per_page).unwrap(),
+                    )
+                    .await
+                    .unwrap()
+            }
+        };
+
+        let company = list(
+            StockBalanceFilter {
+                negative: true,
+                owner: OwnerScope::Company,
+                ..StockBalanceFilter::default()
+            },
+            None,
+        )
+        .await;
+        let counted = list(
+            StockBalanceFilter {
+                negative: true,
+                ..StockBalanceFilter::default()
+            },
+            Some(1),
+        )
+        .await;
+
+        assert_eq!(company.total, 1);
+        assert_eq!(company.items[0].owner_id(), None);
+        assert_eq!(company.items[0].quantity(), -700);
+        assert_eq!(counted.total, 2);
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn the_public_queries_answer_for_the_company_only(pool: PgPool) {
         migrate(&pool).await;
         let company_id = Uuid::now_v7();
@@ -525,6 +589,50 @@ mod tests {
         expected.sort();
         assert_eq!(found, expected);
         assert!(all.iter().all(|balance| balance.product_id == soybean.id()));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_grain_balances_query_returns_a_negative_company_balance(pool: PgPool) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let soybean = soybean(company_id);
+        PgProductRepository::new(pool.clone())
+            .register(&soybean, &action(soybean.id()))
+            .await
+            .unwrap();
+        let harvest = soybean_harvest(company_id);
+        PgHarvestRepository::new(pool.clone())
+            .register(&harvest, &action(harvest.id()))
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO inventory.stock_balances
+               (company_id, product_id, owner_id, harvest_id, quantity, value)
+             VALUES ($1, $2, NULL, $3, -40690, 0)",
+        )
+        .bind(company_id)
+        .bind(soybean.id())
+        .bind(harvest.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let expected = vec![GrainBalanceSummary {
+            product_id: soybean.id(),
+            owner_id: None,
+            harvest_id: Some(harvest.id()),
+            quantity: -40_690,
+        }];
+        assert_eq!(
+            find_grain_balances(&pool, company_id, Some(harvest.id()))
+                .await
+                .unwrap(),
+            expected
+        );
+        assert_eq!(
+            find_grain_balances(&pool, company_id, None).await.unwrap(),
+            expected
+        );
     }
 
     async fn insert_balance(

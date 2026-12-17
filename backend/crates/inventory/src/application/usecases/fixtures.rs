@@ -13,7 +13,7 @@ use crate::enterprise::value_objects::movement::line_cost::LineCost;
 use crate::enterprise::value_objects::movement::origin::MovementOrigin;
 use crate::enterprise::value_objects::product::category::ProductCategory;
 use crate::enterprise::value_objects::product::measurement_unit::MeasurementUnit;
-use crate::enterprise::value_objects::product::sub_items::{FertilizerType, FuelType};
+use crate::enterprise::value_objects::product::sub_items::{FeedType, FertilizerType, FuelType};
 use shared_kernel::value_objects::MovementKind;
 
 pub fn owner(company_id: Uuid) -> Actor {
@@ -76,6 +76,16 @@ pub fn diesel(company_id: Uuid) -> Product {
         "Diesel S10",
         ProductCategory::Fuel(FuelType::DieselS10),
         MeasurementUnit::Liter,
+    )
+    .unwrap()
+}
+
+pub fn cracked_corn(company_id: Uuid) -> Product {
+    Product::new(
+        company_id,
+        "Quirera",
+        ProductCategory::AnimalFeed(FeedType::CrackedCorn),
+        MeasurementUnit::Kilogram,
     )
     .unwrap()
 }

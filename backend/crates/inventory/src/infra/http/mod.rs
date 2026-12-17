@@ -476,17 +476,19 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn an_exit_above_the_balance_answers_insufficient_stock(pool: PgPool) {
+    async fn an_exit_above_the_company_balance_outside_grain_answers_insufficient_stock(
+        pool: PgPool,
+    ) {
         let api = api(&pool).await;
-        let soybean = api
-            .created("/products", json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" }))
+        let diesel = api
+            .created("/products", json!({ "name": "Diesel S10", "category": "fuel", "subcategory": "diesel_s10", "unit": "liter" }))
             .await;
 
         let (status, body) = api
             .owner(
                 Method::POST,
                 "/movements",
-                Some(json!({ "kind": "exit", "lines": [{ "product_id": soybean["id"], "quantity": 1 }] })),
+                Some(json!({ "kind": "exit", "lines": [{ "product_id": diesel["id"], "quantity": 1 }] })),
             )
             .await;
 
@@ -496,6 +498,45 @@ mod tests {
             body["error"]["message"],
             "Saldo insuficiente no estoque da companhia."
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_exit_above_the_company_grain_balance_asks_for_confirmation_then_goes_negative(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let soybean = api
+            .created("/products", json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" }))
+            .await;
+        let exit = |confirm: bool| {
+            json!({
+                "kind": "exit",
+                "lines": [{ "product_id": soybean["id"], "quantity": 1_000 }],
+                "confirm_negative_balance": confirm
+            })
+        };
+
+        let (status, body) = api
+            .owner(Method::POST, "/movements", Some(exit(false)))
+            .await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(body["error"]["code"], "negative_balance_unconfirmed");
+        assert_eq!(
+            body["error"]["message"],
+            "O estoque da companhia não tem essa quantidade sem safra. Se lançar assim, o saldo dele fica negativo."
+        );
+        assert!(body["error"]["balance"]["owner_id"].is_null(), "{body}");
+        assert_eq!(body["error"]["balance"]["current"], 0);
+        assert_eq!(body["error"]["balance"]["resulting"], -1_000);
+
+        let (status, body) = api
+            .owner(Method::POST, "/movements", Some(exit(true)))
+            .await;
+
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert!(body["negative_balances"][0]["owner_id"].is_null(), "{body}");
+        assert_eq!(body["negative_balances"][0]["quantity"], -1_000);
     }
 
     #[sqlx::test(migrations = false)]

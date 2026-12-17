@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -437,8 +437,8 @@ async fn lock_products(
         return Ok(HashMap::new());
     }
     let (companies, ids): (Vec<Uuid>, Vec<Uuid>) = keys.into_iter().unzip();
-    let rows: Vec<(Uuid, Uuid, bool)> = sqlx::query_as(
-        "SELECT p.company_id, p.id, p.deleted_at IS NULL
+    let rows: Vec<(Uuid, Uuid, bool, bool)> = sqlx::query_as(
+        "SELECT p.company_id, p.id, p.deleted_at IS NULL, p.category = 'grain'
          FROM inventory.products p
          WHERE (p.company_id, p.id) IN (SELECT * FROM unnest($1::uuid[], $2::uuid[]))
          ORDER BY p.id FOR SHARE",
@@ -449,16 +449,18 @@ async fn lock_products(
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(company_id, id, active)| ((company_id, id), active))
+        .map(|(company_id, id, active, grain)| ((company_id, id), (active, grain)))
         .collect())
 }
 
-type ProductLocks = HashMap<(Uuid, Uuid), bool>;
+type ProductLocks = HashMap<(Uuid, Uuid), (bool, bool)>;
+
+type GrainProducts = HashSet<(Uuid, Uuid)>;
 
 async fn lock_references(
     conn: &mut PgConnection,
     movements: &[Movement],
-) -> Result<Result<(), &'static str>, RepositoryError> {
+) -> Result<Result<GrainProducts, &'static str>, RepositoryError> {
     let lines = || movements.iter().flat_map(|movement| movement.lines());
     let products = lock_products(
         conn,
@@ -483,7 +485,7 @@ async fn lock_references(
         if movement.lines().iter().any(|line| {
             !products
                 .get(&(line.company_id(), line.product_id()))
-                .is_some_and(|active| *active || !needs_active)
+                .is_some_and(|(active, _)| *active || !needs_active)
         }) {
             return Ok(Err("product"));
         }
@@ -497,7 +499,10 @@ async fn lock_references(
             return Ok(Err("harvest"));
         }
     }
-    Ok(Ok(()))
+    Ok(Ok(products
+        .into_iter()
+        .filter_map(|(key, (_, grain))| grain.then_some(key))
+        .collect()))
 }
 
 async fn shortfall(
@@ -537,6 +542,7 @@ type Applied = (Vec<Vec<i64>>, Vec<NegativeBalance>, Vec<LineBalance>);
 async fn apply_lines(
     conn: &mut PgConnection,
     movements: &[Movement],
+    grains: &GrainProducts,
     confirmation: Confirmation,
 ) -> Result<Result<Applied, Registration>, RepositoryError> {
     let mut order: Vec<(Key, usize, usize)> = movements
@@ -562,7 +568,11 @@ async fn apply_lines(
     for (key, index, number) in order {
         let movement = &movements[index];
         let line = &movement.lines()[number];
-        let policy = stock_policy::negative_policy(movement, number);
+        let policy = stock_policy::negative_policy(
+            movement,
+            number,
+            grains.contains(&(line.company_id(), line.product_id())),
+        );
         let confirmed =
             movement.negative_balance_confirmed() || confirmation == Confirmation::Assume;
         let below_zero = policy == NegativePolicy::Always
@@ -677,14 +687,16 @@ async fn stage(
     records: RecordMovements<'_>,
     confirmation: Confirmation,
 ) -> Result<Result<Staged, Registration>, RepositoryError> {
-    if let Err(entity) = lock_references(conn, movements).await? {
-        return Ok(Err(Registration::Unavailable(entity)));
-    }
-    insert_headers(conn, movements).await?;
-    let (costs, negatives, balances) = match apply_lines(conn, movements, confirmation).await? {
-        Ok(applied) => applied,
-        Err(refused) => return Ok(Err(refused)),
+    let grains = match lock_references(conn, movements).await? {
+        Ok(grains) => grains,
+        Err(entity) => return Ok(Err(Registration::Unavailable(entity))),
     };
+    insert_headers(conn, movements).await?;
+    let (costs, negatives, balances) =
+        match apply_lines(conn, movements, &grains, confirmation).await? {
+            Ok(applied) => applied,
+            Err(refused) => return Ok(Err(refused)),
+        };
     let settled = movements
         .iter()
         .zip(&costs)
@@ -3901,9 +3913,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn the_database_keeps_the_company_stock_and_valued_balances_from_going_negative(
-        pool: PgPool,
-    ) {
+    async fn the_database_keeps_valued_balances_from_going_negative(pool: PgPool) {
         migrate(&pool).await;
         let insert = |owner_id: Option<Uuid>, value: i64| {
             sqlx::query(
@@ -3917,7 +3927,8 @@ mod tests {
             .bind(value)
         };
 
-        assert!(insert(None, 0).execute(&pool).await.is_err());
+        assert!(insert(None, 5).execute(&pool).await.is_err());
+        assert!(insert(None, 0).execute(&pool).await.is_ok());
         assert!(
             insert(Some(Uuid::now_v7()), 5)
                 .execute(&pool)
@@ -3928,6 +3939,7 @@ mod tests {
     }
 
     const BEFORE_NEGATIVE_PARTNER_GRAIN: i64 = 20261027140000;
+    const NEGATIVE_PARTNER_GRAIN: i64 = 20261104100000;
 
     #[sqlx::test(migrations = false)]
     async fn the_negative_balance_migration_keeps_every_balance_and_adds_no_index(pool: PgPool) {
@@ -3972,6 +3984,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(indexes, before_indexes);
+        migrator.undo(&pool, NEGATIVE_PARTNER_GRAIN).await.unwrap();
         let check: String = sqlx::query_scalar(
             "SELECT pg_get_constraintdef(oid) FROM pg_constraint
              WHERE conrelid = 'inventory.stock_balances'::regclass
@@ -3993,7 +4006,10 @@ mod tests {
     #[sqlx::test(migrations = false)]
     async fn the_negative_balance_down_migration_refuses_while_a_balance_is_negative(pool: PgPool) {
         let migrator = sqlx::migrate!();
-        migrator.run(&pool).await.unwrap();
+        migrator
+            .run_to(NEGATIVE_PARTNER_GRAIN, &pool)
+            .await
+            .unwrap();
         sqlx::query(
             "INSERT INTO inventory.stock_balances
                (company_id, product_id, owner_id, harvest_id, quantity, value)
@@ -4026,5 +4042,726 @@ mod tests {
         .await
         .unwrap();
         assert!(check.contains("owner_id IS NOT NULL"), "{check}");
+    }
+
+    fn company_decrease(product: &Product, kind: MovementKind, quantity: i64) -> Movement {
+        let cost = if product.is_grain() {
+            LineCost::Known(0)
+        } else {
+            LineCost::Average
+        };
+        movement(
+            kind,
+            MovementOrigin::Manual,
+            vec![line(product, None, -quantity, cost)],
+        )
+    }
+
+    fn company_correction(product: &Product, owner_id: Option<Uuid>, quantity: i64) -> Movement {
+        let (from, to) = if product.is_grain() {
+            (LineCost::Known(0), LineCost::Known(0))
+        } else {
+            (LineCost::Average, LineCost::FromOrigin)
+        };
+        movement(
+            MovementKind::Transfer,
+            MovementOrigin::Manual,
+            vec![
+                line(product, None, -quantity, from),
+                line(product, owner_id, quantity, to),
+            ],
+        )
+    }
+
+    const BALANCES: &str = "SELECT coalesce(string_agg(concat_ws('|', company_id, product_id, owner_id, harvest_id, quantity, value), ',' ORDER BY product_id, owner_id NULLS FIRST, harvest_id NULLS FIRST), '') FROM inventory.stock_balances";
+
+    async fn balances(pool: &PgPool) -> String {
+        sqlx::query_scalar(BALANCES).fetch_one(pool).await.unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac1_a_confirmed_correction_takes_the_company_grain_below_zero(pool: PgPool) {
+        migrate(&pool).await;
+        let soybean = soybean(Uuid::now_v7());
+        stored(&pool, &[&soybean]).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        let marco = Some(Uuid::now_v7());
+        settled(&repository, &entry_of(&soybean, None, 112_498_310, 0)).await;
+        let correction =
+            company_correction(&soybean, marco, 136_912_440).confirming_negative_balance(true);
+
+        let registration = register(&repository, &correction).await;
+
+        assert_eq!(
+            registration,
+            Registration::Registered(
+                vec![correction.clone().settle(&[0, 0]).unwrap()],
+                vec![NegativeBalance {
+                    movement_id: correction.id(),
+                    company_id: soybean.company_id(),
+                    product_id: soybean.id(),
+                    owner_id: None,
+                    harvest_id: None,
+                    quantity: -24_414_130,
+                }]
+            )
+        );
+        assert_eq!(balance(&pool, &soybean, None).await, (-24_414_130, 0));
+        assert_eq!(balance(&pool, &soybean, marco).await, (136_912_440, 0));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac2_an_unconfirmed_correction_beyond_the_company_grain_is_refused_with_its_numbers(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let soybean = soybean(Uuid::now_v7());
+        stored(&pool, &[&soybean]).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        settled(&repository, &entry_of(&soybean, None, 112_498_310, 0)).await;
+        let before = balances(&pool).await;
+
+        let registration = register(
+            &repository,
+            &company_correction(&soybean, Some(Uuid::now_v7()), 136_912_440),
+        )
+        .await;
+
+        assert_eq!(
+            registration,
+            Registration::NegativeUnconfirmed(Shortfall {
+                index: 0,
+                line: 0,
+                company_id: soybean.company_id(),
+                product_id: soybean.id(),
+                owner_id: None,
+                harvest_id: None,
+                current: 112_498_310,
+                resulting: -24_414_130,
+            })
+        );
+        assert_eq!(balances(&pool).await, before);
+        assert_eq!(count(&pool, "inventory.movements").await, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac2_an_unconfirmed_decrease_of_a_company_grain_without_a_row_creates_none(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let soybean = soybean(Uuid::now_v7());
+        stored(&pool, &[&soybean]).await;
+        let repository = PgMovementRepository::new(pool.clone());
+
+        let registration = register(
+            &repository,
+            &company_decrease(&soybean, MovementKind::Exit, 1_000),
+        )
+        .await;
+
+        assert!(matches!(
+            registration,
+            Registration::NegativeUnconfirmed(Shortfall {
+                owner_id: None,
+                current: 0,
+                resulting: -1_000,
+                ..
+            })
+        ));
+        assert_eq!(count(&pool, "inventory.stock_balances").await, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac3_a_manual_exit_and_a_decrease_adjustment_of_the_company_grain_ask_then_go_negative(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let soybean = soybean(Uuid::now_v7());
+        stored(&pool, &[&soybean]).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        settled(&repository, &entry_of(&soybean, None, 1_000, 0)).await;
+
+        for kind in [MovementKind::Exit, MovementKind::Adjustment] {
+            let decrease = company_decrease(&soybean, kind, 1_500);
+            assert!(matches!(
+                register(&repository, &decrease).await,
+                Registration::NegativeUnconfirmed(Shortfall { owner_id: None, .. })
+            ));
+            let confirmed = decrease.confirming_negative_balance(true);
+            assert!(matches!(
+                register(&repository, &confirmed).await,
+                Registration::Registered(_, negatives) if negatives.len() == 1 && negatives[0].owner_id.is_none()
+            ));
+        }
+        assert_eq!(balance(&pool, &soybean, None).await, (-2_000, 0));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac4_the_reversal_of_a_consumed_manual_increase_of_the_company_grain_asks_then_goes_negative(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let soybean = soybean(Uuid::now_v7());
+        stored(&pool, &[&soybean]).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        let increase = settled(
+            &repository,
+            &movement(
+                MovementKind::Adjustment,
+                MovementOrigin::Manual,
+                vec![line(&soybean, None, 1_000, LineCost::Known(0))],
+            ),
+        )
+        .await;
+        settled(
+            &repository,
+            &company_decrease(&soybean, MovementKind::Exit, 600),
+        )
+        .await;
+        let reversal = Movement::reversal(&increase, shared_kernel::now()).unwrap();
+
+        assert!(matches!(
+            register(&repository, &reversal).await,
+            Registration::NegativeUnconfirmed(Shortfall {
+                owner_id: None,
+                current: 400,
+                resulting: -600,
+                ..
+            })
+        ));
+        assert!(matches!(
+            register(&repository, &reversal.confirming_negative_balance(true)).await,
+            Registration::Registered(_, negatives) if negatives.len() == 1 && negatives[0].quantity == -600
+        ));
+        assert_eq!(balance(&pool, &soybean, None).await, (-600, 0));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac5_the_company_stock_outside_grain_refuses_every_manual_flow_even_confirmed(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let diesel = diesel(company_id);
+        let quirera = crate::application::usecases::fixtures::cracked_corn(company_id);
+        stored(&pool, &[&diesel, &quirera]).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        settled(&repository, &entry_of(&diesel, None, 4_000, 4_000)).await;
+        settled(&repository, &entry_of(&quirera, None, 4_000, 0)).await;
+        let diesel_increase = settled(
+            &repository,
+            &movement(
+                MovementKind::Adjustment,
+                MovementOrigin::Manual,
+                vec![line(&diesel, None, 1_000, LineCost::Known(1_000))],
+            ),
+        )
+        .await;
+        settled(
+            &repository,
+            &company_decrease(&diesel, MovementKind::Exit, 4_500),
+        )
+        .await;
+        let before = balances(&pool).await;
+
+        for product in [&diesel, &quirera] {
+            for refused in [
+                company_decrease(product, MovementKind::Exit, 10_000),
+                company_decrease(product, MovementKind::Adjustment, 10_000),
+                company_correction(product, Some(Uuid::now_v7()), 10_000),
+            ] {
+                assert!(matches!(
+                    register(&repository, &refused.confirming_negative_balance(true)).await,
+                    Registration::InsufficientStock(Shortfall { owner_id: None, .. })
+                ));
+            }
+        }
+        let reversal = Movement::reversal(&diesel_increase, shared_kernel::now())
+            .unwrap()
+            .confirming_negative_balance(true);
+        assert!(matches!(
+            register(&repository, &reversal).await,
+            Registration::InsufficientStock(_)
+        ));
+        assert_eq!(balances(&pool).await, before);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac6_the_never_flows_refuse_the_company_grain_even_confirmed(pool: PgPool) {
+        migrate(&pool).await;
+        let soybean = soybean(Uuid::now_v7());
+        let elsewhere = crate::application::usecases::fixtures::soybean(Uuid::now_v7());
+        stored(&pool, &[&soybean, &elsewhere]).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        let ticket_entry = settled(
+            &repository,
+            &movement(
+                MovementKind::Entry,
+                MovementOrigin::Ticket(Uuid::now_v7()),
+                vec![line(&soybean, None, 1_000, LineCost::Known(0))],
+            ),
+        )
+        .await;
+        settled(
+            &repository,
+            &company_decrease(&soybean, MovementKind::Exit, 900),
+        )
+        .await;
+        let before = balances(&pool).await;
+        let sale = Movement::new(MovementDraft {
+            company_id: soybean.company_id(),
+            kind: MovementKind::Transfer,
+            origin: MovementOrigin::Manual,
+            transfer_purpose: Some(TransferPurpose::Sale),
+            reason: None,
+            counterparty_id: None,
+            used_in_harvest_id: None,
+            occurred_at: shared_kernel::now(),
+            lines: vec![
+                line(&soybean, None, -1_000, LineCost::Known(0)),
+                line(&soybean, Some(Uuid::now_v7()), 1_000, LineCost::Known(0)),
+            ],
+        })
+        .unwrap();
+        let field_application = movement(
+            MovementKind::Exit,
+            MovementOrigin::FieldApplication(Uuid::now_v7()),
+            vec![line(&soybean, None, -1_000, LineCost::Known(0))],
+        );
+
+        for refused in [
+            partner_exit(&soybean, None, 1_000),
+            company_decrease(&soybean, MovementKind::Loss, 1_000),
+            sale,
+            movement(
+                MovementKind::Transfer,
+                MovementOrigin::Manual,
+                vec![
+                    line(&soybean, None, -1_000, LineCost::Known(0)),
+                    line(&elsewhere, None, 1_000, LineCost::Known(0)),
+                ],
+            ),
+            field_application,
+            Movement::reversal(&ticket_entry, shared_kernel::now()).unwrap(),
+        ] {
+            let kind = refused.kind();
+            assert!(
+                matches!(
+                    register(&repository, &refused.confirming_negative_balance(true)).await,
+                    Registration::InsufficientStock(Shortfall { owner_id: None, .. })
+                ),
+                "{kind:?}"
+            );
+        }
+        assert_eq!(balances(&pool).await, before);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac7_a_flag_that_is_not_needed_reports_no_negative_balance(pool: PgPool) {
+        migrate(&pool).await;
+        let soybean = soybean(Uuid::now_v7());
+        stored(&pool, &[&soybean]).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        settled(&repository, &entry_of(&soybean, None, 1_000, 0)).await;
+
+        let registration = register(
+            &repository,
+            &company_decrease(&soybean, MovementKind::Exit, 1_000)
+                .confirming_negative_balance(true),
+        )
+        .await;
+
+        assert!(
+            matches!(registration, Registration::Registered(_, negatives) if negatives.is_empty())
+        );
+        assert_eq!(balance(&pool, &soybean, None).await, (0, 0));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac8_the_company_harvest_and_sem_safra_balances_never_net(pool: PgPool) {
+        migrate(&pool).await;
+        let soybean = soybean(Uuid::now_v7());
+        let harvest = soybean_harvest(soybean.company_id());
+        stored(&pool, &[&soybean]).await;
+        stored_harvest(&pool, &harvest).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        settled(&repository, &entry_of(&soybean, None, 5_000, 0)).await;
+        let harvest_line = |quantity| {
+            MovementLine::new(
+                soybean.company_id(),
+                soybean.id(),
+                None,
+                Some(harvest.id()),
+                quantity,
+                LineCost::Known(0),
+            )
+        };
+        settled(
+            &repository,
+            &movement(
+                MovementKind::Entry,
+                MovementOrigin::Manual,
+                vec![harvest_line(1_000)],
+            ),
+        )
+        .await;
+        let exit = movement(
+            MovementKind::Exit,
+            MovementOrigin::Manual,
+            vec![harvest_line(-3_000)],
+        );
+
+        assert_eq!(
+            register(&repository, &exit).await,
+            Registration::NegativeUnconfirmed(Shortfall {
+                index: 0,
+                line: 0,
+                company_id: soybean.company_id(),
+                product_id: soybean.id(),
+                owner_id: None,
+                harvest_id: Some(harvest.id()),
+                current: 1_000,
+                resulting: -2_000,
+            })
+        );
+        settled(&repository, &exit.confirming_negative_balance(true)).await;
+        assert_eq!(balance(&pool, &soybean, None).await, (5_000, 0));
+        let in_harvest: i64 = sqlx::query_scalar(
+            "SELECT quantity FROM inventory.stock_balances WHERE harvest_id = $1",
+        )
+        .bind(harvest.id())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(in_harvest, -2_000);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac9_an_already_negative_company_grain_asks_again(pool: PgPool) {
+        migrate(&pool).await;
+        let soybean = soybean(Uuid::now_v7());
+        stored(&pool, &[&soybean]).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        settled(
+            &repository,
+            &company_decrease(&soybean, MovementKind::Exit, 1_000)
+                .confirming_negative_balance(true),
+        )
+        .await;
+
+        assert!(matches!(
+            register(
+                &repository,
+                &company_decrease(&soybean, MovementKind::Adjustment, 1)
+            )
+            .await,
+            Registration::NegativeUnconfirmed(Shortfall {
+                current: -1_000,
+                resulting: -1_001,
+                ..
+            })
+        ));
+        assert_eq!(balance(&pool, &soybean, None).await, (-1_000, 0));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac10_an_increase_moves_a_negative_company_grain_toward_zero_with_no_value(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let soybean = soybean(Uuid::now_v7());
+        stored(&pool, &[&soybean]).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        let joao = Some(Uuid::now_v7());
+        settled(&repository, &entry_of(&soybean, joao, 5_000, 0)).await;
+        settled(
+            &repository,
+            &company_decrease(&soybean, MovementKind::Exit, 3_000)
+                .confirming_negative_balance(true),
+        )
+        .await;
+
+        settled(
+            &repository,
+            &movement(
+                MovementKind::Transfer,
+                MovementOrigin::Manual,
+                vec![
+                    line(&soybean, joao, -1_000, LineCost::Known(0)),
+                    line(&soybean, None, 1_000, LineCost::Known(0)),
+                ],
+            ),
+        )
+        .await;
+        assert_eq!(balance(&pool, &soybean, None).await, (-2_000, 0));
+        settled(&repository, &entry_of(&soybean, None, 2_500, 0)).await;
+        assert_eq!(balance(&pool, &soybean, None).await, (500, 0));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_batch_counts_company_decreases_in_sequence_and_the_preview_asks_for_each(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let soybean = soybean(company_id);
+        let corn = Product::new(
+            company_id,
+            "Milho",
+            crate::enterprise::value_objects::product::category::ProductCategory::Grain(
+                crate::enterprise::value_objects::crop::Crop::Corn,
+            ),
+            crate::enterprise::value_objects::product::measurement_unit::MeasurementUnit::Kilogram,
+        )
+        .unwrap();
+        stored(&pool, &[&soybean, &corn]).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        settled(&repository, &entry_of(&soybean, None, 1_000, 0)).await;
+        let batch = [
+            company_decrease(&soybean, MovementKind::Exit, 600),
+            company_decrease(&soybean, MovementKind::Exit, 600),
+            company_decrease(&corn, MovementKind::Adjustment, 300),
+        ];
+
+        let checked = repository
+            .check_register(&batch, &records, BatchLimits::default())
+            .await
+            .unwrap();
+        let Checked::Passed(lines) = checked else {
+            panic!("{checked:?}");
+        };
+        assert_eq!(
+            lines
+                .iter()
+                .map(|line| (
+                    line.index,
+                    line.owner_id,
+                    line.current,
+                    line.resulting,
+                    line.confirmation_required
+                ))
+                .collect::<Vec<_>>(),
+            vec![
+                (0, None, 1_000, 400, false),
+                (1, None, 400, -200, true),
+                (2, None, 0, -300, true),
+            ]
+        );
+        assert!(matches!(
+            repository
+                .register_batch(&batch, &records, BatchLimits::default())
+                .await
+                .unwrap(),
+            Registration::NegativeUnconfirmed(Shortfall {
+                index: 1,
+                current: 400,
+                resulting: -200,
+                ..
+            })
+        ));
+        assert_eq!(count(&pool, "inventory.movements").await, 1);
+
+        let confirmed: Vec<Movement> = batch
+            .into_iter()
+            .map(|movement| movement.confirming_negative_balance(true))
+            .collect();
+        let registered = repository
+            .register_batch(&confirmed, &records, BatchLimits::default())
+            .await
+            .unwrap();
+        assert!(
+            matches!(registered, Registration::Registered(_, negatives) if negatives.len() == 2)
+        );
+        assert_eq!(balance(&pool, &soybean, None).await, (-200, 0));
+        assert_eq!(balance(&pool, &corn, None).await, (-300, 0));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_unconfirmed_company_decrease_that_waited_for_the_lock_reports_the_locked_balance(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let soybean = soybean(Uuid::now_v7());
+        stored(&pool, &[&soybean]).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        settled(&repository, &entry_of(&soybean, None, 1_000, 0)).await;
+
+        let mut first = pool.begin().await.unwrap();
+        let key = (soybean.company_id(), soybean.id(), None, None);
+        decrease(&mut first, key, 700, Some(0))
+            .await
+            .unwrap()
+            .unwrap();
+        let waiting = PgMovementRepository::new(pool.clone());
+        let exit = company_decrease(&soybean, MovementKind::Exit, 500);
+        let second = tokio::spawn(async move { register(&waiting, &exit).await });
+        wait_until_a_statement_waits_for_a_lock(&pool).await;
+        first.commit().await.unwrap();
+
+        assert!(matches!(
+            second.await.unwrap(),
+            Registration::NegativeUnconfirmed(Shortfall {
+                current: 300,
+                resulting: -200,
+                ..
+            })
+        ));
+        assert_eq!(balance(&pool, &soybean, None).await, (300, 0));
+    }
+
+    const MAIN_INVENTORY_HEAD: i64 = 20261215100200;
+    const WIDENED_CHECK: &str = "CHECK (((quantity >= 0) OR (value = 0)))";
+    const PARTNER_CHECK: &str =
+        "CHECK (((quantity >= 0) OR ((owner_id IS NOT NULL) AND (value = 0))))";
+
+    async fn quantity_check(pool: &PgPool) -> (String, bool) {
+        sqlx::query_as(
+            "SELECT pg_get_constraintdef(oid), convalidated FROM pg_constraint
+             WHERE conrelid = 'inventory.stock_balances'::regclass
+               AND conname = 'stock_balances_quantity_check'",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_company_negative_migration_keeps_every_balance_and_widens_the_check(pool: PgPool) {
+        let migrator = sqlx::migrate!();
+        migrator.run_to(MAIN_INVENTORY_HEAD, &pool).await.unwrap();
+        assert_eq!(
+            quantity_check(&pool).await,
+            (PARTNER_CHECK.to_string(), true)
+        );
+        sqlx::query(
+            "INSERT INTO inventory.stock_balances
+               (company_id, product_id, owner_id, harvest_id, quantity, value)
+             VALUES ($1, $2, NULL, NULL, 0, 0), ($1, $2, $3, NULL, -500, 0),
+                    ($1, $4, NULL, $5, 10, 7)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(Uuid::now_v7())
+        .bind(Uuid::now_v7())
+        .bind(Uuid::now_v7())
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+        let before = balances(&pool).await;
+
+        migrator.run(&pool).await.unwrap();
+
+        assert_eq!(balances(&pool).await, before);
+        assert_eq!(
+            quantity_check(&pool).await,
+            (WIDENED_CHECK.to_string(), true)
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_fresh_database_gets_the_widened_check(pool: PgPool) {
+        sqlx::migrate!().run(&pool).await.unwrap();
+
+        assert_eq!(
+            quantity_check(&pool).await,
+            (WIDENED_CHECK.to_string(), true)
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_widening_migration_accepts_the_widened_form_already_in_place(pool: PgPool) {
+        let migrator = sqlx::migrate!();
+        migrator.run_to(MAIN_INVENTORY_HEAD, &pool).await.unwrap();
+        sqlx::query(
+            "ALTER TABLE inventory.stock_balances
+               DROP CONSTRAINT stock_balances_quantity_check,
+               ADD CONSTRAINT stock_balances_quantity_check
+                 CHECK (quantity >= 0 OR value = 0) NOT VALID",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        migrator.run(&pool).await.unwrap();
+
+        assert_eq!(
+            quantity_check(&pool).await,
+            (WIDENED_CHECK.to_string(), true)
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_widening_migration_refuses_an_unexpected_form(pool: PgPool) {
+        let migrator = sqlx::migrate!();
+        migrator.run_to(MAIN_INVENTORY_HEAD, &pool).await.unwrap();
+        sqlx::query(
+            "ALTER TABLE inventory.stock_balances
+               DROP CONSTRAINT stock_balances_quantity_check,
+               ADD CONSTRAINT stock_balances_quantity_check CHECK (quantity >= -1)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let unexpected = quantity_check(&pool).await;
+
+        assert!(migrator.run(&pool).await.is_err());
+        assert_eq!(quantity_check(&pool).await, unexpected);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_company_negative_down_migration_refuses_while_a_company_balance_is_negative(
+        pool: PgPool,
+    ) {
+        let migrator = sqlx::migrate!();
+        migrator.run(&pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO inventory.stock_balances
+               (company_id, product_id, owner_id, harvest_id, quantity, value)
+             VALUES ($1, $2, NULL, NULL, -1000, 0)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        assert!(migrator.undo(&pool, MAIN_INVENTORY_HEAD).await.is_err());
+        let kept: i64 = sqlx::query_scalar("SELECT quantity FROM inventory.stock_balances")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(kept, -1000);
+        assert_eq!(
+            quantity_check(&pool).await,
+            (WIDENED_CHECK.to_string(), true)
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_company_negative_down_migration_restores_the_partner_form_without_one(
+        pool: PgPool,
+    ) {
+        let migrator = sqlx::migrate!();
+        migrator.run(&pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO inventory.stock_balances
+               (company_id, product_id, owner_id, harvest_id, quantity, value)
+             VALUES ($1, $2, $3, NULL, -1000, 0)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(Uuid::now_v7())
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+        let before = balances(&pool).await;
+
+        migrator.undo(&pool, MAIN_INVENTORY_HEAD).await.unwrap();
+
+        assert_eq!(balances(&pool).await, before);
+        assert_eq!(
+            quantity_check(&pool).await,
+            (PARTNER_CHECK.to_string(), true)
+        );
     }
 }

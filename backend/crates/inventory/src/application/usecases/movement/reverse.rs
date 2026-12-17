@@ -1015,7 +1015,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ac7_the_company_stock_never_goes_below_zero_even_confirmed() {
+    async fn ac7_the_company_stock_outside_grain_never_goes_below_zero_even_confirmed() {
         let company_id = Uuid::now_v7();
         let product = diesel(company_id);
         let increase = manual(
@@ -1060,6 +1060,173 @@ mod tests {
         }
         assert_eq!(movements.balance(own), (4_000, 1_200));
         assert!(movements.actions().is_empty());
+    }
+
+    fn company_grain_increase(closed: Option<Uuid>) -> Increase {
+        let company_id = Uuid::now_v7();
+        let product = soybean(company_id);
+        let increase = manual(
+            &product,
+            MovementKind::Adjustment,
+            None,
+            closed,
+            1_000,
+            0,
+            None,
+        );
+        let key = (company_id, product.id(), None, closed);
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_products(std::slice::from_ref(&product))
+                .with_movement(increase.clone())
+                .with_balance(key, 400, 0),
+        );
+        Increase {
+            movements,
+            product,
+            increase,
+            key,
+        }
+    }
+
+    #[tokio::test]
+    async fn ac4_the_reversal_of_a_consumed_company_grain_increase_asks_then_goes_negative() {
+        let world = company_grain_increase(None);
+        let reversing = usecase(world.movements.clone(), vec![world.product.clone()]);
+        let clerk = member(
+            world.product.company_id(),
+            &["movement:create", "stock_balance:read"],
+        );
+        let reverse = |confirm| {
+            reversing.handle(
+                &clerk,
+                ReverseMovementRequest {
+                    id: world.increase.id(),
+                    reason: None,
+                    confirm_negative_balance: confirm,
+                },
+            )
+        };
+
+        match reverse(false).await {
+            Err(UseCaseError::StockShortfall {
+                code,
+                message,
+                shortfall,
+                ..
+            }) => {
+                assert_eq!(code, "negative_balance_unconfirmed");
+                assert_eq!(
+                    message,
+                    "O estoque da companhia não tem essa quantidade sem safra. Se lançar assim, o saldo dele fica negativo."
+                );
+                assert_eq!(shortfall.owner_id, None);
+                assert_eq!((shortfall.current, shortfall.resulting), (400, -600));
+            }
+            other => panic!("expected the unconfirmed balance, got {:?}", other.err()),
+        }
+        assert_eq!(world.movements.balance(world.key), (400, 0));
+        assert!(world.movements.actions().is_empty());
+
+        let reversed = reverse(true).await.unwrap();
+
+        assert_eq!(world.movements.balance(world.key), (-600, 0));
+        assert_eq!(reversed.negative_balances.len(), 1);
+        assert_eq!(reversed.negative_balances[0].owner_id, None);
+        let after = world.movements.actions()[0].after.clone().unwrap();
+        assert_eq!(after["negative_balance_confirmed"], true);
+    }
+
+    #[tokio::test]
+    async fn ac4_a_closed_harvest_still_refuses_the_reversal_of_a_company_grain_increase_first() {
+        let company_id = Uuid::now_v7();
+        let closed = crate::application::usecases::fixtures::soybean_harvest(company_id);
+        let product = soybean(company_id);
+        let increase = manual(
+            &product,
+            MovementKind::Adjustment,
+            None,
+            Some(closed.id()),
+            1_000,
+            0,
+            None,
+        );
+        let key = (company_id, product.id(), None, Some(closed.id()));
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_products(std::slice::from_ref(&product))
+                .with_movement(increase.clone())
+                .with_balance(key, 400, 0),
+        );
+        let usecase = ReverseMovementUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![product.clone()])),
+            Arc::new(FakeHarvestRepository::with(vec![closed.clone()])),
+            Arc::new(FakePartnerDirectory::default()),
+            Arc::new(FakeHarvestClosingDirectory::default().closed(company_id, closed.id())),
+        );
+
+        let result = usecase
+            .handle(
+                &member(company_id, &["movement:create"]),
+                ReverseMovementRequest {
+                    id: increase.id(),
+                    reason: None,
+                    confirm_negative_balance: true,
+                },
+            )
+            .await;
+
+        assert!(
+            matches!(
+                result,
+                Err(UseCaseError::Refused {
+                    code: "harvest_closing_in_force",
+                    ..
+                })
+            ),
+            "{:?}",
+            result.err()
+        );
+        assert_eq!(movements.balance(key), (400, 0));
+    }
+
+    #[tokio::test]
+    async fn d6_an_integration_key_or_an_assistant_cannot_take_the_company_grain_below_zero_by_a_reversal()
+     {
+        let actors: [fn(Uuid) -> Actor; 2] = [
+            |company_id| integration(company_id, &["movement:create"]),
+            |company_id| {
+                member(company_id, &["movement:create"]).with_assistant_connection(Uuid::now_v7())
+            },
+        ];
+        for actor in actors {
+            let world = company_grain_increase(None);
+
+            let result = usecase(world.movements.clone(), vec![world.product.clone()])
+                .handle(
+                    &actor(world.product.company_id()),
+                    ReverseMovementRequest {
+                        id: world.increase.id(),
+                        reason: None,
+                        confirm_negative_balance: true,
+                    },
+                )
+                .await;
+
+            assert!(
+                matches!(
+                    result,
+                    Err(UseCaseError::StockShortfall {
+                        code: "negative_balance_unconfirmed",
+                        ..
+                    })
+                ),
+                "{:?}",
+                result.err()
+            );
+            assert_eq!(world.movements.balance(world.key), (400, 0));
+        }
     }
 
     #[tokio::test]

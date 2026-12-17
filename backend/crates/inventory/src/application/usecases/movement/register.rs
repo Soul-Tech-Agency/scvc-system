@@ -138,17 +138,23 @@ fn own_stock_message(error: UseCaseError, own_stock: bool) -> UseCaseError {
     }
 }
 
-/// ADR 0031 D2: on this route an integration key (L-2, pending the user,
-/// written on "refuse") and an assistant connection (Ferrolho S1 M-1: its
-/// preview shows no balance line) cannot confirm a negative balance on a
-/// `Correction` transfer or a decrease adjustment; a manual exit keeps
-/// today's confirmation.
-fn may_confirm(actor: &Actor, kind: MovementKind) -> bool {
+/// ADR 0031 D2 and ADR 0052 D1: on this route an integration key (L-2,
+/// pending the user, written on "refuse") and an assistant connection
+/// (Ferrolho S1 M-1: its preview shows no balance line) cannot confirm a
+/// negative balance on a `Correction` transfer, a decrease adjustment, or any
+/// movement that takes from the company's own stock; a manual exit of a
+/// partner keeps today's confirmation.
+fn may_confirm(actor: &Actor, kind: MovementKind, takes_from_company: bool) -> bool {
     let caller = actor.caller();
     let restricted = matches!(caller.kind(), CallerKind::Integration(_))
         || caller.assistant_connection_id().is_some();
-    !(restricted && matches!(kind, MovementKind::Transfer | MovementKind::Adjustment))
+    !(restricted
+        && (takes_from_company
+            || matches!(kind, MovementKind::Transfer | MovementKind::Adjustment)))
 }
+
+const COMPANY_NEGATIVE_IN_HARVEST: &str = "O estoque da companhia não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo.";
+const COMPANY_NEGATIVE_WITHOUT_HARVEST: &str = "O estoque da companhia não tem essa quantidade sem safra. Se lançar assim, o saldo dele fica negativo.";
 
 pub const MAX_BATCH: usize = 50;
 const CONTENTION: &str = "contention";
@@ -212,7 +218,13 @@ pub(super) fn refusal(
                     actor,
                     products.get(shortfall.index),
                     NEGATIVE_BALANCE_UNCONFIRMED,
-                    if grain {
+                    if shortfall.owner_id.is_none() {
+                        if shortfall.harvest_id.is_some() {
+                            COMPANY_NEGATIVE_IN_HARVEST
+                        } else {
+                            COMPANY_NEGATIVE_WITHOUT_HARVEST
+                        }
+                    } else if grain {
                         "O produtor não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo."
                     } else {
                         "O produtor não tem essa quantidade deste produto no estoque. Se lançar assim, o saldo dele fica negativo."
@@ -312,8 +324,15 @@ impl RegisterMovementUseCase {
         request: RegisterMovementRequest,
     ) -> Result<RegisterMovementResponse, UseCaseError> {
         actor.require("movement:create")?;
-        let confirm = request.confirm_negative_balance && may_confirm(actor, request.kind);
-        let (movement, product) = self.prepare(actor, request, confirm).await?;
+        let kind = request.kind;
+        let requested = request.confirm_negative_balance;
+        let (movement, product) = self.prepare(actor, request, requested).await?;
+        let takes_from_company = movement
+            .lines()
+            .iter()
+            .any(|line| line.quantity() < 0 && line.owner_id().is_none());
+        let allowed = may_confirm(actor, kind, takes_from_company);
+        let movement = movement.confirming_negative_balance(requested && allowed);
         let company_id = actor.company_id();
         let category = product.category().category();
         let records = |saved: &[Movement], negatives: &[NegativeBalance]| MovementRecords {
@@ -332,6 +351,16 @@ impl RegisterMovementUseCase {
             .register(std::slice::from_ref(&movement), None, &records)
             .await?;
         let (saved, negative_balances) = match registration {
+            Registration::NegativeUnconfirmed(shortfall)
+                if !allowed && shortfall.owner_id.is_none() =>
+            {
+                return Err(refusal(
+                    actor,
+                    std::slice::from_ref(&product),
+                    Registration::InsufficientStock(shortfall),
+                    false,
+                ));
+            }
             Registration::NegativeUnconfirmed(_) | Registration::InsufficientStock(_) => {
                 return Err(refusal(
                     actor,
@@ -2395,38 +2424,313 @@ mod tests {
         assert_eq!(world.movements.balance(joao_soybean(&world)), (-1_000, 0));
     }
 
+    fn company_correction(world: &World, quantity: i64, confirm: bool) -> RegisterMovementRequest {
+        RegisterMovementRequest {
+            confirm_negative_balance: confirm,
+            ..transfer(
+                world,
+                Some(TransferPurpose::Correction),
+                (None, None),
+                (Some(world.joao), None),
+                quantity,
+            )
+        }
+    }
+
+    fn company_decrease(
+        product: &Product,
+        harvest_id: Option<Uuid>,
+        quantity: i64,
+        confirm: bool,
+    ) -> RegisterMovementRequest {
+        RegisterMovementRequest {
+            direction: Some(AdjustmentDirection::Decrease),
+            reason: Some("Inventário".to_string()),
+            confirm_negative_balance: confirm,
+            ..request(
+                MovementKind::Adjustment,
+                vec![MovementLineInput {
+                    harvest_id,
+                    ..line(product, quantity)
+                }],
+            )
+        }
+    }
+
+    fn company_exit(
+        world: &World,
+        product: &Product,
+        quantity: i64,
+        confirm: bool,
+    ) -> RegisterMovementRequest {
+        RegisterMovementRequest {
+            counterparty_id: Some(world.joao),
+            confirm_negative_balance: confirm,
+            ..request(MovementKind::Exit, vec![line(product, quantity)])
+        }
+    }
+
+    fn company_grain_requests(
+        world: &World,
+        quantity: i64,
+        confirm: bool,
+    ) -> [RegisterMovementRequest; 3] {
+        [
+            company_correction(world, quantity, confirm),
+            company_decrease(&world.soybean, None, quantity, confirm),
+            company_exit(world, &world.soybean, quantity, confirm),
+        ]
+    }
+
     #[tokio::test]
-    async fn ac4_company_stock_refuses_a_correction_or_decrease_beyond_its_balance_even_confirmed()
-    {
+    async fn ac2_the_company_grain_beyond_its_balance_asks_for_confirmation_with_its_numbers_and_writes_nothing()
+     {
         let world = world();
-        for confirm in [false, true] {
-            let correction = RegisterMovementRequest {
-                confirm_negative_balance: confirm,
-                ..transfer(
-                    &world,
-                    Some(TransferPurpose::Correction),
-                    (None, None),
-                    (Some(world.joao), None),
-                    600,
+        register(&world, entry_of(&world.soybean, 400, 0))
+            .await
+            .unwrap();
+        let written = world.movements.actions().len();
+        let published = world.movements.events().len();
+
+        for refused in company_grain_requests(&world, 1_000, false) {
+            match register(&world, refused).await {
+                Err(UseCaseError::StockShortfall {
+                    code,
+                    message,
+                    field,
+                    shortfall,
+                    ..
+                }) => {
+                    assert_eq!(code, "negative_balance_unconfirmed");
+                    assert_eq!(message, COMPANY_NEGATIVE_WITHOUT_HARVEST);
+                    assert_eq!(field, "lines.0.quantity");
+                    assert_eq!(shortfall.owner_id, None);
+                    assert_eq!(shortfall.product_id, world.soybean.id());
+                    assert_eq!(shortfall.harvest_id, None);
+                    assert_eq!((shortfall.current, shortfall.resulting), (400, -600));
+                }
+                other => panic!("expected a shortfall, got {other:?}"),
+            }
+        }
+
+        assert_eq!(world.movements.actions().len(), written);
+        assert_eq!(world.movements.events().len(), published);
+        assert_eq!(
+            world.movements.balance(own(&world, &world.soybean)),
+            (400, 0)
+        );
+    }
+
+    #[tokio::test]
+    async fn ac8_the_company_text_names_the_harvest_when_the_balance_has_one() {
+        let world = world();
+
+        match register(
+            &world,
+            company_decrease(&world.soybean, Some(world.harvest.id()), 1_000, false),
+        )
+        .await
+        {
+            Err(UseCaseError::StockShortfall {
+                message, shortfall, ..
+            }) => {
+                assert_eq!(message, COMPANY_NEGATIVE_IN_HARVEST);
+                assert_eq!(shortfall.harvest_id, Some(world.harvest.id()));
+                assert_eq!((shortfall.current, shortfall.resulting), (0, -1_000));
+            }
+            other => panic!("expected a shortfall, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn ac1_ac3_ac14_confirmed_company_grain_movements_go_negative_and_the_audit_says_so() {
+        let world = world();
+        register(&world, entry_of(&world.soybean, 400, 0))
+            .await
+            .unwrap();
+
+        for confirmed in company_grain_requests(&world, 1_000, true) {
+            register(&world, confirmed).await.unwrap();
+        }
+
+        assert_eq!(
+            world.movements.balance(own(&world, &world.soybean)),
+            (-2_600, 0)
+        );
+        assert_eq!(world.movements.balance(joao_soybean(&world)), (1_000, 0));
+        let actions = world.movements.actions();
+        for (action, resulting) in actions[1..].iter().zip([-600, -1_600, -2_600]) {
+            let after = action.after.clone().unwrap();
+            assert_eq!(after["negative_balance_confirmed"], true, "{after}");
+            assert!(
+                after["negative_balances"][0]["owner_id"].is_null(),
+                "{after}"
+            );
+            assert_eq!(
+                after["negative_balances"][0]["quantity"], resulting,
+                "{after}"
+            );
+        }
+        let exit: MovementRegistered = decode(&world.movements.events()[3]);
+        assert_eq!(exit.kind, MovementKind::Exit);
+        assert_eq!(exit.counterparty_id, Some(world.joao));
+    }
+
+    #[tokio::test]
+    async fn ac5_the_company_stock_outside_grain_refuses_even_confirmed() {
+        let world = world();
+        register(&world, entry_of(&world.diesel, 100, 60))
+            .await
+            .unwrap();
+        let written = world.movements.actions().len();
+
+        for refused in [
+            company_decrease(&world.diesel, None, 1_000, true),
+            company_exit(&world, &world.diesel, 1_000, true),
+        ] {
+            assert_eq!(
+                rule_of(register(&world, refused).await),
+                (
+                    "insufficient_stock",
+                    "Saldo insuficiente no estoque da companhia.".to_string()
                 )
-            };
-            let decrease = RegisterMovementRequest {
-                direction: Some(AdjustmentDirection::Decrease),
-                reason: Some("Inventário".to_string()),
-                confirm_negative_balance: confirm,
-                ..request(MovementKind::Adjustment, vec![line(&world.soybean, 600)])
-            };
-            for refused in [correction, decrease] {
+            );
+        }
+        assert_eq!(world.movements.actions().len(), written);
+        assert_eq!(
+            world.movements.balance(own(&world, &world.diesel)),
+            (100, 60)
+        );
+    }
+
+    #[tokio::test]
+    async fn an_integration_key_or_an_assistant_cannot_take_the_company_grain_below_zero_on_this_route()
+     {
+        let world = world();
+        register(&world, entry_of(&world.soybean, 400, 0))
+            .await
+            .unwrap();
+        let written = world.movements.actions().len();
+        let callers = [
+            integration(world.company_id, &["movement:create"]),
+            member(world.company_id, &["movement:create", "stock_balance:read"])
+                .with_assistant_connection(Uuid::now_v7()),
+        ];
+
+        for caller in &callers {
+            for refused in company_grain_requests(&world, 1_000, true) {
+                let (code, message) = rule_of(
+                    world
+                        .usecase
+                        .handle(caller, refused)
+                        .await
+                        .map(|response| response.data),
+                );
                 assert_eq!(
-                    rule_of(register(&world, refused).await),
+                    (code, message.as_str()),
                     (
                         "insufficient_stock",
-                        "Saldo insuficiente no estoque da companhia.".to_string()
+                        "Saldo insuficiente no estoque da companhia."
                     )
                 );
             }
         }
-        assert!(world.movements.actions().is_empty());
+
+        assert_eq!(world.movements.actions().len(), written);
+        assert_eq!(
+            world.movements.balance(own(&world, &world.soybean)),
+            (400, 0)
+        );
+    }
+
+    #[tokio::test]
+    async fn the_batch_preview_asks_for_the_company_grain_in_sequence_and_refuses_outside_grain() {
+        let world = world();
+        register(&world, entry_of(&world.soybean, 1_000, 0))
+            .await
+            .unwrap();
+        let written = world.movements.actions().len();
+
+        let checked = world
+            .usecase
+            .check_batch(
+                &world.actor_reading(),
+                vec![
+                    company_decrease(&world.soybean, None, 600, false),
+                    company_exit(&world, &world.soybean, 600, false),
+                ],
+            )
+            .await
+            .unwrap();
+
+        let below: Vec<_> = checked
+            .balances
+            .iter()
+            .filter(|line| line.below_zero())
+            .collect();
+        assert_eq!(below.len(), 1);
+        assert_eq!(below[0].balance.index, 1);
+        assert_eq!(below[0].balance.owner_id, None);
+        assert_eq!(
+            (below[0].balance.current, below[0].balance.resulting),
+            (400, -200)
+        );
+        assert!(below[0].confirmation_required);
+        assert_eq!(world.movements.actions().len(), written);
+
+        let refused = world
+            .usecase
+            .check_batch(
+                &world.actor_reading(),
+                vec![company_decrease(&world.diesel, None, 600, true)],
+            )
+            .await;
+        let refused = match refused {
+            Err(UseCaseError::AtIndex { error, .. }) => Err(*error),
+            other => other.map(|_| ()),
+        };
+        assert!(
+            matches!(
+                refused,
+                Err(UseCaseError::StockShortfall {
+                    code: "insufficient_stock",
+                    ..
+                })
+            ),
+            "{refused:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_key_keeps_its_partner_rules_for_a_correction_into_the_company_and_a_partner_exit() {
+        let world = world();
+        joao_below_zero(&world, 1_000).await;
+        let key = integration(world.company_id, &["movement:create"]);
+        let into_company = RegisterMovementRequest {
+            confirm_negative_balance: true,
+            ..transfer(
+                &world,
+                Some(TransferPurpose::Correction),
+                (Some(world.joao), None),
+                (None, None),
+                600,
+            )
+        };
+
+        let (code, _) = rule_of(
+            world
+                .usecase
+                .handle(&key, into_company)
+                .await
+                .map(|response| response.data),
+        );
+        assert_eq!(code, "negative_balance_unconfirmed");
+        world
+            .usecase
+            .handle(&key, joao_exit(&world, 100, true))
+            .await
+            .unwrap();
+        assert_eq!(world.movements.balance(joao_soybean(&world)), (-1_100, 0));
         assert_eq!(world.movements.balance(own(&world, &world.soybean)), (0, 0));
     }
 
@@ -2834,7 +3138,7 @@ mod tests {
                     vec![RegisterMovementRequest {
                         direction: Some(AdjustmentDirection::Decrease),
                         reason: Some("Inventário".to_string()),
-                        ..request(MovementKind::Adjustment, vec![line(&world.soybean, 600)])
+                        ..request(MovementKind::Adjustment, vec![line(&world.diesel, 600)])
                     }],
                 )
                 .await
