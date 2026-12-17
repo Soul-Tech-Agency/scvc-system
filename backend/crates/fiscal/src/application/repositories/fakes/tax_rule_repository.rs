@@ -8,8 +8,8 @@ use uuid::Uuid;
 
 use super::paginate;
 use crate::application::repositories::traits::tax_rule_repository::{
-    LAST_VERSION_CONFLICT, TaxRuleFilter, TaxRuleRepository, VERSION_DATE_CONFLICT,
-    VERSION_IN_USE_CONFLICT, VersionChange,
+    LAST_VERSION_CONFLICT, RULE_GONE, TaxRuleFilter, TaxRuleRepository, VERSION_DATE_CONFLICT,
+    VERSION_GONE, VERSION_IN_USE_CONFLICT, VERSION_STALE_CONFLICT, VersionChange,
 };
 use crate::enterprise::entities::tax_rule::{
     TaxRule, TaxRuleRecord, TaxRuleScope, TaxRuleVersion, in_force, next_change,
@@ -369,15 +369,33 @@ impl TaxRuleRepository for FakeTaxRuleRepository {
         change: VersionChange<'_>,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
-        let target = match change {
-            VersionChange::Register(version)
-            | VersionChange::Update(version)
-            | VersionChange::Remove(version) => version,
-        };
+        let target = change.target();
+        if !self.rules.lock().unwrap().iter().any(|stored| {
+            stored.id() == target.rule_id()
+                && stored.company_id() == target.company_id()
+                && !stored.is_removed()
+        }) {
+            return Err(RepositoryError::Conflict(RULE_GONE.to_string()));
+        }
         let mut versions = self.versions.lock().unwrap();
         let live = |stored: &TaxRuleVersion| {
             stored.rule_id() == target.rule_id() && stored.deleted_at().is_none()
         };
+        if let VersionChange::Update { before, .. } | VersionChange::Remove { before, .. } = change
+        {
+            let Some(current) = versions.iter().find(|stored| {
+                live(stored)
+                    && stored.id() == before.id()
+                    && stored.company_id() == before.company_id()
+            }) else {
+                return Err(RepositoryError::Conflict(VERSION_GONE.to_string()));
+            };
+            if current != before {
+                return Err(RepositoryError::Conflict(
+                    VERSION_STALE_CONFLICT.to_string(),
+                ));
+            }
+        }
         match change {
             VersionChange::Register(version) => {
                 if versions
@@ -388,7 +406,7 @@ impl TaxRuleRepository for FakeTaxRuleRepository {
                 }
                 versions.push(version.clone());
             }
-            VersionChange::Update(version) => {
+            VersionChange::Update { after: version, .. } => {
                 if self.used.lock().unwrap().contains(&version.id()) {
                     return Err(RepositoryError::Conflict(
                         VERSION_IN_USE_CONFLICT.to_string(),
@@ -408,7 +426,7 @@ impl TaxRuleRepository for FakeTaxRuleRepository {
                     versions[index] = version.clone();
                 }
             }
-            VersionChange::Remove(version) => {
+            VersionChange::Remove { after: version, .. } => {
                 if self.used.lock().unwrap().contains(&version.id()) {
                     return Err(RepositoryError::Conflict(
                         VERSION_IN_USE_CONFLICT.to_string(),

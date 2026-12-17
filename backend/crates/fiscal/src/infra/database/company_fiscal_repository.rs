@@ -232,7 +232,8 @@ mod tests {
             tax_rule_id: rule.id(),
             additional_info: None,
         })
-        .unwrap();
+        .unwrap()
+        .with_rule_version(rule.id(), 1);
         PgInvoiceRepository::new(pool.clone())
             .register_issued(&issued, 1, &action(issued.id()))
             .await

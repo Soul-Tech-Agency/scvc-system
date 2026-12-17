@@ -8,7 +8,8 @@ use uuid::Uuid;
 use super::partner_tax_profile_repository::lock_profile;
 use super::{conflict, corrupt};
 use crate::application::repositories::traits::tax_rule_repository::{
-    LAST_VERSION_CONFLICT, TaxRuleFilter, TaxRuleRepository, VERSION_IN_USE_CONFLICT, VersionChange,
+    LAST_VERSION_CONFLICT, RULE_GONE, TaxRuleFilter, TaxRuleRepository, VERSION_GONE,
+    VERSION_IN_USE_CONFLICT, VERSION_STALE_CONFLICT, VersionChange,
 };
 use crate::enterprise::entities::tax_rule::{
     TaxRule, TaxRuleRecord, TaxRuleScope, TaxRuleVersion, TaxRuleVersionRecord, VersionData,
@@ -35,7 +36,9 @@ macro_rules! select_rules {
                   AS next_change_on
          FROM fiscal.tax_rules r
          LEFT JOIN LATERAL (
-           SELECT * FROM fiscal.tax_rule_versions w
+           SELECT w.id, w.company_id, w.valid_from, w.nature, w.cfop, w.taxes,
+                  w.additional_info, w.created_at
+           FROM fiscal.tax_rule_versions w
            WHERE w.rule_id = r.id AND w.deleted_at IS NULL
              AND (w.valid_from IS NULL OR w.valid_from <= $ON)
            ORDER BY w.valid_from DESC NULLS LAST
@@ -218,6 +221,49 @@ async fn lock_rule(
     Ok(())
 }
 
+async fn lock_live_rule(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    rule_id: Uuid,
+) -> Result<(), RepositoryError> {
+    let locked: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM fiscal.tax_rules
+         WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL
+         FOR UPDATE",
+    )
+    .bind(rule_id)
+    .bind(company_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    if locked.is_none() {
+        return Err(conflict(RULE_GONE));
+    }
+    Ok(())
+}
+
+async fn lock_current(
+    conn: &mut PgConnection,
+    before: &TaxRuleVersion,
+) -> Result<(), RepositoryError> {
+    let locked = sqlx::query_as::<_, VersionRow>(concat!(
+        select_versions!(),
+        " WHERE company_id = $1 AND rule_id = $2 AND id = $3 AND deleted_at IS NULL
+          FOR UPDATE"
+    ))
+    .bind(before.company_id())
+    .bind(before.rule_id())
+    .bind(before.id())
+    .fetch_optional(&mut *conn)
+    .await?
+    .map(VersionRow::into_version)
+    .transpose()?
+    .ok_or_else(|| conflict(VERSION_GONE))?;
+    if &locked != before {
+        return Err(conflict(VERSION_STALE_CONFLICT));
+    }
+    Ok(())
+}
+
 async fn refuse_used(conn: &mut PgConnection, version_id: Uuid) -> Result<(), RepositoryError> {
     let used: bool = sqlx::query_scalar(
         "SELECT EXISTS (
@@ -280,7 +326,7 @@ async fn update_version(
         "UPDATE fiscal.tax_rule_versions SET
            valid_from = $4, nature = $5, cfop = $6, taxes = $7, additional_info = $8,
            deleted_at = $9
-         WHERE id = $1 AND rule_id = $2 AND company_id = $3",
+         WHERE id = $1 AND rule_id = $2 AND company_id = $3 AND deleted_at IS NULL",
     )
     .bind(version.id())
     .bind(version.rule_id())
@@ -645,19 +691,23 @@ impl TaxRuleRepository for PgTaxRuleRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        let target = match change {
-            VersionChange::Register(version)
-            | VersionChange::Update(version)
-            | VersionChange::Remove(version) => version,
-        };
-        lock_rule(&mut tx, target.company_id(), target.rule_id()).await?;
+        let target = change.target();
+        lock_live_rule(&mut tx, target.company_id(), target.rule_id()).await?;
         match change {
             VersionChange::Register(version) => insert_version(&mut tx, version).await?,
-            VersionChange::Update(version) => {
+            VersionChange::Update {
+                before,
+                after: version,
+            } => {
+                lock_current(&mut tx, before).await?;
                 refuse_used(&mut tx, version.id()).await?;
                 update_version(&mut tx, version).await?;
             }
-            VersionChange::Remove(version) => {
+            VersionChange::Remove {
+                before,
+                after: version,
+            } => {
+                lock_current(&mut tx, before).await?;
                 refuse_used(&mut tx, version.id()).await?;
                 let others: i64 = sqlx::query_scalar(
                     "SELECT count(*) FROM fiscal.tax_rule_versions
@@ -726,6 +776,14 @@ mod tests {
             },
         )
         .unwrap()
+    }
+
+    async fn stored(repository: &PgTaxRuleRepository, version: &TaxRuleVersion) -> TaxRuleVersion {
+        repository
+            .version(version.company_id(), version.rule_id(), version.id())
+            .await
+            .unwrap()
+            .unwrap()
     }
 
     async fn read(repository: &PgTaxRuleRepository, rule: &TaxRule, on: &str) -> TaxRule {
@@ -919,13 +977,15 @@ mod tests {
     #[sqlx::test(migrations = false)]
     async fn every_change_bumps_the_revision_and_dates_are_one_per_rule(pool: PgPool) {
         let (repository, rule) = registered(&pool).await;
-        let mut version = version_from(&rule, Some("2027-01-01"), "5102");
+        let registered = version_from(&rule, Some("2027-01-01"), "5102");
 
         repository
-            .change_version(VersionChange::Register(&version), &action(rule.id()))
+            .change_version(VersionChange::Register(&registered), &action(rule.id()))
             .await
             .unwrap();
         assert_eq!(revision(&repository, &rule).await, 1);
+        let before = stored(&repository, &registered).await;
+        let mut version = before.clone();
         let twin = version_from(&rule, Some("2027-01-01"), "5103");
         assert!(matches!(
             repository
@@ -940,25 +1000,192 @@ mod tests {
             })
             .unwrap();
         repository
-            .change_version(VersionChange::Update(&version), &action(rule.id()))
+            .change_version(
+                VersionChange::Update {
+                    before: &before,
+                    after: &version,
+                },
+                &action(rule.id()),
+            )
             .await
             .unwrap();
         assert_eq!(revision(&repository, &rule).await, 2);
+        let before = version.clone();
         version.remove();
         repository
-            .change_version(VersionChange::Remove(&version), &action(rule.id()))
+            .change_version(
+                VersionChange::Remove {
+                    before: &before,
+                    after: &version,
+                },
+                &action(rule.id()),
+            )
             .await
             .unwrap();
         assert_eq!(revision(&repository, &rule).await, 3);
-        let mut only = rule.version().unwrap().clone();
+        let first = stored(&repository, rule.version().unwrap()).await;
+        let mut only = first.clone();
         only.remove();
         assert!(matches!(
             repository
-                .change_version(VersionChange::Remove(&only), &action(rule.id()))
+                .change_version(
+                    VersionChange::Remove {
+                        before: &first,
+                        after: &only,
+                    },
+                    &action(rule.id()),
+                )
                 .await,
             Err(RepositoryError::Conflict(name)) if name == LAST_VERSION_CONFLICT
         ));
         assert_eq!(revision(&repository, &rule).await, 3);
+    }
+
+    async fn later_version(repository: &PgTaxRuleRepository, rule: &TaxRule) -> TaxRuleVersion {
+        let later = version_from(rule, Some("2099-01-01"), "5102");
+        repository
+            .change_version(VersionChange::Register(&later), &action(rule.id()))
+            .await
+            .unwrap();
+        stored(repository, &later).await
+    }
+
+    async fn version_row(pool: &PgPool, id: Uuid) -> (String, bool) {
+        sqlx::query_as(
+            "SELECT cfop, deleted_at IS NOT NULL FROM fiscal.tax_rule_versions WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_remove_followed_by_a_stale_update_leaves_the_version_removed(pool: PgPool) {
+        let (repository, rule) = registered(&pool).await;
+        let read = later_version(&repository, &rule).await;
+        let mut removed = read.clone();
+        removed.remove();
+        repository
+            .change_version(
+                VersionChange::Remove {
+                    before: &read,
+                    after: &removed,
+                },
+                &action(rule.id()),
+            )
+            .await
+            .unwrap();
+        let mut stale = read.clone();
+        stale
+            .change(VersionData {
+                cfop: Cfop::new("5109").unwrap(),
+                ..stale.data()
+            })
+            .unwrap();
+
+        let refused = repository
+            .change_version(
+                VersionChange::Update {
+                    before: &read,
+                    after: &stale,
+                },
+                &action(rule.id()),
+            )
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(RepositoryError::Conflict(name)) if name == VERSION_GONE
+        ));
+        assert_eq!(
+            version_row(&pool, read.id()).await,
+            ("5102".to_string(), true)
+        );
+        assert_eq!(revision(&repository, &rule).await, 2);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_stale_remove_after_an_edit_answers_conflict(pool: PgPool) {
+        let (repository, rule) = registered(&pool).await;
+        let read = later_version(&repository, &rule).await;
+        let mut edited = read.clone();
+        edited
+            .change(VersionData {
+                cfop: Cfop::new("5109").unwrap(),
+                ..edited.data()
+            })
+            .unwrap();
+        repository
+            .change_version(
+                VersionChange::Update {
+                    before: &read,
+                    after: &edited,
+                },
+                &action(rule.id()),
+            )
+            .await
+            .unwrap();
+        let mut stale = read.clone();
+        stale.remove();
+
+        let refused = repository
+            .change_version(
+                VersionChange::Remove {
+                    before: &read,
+                    after: &stale,
+                },
+                &action(rule.id()),
+            )
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(RepositoryError::Conflict(name)) if name == VERSION_STALE_CONFLICT
+        ));
+        assert_eq!(
+            version_row(&pool, read.id()).await,
+            ("5109".to_string(), false)
+        );
+        assert_eq!(revision(&repository, &rule).await, 2);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_version_of_a_removed_rule_is_neither_added_nor_changed(pool: PgPool) {
+        let (repository, mut rule) = registered(&pool).await;
+        let read = later_version(&repository, &rule).await;
+        rule.remove();
+        repository
+            .save(&rule, None, &action(rule.id()))
+            .await
+            .unwrap();
+        let mut removed = read.clone();
+        removed.remove();
+        let another = version_from(&rule, Some("2099-02-01"), "5103");
+
+        let added = repository
+            .change_version(VersionChange::Register(&another), &action(rule.id()))
+            .await;
+        let gone = repository
+            .change_version(
+                VersionChange::Remove {
+                    before: &read,
+                    after: &removed,
+                },
+                &action(rule.id()),
+            )
+            .await;
+
+        for result in [added, gone] {
+            assert!(matches!(
+                result,
+                Err(RepositoryError::Conflict(name)) if name == RULE_GONE
+            ));
+        }
+        assert_eq!(
+            version_row(&pool, read.id()).await,
+            ("5102".to_string(), false)
+        );
     }
 
     #[sqlx::test(migrations = false)]
@@ -1197,10 +1424,17 @@ mod tests {
         let edited = repository
             .save(&rule, Some(&version), &action(rule.id()))
             .await;
-        let mut removed = version.clone();
+        let before = stored(&repository, &version).await;
+        let mut removed = before.clone();
         removed.remove();
         let gone = repository
-            .change_version(VersionChange::Remove(&removed), &action(rule.id()))
+            .change_version(
+                VersionChange::Remove {
+                    before: &before,
+                    after: &removed,
+                },
+                &action(rule.id()),
+            )
             .await;
 
         for result in [edited, gone] {
@@ -1333,14 +1567,61 @@ mod tests {
         );
         let refused = repository
             .change_version(
-                VersionChange::Update(rule.version().unwrap()),
+                VersionChange::Update {
+                    before: rule.version().unwrap(),
+                    after: rule.version().unwrap(),
+                },
                 &action(rule_id),
             )
             .await;
         assert!(matches!(
             refused,
-            Err(RepositoryError::Conflict(name)) if name == VERSION_IN_USE_CONFLICT
+            Err(RepositoryError::Conflict(name)) if name == RULE_GONE
         ));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn t1_cannot_be_reverted_while_a_rule_has_a_second_version(pool: PgPool) {
+        migrate(&pool).await;
+        revert_t1(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let profile_id = profile(&pool, company_id).await;
+        let rule_id = Uuid::now_v7();
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO fiscal.tax_rules
+               (id, company_id, name, operation, profile_id, destination, nature, cfop, taxes,
+                additional_info, created_at)
+             VALUES ('{rule_id}', '{company_id}', 'Venda', 'sale', '{profile_id}', 'in_state',
+                     'Venda de produção do estabelecimento', '5101', '{{}}', NULL, now());"
+        )))
+        .execute(&pool)
+        .await
+        .unwrap();
+        crate::migrate(&pool).await.unwrap();
+        let repository = PgTaxRuleRepository::new(pool.clone());
+        let rule = repository
+            .find_by_id(company_id, rule_id, day("2026-12-17"))
+            .await
+            .unwrap()
+            .unwrap();
+        later_version(&repository, &rule).await;
+
+        let refused = revert_t1(&pool).await;
+
+        assert!(
+            refused.as_ref().is_err_and(|error| {
+                let message = error.to_string();
+                message.contains("2 versions") && message.contains("T1 cannot be reverted")
+            }),
+            "{refused:?}"
+        );
+        let versions: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM fiscal.tax_rule_versions WHERE rule_id = $1")
+                .bind(rule_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(versions, 2);
     }
 
     #[sqlx::test(migrations = false)]

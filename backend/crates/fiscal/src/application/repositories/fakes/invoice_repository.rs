@@ -118,7 +118,9 @@ impl FakeInvoiceRepository {
             return Ok(());
         };
         let (Some(expected), Some(issue)) = (invoice.rule_revision(), invoice.issue()) else {
-            return Ok(());
+            return Err(RepositoryError::Unexpected(
+                "an issued note is saved with the revision of the rule it read".into(),
+            ));
         };
         if let Some(rule_id) = self.edit_rule_on_register.lock().unwrap().take() {
             rules.bump_revision(rule_id);

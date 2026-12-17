@@ -476,8 +476,15 @@ async fn check_rule_revision(
     conn: &mut PgConnection,
     invoice: &Invoice,
 ) -> Result<(), RepositoryError> {
-    let (Some(expected), Some(issue)) = (invoice.rule_revision(), invoice.issue()) else {
-        return Ok(());
+    let Some(issue) = invoice.issue() else {
+        return Err(RepositoryError::Unexpected(
+            "an issued note always has its issue data".into(),
+        ));
+    };
+    let Some(expected) = invoice.rule_revision() else {
+        return Err(RepositoryError::Unexpected(
+            "an issued note is saved with the revision of the rule it read".into(),
+        ));
     };
     let revision: Option<i64> = sqlx::query_scalar(
         "SELECT revision FROM fiscal.tax_rules WHERE id = $1 AND company_id = $2 FOR SHARE",
@@ -1298,6 +1305,7 @@ mod tests {
             additional_info: None,
         })
         .unwrap()
+        .with_rule_version(setup.rule_id, 0)
     }
 
     fn answer(step: SefazStep, result: IssueStatus, reference: &str) -> SefazAnswer {
@@ -1884,6 +1892,7 @@ mod tests {
             additional_info: None,
         })
         .unwrap()
+        .with_rule_version(setup.rule_id, 0)
     }
 
     async fn environment_column(pool: &PgPool, id: Uuid) -> Option<String> {
@@ -2761,7 +2770,8 @@ mod tests {
                         tax_rule_id: rule_id,
                         additional_info: None,
                     })
-                    .unwrap();
+                    .unwrap()
+                    .with_rule_version(rule_id, 0);
                     match invoices
                         .register_issued(&invoice, number, &action(invoice.id()))
                         .await
@@ -3126,7 +3136,8 @@ mod tests {
                         tax_rule_id: rule_id,
                         additional_info: None,
                     })
-                    .unwrap();
+                    .unwrap()
+                    .with_rule_version(rule_id, 0);
                     match invoices
                         .register_issued(&invoice, number, &action(invoice.id()))
                         .await
@@ -3295,6 +3306,95 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn an_issue_without_the_rule_revision_it_read_is_refused_and_numbers_nothing(
+        pool: PgPool,
+    ) {
+        let setup = setup(&pool).await;
+        let invoice = Invoice::issued(IssuedDraft {
+            company_id: setup.company_id,
+            number: 1,
+            series: 1,
+            issuer_document: document(COMPANY_CNPJ),
+            issuer_name: "Cerealista Boa Safra Ltda".to_string(),
+            recipient_document: document(FARMER_CPF),
+            issued_on: date("2026-10-15"),
+            total: 6_500_000,
+            sale_id: Uuid::now_v7(),
+            environment: NfeEnvironment::Homologation,
+            tax_rule_id: setup.rule_id,
+            additional_info: None,
+        })
+        .unwrap();
+
+        let refused = setup
+            .repository
+            .register_issued(&invoice, 1, &action(invoice.id()))
+            .await;
+
+        assert!(
+            matches!(refused, Err(RepositoryError::Unexpected(_))),
+            "{refused:?}"
+        );
+        let notes: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM fiscal.invoices WHERE company_id = $1")
+                .bind(setup.company_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(notes, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_retry_without_the_rule_revision_it_read_is_refused(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let mut rejected = issued(&setup, 1, Uuid::now_v7());
+        setup
+            .repository
+            .register_issued(&rejected, 1, &action(rejected.id()))
+            .await
+            .unwrap();
+        rejected
+            .record_answer(answer(
+                SefazStep::Transmission,
+                IssueStatus::Rejected,
+                "539",
+            ))
+            .unwrap();
+        setup
+            .repository
+            .save(
+                &rejected,
+                Some(IssueStatus::Processing),
+                &[],
+                &action(rejected.id()),
+            )
+            .await
+            .unwrap();
+        let stored = setup
+            .repository
+            .find_by_id(setup.company_id, rejected.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.rule_revision(), None);
+
+        let refused = setup
+            .repository
+            .save(
+                &stored,
+                Some(IssueStatus::Rejected),
+                &[],
+                &action(stored.id()),
+            )
+            .await;
+
+        assert!(
+            matches!(refused, Err(RepositoryError::Unexpected(_))),
+            "{refused:?}"
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn an_issued_note_keeps_the_users_additional_information(pool: PgPool) {
         let setup = setup(&pool).await;
         let invoice = Invoice::issued(IssuedDraft {
@@ -3311,7 +3411,8 @@ mod tests {
             tax_rule_id: setup.rule_id,
             additional_info: Some("Pedido 123".to_string()),
         })
-        .unwrap();
+        .unwrap()
+        .with_rule_version(setup.rule_id, 0);
 
         setup
             .repository

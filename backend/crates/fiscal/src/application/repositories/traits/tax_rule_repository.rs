@@ -12,6 +12,9 @@ use crate::enterprise::value_objects::ncm::Ncm;
 pub const VERSION_IN_USE_CONFLICT: &str = "tax_rule_version_in_use";
 pub const LAST_VERSION_CONFLICT: &str = "tax_rule_last_version";
 pub const VERSION_DATE_CONFLICT: &str = "tax_rule_versions_date_key";
+pub const RULE_GONE: &str = "tax_rule_gone";
+pub const VERSION_GONE: &str = "tax_rule_version_gone";
+pub const VERSION_STALE_CONFLICT: &str = "fiscal.tax_rule_versions";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TaxRuleFilter {
@@ -24,8 +27,24 @@ pub struct TaxRuleFilter {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum VersionChange<'a> {
     Register(&'a TaxRuleVersion),
-    Update(&'a TaxRuleVersion),
-    Remove(&'a TaxRuleVersion),
+    Update {
+        before: &'a TaxRuleVersion,
+        after: &'a TaxRuleVersion,
+    },
+    Remove {
+        before: &'a TaxRuleVersion,
+        after: &'a TaxRuleVersion,
+    },
+}
+
+impl<'a> VersionChange<'a> {
+    pub fn target(&self) -> &'a TaxRuleVersion {
+        match *self {
+            VersionChange::Register(version)
+            | VersionChange::Update { after: version, .. }
+            | VersionChange::Remove { after: version, .. } => version,
+        }
+    }
 }
 
 #[async_trait]

@@ -552,7 +552,7 @@ pub async fn register_version(
     ),
     request_body(
         content = UpdateTaxRuleVersionBody,
-        description = "Only the fields that change, of a version no note has used. A dated version keeps a date of today or later; `valid_from: null` makes it \"desde sempre\". Any other field answers 400"
+        description = "Only the fields that change, of a version no note has used. A dated version keeps a date of today or later and never becomes \"desde sempre\": `valid_from: null` on it answers 422 `invalid` on `valid_from`. Only the rule's first version, copied without a date, stays without one. Any other field answers 400"
     ),
     responses(
         (status = 200, description = "The version with the changes", body = TaxRuleVersionBody),
@@ -561,7 +561,7 @@ pub async fn register_version(
         (status = 403, description = "Missing `tax_rule:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such rule or version in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "A note used this version (`tax_rule_version_in_use`), another version has this date (`tax_rule_version_date_in_use`), or it was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`), including `valid_from: null` on a dated version", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

@@ -15,7 +15,7 @@ use uuid::Uuid;
 use crate::application::repositories::traits::customer_tax_profile_repository::CustomerTaxProfileRepository;
 use crate::application::repositories::traits::tax_rule_repository::TaxRuleRepository;
 use crate::application::repositories::traits::tax_rule_repository::{
-    LAST_VERSION_CONFLICT, VERSION_DATE_CONFLICT, VERSION_IN_USE_CONFLICT,
+    LAST_VERSION_CONFLICT, RULE_GONE, VERSION_DATE_CONFLICT, VERSION_GONE, VERSION_IN_USE_CONFLICT,
 };
 use crate::application::usecases::{conflict, rule, unique};
 use crate::enterprise::entities::certificate::brasilia_date;
@@ -71,6 +71,10 @@ pub fn version_conflict(error: RepositoryError) -> UseCaseError {
         }
         RepositoryError::Conflict(name) if name == VERSION_DATE_CONFLICT => {
             conflict("tax_rule_version_date_in_use", VERSION_DATE_IN_USE)
+        }
+        RepositoryError::Conflict(name) if name == RULE_GONE => UseCaseError::NotFound("tax_rule"),
+        RepositoryError::Conflict(name) if name == VERSION_GONE => {
+            UseCaseError::NotFound("tax_rule_version")
         }
         other => other.into(),
     }

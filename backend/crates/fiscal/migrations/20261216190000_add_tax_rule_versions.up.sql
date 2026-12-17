@@ -41,6 +41,9 @@ ALTER TABLE fiscal.issued_invoices
   FOREIGN KEY (tax_rule_version_id, tax_rule_id)
   REFERENCES fiscal.tax_rule_versions (id, rule_id);
 
+CREATE INDEX issued_invoices_tax_rule_version_idx
+  ON fiscal.issued_invoices (tax_rule_version_id);
+
 DO $$
 DECLARE
   rules BIGINT;

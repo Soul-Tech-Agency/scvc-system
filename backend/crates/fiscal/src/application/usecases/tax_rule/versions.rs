@@ -18,6 +18,9 @@ use crate::enterprise::entities::tax_rule::{
 };
 use crate::enterprise::value_objects::cfop::Cfop;
 
+const DATED_STAYS_DATED: &str =
+    "Uma vigência com data não pode passar a valer desde sempre. Informe uma data.";
+
 pub struct VersionInput {
     pub valid_from: Option<NaiveDate>,
     pub nature: String,
@@ -193,6 +196,12 @@ impl Versions {
         let current = version.data();
         let patch = request.patch;
         let valid_from = match patch.valid_from {
+            Some(None) if current.valid_from.is_some() => {
+                return Err(UseCaseError::Domain(shared_kernel::DomainError::Invalid {
+                    field: "valid_from",
+                    message: DATED_STAYS_DATED.to_string(),
+                }));
+            }
             Some(valid_from) => check_valid_from(valid_from, today())?,
             None if current.valid_from.is_some() => check_valid_from(current.valid_from, today())?,
             None => None,
@@ -219,7 +228,13 @@ impl Versions {
             Some(&version),
         );
         self.tax_rule_repository
-            .change_version(VersionChange::Update(&version), &action)
+            .change_version(
+                VersionChange::Update {
+                    before: &before,
+                    after: &version,
+                },
+                &action,
+            )
             .await
             .map_err(version_conflict)?;
         Ok(VersionResponse { data: version })
@@ -244,7 +259,13 @@ impl Versions {
             None,
         );
         self.tax_rule_repository
-            .change_version(VersionChange::Remove(&version), &action)
+            .change_version(
+                VersionChange::Remove {
+                    before: &before,
+                    after: &version,
+                },
+                &action,
+            )
             .await
             .map_err(version_conflict)?;
         Ok(())
@@ -533,6 +554,35 @@ mod tests {
                 other => panic!("expected tax_rule_version_in_use, got {other:?}"),
             }
         }
+    }
+
+    #[tokio::test]
+    async fn a_dated_version_never_becomes_since_always() {
+        let setup = setup();
+        let version = register(&setup, tomorrow()).await;
+
+        let refused = UpdateTaxRuleVersionUseCase::new(setup.repository.clone())
+            .handle(
+                &actor(&setup, &["tax_rule:update"]),
+                UpdateVersionRequest {
+                    rule_id: setup.rule.id(),
+                    version_id: version.id(),
+                    patch: VersionPatch {
+                        valid_from: Some(None),
+                        ..VersionPatch::default()
+                    },
+                },
+            )
+            .await;
+
+        match refused.map(|_| ()) {
+            Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
+                assert_eq!(field, "valid_from");
+                assert_eq!(message, DATED_STAYS_DATED);
+            }
+            other => panic!("expected invalid valid_from, got {other:?}"),
+        }
+        assert_eq!(setup.repository.actions().len(), 1);
     }
 
     #[tokio::test]
