@@ -203,24 +203,6 @@ impl PgTaxRuleRepository {
     }
 }
 
-async fn lock_rule(
-    conn: &mut PgConnection,
-    company_id: Uuid,
-    rule_id: Uuid,
-) -> Result<(), RepositoryError> {
-    let locked: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM fiscal.tax_rules WHERE id = $1 AND company_id = $2 FOR UPDATE",
-    )
-    .bind(rule_id)
-    .bind(company_id)
-    .fetch_optional(&mut *conn)
-    .await?;
-    if locked.is_none() {
-        return Err(conflict("fiscal.tax_rules"));
-    }
-    Ok(())
-}
-
 async fn lock_live_rule(
     conn: &mut PgConnection,
     company_id: Uuid,
@@ -653,7 +635,7 @@ impl TaxRuleRepository for PgTaxRuleRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        lock_rule(&mut tx, rule.company_id(), rule.id()).await?;
+        lock_live_rule(&mut tx, rule.company_id(), rule.id()).await?;
         if !rule.is_removed() {
             lock_profile(&mut tx, rule.company_id(), rule.scope().profile_id).await?;
         }
@@ -666,7 +648,7 @@ impl TaxRuleRepository for PgTaxRuleRepository {
             "UPDATE fiscal.tax_rules SET
                name = $3, operation = $4, profile_id = $5, destination = $6, ncm = $7,
                deleted_at = $8, revision = revision + 1
-             WHERE id = $1 AND company_id = $2",
+             WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL AND revision = $9",
         )
         .bind(rule.id())
         .bind(rule.company_id())
@@ -676,6 +658,7 @@ impl TaxRuleRepository for PgTaxRuleRepository {
         .bind(rule.scope().destination.as_str())
         .bind(rule.scope().ncm.as_ref().map(Ncm::as_str))
         .bind(rule.deleted_at())
+        .bind(rule.revision())
         .execute(&mut *tx)
         .await?;
         if updated.rows_affected() != 1 {
@@ -1249,10 +1232,72 @@ mod tests {
         );
     }
 
+    async fn rule_row(pool: &PgPool, id: Uuid) -> (String, bool, i64) {
+        sqlx::query_as(
+            "SELECT name, deleted_at IS NOT NULL, revision FROM fiscal.tax_rules WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_rule_patch_after_a_concurrent_remove_leaves_the_rule_removed(pool: PgPool) {
+        let (repository, rule) = registered(&pool).await;
+        let mut edited = rule.clone();
+        let mut removed = rule.clone();
+        removed.remove();
+        repository
+            .save(&removed, None, &action(rule.id()))
+            .await
+            .unwrap();
+        edited
+            .rename("Venda renomeada", rule.scope().clone())
+            .unwrap();
+
+        let refused = repository.save(&edited, None, &action(rule.id())).await;
+
+        assert!(matches!(
+            refused,
+            Err(RepositoryError::Conflict(name)) if name == RULE_GONE
+        ));
+        let (name, gone, revision) = rule_row(&pool, rule.id()).await;
+        assert_eq!(name, rule.name());
+        assert!(gone);
+        assert_eq!(revision, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_rule_patch_built_from_an_older_revision_answers_conflict(pool: PgPool) {
+        let (repository, rule) = registered(&pool).await;
+        later_version(&repository, &rule).await;
+        let mut stale = rule.clone();
+        stale
+            .rename("Venda renomeada", rule.scope().clone())
+            .unwrap();
+
+        let refused = repository.save(&stale, None, &action(rule.id())).await;
+
+        assert!(matches!(
+            refused,
+            Err(RepositoryError::Conflict(name)) if name == "fiscal.tax_rules"
+        ));
+        let (name, gone, revision) = rule_row(&pool, rule.id()).await;
+        assert_eq!(name, rule.name());
+        assert!(!gone);
+        assert_eq!(revision, 1);
+    }
+
     #[sqlx::test(migrations = false)]
     async fn a_version_of_a_removed_rule_is_neither_added_nor_changed(pool: PgPool) {
-        let (repository, mut rule) = registered(&pool).await;
+        let (repository, rule) = registered(&pool).await;
         let read = later_version(&repository, &rule).await;
+        let mut rule = repository
+            .find_by_id(rule.company_id(), rule.id(), day("2026-12-17"))
+            .await
+            .unwrap()
+            .unwrap();
         rule.remove();
         repository
             .save(&rule, None, &action(rule.id()))

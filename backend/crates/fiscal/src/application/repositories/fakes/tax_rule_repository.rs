@@ -334,6 +334,20 @@ impl TaxRuleRepository for FakeTaxRuleRepository {
         version: Option<VersionEdit<'_>>,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
+        if let Some(stored) = self
+            .rules
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|stored| stored.id() == rule.id() && stored.company_id() == rule.company_id())
+        {
+            if stored.is_removed() {
+                return Err(RepositoryError::Conflict(RULE_GONE.to_string()));
+            }
+            if stored.revision() != rule.revision() {
+                return Err(RepositoryError::Conflict("fiscal.tax_rules".to_string()));
+            }
+        }
         if let Some(VersionEdit {
             before,
             after: version,
