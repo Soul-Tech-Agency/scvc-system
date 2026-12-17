@@ -11,7 +11,9 @@ use super::company_document;
 use crate::application::gateways::certificate_cipher::{CertificateCipher, SecretField};
 use crate::application::gateways::certificate_reader::CertificateReader;
 use crate::application::ports::company_directory::CompanyDirectory;
-use crate::application::repositories::traits::fiscal_profile_repository::FiscalProfileRepository;
+use crate::application::repositories::traits::fiscal_profile_repository::{
+    CounterLocks, FiscalProfileRepository,
+};
 use crate::application::usecases::invalid;
 use crate::enterprise::entities::certificate::Certificate;
 use crate::enterprise::entities::fiscal_profile::FiscalProfile;
@@ -27,6 +29,7 @@ pub struct SetCertificateRequest {
 pub struct SetCertificateResponse {
     pub data: FiscalProfile,
     pub document: Document,
+    pub locks: CounterLocks,
 }
 
 pub struct SetCertificateUseCase {
@@ -137,6 +140,10 @@ impl SetCertificateUseCase {
         Ok(SetCertificateResponse {
             data: profile,
             document,
+            locks: self
+                .profile_repository
+                .counter_locks(actor.company_id())
+                .await?,
         })
     }
 }

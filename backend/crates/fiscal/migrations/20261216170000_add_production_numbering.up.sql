@@ -13,7 +13,7 @@ $$;
 ALTER TABLE fiscal.profiles
   ADD COLUMN next_production_number BIGINT
     CONSTRAINT profiles_next_production_number_check
-    CHECK (next_production_number BETWEEN 1 AND 999999999);
+    CHECK (next_production_number BETWEEN 1 AND 1000000000);
 
 ALTER TABLE fiscal.invoices
   ADD COLUMN environment TEXT

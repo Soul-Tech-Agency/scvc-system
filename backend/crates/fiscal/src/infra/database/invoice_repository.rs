@@ -1243,7 +1243,9 @@ mod tests {
 
     use super::*;
     use crate::application::repositories::traits::customer_tax_profile_repository::CustomerTaxProfileRepository;
-    use crate::application::repositories::traits::fiscal_profile_repository::FiscalProfileRepository;
+    use crate::application::repositories::traits::fiscal_profile_repository::{
+        COUNTER_LOCKED_CONFLICT, CounterChanges, FiscalProfileRepository,
+    };
     use crate::application::repositories::traits::tax_rule_repository::TaxRuleRepository;
     use crate::application::usecases::fixtures::{
         COMPANY_CNPJ, FARMER_CPF, access_key, date, document, ready_profile, received,
@@ -2095,6 +2097,17 @@ mod tests {
                 .await;
             assert_eq!(saved.is_ok(), accepted, "series {series}");
         }
+        for (counter, accepted) in [(1_000_000_000_i64, true), (1_000_000_001, false)] {
+            let saved = sqlx::query(
+                "UPDATE fiscal.profiles SET next_number = $1, next_production_number = $1
+                 WHERE company_id = $2",
+            )
+            .bind(counter)
+            .bind(setup.company_id)
+            .execute(&pool)
+            .await;
+            assert_eq!(saved.is_ok(), accepted, "counter {counter}");
+        }
     }
 
     #[sqlx::test(migrations = false)]
@@ -2106,6 +2119,7 @@ mod tests {
             "UPDATE fiscal.profiles SET series = NULL, next_number = 1 WHERE company_id = $1",
             "UPDATE fiscal.profiles SET series = 1, next_number = NULL WHERE company_id = $1",
             "UPDATE fiscal.profiles SET series = 0, next_number = 1 WHERE company_id = $1",
+            "UPDATE fiscal.profiles SET series = 1, next_number = 1000000000 WHERE company_id = $1",
         ] {
             sqlx::query(change)
                 .bind(setup.company_id)
@@ -2129,6 +2143,122 @@ mod tests {
             .unwrap();
         revert_empty_start(&pool).await.unwrap();
         crate::migrate(&pool).await.unwrap();
+    }
+
+    async fn issued_count(pool: &PgPool, company_id: Uuid) -> i64 {
+        sqlx::query_scalar(
+            "SELECT count(*) FROM fiscal.invoices WHERE company_id = $1 AND direction = 'issued'",
+        )
+        .bind(company_id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_update_of_a_counter_read_before_the_first_note_committed_is_refused_at_save(
+        pool: PgPool,
+    ) {
+        let setup = setup(&pool).await;
+        let profiles = PgFiscalProfileRepository::new(pool.clone());
+        let read = profiles.find(setup.company_id).await.unwrap().unwrap();
+        let note = in_environment(&setup, 1, NfeEnvironment::Homologation);
+        setup
+            .repository
+            .register_issued(&note, 1, &action(note.id()))
+            .await
+            .unwrap();
+        let mut changed = read.clone();
+        changed
+            .change(ProfileData {
+                next_number: Some(500),
+                ..read.data()
+            })
+            .unwrap();
+
+        let refused = profiles
+            .save_update(
+                &changed,
+                CounterChanges {
+                    homologation: true,
+                    production: false,
+                },
+                &action(setup.company_id),
+            )
+            .await;
+
+        assert!(
+            matches!(&refused, Err(RepositoryError::Conflict(name)) if name == COUNTER_LOCKED_CONFLICT),
+            "{refused:?}"
+        );
+        let stored = profiles.find(setup.company_id).await.unwrap().unwrap();
+        assert_eq!(stored.next_number(), Some(2));
+
+        changed
+            .change(ProfileData {
+                next_number: stored.next_number(),
+                next_production_number: Some(77),
+                ..changed.data()
+            })
+            .unwrap();
+        profiles
+            .save_update(
+                &changed,
+                CounterChanges {
+                    homologation: false,
+                    production: true,
+                },
+                &action(setup.company_id),
+            )
+            .await
+            .unwrap();
+        let stored = profiles.find(setup.company_id).await.unwrap().unwrap();
+        assert_eq!(
+            (stored.next_number(), stored.next_production_number()),
+            (Some(2), Some(77))
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_counter_set_between_numbering_and_saving_the_note_makes_the_note_conflict(
+        pool: PgPool,
+    ) {
+        let setup = setup(&pool).await;
+        let profiles = PgFiscalProfileRepository::new(pool.clone());
+        let read = profiles.find(setup.company_id).await.unwrap().unwrap();
+        let (_, number) = read.numbering(NfeEnvironment::Homologation).unwrap();
+        let mut owner_set = read.clone();
+        owner_set
+            .change(ProfileData {
+                next_number: Some(500),
+                ..read.data()
+            })
+            .unwrap();
+        profiles
+            .save_update(
+                &owner_set,
+                CounterChanges {
+                    homologation: true,
+                    production: false,
+                },
+                &action(setup.company_id),
+            )
+            .await
+            .unwrap();
+        let note = in_environment(&setup, number, NfeEnvironment::Homologation);
+
+        let refused = setup
+            .repository
+            .register_issued(&note, number, &action(note.id()))
+            .await;
+
+        assert!(
+            matches!(&refused, Err(RepositoryError::Conflict(_))),
+            "{refused:?}"
+        );
+        assert_eq!(issued_count(&pool, setup.company_id).await, 0);
+        let stored = profiles.find(setup.company_id).await.unwrap().unwrap();
+        assert_eq!(stored.next_number(), Some(500));
     }
 
     #[sqlx::test(migrations = false)]

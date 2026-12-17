@@ -8,7 +8,9 @@ use shared_kernel::{Actor, UseCaseError};
 
 use super::company_document;
 use crate::application::ports::company_directory::CompanyDirectory;
-use crate::application::repositories::traits::fiscal_profile_repository::FiscalProfileRepository;
+use crate::application::repositories::traits::fiscal_profile_repository::{
+    CounterLocks, FiscalProfileRepository,
+};
 use crate::enterprise::entities::fiscal_profile::FiscalProfile;
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
 
@@ -19,6 +21,7 @@ pub struct SetEnvironmentRequest {
 pub struct SetEnvironmentResponse {
     pub data: FiscalProfile,
     pub document: Document,
+    pub locks: CounterLocks,
 }
 
 pub struct SetEnvironmentUseCase {
@@ -57,6 +60,10 @@ impl SetEnvironmentUseCase {
             return Ok(SetEnvironmentResponse {
                 data: profile,
                 document,
+                locks: self
+                    .profile_repository
+                    .counter_locks(actor.company_id())
+                    .await?,
             });
         }
 
@@ -73,6 +80,10 @@ impl SetEnvironmentUseCase {
         Ok(SetEnvironmentResponse {
             data: profile,
             document,
+            locks: self
+                .profile_repository
+                .counter_locks(actor.company_id())
+                .await?,
         })
     }
 }

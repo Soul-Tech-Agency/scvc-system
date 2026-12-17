@@ -970,6 +970,8 @@ mod tests {
         assert_eq!(listed["meta"]["total"], 1);
         let (_, profile) = api.owner(Method::GET, "/fiscal-profile", None).await;
         assert_eq!(profile["data"]["next_number"], 2);
+        assert_eq!(profile["data"]["next_number_locked"], true);
+        assert_eq!(profile["data"]["next_production_number_locked"], false);
         assert_eq!(profile["data"]["document"], COMPANY_CNPJ);
         assert!(profile["data"]["certificate"]["owner"].is_string());
         assert!(!profile.to_string().contains(PFX_PASSWORD));
@@ -1002,6 +1004,7 @@ mod tests {
         );
         let (_, profile) = api.owner(Method::GET, "/fiscal-profile", None).await;
         assert_eq!(profile["data"]["next_number"], 1);
+        assert_eq!(profile["data"]["next_number_locked"], false);
     }
 
     #[sqlx::test(migrations = false)]

@@ -2,11 +2,13 @@ use std::sync::Arc;
 
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::{Address, AddressFields, Document};
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, RepositoryError, UseCaseError};
 
 use super::{PERSONAL_FIELDS, company_document, profile_json};
 use crate::application::ports::company_directory::CompanyDirectory;
-use crate::application::repositories::traits::fiscal_profile_repository::FiscalProfileRepository;
+use crate::application::repositories::traits::fiscal_profile_repository::{
+    COUNTER_LOCKED_CONFLICT, CounterChanges, CounterLocks, FiscalProfileRepository,
+};
 use crate::application::repositories::traits::invoice_repository::InvoiceRepository;
 use crate::application::usecases::{invalid, rule};
 use crate::enterprise::entities::fiscal_profile::{
@@ -50,12 +52,20 @@ fn typed_numbering(request: &UpdateProfileRequest) -> Result<Numbering, UseCaseE
 pub struct UpdateProfileResponse {
     pub data: FiscalProfile,
     pub document: Document,
+    pub locks: CounterLocks,
 }
 
 pub struct UpdateProfileUseCase {
     profile_repository: Arc<dyn FiscalProfileRepository>,
     invoice_repository: Arc<dyn InvoiceRepository>,
     companies: Arc<dyn CompanyDirectory>,
+}
+
+fn counter_locked() -> UseCaseError {
+    rule(
+        "next_number_locked",
+        "O próximo número é controlado pelo sistema depois da primeira nota emitida.",
+    )
 }
 
 fn required<T>(value: Option<T>, field: &'static str, message: &str) -> Result<T, UseCaseError> {
@@ -127,6 +137,10 @@ impl UpdateProfileUseCase {
             return Ok(UpdateProfileResponse {
                 data: profile,
                 document,
+                locks: self
+                    .profile_repository
+                    .counter_locks(actor.company_id())
+                    .await?,
             });
         };
 
@@ -154,15 +168,13 @@ impl UpdateProfileUseCase {
                 .next_production_number
                 .or(current.next_production_number),
         };
+        let changes = CounterChanges {
+            homologation: data.next_number != current.next_number,
+            production: data.next_production_number != current.next_production_number,
+        };
         for (environment, changed) in [
-            (
-                NfeEnvironment::Homologation,
-                data.next_number != current.next_number,
-            ),
-            (
-                NfeEnvironment::Production,
-                data.next_production_number != current.next_production_number,
-            ),
+            (NfeEnvironment::Homologation, changes.homologation),
+            (NfeEnvironment::Production, changes.production),
         ] {
             if changed
                 && self
@@ -170,10 +182,7 @@ impl UpdateProfileUseCase {
                     .has_issued(actor.company_id(), environment)
                     .await?
             {
-                return Err(rule(
-                    "next_number_locked",
-                    "O próximo número é controlado pelo sistema depois da primeira nota emitida.",
-                ));
+                return Err(counter_locked());
             }
         }
         profile.change(data)?;
@@ -183,6 +192,10 @@ impl UpdateProfileUseCase {
             return Ok(UpdateProfileResponse {
                 data: profile,
                 document,
+                locks: self
+                    .profile_repository
+                    .counter_locks(actor.company_id())
+                    .await?,
             });
         }
         let action = ActionPerformed::new(
@@ -194,11 +207,24 @@ impl UpdateProfileUseCase {
         .before(before)
         .after(after)
         .personal_fields(PERSONAL_FIELDS);
-        self.profile_repository.save(&profile, &action).await?;
+        match self
+            .profile_repository
+            .save_update(&profile, changes, &action)
+            .await
+        {
+            Err(RepositoryError::Conflict(name)) if name == COUNTER_LOCKED_CONFLICT => {
+                return Err(counter_locked());
+            }
+            other => other?,
+        }
 
         Ok(UpdateProfileResponse {
             data: profile,
             document,
+            locks: self
+                .profile_repository
+                .counter_locks(actor.company_id())
+                .await?,
         })
     }
 }
@@ -624,6 +650,86 @@ mod tests {
                 ..
             }))
         ));
+    }
+
+    struct LockedAtSave(Arc<FakeFiscalProfileRepository>);
+
+    #[async_trait::async_trait]
+    impl FiscalProfileRepository for LockedAtSave {
+        async fn find(&self, company_id: Uuid) -> Result<Option<FiscalProfile>, RepositoryError> {
+            self.0.find(company_id).await
+        }
+
+        async fn counter_locks(&self, company_id: Uuid) -> Result<CounterLocks, RepositoryError> {
+            self.0.counter_locks(company_id).await
+        }
+
+        async fn certificate_expiries(
+            &self,
+        ) -> Result<
+            Vec<crate::application::repositories::traits::fiscal_profile_repository::CertificateExpiry>,
+            RepositoryError,
+        >{
+            self.0.certificate_expiries().await
+        }
+
+        async fn save(
+            &self,
+            profile: &FiscalProfile,
+            action: &ActionPerformed,
+        ) -> Result<(), RepositoryError> {
+            self.0.save(profile, action).await
+        }
+
+        async fn save_update(
+            &self,
+            _profile: &FiscalProfile,
+            _changes: CounterChanges,
+            _action: &ActionPerformed,
+        ) -> Result<(), RepositoryError> {
+            Err(RepositoryError::Conflict(
+                COUNTER_LOCKED_CONFLICT.to_string(),
+            ))
+        }
+
+        async fn warn(
+            &self,
+            warned: &crate::application::repositories::traits::fiscal_profile_repository::CertificateExpiry,
+            previous: Option<i16>,
+            event: &shared_kernel::events::EventEnvelope,
+            action: &ActionPerformed,
+        ) -> Result<bool, RepositoryError> {
+            self.0.warn(warned, previous, event, action).await
+        }
+    }
+
+    #[tokio::test]
+    async fn a_note_committed_after_the_check_locks_the_counter_at_save() {
+        let company_id = Uuid::now_v7();
+        let profiles = Arc::new(FakeFiscalProfileRepository::with(vec![profile(company_id)]));
+        let usecase = UpdateProfileUseCase::new(
+            Arc::new(LockedAtSave(profiles.clone())),
+            Arc::new(FakeInvoiceRepository::with(vec![])),
+            Arc::new(FakeCompanyDirectory::default().with(company_id, COMPANY_CNPJ)),
+        );
+
+        assert!(matches!(
+            usecase
+                .handle(
+                    &owner(company_id),
+                    UpdateProfileRequest {
+                        last_homologation_number: Some(899),
+                        ..UpdateProfileRequest::default()
+                    },
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "next_number_locked",
+                ..
+            }))
+        ));
+        assert_eq!(profiles.stored(company_id).unwrap().next_number(), Some(1));
+        assert!(profiles.actions().is_empty());
     }
 
     #[tokio::test]

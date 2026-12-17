@@ -8,7 +8,8 @@ use uuid::Uuid;
 
 use super::corrupt;
 use crate::application::repositories::traits::fiscal_profile_repository::{
-    CertificateExpiry, FiscalProfileRepository,
+    COUNTER_LOCKED_CONFLICT, CertificateExpiry, CounterChanges, CounterLocks,
+    FiscalProfileRepository,
 };
 use crate::enterprise::entities::certificate::{Certificate, CertificateRecord};
 use crate::enterprise::entities::fiscal_profile::{
@@ -126,50 +127,42 @@ impl PgFiscalProfileRepository {
     }
 }
 
-#[async_trait]
-impl FiscalProfileRepository for PgFiscalProfileRepository {
-    async fn find(&self, company_id: Uuid) -> Result<Option<FiscalProfile>, RepositoryError> {
-        sqlx::query_as::<_, ProfileRow>(concat!(
-            select_profiles!("LEFT JOIN"),
-            " WHERE p.company_id = $1"
-        ))
-        .bind(company_id)
-        .fetch_optional(&self.pool)
-        .await?
-        .map(ProfileRow::into_profile)
-        .transpose()
-    }
-
-    async fn certificate_expiries(&self) -> Result<Vec<CertificateExpiry>, RepositoryError> {
-        Ok(sqlx::query_as::<_, ExpiryRow>(
-            "SELECT c.company_id, p.legal_name, p.trade_name, c.expires_at, c.last_warned_days
-             FROM fiscal.certificates c
-             JOIN fiscal.profiles p ON p.company_id = c.company_id
-             ORDER BY c.company_id",
-        )
-        .fetch_all(&self.pool)
-        .await?
-        .into_iter()
-        .map(|row| CertificateExpiry {
-            company_id: row.company_id,
-            company_name: company_name(&row.legal_name, row.trade_name.as_deref()).to_string(),
-            expires_at: row.expires_at,
-            last_warned_days: row.last_warned_days,
-        })
-        .collect())
-    }
-
-    async fn save(
+impl PgFiscalProfileRepository {
+    async fn write(
         &self,
         profile: &FiscalProfile,
+        changes: CounterChanges,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let address = profile.address();
         let mut tx = self.pool.begin().await?;
-        sqlx::query("SELECT 1 FROM fiscal.profiles WHERE company_id = $1 FOR UPDATE")
-            .bind(profile.company_id())
-            .execute(&mut *tx)
-            .await?;
+        let stored: Option<i32> =
+            sqlx::query_scalar("SELECT 1 FROM fiscal.profiles WHERE company_id = $1 FOR UPDATE")
+                .bind(profile.company_id())
+                .fetch_optional(&mut *tx)
+                .await?;
+        if stored.is_some() {
+            for (changed, environment) in [
+                (changes.homologation, NfeEnvironment::Homologation),
+                (changes.production, NfeEnvironment::Production),
+            ] {
+                let locked: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (
+                       SELECT 1 FROM fiscal.invoices i
+                       JOIN fiscal.issued_invoices s ON s.invoice_id = i.id
+                       WHERE i.company_id = $1 AND s.environment = $2)",
+                )
+                .bind(profile.company_id())
+                .bind(environment.as_str())
+                .fetch_one(&mut *tx)
+                .await?;
+                if changed && locked {
+                    return Err(RepositoryError::Conflict(
+                        COUNTER_LOCKED_CONFLICT.to_string(),
+                    ));
+                }
+            }
+        }
         sqlx::query(
             "INSERT INTO fiscal.profiles
                (company_id, legal_name, trade_name, state_registration, tax_regime, street, number,
@@ -256,6 +249,76 @@ impl FiscalProfileRepository for PgFiscalProfileRepository {
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(())
+    }
+}
+
+#[async_trait]
+impl FiscalProfileRepository for PgFiscalProfileRepository {
+    async fn counter_locks(&self, company_id: Uuid) -> Result<CounterLocks, RepositoryError> {
+        let (homologation, production): (bool, bool) = sqlx::query_as(
+            "SELECT
+               EXISTS (SELECT 1 FROM fiscal.invoices i
+                       JOIN fiscal.issued_invoices s ON s.invoice_id = i.id
+                       WHERE i.company_id = $1 AND s.environment = 'homologation'),
+               EXISTS (SELECT 1 FROM fiscal.invoices i
+                       JOIN fiscal.issued_invoices s ON s.invoice_id = i.id
+                       WHERE i.company_id = $1 AND s.environment = 'production')",
+        )
+        .bind(company_id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(CounterLocks {
+            homologation,
+            production,
+        })
+    }
+
+    async fn find(&self, company_id: Uuid) -> Result<Option<FiscalProfile>, RepositoryError> {
+        sqlx::query_as::<_, ProfileRow>(concat!(
+            select_profiles!("LEFT JOIN"),
+            " WHERE p.company_id = $1"
+        ))
+        .bind(company_id)
+        .fetch_optional(&self.pool)
+        .await?
+        .map(ProfileRow::into_profile)
+        .transpose()
+    }
+
+    async fn certificate_expiries(&self) -> Result<Vec<CertificateExpiry>, RepositoryError> {
+        Ok(sqlx::query_as::<_, ExpiryRow>(
+            "SELECT c.company_id, p.legal_name, p.trade_name, c.expires_at, c.last_warned_days
+             FROM fiscal.certificates c
+             JOIN fiscal.profiles p ON p.company_id = c.company_id
+             ORDER BY c.company_id",
+        )
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(|row| CertificateExpiry {
+            company_id: row.company_id,
+            company_name: company_name(&row.legal_name, row.trade_name.as_deref()).to_string(),
+            expires_at: row.expires_at,
+            last_warned_days: row.last_warned_days,
+        })
+        .collect())
+    }
+
+    async fn save(
+        &self,
+        profile: &FiscalProfile,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        self.write(profile, CounterChanges::default(), action).await
+    }
+
+    async fn save_update(
+        &self,
+        profile: &FiscalProfile,
+        changes: CounterChanges,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        self.write(profile, changes, action).await
     }
 
     async fn warn(

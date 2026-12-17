@@ -8,7 +8,7 @@ use uuid::Uuid;
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
 
 use crate::application::repositories::traits::fiscal_profile_repository::{
-    CertificateExpiry, FiscalProfileRepository,
+    CertificateExpiry, CounterLocks, FiscalProfileRepository,
 };
 use crate::enterprise::entities::fiscal_profile::FiscalProfile;
 
@@ -18,6 +18,7 @@ pub struct FakeFiscalProfileRepository {
     actions: Mutex<Vec<ActionPerformed>>,
     events: Mutex<Vec<EventEnvelope>>,
     failing_warnings: Mutex<Vec<Uuid>>,
+    locks: Mutex<CounterLocks>,
 }
 
 impl FakeFiscalProfileRepository {
@@ -65,6 +66,10 @@ impl FakeFiscalProfileRepository {
 
 #[async_trait]
 impl FiscalProfileRepository for FakeFiscalProfileRepository {
+    async fn counter_locks(&self, _company_id: Uuid) -> Result<CounterLocks, RepositoryError> {
+        Ok(*self.locks.lock().unwrap())
+    }
+
     async fn find(&self, company_id: Uuid) -> Result<Option<FiscalProfile>, RepositoryError> {
         Ok(self.stored(company_id))
     }

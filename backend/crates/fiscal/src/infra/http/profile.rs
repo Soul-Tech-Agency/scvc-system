@@ -11,6 +11,7 @@ use utoipa::ToSchema;
 use zeroize::Zeroizing;
 
 use super::{FiscalState, bad_request, double_option};
+use crate::application::repositories::traits::fiscal_profile_repository::CounterLocks;
 use crate::application::usecases::profile::get::GetProfileRequest;
 use crate::application::usecases::profile::set_certificate::{
     MAX_PFX_BYTES, SetCertificateRequest,
@@ -135,6 +136,8 @@ pub struct ProfileData {
     next_number: Option<i64>,
     #[schema(required = true, example = 1235)]
     next_production_number: Option<i64>,
+    next_number_locked: bool,
+    next_production_number_locked: bool,
     #[schema(required = true)]
     certificate: Option<CertificateData>,
     updated_at: DateTime<Utc>,
@@ -145,7 +148,7 @@ pub struct ProfileBody {
     data: ProfileData,
 }
 
-fn body(profile: &FiscalProfile, document: &Document) -> ProfileBody {
+fn body(profile: &FiscalProfile, document: &Document, locks: CounterLocks) -> ProfileBody {
     ProfileBody {
         data: ProfileData {
             company_id: profile.company_id(),
@@ -164,6 +167,8 @@ fn body(profile: &FiscalProfile, document: &Document) -> ProfileBody {
             series: profile.series(),
             next_number: profile.next_number(),
             next_production_number: profile.next_production_number(),
+            next_number_locked: locks.homologation,
+            next_production_number_locked: locks.production,
             certificate: profile.certificate().map(|certificate| CertificateData {
                 owner: certificate.owner().to_string(),
                 expires_at: certificate.expires_at(),
@@ -180,7 +185,7 @@ fn body(profile: &FiscalProfile, document: &Document) -> ProfileBody {
     tag = "fiscal",
     security(("session" = [])),
     responses(
-        (status = 200, description = "The company as issuer of notes, with its document (CNPJ or CPF) from party and only the owner and expiry of its A1 certificate", body = ProfileBody),
+        (status = 200, description = "The company as issuer of notes, with its document (CNPJ or CPF) from party and only the owner and expiry of its A1 certificate; `next_number_locked` / `next_production_number_locked` say whether that environment's counter is controlled by the system (a note of that environment was issued)", body = ProfileBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Only an owner reads it (`forbidden`)", body = ErrorBody),
@@ -197,7 +202,11 @@ pub async fn get(
         .get_profile
         .handle(&actor, GetProfileRequest)
         .await?;
-    Ok(Json(body(&response.data, &response.document)))
+    Ok(Json(body(
+        &response.data,
+        &response.document,
+        response.locks,
+    )))
 }
 
 #[utoipa::path(
@@ -243,7 +252,11 @@ pub async fn update(
             },
         )
         .await?;
-    Ok(Json(body(&response.data, &response.document)))
+    Ok(Json(body(
+        &response.data,
+        &response.document,
+        response.locks,
+    )))
 }
 
 #[allow(clippy::result_large_err)]
@@ -323,7 +336,9 @@ pub async fn set_certificate(
         Err(response) => return response,
     };
     match usecases.set_certificate.handle(&actor, request).await {
-        Ok(response) => Json(body(&response.data, &response.document)).into_response(),
+        Ok(response) => {
+            Json(body(&response.data, &response.document, response.locks)).into_response()
+        }
         Err(error) => error.into_response(),
     }
 }
@@ -361,7 +376,11 @@ pub async fn set_environment(
             },
         )
         .await?;
-    Ok(Json(body(&response.data, &response.document)))
+    Ok(Json(body(
+        &response.data,
+        &response.document,
+        response.locks,
+    )))
 }
 
 #[cfg(test)]

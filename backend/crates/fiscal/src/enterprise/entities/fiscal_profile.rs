@@ -13,6 +13,7 @@ pub const MAX_SERIES: i32 = 889;
 pub const MAX_STORED_SERIES: i32 = 999;
 pub const MAX_NUMBER: i64 = 999_999_999;
 pub const MAX_LAST_NUMBER: i64 = MAX_NUMBER - 1;
+pub const EXHAUSTED: i64 = MAX_NUMBER + 1;
 
 pub const INCOMPLETE: &str =
     "Para emitir notas, complete o perfil fiscal e envie um certificado digital válido.";
@@ -97,7 +98,7 @@ fn counter_missing(environment: NfeEnvironment) -> String {
 
 fn stored_counter(field: &'static str, counter: Option<i64>) -> Result<(), DomainError> {
     match counter {
-        Some(counter) if !(1..=MAX_NUMBER).contains(&counter) => Err(DomainError::Invalid {
+        Some(counter) if !(1..=EXHAUSTED).contains(&counter) => Err(DomainError::Invalid {
             field,
             message: "O próximo número deve ser um número inteiro de 1 a 999999999.".to_string(),
         }),
@@ -312,7 +313,7 @@ impl FiscalProfile {
 
     pub fn issued_number(&mut self, environment: NfeEnvironment) -> Result<i64, DomainError> {
         let (_, number) = self.numbering(environment)?;
-        if number >= MAX_NUMBER {
+        if number > MAX_NUMBER {
             return Err(DomainError::Rule {
                 code: "series_exhausted",
                 message: "A série chegou ao último número. Mude a série no perfil fiscal."
@@ -639,7 +640,7 @@ mod tests {
 
     #[test]
     fn restore_accepts_the_production_counter_between_one_and_the_last_number() {
-        for counter in [None, Some(1), Some(MAX_NUMBER)] {
+        for counter in [None, Some(1), Some(MAX_NUMBER), Some(EXHAUSTED)] {
             let restored = FiscalProfile::restore(record_with(counter)).unwrap();
             assert_eq!(restored.next_production_number(), counter);
         }
@@ -647,7 +648,7 @@ mod tests {
 
     #[test]
     fn restore_refuses_a_production_counter_outside_one_to_the_last_number() {
-        for counter in [Some(0), Some(-1), Some(MAX_NUMBER + 1)] {
+        for counter in [Some(0), Some(-1), Some(EXHAUSTED + 1)] {
             assert!(matches!(
                 FiscalProfile::restore(record_with(counter)),
                 Err(DomainError::Invalid {
@@ -693,11 +694,11 @@ mod tests {
     }
 
     #[test]
-    fn the_last_number_of_the_series_is_not_issued_and_the_counter_stays() {
+    fn the_last_number_999_999_999_is_issued_and_nothing_after_it() {
         let mut profile = FiscalProfile::new(
             Uuid::now_v7(),
             ProfileData {
-                next_number: Some(MAX_NUMBER - 1),
+                next_number: Some(MAX_NUMBER),
                 ..data()
             },
         )
@@ -705,8 +706,9 @@ mod tests {
 
         assert_eq!(
             profile.issued_number(NfeEnvironment::Homologation).unwrap(),
-            MAX_NUMBER - 1
+            999_999_999
         );
+        assert_eq!(profile.next_number(), Some(EXHAUSTED));
         match profile.issued_number(NfeEnvironment::Homologation) {
             Err(DomainError::Rule { code, message }) => {
                 assert_eq!(code, "series_exhausted");
@@ -717,14 +719,14 @@ mod tests {
             }
             other => panic!("expected series_exhausted, got {other:?}"),
         }
-        assert_eq!(profile.next_number(), Some(MAX_NUMBER));
+        assert_eq!(profile.next_number(), Some(EXHAUSTED));
     }
 
     #[test]
     fn the_series_and_number_limits_are_inclusive() {
         for (series, next_number) in [
             (Some(0), Some(1)),
-            (Some(MAX_STORED_SERIES), Some(MAX_NUMBER)),
+            (Some(MAX_STORED_SERIES), Some(EXHAUSTED)),
         ] {
             assert!(
                 FiscalProfile::new(
@@ -742,7 +744,7 @@ mod tests {
             FiscalProfile::new(
                 Uuid::now_v7(),
                 ProfileData {
-                    next_number: Some(MAX_NUMBER + 1),
+                    next_number: Some(EXHAUSTED + 1),
                     ..data()
                 }
             ),

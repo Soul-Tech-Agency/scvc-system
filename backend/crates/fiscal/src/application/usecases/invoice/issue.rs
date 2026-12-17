@@ -1326,7 +1326,7 @@ pub(crate) mod tests {
         let mut exhausted = FiscalProfile::new(
             company_id,
             crate::enterprise::entities::fiscal_profile::ProfileData {
-                next_number: Some(crate::enterprise::entities::fiscal_profile::MAX_NUMBER),
+                next_number: Some(crate::enterprise::entities::fiscal_profile::EXHAUSTED),
                 ..crate::application::usecases::fixtures::profile_data()
             },
         )

@@ -12,7 +12,7 @@ use crate::application::usecases::invoice::preview::{
     PreviewInvoiceRequest, PreviewInvoiceUseCase,
 };
 use crate::enterprise::entities::fiscal_profile::{
-    FiscalProfile, FiscalProfileRecord, MAX_NUMBER, ProfileData,
+    EXHAUSTED, FiscalProfile, FiscalProfileRecord, MAX_NUMBER, ProfileData,
 };
 use crate::enterprise::entities::invoice::{Invoice, IssuedDraft};
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
@@ -204,7 +204,7 @@ async fn an_exhausted_homologation_series_does_not_stop_production() {
     let mut profile = ready_profile(ids.0);
     profile
         .change(ProfileData {
-            next_number: Some(MAX_NUMBER),
+            next_number: Some(EXHAUSTED),
             ..profile.data()
         })
         .unwrap();
@@ -226,13 +226,13 @@ async fn an_exhausted_homologation_series_does_not_stop_production() {
 }
 
 #[tokio::test]
-async fn the_production_counter_at_its_last_number_issues_nothing_and_stays() {
+async fn an_exhausted_production_counter_issues_nothing_and_stays() {
     let ids = ids();
     let stored = production_profile(ids.0);
     let profile = FiscalProfile::restore(FiscalProfileRecord {
         company_id: ids.0,
         data: ProfileData {
-            next_production_number: Some(MAX_NUMBER),
+            next_production_number: Some(EXHAUSTED),
             ..stored.data()
         },
         environment: stored.environment(),
@@ -309,4 +309,41 @@ async fn an_empty_production_counter_refuses_a_production_issue_and_preview_befo
     let profile = world.profiles.stored(world.company_id).unwrap();
     assert_eq!(profile.next_production_number(), None);
     assert_eq!(profile.next_number(), Some(41));
+}
+
+#[tokio::test]
+async fn the_production_counter_issues_its_last_number_999_999_999() {
+    let ids = ids();
+    let stored = production_profile(ids.0);
+    let profile = FiscalProfile::restore(FiscalProfileRecord {
+        company_id: ids.0,
+        data: ProfileData {
+            next_production_number: Some(MAX_NUMBER),
+            ..stored.data()
+        },
+        environment: stored.environment(),
+        certificate: stored.certificate().cloned(),
+        updated_at: Utc::now(),
+    })
+    .unwrap();
+    let world = world(ids, |_| Options {
+        profile: Some(profile),
+        ..Options::default()
+    });
+
+    let issued = IssueInvoiceUseCase::new(world.deps.clone())
+        .handle(&actor(&world), request(&world))
+        .await
+        .unwrap()
+        .data;
+
+    assert_eq!(issued.number(), "999999999");
+    assert_eq!(
+        world
+            .profiles
+            .stored(ids.0)
+            .unwrap()
+            .next_production_number(),
+        Some(EXHAUSTED)
+    );
 }

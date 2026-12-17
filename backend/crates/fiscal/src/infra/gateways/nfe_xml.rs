@@ -491,6 +491,26 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn series_zero_and_the_last_number_go_into_the_note_and_its_access_key() {
+        let mut document = document();
+        document.series = 0;
+        document.number = 999_999_999;
+
+        let built = build(&document, sample_data()).unwrap();
+
+        assert!(built.xml().contains("<serie>0</serie>"), "{}", built.xml());
+        assert!(
+            built.xml().contains("<nNF>999999999</nNF>"),
+            "{}",
+            built.xml()
+        );
+        let key = built.access_key();
+        assert_eq!(&key[20..22], "55");
+        assert_eq!(&key[22..25], "000");
+        assert_eq!(&key[25..34], "999999999");
+    }
+
+    #[test]
     fn a_non_taxpayer_recipient_is_a_final_consumer_and_out_of_state_is_marked() {
         let mut document = document();
         document.recipient.registration_indicator = 9;
