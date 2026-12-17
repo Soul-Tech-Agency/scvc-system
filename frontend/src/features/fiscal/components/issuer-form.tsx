@@ -2,8 +2,8 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import { useForm, useFormState } from "react-hook-form";
+import { useId, useState, type RefObject } from "react";
+import { useForm, useFormState, useWatch, type Control } from "react-hook-form";
 
 import { AddressFields } from "@/components/shared/address-fields";
 import { Form } from "@/components/shared/form";
@@ -23,17 +23,17 @@ import {
 import { isApiError } from "@/lib/api/api-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { addressFormValues } from "@/lib/form-schemas";
-import { formatCount } from "@/lib/formatters";
 import { onlyDigits } from "@/lib/masks";
 import { notify } from "@/lib/notify";
 import { fetchFiscalProfile, fiscalProfileKeys, type FiscalProfile } from "@/lib/records/fiscal-profile";
-import { invoiceKeys } from "@/lib/records/invoices";
 
 import { useUpdateFiscalProfile, type UpdateFiscalProfileBody } from "../api/fiscal-profile";
 import { TAX_REGIMES, TAX_REGIME_LABELS, asTaxRegime } from "../lib/labels";
+import { LAST_NUMBER_MAX, NUMBERING_TEXTS, nextNoteText, nextNumberText } from "../lib/numbering-texts";
 import {
   ISSUER_NAME_MAX_LENGTH,
   issuerSchema,
+  parseWholeNumber,
   type IssuerDocumentKind,
   type IssuerInput,
   type IssuerValues,
@@ -48,11 +48,6 @@ export const ISSUER_TEXTS = {
   taxRegime: "Regime tributário",
   taxRegimePlaceholder: "Escolha o regime tributário",
   address: "Endereço",
-  series: "Série",
-  seriesHelp: "Quase sempre é 1.",
-  nextNumber: "Próximo número",
-  nextNumberHelp: "Se a companhia já emitiu notas em outro sistema, informe o número seguinte ao da última.",
-  nextNumberLocked: "Controlado pelo sistema a cada nota emitida.",
   documentHint: "Vem do cadastro da companhia.",
   save: "Salvar",
   saving: "Salvando…",
@@ -69,15 +64,31 @@ const API_ERRORS: ApiErrorOptions<IssuerInput> = {
   codes: { [NEXT_NUMBER_LOCKED]: "none", conflict: "none", not_found: "alert" },
 };
 
+type Environment = "homologation" | "production";
+
+const LAST_NUMBER_FIELD = {
+  homologation: "last_homologation_number",
+  production: "last_production_number",
+} as const satisfies Record<Environment, keyof UpdateFiscalProfileBody>;
+
+type Locks = Record<Environment, boolean>;
+
+function lastNumberOf(next: number | null | undefined): number | null {
+  return next == null ? null : next - 1;
+}
+
 function inputOf(profile: FiscalProfile | null): IssuerInput {
+  const homologation = lastNumberOf(profile?.next_number);
+  const production = lastNumberOf(profile?.next_production_number);
   return {
     legal_name: profile?.legal_name ?? "",
     trade_name: profile?.trade_name ?? "",
     state_registration: profile?.state_registration ?? "",
     tax_regime: asTaxRegime(profile?.tax_regime) ?? null,
     address: addressFormValues(profile ? { ...profile.address, complement: profile.address.complement ?? null } : null),
-    series: String(profile?.series ?? 1),
-    next_number: String(profile?.next_number ?? 1),
+    series: profile?.series == null ? "" : String(profile.series),
+    last_homologation_number: homologation === null ? "" : String(homologation),
+    last_production_number: production === null ? "" : String(production),
   };
 }
 
@@ -85,7 +96,16 @@ function sameAddress(a: IssuerValues["address"], b: FiscalProfile["address"]): b
   return ADDRESS_FIELDS.every((field) => (a[field] ?? null) === (b[field] ?? null));
 }
 
-function changesOf(values: IssuerValues, profile: FiscalProfile | null, locked: boolean): UpdateFiscalProfileBody {
+function numberChange(
+  key: "series" | "last_homologation_number" | "last_production_number",
+  typed: number | null,
+  stored: number | null,
+  locked = false,
+): Partial<UpdateFiscalProfileBody> {
+  return !locked && typed !== null && typed !== stored ? { [key]: typed } : {};
+}
+
+function changesOf(values: IssuerValues, profile: FiscalProfile | null, locks: Locks): UpdateFiscalProfileBody {
   if (!profile) {
     return {
       legal_name: values.legal_name,
@@ -93,8 +113,9 @@ function changesOf(values: IssuerValues, profile: FiscalProfile | null, locked: 
       state_registration: values.state_registration,
       tax_regime: values.tax_regime,
       address: values.address,
-      series: values.series,
-      last_homologation_number: values.next_number - 1,
+      ...numberChange("series", values.series, null),
+      ...numberChange("last_homologation_number", values.last_homologation_number, null),
+      ...numberChange("last_production_number", values.last_production_number, null),
     };
   }
   return {
@@ -105,11 +126,74 @@ function changesOf(values: IssuerValues, profile: FiscalProfile | null, locked: 
       : {}),
     ...(values.tax_regime !== profile.tax_regime ? { tax_regime: values.tax_regime } : {}),
     ...(sameAddress(values.address, profile.address) ? {} : { address: values.address }),
-    ...(values.series !== profile.series ? { series: values.series } : {}),
-    ...(!locked && values.next_number !== profile.next_number
-      ? { last_homologation_number: values.next_number - 1 }
-      : {}),
+    ...numberChange("series", values.series, profile.series),
+    ...numberChange(
+      "last_homologation_number",
+      values.last_homologation_number,
+      lastNumberOf(profile.next_number),
+      locks.homologation,
+    ),
+    ...numberChange(
+      "last_production_number",
+      values.last_production_number,
+      lastNumberOf(profile.next_production_number),
+      locks.production,
+    ),
   };
+}
+
+function LastNumberField({
+  control,
+  environment,
+  locked,
+  next,
+  lockMessage,
+  inputRef,
+}: {
+  control: Control<IssuerInput, unknown, IssuerValues>;
+  environment: Environment;
+  locked: boolean;
+  next: number | null;
+  lockMessage: string | null;
+  inputRef?: RefObject<HTMLInputElement | null>;
+}) {
+  const name = LAST_NUMBER_FIELD[environment];
+  const typed = useWatch({ control, name });
+  const last = parseWholeNumber(typed, LAST_NUMBER_MAX);
+  const lockId = useId();
+  return (
+    <FieldSet className="gap-2">
+      <FieldLegend variant="label">{NUMBERING_TEXTS[environment]}</FieldLegend>
+      {locked && next !== null ? (
+        <p className="tabular-nums">{nextNumberText(next)}</p>
+      ) : (
+        <FormField
+          control={control}
+          name={name}
+          label={NUMBERING_TEXTS.lastNumber}
+          description={last === null || last === 0 ? NUMBERING_TEXTS.noNoteYet : undefined}
+          note={<span aria-live="polite">{last == null ? "" : nextNoteText(last + 1)}</span>}
+          render={({ field, controlProps }) => (
+            <Input
+              {...controlProps}
+              aria-required={undefined}
+              {...field}
+              ref={(element) => {
+                field.ref(element);
+                if (inputRef) inputRef.current = element;
+              }}
+              onChange={(event) => field.onChange(onlyDigits(event.target.value))}
+              inputMode="numeric"
+              autoComplete="off"
+              maxLength={9}
+              className="max-w-40 tabular-nums max-md:max-w-none"
+            />
+          )}
+        />
+      )}
+      {lockMessage ? <FieldErrorMessage id={lockId} message={lockMessage} /> : null}
+    </FieldSet>
+  );
 }
 
 function SaveButton() {
@@ -134,21 +218,27 @@ export function IssuerForm({
   profile,
   companyDocument,
   documentKind,
-  numberLocked,
+  productionInputRef,
 }: {
   profile: FiscalProfile | null;
   companyDocument: string;
   documentKind: IssuerDocumentKind;
-  numberLocked: boolean;
+  productionInputRef?: RefObject<HTMLInputElement | null>;
 }) {
   const queryClient = useQueryClient();
   const update = useUpdateFiscalProfile();
   const [conflict, setConflict] = useState<string | null>(null);
-  const [lockedByApi, setLockedByApi] = useState(false);
-  const [lockMessage, setLockMessage] = useState<string | null>(null);
-  const locked = numberLocked || lockedByApi;
+  const [lockedByApi, setLockedByApi] = useState<Locks>({ homologation: false, production: false });
+  const [lockMessages, setLockMessages] = useState<Record<Environment, string | null>>({
+    homologation: null,
+    production: null,
+  });
+  const locks: Locks = {
+    homologation: Boolean(profile?.next_number_locked) || lockedByApi.homologation,
+    production: Boolean(profile?.next_production_number_locked) || lockedByApi.production,
+  };
   const form = useForm<IssuerInput, unknown, IssuerValues>({
-    resolver: zodResolver(issuerSchema(documentKind)),
+    resolver: zodResolver(issuerSchema(documentKind, profile?.series ?? null)),
     mode: "onTouched",
     defaultValues: inputOf(profile),
   });
@@ -165,16 +255,28 @@ export function IssuerForm({
 
   const onSubmit = async (values: IssuerValues) => {
     setConflict(null);
+    setLockMessages({ homologation: null, production: null });
+    const body = changesOf(values, profile, locks);
+    if (profile && Object.keys(body).length === 0) {
+      form.reset(inputOf(profile));
+      return;
+    }
     try {
-      const saved = await update.mutateAsync(changesOf(values, profile, locked));
+      const saved = await update.mutateAsync(body);
       form.reset(inputOf(saved));
     } catch (error) {
       if (isApiError(error) && error.code === "conflict") setConflict(error.message);
       if (isApiError(error) && error.code === NEXT_NUMBER_LOCKED) {
-        setLockedByApi(true);
-        setLockMessage(error.message);
+        const sent = (environment: Environment) => LAST_NUMBER_FIELD[environment] in body;
+        setLockedByApi((current) => ({
+          homologation: current.homologation || sent("homologation"),
+          production: current.production || sent("production"),
+        }));
+        setLockMessages({
+          homologation: sent("homologation") ? error.message : null,
+          production: sent("production") ? error.message : null,
+        });
         void queryClient.invalidateQueries({ queryKey: fiscalProfileKeys.all });
-        void queryClient.invalidateQueries({ queryKey: invoiceKeys.lists() });
       }
       throw error;
     }
@@ -270,57 +372,39 @@ export function IssuerForm({
         <FieldLegend variant="label">{ISSUER_TEXTS.address}</FieldLegend>
         <AddressFields control={form.control} name="address" />
       </FieldSet>
-      <div className="grid gap-4 md:grid-cols-2">
-        <FormField
-          control={form.control}
-          name="series"
-          label={ISSUER_TEXTS.series}
-          description={ISSUER_TEXTS.seriesHelp}
-          render={({ field, controlProps }) => (
-            <Input
-              {...controlProps}
-              {...field}
-              onChange={(event) => field.onChange(onlyDigits(event.target.value))}
-              inputMode="numeric"
-              autoComplete="off"
-              className="max-w-32 tabular-nums max-md:max-w-none"
-            />
-          )}
-        />
-        {locked ? (
-          <div className="flex flex-col gap-1">
-            <LabeledValueList>
-              <LabeledValue
-                label={ISSUER_TEXTS.nextNumber}
-                className="sm:grid-cols-1 sm:gap-1"
-                value={
-                  <span className="flex flex-col gap-0.5">
-                    <span className="tabular-nums">{formatCount(profile?.next_number ?? 1)}</span>
-                    <span className="text-sm text-muted-foreground">{ISSUER_TEXTS.nextNumberLocked}</span>
-                  </span>
-                }
-              />
-            </LabeledValueList>
-            {lockMessage ? <FieldErrorMessage id="next-number-locked" message={lockMessage} /> : null}
-          </div>
-        ) : (
-          <FormField
-            control={form.control}
-            name="next_number"
-            label={ISSUER_TEXTS.nextNumber}
-            description={ISSUER_TEXTS.nextNumberHelp}
-            render={({ field, controlProps }) => (
-              <Input
-                {...controlProps}
-                {...field}
-                onChange={(event) => field.onChange(onlyDigits(event.target.value))}
-                inputMode="numeric"
-                autoComplete="off"
-                className="max-w-32 tabular-nums max-md:max-w-none"
-              />
-            )}
+      <FormField
+        control={form.control}
+        name="series"
+        label={NUMBERING_TEXTS.series}
+        render={({ field, controlProps }) => (
+          <Input
+            {...controlProps}
+            aria-required={undefined}
+            {...field}
+            onChange={(event) => field.onChange(onlyDigits(event.target.value))}
+            inputMode="numeric"
+            autoComplete="off"
+            maxLength={3}
+            className="max-w-32 tabular-nums max-md:max-w-none"
           />
         )}
+      />
+      <div className="grid gap-4 md:grid-cols-2">
+        <LastNumberField
+          control={form.control}
+          environment="homologation"
+          locked={locks.homologation}
+          next={profile?.next_number ?? null}
+          lockMessage={lockMessages.homologation}
+        />
+        <LastNumberField
+          control={form.control}
+          environment="production"
+          locked={locks.production}
+          next={profile?.next_production_number ?? null}
+          lockMessage={lockMessages.production}
+          inputRef={productionInputRef}
+        />
       </div>
       <SaveButton />
     </Form>

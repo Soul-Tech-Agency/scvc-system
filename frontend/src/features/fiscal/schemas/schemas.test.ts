@@ -34,7 +34,8 @@ describe("issuerSchema", () => {
     tax_regime: "normal",
     address,
     series: "1",
-    next_number: "13",
+    last_homologation_number: "12",
+    last_production_number: "",
   };
 
   it("cleans the values the API takes", () => {
@@ -45,7 +46,8 @@ describe("issuerSchema", () => {
       tax_regime: "normal",
       address: { ...address, zip: "18000000", complement: null },
       series: 1,
-      next_number: 13,
+      last_homologation_number: 12,
+      last_production_number: null,
     });
   });
 
@@ -55,18 +57,60 @@ describe("issuerSchema", () => {
       legal_name: "",
       state_registration: "",
       tax_regime: null,
-      series: "1000",
-      next_number: "0",
+      series: "890",
+      last_homologation_number: "999999999",
+      last_production_number: "1a",
     });
     expect(messages(result)).toMatchObject({
       legal_name: "Informe o nome do produtor.",
       state_registration: "Informe a inscrição estadual. Use só números.",
       tax_regime: "Escolha o regime tributário.",
-      series: "Informe a série, um número inteiro de 1 a 999.",
-      next_number: "Informe o próximo número, um número inteiro de 1 a 999999999.",
+      series: "Informe uma série de 0 a 889.",
+      last_homologation_number: "Informe um número de 0 a 999.999.998.",
+      last_production_number: "Informe um número de 0 a 999.999.998.",
     });
     expect(messages(issuerSchema("cnpj").safeParse({ ...valid, legal_name: " " }))).toMatchObject({
       legal_name: "Informe a razão social.",
+    });
+  });
+});
+
+describe("issuerSchema numbering", () => {
+  const base = {
+    legal_name: "Cerealista",
+    trade_name: "",
+    state_registration: "123",
+    tax_regime: "normal",
+    address,
+  };
+
+  it("keeps an empty series and empty last numbers empty, never 1 or 0", () => {
+    const parsed = issuerSchema("cnpj").parse({
+      ...base,
+      series: "",
+      last_homologation_number: " ",
+      last_production_number: "",
+    });
+    expect(parsed).toMatchObject({ series: null, last_homologation_number: null, last_production_number: null });
+  });
+
+  it("takes the edges 0, 889 and 999.999.998", () => {
+    const parsed = issuerSchema("cnpj").parse({
+      ...base,
+      series: "889",
+      last_homologation_number: "0",
+      last_production_number: "999999998",
+    });
+    expect(parsed).toMatchObject({ series: 889, last_homologation_number: 0, last_production_number: 999_999_998 });
+    expect(issuerSchema("cnpj").parse({ ...base, series: "0", last_homologation_number: "", last_production_number: "" }))
+      .toMatchObject({ series: 0 });
+  });
+
+  it("does not refuse a stored series above 889 that was left as it is", () => {
+    const values = { ...base, series: "895", last_homologation_number: "", last_production_number: "" };
+    expect(issuerSchema("cnpj", 895).parse(values)).toMatchObject({ series: 895 });
+    expect(messages(issuerSchema("cnpj", 895).safeParse({ ...values, series: "896" }))).toMatchObject({
+      series: "Informe uma série de 0 a 889.",
     });
   });
 });
