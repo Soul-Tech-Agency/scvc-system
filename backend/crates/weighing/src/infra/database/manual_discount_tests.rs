@@ -843,3 +843,131 @@ async fn two_changes_of_a_kind_at_once_both_survive(pool: PgPool) {
     assert_eq!(stored.name(), Some("Umidade"));
     assert!(stored.moisture());
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_name_a_mark_and_a_unit_changed_at_once_all_survive(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let umidade = kind(&pg, "Umidad", false).await;
+    let change =
+        |name: Option<&'static str>, moisture: Option<bool>, unit: Option<&'static str>| {
+            let pool = pool.clone();
+            let company_id = pg.company_id();
+            tokio::spawn(async move {
+                UpdateManualDiscountKindUseCase::new(kinds(&pool))
+                    .handle(
+                        &owner(company_id),
+                        UpdateManualDiscountKindRequest {
+                            id: umidade,
+                            name: name.map(str::to_string),
+                            moisture,
+                            unit: unit.map(|unit| Some(unit.to_string())),
+                        },
+                    )
+                    .await
+            })
+        };
+
+    let (renamed, marked, united) = tokio::join!(
+        change(Some("Umidade"), None, None),
+        change(None, Some(true), None),
+        change(None, None, Some("%"))
+    );
+    renamed.unwrap().unwrap();
+    marked.unwrap().unwrap();
+    united.unwrap().unwrap();
+
+    let stored = kinds(&pool)
+        .find(pg.company_id(), umidade)
+        .await
+        .unwrap()
+        .unwrap()
+        .kind;
+    assert_eq!(stored.name(), Some("Umidade"));
+    assert!(stored.moisture());
+    assert_eq!(stored.unit(), Some("%"));
+    let updates = actions(&pool, "weighing.manual_discount_kind.update").await;
+    assert_eq!(updates.len(), 3);
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_kinds_renamed_to_the_same_name_at_once_save_one_and_conflict_the_other(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let alfa = kind(&pg, "Alfa", false).await;
+    let beta = kind(&pg, "Beta", false).await;
+    let rename = |id: Uuid| {
+        let pool = pool.clone();
+        let company_id = pg.company_id();
+        tokio::spawn(async move {
+            UpdateManualDiscountKindUseCase::new(kinds(&pool))
+                .handle(
+                    &owner(company_id),
+                    UpdateManualDiscountKindRequest {
+                        id,
+                        name: Some("Gama".to_string()),
+                        moisture: None,
+                        unit: None,
+                    },
+                )
+                .await
+        })
+    };
+
+    let (first, second) = tokio::join!(rename(alfa), rename(beta));
+    let results = [first.unwrap(), second.unwrap()];
+
+    assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
+    assert!(results.iter().any(|result| matches!(
+        result,
+        Err(UseCaseError::Conflict {
+            code: "manual_discount_kind_name_in_use",
+            ..
+        })
+    )));
+    let named: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM weighing.discount_aliases WHERE normalized_name = 'gama'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(named, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_unit_of_10_accented_characters_is_stored_and_exported_beside_a_codes_unit(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    pg.import(pg.request()).await;
+    let ten = "ççççççççìì";
+    let created = RegisterManualDiscountKindUseCase::new(kinds(&pool))
+        .handle(
+            &owner(pg.company_id()),
+            RegisterManualDiscountKindRequest {
+                name: "Umidade".to_string(),
+                moisture: true,
+                unit: Some(format!(" {ten} ")),
+            },
+        )
+        .await
+        .unwrap()
+        .data;
+    sqlx::query("UPDATE weighing.discount_aliases SET unit = 'g/L' WHERE id <> $1")
+        .bind(created.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let files = export_company(&pool, pg.company_id()).await.unwrap();
+    let codes = file(&files, "balanca/codigos_da_balanca.csv");
+
+    assert_eq!(created.unit(), Some(ten));
+    assert!(codes.lines().next().unwrap().ends_with(";Unidade"));
+    let kind_line = codes
+        .lines()
+        .find(|line| line.starts_with(&created.id().to_string()))
+        .unwrap();
+    assert!(kind_line.ends_with(&format!(";{ten}")));
+    let code_line = codes
+        .lines()
+        .find(|line| line.contains(";Desconto;"))
+        .unwrap();
+    assert!(code_line.ends_with(";g/L"));
+}

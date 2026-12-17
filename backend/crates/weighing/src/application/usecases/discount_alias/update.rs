@@ -157,6 +157,119 @@ mod tests {
         assert_eq!(world.store.actions().len(), before);
     }
 
+    async fn set_unit(
+        world: &World,
+        actor: &Actor,
+        alias: &DiscountAlias,
+        unit: Option<Option<&str>>,
+    ) -> Result<UpdateDiscountAliasResponse, UseCaseError> {
+        usecase(world)
+            .handle(
+                actor,
+                UpdateDiscountAliasRequest {
+                    id: alias.id(),
+                    moisture: None,
+                    unit: unit.map(|unit| unit.map(str::to_string)),
+                },
+            )
+            .await
+    }
+
+    #[tokio::test]
+    async fn sets_and_clears_a_unit_with_the_before_and_after_in_the_audit() {
+        let world = World::new();
+        world.import(&owner(world.company_id)).await;
+        let alias = world.store.discount_aliases()[0].clone();
+        let actor = member(world.company_id, &["discount_alias:update"]);
+
+        let set = set_unit(&world, &actor, &alias, Some(Some(" g/L ")))
+            .await
+            .unwrap();
+        let cleared = set_unit(&world, &actor, &alias, Some(Some("  ")))
+            .await
+            .unwrap();
+
+        assert_eq!(set.data.unit(), Some("g/L"));
+        assert_eq!(cleared.data.unit(), None);
+        let actions: Vec<_> = world
+            .store
+            .actions()
+            .into_iter()
+            .filter(|action| action.action == "weighing.discount_alias.update")
+            .collect();
+        assert_eq!(actions.len(), 2);
+        assert!(actions[0].before.as_ref().unwrap()["unit"].is_null());
+        assert_eq!(actions[0].after.as_ref().unwrap()["unit"], "g/L");
+        assert_eq!(actions[1].before.as_ref().unwrap()["unit"], "g/L");
+        assert!(actions[1].after.as_ref().unwrap()["unit"].is_null());
+    }
+
+    #[tokio::test]
+    async fn an_unchanged_unit_writes_nothing_and_a_mark_keeps_the_unit() {
+        let world = World::new();
+        world.import(&owner(world.company_id)).await;
+        let alias = world.store.discount_aliases()[0].clone();
+        let actor = member(world.company_id, &["discount_alias:update"]);
+        set_unit(&world, &actor, &alias, Some(Some("%")))
+            .await
+            .unwrap();
+        let before = world.store.actions().len();
+
+        set_unit(&world, &actor, &alias, Some(Some(" % ")))
+            .await
+            .unwrap();
+        set_unit(&world, &actor, &alias, None).await.unwrap();
+        assert_eq!(world.store.actions().len(), before);
+        let marked = mark(&world, &alias, Some(true)).await.unwrap();
+
+        assert!(marked.data.moisture());
+        assert_eq!(marked.data.unit(), Some("%"));
+        assert_eq!(world.store.discount_aliases()[0].unit(), Some("%"));
+    }
+
+    #[tokio::test]
+    async fn refuses_a_unit_that_is_too_long_or_has_a_control_character_and_writes_nothing() {
+        let world = World::new();
+        world.import(&owner(world.company_id)).await;
+        let alias = world.store.discount_aliases()[0].clone();
+        let actor = member(world.company_id, &["discount_alias:update"]);
+
+        let ten = set_unit(&world, &actor, &alias, Some(Some("1234567890"))).await;
+        let before = world.store.actions().len();
+        let long = set_unit(&world, &actor, &alias, Some(Some("12345678901"))).await;
+        let control = set_unit(&world, &actor, &alias, Some(Some("g\nL"))).await;
+
+        assert!(ten.is_ok());
+        assert!(matches!(
+            long,
+            Err(UseCaseError::Domain(shared_kernel::DomainError::Invalid { field: "unit", message }))
+                if message == "Use no máximo 10 caracteres."
+        ));
+        assert!(matches!(
+            control,
+            Err(UseCaseError::Domain(shared_kernel::DomainError::Invalid { field: "unit", message }))
+                if message == "A unidade não pode ter quebra de linha nem caracteres de controle."
+        ));
+        assert_eq!(world.store.actions().len(), before);
+        assert_eq!(world.store.discount_aliases()[0].unit(), Some("1234567890"));
+    }
+
+    #[tokio::test]
+    async fn an_integration_key_never_changes_a_unit() {
+        let world = World::new();
+        world.import(&owner(world.company_id)).await;
+        let alias = world.store.discount_aliases()[0].clone();
+        let key = crate::application::usecases::fixtures::integration(
+            world.company_id,
+            &["discount_alias:update"],
+        );
+
+        let unit = set_unit(&world, &key, &alias, Some(Some("%"))).await;
+
+        assert!(matches!(unit, Err(UseCaseError::Forbidden("user"))));
+        assert_eq!(world.store.discount_aliases()[0].unit(), None);
+    }
+
     #[tokio::test]
     async fn requires_discount_alias_update_in_the_active_company() {
         let world = World::new();

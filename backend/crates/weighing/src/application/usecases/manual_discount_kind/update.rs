@@ -145,6 +145,121 @@ mod tests {
         assert_eq!(action.after.as_ref().unwrap()["moisture"], true);
     }
 
+    fn unit_request(id: Uuid, unit: Option<Option<&str>>) -> UpdateManualDiscountKindRequest {
+        UpdateManualDiscountKindRequest {
+            unit: unit.map(|unit| unit.map(str::to_string)),
+            ..request(id, None, None)
+        }
+    }
+
+    #[tokio::test]
+    async fn sets_changes_and_clears_a_unit_and_a_blank_unit_is_none() {
+        let world = World::new();
+        let actor = owner(world.company_id);
+        let kind = test_kind(&world.store, &actor, "Umidade", true).await;
+
+        let set = update(&world, &actor, unit_request(kind.id(), Some(Some(" % "))))
+            .await
+            .unwrap();
+        let renamed = update(
+            &world,
+            &actor,
+            UpdateManualDiscountKindRequest {
+                name: Some("Umidade final".to_string()),
+                ..unit_request(kind.id(), None)
+            },
+        )
+        .await
+        .unwrap();
+        let blank = update(&world, &actor, unit_request(kind.id(), Some(Some("   "))))
+            .await
+            .unwrap();
+        let again = update(&world, &actor, unit_request(kind.id(), Some(None)))
+            .await
+            .unwrap();
+
+        assert_eq!(set.data.kind.unit(), Some("%"));
+        assert_eq!(renamed.data.kind.unit(), Some("%"));
+        assert_eq!(blank.data.kind.unit(), None);
+        assert_eq!(again.data.kind.unit(), None);
+        let actions: Vec<_> = world
+            .store
+            .actions()
+            .into_iter()
+            .filter(|action| action.action == "weighing.manual_discount_kind.update")
+            .collect();
+        assert_eq!(actions.len(), 3);
+        assert!(actions[0].before.as_ref().unwrap()["unit"].is_null());
+        assert_eq!(actions[0].after.as_ref().unwrap()["unit"], "%");
+        assert_eq!(actions[2].before.as_ref().unwrap()["unit"], "%");
+        assert!(actions[2].after.as_ref().unwrap()["unit"].is_null());
+    }
+
+    #[tokio::test]
+    async fn refuses_a_unit_of_11_characters_or_with_a_control_character_and_writes_nothing() {
+        let world = World::new();
+        let actor = owner(world.company_id);
+        let kind = test_kind(&world.store, &actor, "Umidade", true).await;
+        let before = world.store.actions().len();
+
+        let ten = update(
+            &world,
+            &actor,
+            unit_request(kind.id(), Some(Some("çççççççççç"))),
+        )
+        .await;
+        let long = update(
+            &world,
+            &actor,
+            unit_request(kind.id(), Some(Some("12345678901"))),
+        )
+        .await;
+        let control = update(
+            &world,
+            &actor,
+            unit_request(kind.id(), Some(Some("g\r\nL"))),
+        )
+        .await;
+
+        assert!(ten.is_ok());
+        assert!(matches!(
+            long,
+            Err(UseCaseError::Domain(shared_kernel::DomainError::Invalid {
+                field: "unit",
+                ..
+            }))
+        ));
+        assert!(matches!(
+            control,
+            Err(UseCaseError::Domain(shared_kernel::DomainError::Invalid {
+                field: "unit",
+                ..
+            }))
+        ));
+        assert_eq!(world.store.actions().len(), before + 1);
+        assert_eq!(world.store.discount_aliases()[0].unit(), Some("çççççççççç"));
+    }
+
+    #[tokio::test]
+    async fn an_invalid_unit_is_refused_before_the_kind_is_looked_up() {
+        let world = World::new();
+
+        let result = update(
+            &world,
+            &owner(world.company_id),
+            unit_request(Uuid::now_v7(), Some(Some("12345678901"))),
+        )
+        .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Domain(shared_kernel::DomainError::Invalid {
+                field: "unit",
+                ..
+            }))
+        ));
+    }
+
     #[tokio::test]
     async fn an_unchanged_kind_writes_nothing() {
         let world = World::new();
