@@ -394,6 +394,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_exhausted_counter_refuses_the_issue_preview_before_the_note_is_built() {
+        let ids = ids();
+        let mut exhausted = crate::application::usecases::fixtures::ready_profile(ids.0);
+        exhausted
+            .change(crate::enterprise::entities::fiscal_profile::ProfileData {
+                next_number: Some(crate::enterprise::entities::fiscal_profile::EXHAUSTED),
+                ..exhausted.data()
+            })
+            .unwrap();
+        let world = world(ids, |_| Options {
+            profile: Some(exhausted),
+            gateway: FakeNfeGateway::authorizing().refusing("A nota não devia ser montada."),
+            ..Options::default()
+        });
+
+        assert_eq!(
+            failure(preview_issue(&world).await),
+            "series_exhausted: A série chegou ao último número. Mude a série no perfil fiscal."
+        );
+        assert!(world.gateway.calls().is_empty());
+    }
+
+    #[tokio::test]
     async fn an_empty_series_refuses_the_issue_preview_but_never_a_retry_of_a_numbered_note() {
         let world = world(ids(), |_| rejecting());
         let rejected = issue(&world, None).await.unwrap();
