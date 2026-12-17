@@ -48,7 +48,7 @@ describe("the position CSV (AC-29a)", () => {
     expect(lines[7]).toMatch(/;3006,33;180379,80$/);
     expect(lines[8]).toBe("A Cerealista deve ao sócio;Total;;;;150000,00");
     expect(lines[9]).toBe("O sócio deve à Cerealista;Total;;;;220379,80");
-    expect(lines[10]).toBe("Saldo após o encontro;A favor da empresa;;;;70379,80");
+    expect(lines[10]).toBe("Saldo após o encontro;A favor da Cerealista;;;;70379,80");
     expect(lines[11]).toBe("Posição para conferência: nada foi lançado.;;;;;");
   });
 

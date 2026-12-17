@@ -89,7 +89,7 @@ describe("Posição dos sócios: accessibility, keyboard and states", () => {
     expect(within(second).getByText("Sem preço de referência")).toBeInTheDocument();
     expect(within(second).getByText("sem o valor do grão")).toBeInTheDocument();
     expect(screen.getAllByText("Sem preço de referência")).toHaveLength(1);
-    expect(screen.getByText("A favor da empresa")).toBeInTheDocument();
+    expect(screen.getByText("A favor da Cerealista")).toBeInTheDocument();
     expect(screen.getByText("A favor de Marco Filho")).toBeInTheDocument();
     expect(screen.getByText("Zerado")).toBeInTheDocument();
   });
