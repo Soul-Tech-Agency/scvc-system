@@ -38,15 +38,23 @@ fn audited() -> Changes {
 
 impl Http {
     async fn new(pool: &PgPool, amounts: &[i64]) -> Self {
+        Self::of_kind(pool, amounts, TitleKind::Receivable).await
+    }
+
+    async fn of_kind(pool: &PgPool, amounts: &[i64], kind: TitleKind) -> Self {
         migrate(pool).await;
         let kit = Kit::new();
         let repositories = repositories(pool);
+        let (partner_id, category) = match kind {
+            TitleKind::Payable => (kit.supplier, kit.expense()),
+            TitleKind::Receivable => (kit.buyer, kit.income()),
+        };
         let title = Title::new(TitleDraft {
             company_id: kit.company_id,
-            kind: TitleKind::Receivable,
-            partner_id: Some(kit.buyer),
+            kind,
+            partner_id: Some(partner_id),
             description: "Manutenção L200",
-            category_id: kit.income().id(),
+            category_id: category.id(),
             origin: TitleOrigin::Manual,
             installments: amounts
                 .iter()
@@ -103,8 +111,18 @@ impl Http {
     }
 
     async fn call(&self, actor: Actor, uri: &str, body: impl Into<Body>) -> (StatusCode, Value) {
+        self.send(Method::POST, actor, uri, body).await
+    }
+
+    async fn send(
+        &self,
+        method: Method,
+        actor: Actor,
+        uri: &str,
+        body: impl Into<Body>,
+    ) -> (StatusCode, Value) {
         let mut request = Request::builder()
-            .method(Method::POST)
+            .method(method)
             .uri(uri)
             .header("content-type", "application/json")
             .body(body.into())
@@ -558,4 +576,211 @@ async fn a_member_without_title_read_gets_403_on_the_detail(pool: PgPool) {
 
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert!(!body.to_string().contains(REASON));
+}
+
+const MOVED: &str =
+    "Categoria alterada. O valor perdoado pelo credor aparece marcado no relatório de gastos.";
+
+impl Http {
+    async fn forgive(&self, amount: i64) {
+        let owner = self.kit.owner();
+        let (_, preview) = self
+            .call(
+                owner.clone(),
+                &self.preview_uri(),
+                self.body(amount).to_string(),
+            )
+            .await;
+        let mut register = self.body(amount);
+        register["preview_token"] = preview["data"]["preview_token"].clone();
+        let (status, body) = self
+            .call(owner, &self.register_uri(), register.to_string())
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+
+    async fn patch_title(&self, actor: Actor, category_id: Uuid) -> (StatusCode, Value) {
+        self.send(
+            Method::PATCH,
+            actor,
+            &format!("/titles/{}", self.title.id()),
+            json!({ "category_id": category_id }).to_string(),
+        )
+        .await
+    }
+
+    async fn patch_category(&self, actor: Actor, id: Uuid, body: Value) -> (StatusCode, Value) {
+        self.send(
+            Method::PATCH,
+            actor,
+            &format!("/categories/{id}"),
+            body.to_string(),
+        )
+        .await
+    }
+
+    async fn get_category(&self, actor: Actor, id: Uuid) -> (StatusCode, Value) {
+        self.send(
+            Method::GET,
+            actor,
+            &format!("/categories/{id}"),
+            Body::empty(),
+        )
+        .await
+    }
+
+    async fn live_offsets(&self) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM finance.offsets WHERE deleted_at IS NULL")
+            .fetch_one(&self.pool)
+            .await
+            .unwrap()
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn moving_a_forgiven_payable_into_withheld_taxes_warns_over_http_and_never_refuses(
+    pool: PgPool,
+) {
+    let http = Http::of_kind(&pool, &[100_000], TitleKind::Payable).await;
+    http.forgive(60_000).await;
+    let taxes = http.kit.category("Impostos retidos");
+    let fuel = http.kit.category("Combustível");
+    let editor = http.kit.member(&["title:read", "title:update"]);
+
+    let (status, moved) = http.patch_title(editor.clone(), taxes.id()).await;
+    let (out_status, out) = http.patch_title(editor, fuel.id()).await;
+
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    assert_eq!(moved["data"]["category_id"], json!(taxes.id()));
+    assert_eq!(
+        moved["data"]["warnings"],
+        json!([{
+            "code": "forgiven_moved_to_withheld_tax",
+            "amount": 60_000,
+            "category_id": taxes.id(),
+            "category_name": "Impostos retidos",
+            "message": MOVED,
+        }])
+    );
+    assert_eq!(out_status, StatusCode::OK, "{out}");
+    assert_eq!(out["data"]["warnings"], json!([]));
+    assert_eq!(http.live_offsets().await, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn moving_a_forgiven_payable_into_payroll_and_turning_its_category_payroll_warn_over_http(
+    pool: PgPool,
+) {
+    let http = Http::of_kind(&pool, &[100_000], TitleKind::Payable).await;
+    http.forgive(60_000).await;
+    let energy = http.kit.expense();
+    let fuel = http.kit.category("Combustível");
+    let owner = http.kit.owner();
+    let editor = http.kit.member(&["title:read", "title:update"]);
+
+    let (_, empty) = http
+        .patch_category(owner.clone(), fuel.id(), json!({ "is_payroll": true }))
+        .await;
+    let (status, into) = http.patch_title(editor.clone(), fuel.id()).await;
+    let (_, off) = http
+        .patch_category(owner.clone(), fuel.id(), json!({ "is_payroll": false }))
+        .await;
+    let (_, back) = http.patch_title(editor, energy.id()).await;
+    let (made_status, made) = http
+        .patch_category(owner.clone(), energy.id(), json!({ "is_payroll": true }))
+        .await;
+    let (_, again) = http
+        .patch_category(owner.clone(), energy.id(), json!({ "is_payroll": true }))
+        .await;
+
+    assert_eq!(empty["data"]["warnings"], json!([]));
+    assert_eq!(status, StatusCode::OK, "{into}");
+    assert_eq!(
+        into["data"]["warnings"],
+        json!([{
+            "code": "forgiven_moved_to_payroll",
+            "amount": 60_000,
+            "category_id": fuel.id(),
+            "category_name": "Combustível",
+            "message": MOVED,
+        }])
+    );
+    assert_eq!(off["data"]["warnings"], json!([]));
+    assert_eq!(back["data"]["warnings"], json!([]));
+    assert_eq!(made_status, StatusCode::OK, "{made}");
+    assert_eq!(made["data"]["is_payroll"], true);
+    assert_eq!(
+        made["data"]["warnings"],
+        json!([{
+            "code": "forgiven_category_made_payroll",
+            "count": 1,
+            "amount": 60_000,
+            "message": "Esta categoria tem 1 conta com R$ 600,00 perdoados pelo credor, e contas de folha de pagamento não podem ser perdoadas. A mudança é permitida, mas o valor perdoado vai aparecer marcado no relatório de gastos.",
+        }])
+    );
+    assert_eq!(again["data"]["warnings"], json!([]));
+    assert_eq!(http.live_offsets().await, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_category_detail_shows_forgiven_payables_to_the_owner_only_over_http(pool: PgPool) {
+    let http = Http::of_kind(&pool, &[100_000], TitleKind::Payable).await;
+    let energy = http.kit.expense().id();
+    let reader = http.kit.member(&["category:read", "title:read"]);
+    let (_, before) = http.get_category(http.kit.owner(), energy).await;
+    http.forgive(60_000).await;
+
+    let (_, owner) = http.get_category(http.kit.owner(), energy).await;
+    let (status, member) = http.get_category(reader, energy).await;
+    let (_, other) = http
+        .get_category(http.kit.owner(), http.kit.income().id())
+        .await;
+
+    assert_eq!(
+        before["data"]["forgiven_payables"],
+        json!({ "count": 0, "amount": 0 })
+    );
+    assert_eq!(
+        owner["data"]["forgiven_payables"],
+        json!({ "count": 1, "amount": 60_000 })
+    );
+    assert_eq!(status, StatusCode::OK);
+    assert!(member["data"]["forgiven_payables"].is_null());
+    assert_eq!(member["data"]["id"], json!(energy));
+    assert_eq!(
+        other["data"]["forgiven_payables"],
+        json!({ "count": 0, "amount": 0 })
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn only_an_owner_turns_a_category_payroll_and_another_company_sees_nothing(pool: PgPool) {
+    let http = Http::of_kind(&pool, &[100_000], TitleKind::Payable).await;
+    http.forgive(60_000).await;
+    let energy = http.kit.expense().id();
+    let editor = http
+        .kit
+        .member(&["category:read", "category:update", "title:update"]);
+    let stranger = crate::application::usecases::fixtures::owner(Uuid::now_v7());
+
+    let (toggle, toggle_body) = http
+        .patch_category(editor.clone(), energy, json!({ "is_payroll": true }))
+        .await;
+    let (rename, renamed) = http
+        .patch_category(editor, energy, json!({ "name": "Energia elétrica" }))
+        .await;
+    let (read, _) = http.get_category(stranger.clone(), energy).await;
+    let (write, _) = http
+        .patch_category(stranger.clone(), energy, json!({ "is_payroll": true }))
+        .await;
+    let (title, _) = http
+        .patch_title(stranger, http.kit.category("Combustível").id())
+        .await;
+
+    assert_eq!(toggle, StatusCode::FORBIDDEN, "{toggle_body}");
+    assert_eq!(rename, StatusCode::OK, "{renamed}");
+    assert_eq!(renamed["data"]["warnings"], json!([]));
+    assert_eq!(read, StatusCode::NOT_FOUND);
+    assert_eq!(write, StatusCode::NOT_FOUND);
+    assert_eq!(title, StatusCode::NOT_FOUND);
 }

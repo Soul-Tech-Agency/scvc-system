@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use super::corrupt;
 use crate::application::repositories::traits::settlement_repository::{
-    NotChargedOfTitles, NotChargedShare, SettlementFilter, SettlementRepository,
+    ForgivenPayables, NotChargedOfTitles, NotChargedShare, SettlementFilter, SettlementRepository,
 };
 use crate::enterprise::entities::offset::{Offset, OffsetRecord};
 use crate::enterprise::entities::settlement::{Settlement, SettlementRecord};
@@ -353,6 +353,32 @@ impl SettlementRepository for PgSettlementRepository {
         .bind(title_id)
         .fetch_one(&self.pool)
         .await?)
+    }
+
+    async fn forgiven_payables(
+        &self,
+        company_id: Uuid,
+        category_id: Uuid,
+    ) -> Result<ForgivenPayables, RepositoryError> {
+        let (count, amount): (i64, i64) = sqlx::query_as(
+            "SELECT COUNT(*)::bigint, COALESCE(SUM(forgiven.amount), 0)::bigint
+             FROM (SELECT SUM(s.amount) AS amount
+                   FROM finance.titles t
+                   JOIN finance.settlements s
+                     ON s.company_id = t.company_id AND s.title_id = t.id AND s.deleted_at IS NULL
+                   JOIN finance.offsets o
+                     ON o.company_id = s.company_id AND o.id = s.offset_id
+                    AND o.deleted_at IS NULL AND o.purpose = 'creditor_forgave'
+                   WHERE t.company_id = $1 AND t.category_id = $2
+                     AND t.kind = 'payable' AND t.deleted_at IS NULL
+                   GROUP BY t.id
+                   HAVING SUM(s.amount) > 0) forgiven",
+        )
+        .bind(company_id)
+        .bind(category_id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(ForgivenPayables { count, amount })
     }
 
     async fn offset(&self, company_id: Uuid, id: Uuid) -> Result<Option<Offset>, RepositoryError> {

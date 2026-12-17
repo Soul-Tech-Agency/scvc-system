@@ -13,6 +13,14 @@ pub struct SettlementFilter {
     pub period: DatePeriod,
 }
 
+/// #140 A16.7: a category's live payables with a live `creditor_forgave` amount above 0 (`count`)
+/// and the sum of those amounts in cents (`amount`); both 0 when there are none.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ForgivenPayables {
+    pub count: i64,
+    pub amount: i64,
+}
+
 /// A "Não cobrar" offset (`not_charged`, `creditor_forgave`, `intercompany_not_charged`), live or
 /// reversed, with its settlements on the titles asked for, removed ones included.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +85,14 @@ pub trait SettlementRepository: Send + Sync {
         company_id: Uuid,
         title_id: Uuid,
     ) -> Result<i64, RepositoryError>;
+
+    /// #140 A16.7: the live forgiven payables of the category (live settlements of live
+    /// `creditor_forgave` offsets on live payables), read without locking.
+    async fn forgiven_payables(
+        &self,
+        company_id: Uuid,
+        category_id: Uuid,
+    ) -> Result<ForgivenPayables, RepositoryError>;
 
     /// #140 A2.6: the live "Não cobrar" shares of the titles' installments, in one read.
     async fn not_charged_shares(

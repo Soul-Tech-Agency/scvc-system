@@ -20,7 +20,9 @@ use crate::application::usecases::title::list::{ListTitlesRequest, ListTitlesUse
 use crate::application::usecases::title::purge::{PurgeTitleRequest, PurgeTitleUseCase};
 use crate::application::usecases::title::register::{RegisterTitleRequest, RegisterTitleUseCase};
 use crate::application::usecases::title::remove::{RemoveTitleRequest, RemoveTitleUseCase};
-use crate::application::usecases::title::update::{UpdateTitleRequest, UpdateTitleUseCase};
+use crate::application::usecases::title::update::{
+    TitleUpdateWarning, UpdateTitleRequest, UpdateTitleUseCase,
+};
 use crate::application::usecases::title::{InstallmentInput, TitleView};
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::calendar::today;
@@ -408,6 +410,47 @@ pub struct TitleBody {
     data: TitleDetailData,
 }
 
+/// #140 A16.2, A16.6: a forgiven payable ("Perdoado pelo credor") moved into the withheld-taxes or
+/// a payroll category. Informational: the update is never refused
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TitleUpdateWarningData {
+    /// `forgiven_moved_to_withheld_tax` or `forgiven_moved_to_payroll`
+    code: &'static str,
+    /// The title's live `creditor_forgave` amount after the update, in cents
+    amount: i64,
+    /// The new category
+    category_id: Uuid,
+    /// The new category's current name
+    category_name: String,
+    /// The text to show, in pt-BR
+    message: String,
+}
+
+impl From<TitleUpdateWarning> for TitleUpdateWarningData {
+    fn from(warning: TitleUpdateWarning) -> Self {
+        Self {
+            code: warning.code.as_str(),
+            amount: warning.amount,
+            category_id: warning.category_id,
+            category_name: warning.category_name,
+            message: warning.message,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TitleUpdateData {
+    #[serde(flatten)]
+    title: TitleDetailData,
+    /// Always present, `[]` when none (#140 A16.2)
+    warnings: Vec<TitleUpdateWarningData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TitleUpdateBody {
+    data: TitleUpdateData,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct TitlePaymentAccountPixData {
     #[schema(example = "document")]
@@ -734,7 +777,7 @@ pub async fn get(
         description = "Only the fields that change: the description, the category, a manual payable's plantio (`planting_id`, `null` clears it), a manual payable's payee (`partner_id`; `null` clears it, and a change replaces it, only while the title has no settlements; any other title keeps its partner), and the whole list of installments (only while none has a settlement; a generated title keeps its total; a broker's payable keeps its installments, whose date comes from the contract's brokerage). `version`, when sent, must be the title's current one"
     ),
     responses(
-        (status = 200, description = "The title with the changes", body = TitleBody),
+        (status = 200, description = "The title with the changes, and `warnings` (always present, `[]` when none): a payable with a live \"Perdoado pelo credor\" moved into the withheld-taxes category (`forgiven_moved_to_withheld_tax`) or from a non-payroll into a payroll category (`forgiven_moved_to_payroll`), with the live forgiven `amount`, the new category and the `message` to show; the move is never refused (#140 A16.2, A16.6)", body = TitleUpdateBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `title:update` (`forbidden`)", body = ErrorBody),
@@ -749,7 +792,7 @@ pub async fn update(
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<UpdateTitleBody>,
-) -> Result<Json<TitleBody>, UseCaseError> {
+) -> Result<Json<TitleUpdateBody>, UseCaseError> {
     let response = UpdateTitleUseCase::new(finance.repositories.clone(), finance.ports.clone())
         .handle(
             &actor,
@@ -764,8 +807,11 @@ pub async fn update(
             },
         )
         .await?;
-    Ok(Json(TitleBody {
-        data: TitleDetailData::new(&response.data, &response.labels),
+    Ok(Json(TitleUpdateBody {
+        data: TitleUpdateData {
+            title: TitleDetailData::new(&response.data, &response.labels),
+            warnings: response.warnings.into_iter().map(Into::into).collect(),
+        },
     }))
 }
 
