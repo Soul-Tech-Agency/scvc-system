@@ -11,7 +11,7 @@ Rules: `backend/crates/finance/docs/harvest-position.md` (The position, The sobr
 The closing:
 
 - keeps the harvest's position as it is at the moment of the confirmation (bought, sold, averages, gain, result, coverage, and the balance of every owner as it was before the sobra) and never recomputes it;
-- finds the **sobra técnica** by itself, in the company's own loads that the stock refused for lack of balance (the grain that went out beyond the ledger), and records it as an increase of the company's own stock; then the refused loads are posted again and become sales to their buyers, like any sale;
+- finds the **sobra técnica** by itself, in the company's own loads that the stock refused for lack of balance (the grain that went out beyond the ledger), and, since #145, in the company's own negative grain balance (the section "The company's negative balance" below), and records it as an increase of the company's own stock; then the refused loads are posted again and become sales to their buyers, like any sale;
 - saves the closing as **Parcial** when some purchase or sale still has no price;
 - blocks nothing afterwards: purchases, sales, withdrawals, fixations, and tickets of the harvest are accepted as before.
 
@@ -101,6 +101,41 @@ A farm, or a cerealista with no refused load, has no table in "Sobra técnica":
 (On a farm the whole section is absent: there is no scale, so the line would only confuse.)
 
 Phone (360 px): one column at 44 px. The tickets become blocks: the checkbox and "Ticket 1201" on the first line (the label is one 44 px target), "12/04/2026 08:12 · Agro Comércio" below, the quantity on the right of a third line ("250,00 sc · 15.000 kg"); the three sums as labelled pairs; "Preço da sobra" full width with the addon "por saca"; "Resultado total" as the largest figure; the bar at the bottom has "Cancelar" and "Fechar safra" side by side. The figures of the product are those of the position's phone layout.
+
+## The company's negative balance (#145, S2, AC-17 and AC-18; texts PROPOSED, N27 to N35)
+
+A negative own-stock balance of a grain product in the harvest (made by a confirmed manual movement, `inventory/negative-balance.md`, section 7) is **sobra técnica recorded early**: it joins the sobra, is valued at the same price, enters "Resultado total", and the adjustment brings the balance to 0. The owner cannot leave it out (it has no checkbox: it is not a load). The API's proposal already carries it; the screen reads the product's `company_stock` below zero (the figure kept in the preview) and does not need another field, **except** for the sobra's own quantity, which the API sends as `surplus_quantity` (question Q3: confirm that `surplus_quantity` already includes the negative).
+
+What changes on the page:
+
+| # | Where | New text | Old text |
+|---|---|---|---|
+| N27 | Description under "Sobra técnica de {produto}" | "O grão que saiu do silo da companhia além do que o estoque tinha: cargas recusadas por falta de saldo e saldo negativo do estoque da companhia." | "O grão que saiu do silo da companhia além do que o estoque tinha: cargas do estoque da companhia que o estoque recusou por falta de saldo." |
+| N28 | The sum, when `company_stock` is below zero (instead of "Menos o estoque da companhia na safra") | "Mais o estoque da companhia negativo na safra   406,90 sc   24.414 kg"; "Sobra técnica" = the loads checked + this line (AC-17: sobra = tickets − balance with the balance negative). With no load: "Cargas incluídas 0,00 sc" and the same line | "Menos o estoque da companhia na safra" (only when the balance is positive; the line is unchanged then) |
+| N29 | No refused load and no negative balance | "Nenhuma carga da companhia foi recusada por falta de saldo e o estoque da companhia não está negativo. Não há sobra técnica nesta safra." | "Nenhuma carga da companhia foi recusada por falta de saldo. Não há sobra técnica nesta safra." (also shown with no negative only) |
+| N30 | A product whose loads are all left out **and** whose balance is not negative | "Nenhuma carga incluída: não há sobra técnica." (unchanged; with a negative balance this line is never shown: the sobra is the negative) | the same, without the condition |
+| N31 | Helper under "Preço da sobra" when the sobra has no loads (only the negative) | "Começa pela lousa de agora (R$ 120,00 / sc). Entra no resultado do fechamento." | "Começa pela lousa de agora (R$ 120,00 / sc). Entra no resultado do fechamento; o dinheiro de verdade vem das vendas das cargas." (kept when there are loads) |
+| N32 | A line of the confirmation, when the negative joins the sobra | "O estoque da companhia ganha {406,90 sc} de {Milho} (sobra técnica) e o saldo negativo volta para 0,00 sc." (with loads too, the same line with the whole sobra; the line about the tickets is absent when none is included, as today) | "O estoque da companhia ganha {356,65 sc} de {Soja} (sobra técnica)." (kept when there is no negative) |
+| N35 | Sentence under the description (which loads come) | adds: "O saldo negativo do estoque da companhia entra sempre na sobra." | none |
+
+Layout, a cerealista with the real case's figures, no refused load (sums only; Milho safrinha 2026):
+
+```
+| Sobra técnica de Milho                                                       |
+| O grão que saiu do silo da companhia além do que o estoque tinha: cargas     |
+| recusadas por falta de saldo e saldo negativo do estoque da companhia.       |
+|                                                                              |
+|   Cargas incluídas                                    0,00 sc          0 kg  |
+|   Mais o estoque da companhia negativo na safra     406,90 sc     24.414 kg  |
+|   Sobra técnica                                     406,90 sc     24.414 kg  |
+|                                                                              |
+| Preço da sobra  [ R$ 120,00 ] por saca                                       |
+| Começa pela lousa de agora (R$ 120,00 / sc). Entra no resultado do           |
+| fechamento.                                                                  |
+| Valor da sobra                                               R$ 48.828,00    |
+```
+
+(406,90 sc × R$ 120,00 = R$ 48.828,00; example only.) The close sends the product's `surplus_price_per_sack` as today (required while the sobra is above 0, never 0, #113); `excluded_ticket_ids` is `[]` when there is no load. The closing publishes `HarvestClosed` with empty `ticket_ids`, nothing is reposted, and the stock records the adjustment (status "Aguardando o estoque", then "Lançada no estoque"). A reopening shows the earlier sobra as "Sobra já lançada" and never counts it twice (AC-18, no new text).
 
 ## The confirmation
 

@@ -80,6 +80,8 @@ stateDiagram-v2
 | `Rejected` | **Não lançada no estoque** (`destructive`, `XCircle`) | the cause and what to do, below |
 | none (no sobra) | no badge | "Sem sobra técnica nesta safra." (when the closing took loads and the company's balance covered them: "Sem sobra técnica: o estoque da companhia já cobria as cargas.") |
 
+**The company's negative balance in the sobra (#145, AC-17; texts PROPOSED).** When the product's kept `company_stock` was below zero at the closing, the `Recorded` block adds a second line (N33): "Desta sobra, {406,90 sc} cobriram o saldo negativo do estoque da companhia." (the amount is the absolute value of the kept `company_stock`). With no loads (empty `tickets`) the sentence about the loads below the table is not drawn, and the loads table is replaced by nothing (the caption is not drawn either). `Requested` and `Rejected` keep their texts; a rejected sobra's "Registrar ajuste" still works. The last line of the page changes (N34): "Cargas recusadas e saldo negativo do estoque da companhia depois do fechamento não entram aqui. Registre-os à mão (um ajuste de estoque e, depois, o relançamento do ticket) ou, se for o dono, reabra a safra e feche de novo." (before: "Cargas recusadas depois do fechamento não entram aqui. Registre-as à mão (um ajuste de estoque e, depois, o relançamento do ticket) ou, se for o dono, reabra a safra e feche de novo.").
+
 **A rejected sobra** (AC-9): an `Alert` `destructive` (`role="status"`) inside the block with the title "A sobra não foi lançada no estoque" and, by `surplus_rejection_code`:
 
 | Code | Text |
