@@ -210,13 +210,15 @@ SET search_path = pg_catalog, pg_temp
 AS $fn$
 DECLARE
   offset_purpose text;
+  offset_company uuid;
 BEGIN
   IF TG_OP = 'TRUNCATE' THEN
     RAISE EXCEPTION 'finance.%: TRUNCATE is not allowed', TG_TABLE_NAME
       USING ERRCODE = 'restrict_violation';
   END IF;
   IF TG_TABLE_NAME = 'settlements' THEN
-    SELECT o.purpose INTO offset_purpose FROM finance.offsets o WHERE o.id = OLD.offset_id;
+    SELECT o.purpose, o.company_id INTO offset_purpose, offset_company
+      FROM finance.offsets o WHERE o.id = OLD.offset_id;
     IF offset_purpose IS DISTINCT FROM 'reversal' THEN
       IF TG_OP = 'DELETE' THEN
         RETURN OLD;
@@ -225,6 +227,7 @@ BEGIN
     END IF;
   END IF;
   IF TG_OP = 'DELETE'
+     AND (TG_TABLE_NAME = 'offsets' OR offset_company = OLD.company_id)
      AND OLD.company_id::text || ':' || txid_current()::text
          = coalesce(current_setting('finance.purging_company', true), '') THEN
     RETURN OLD;
@@ -256,6 +259,7 @@ SET search_path = pg_catalog, pg_temp
 AS $fn$
 DECLARE
   reversal_id uuid;
+  reversal_company uuid;
   expected bigint;
   settled bigint;
 BEGIN
@@ -264,13 +268,18 @@ BEGIN
   ELSE
     reversal_id := NEW.offset_id;
   END IF;
-  SELECT o.amount INTO expected FROM finance.offsets o
+  SELECT o.amount, o.company_id INTO expected, reversal_company FROM finance.offsets o
    WHERE o.id = reversal_id AND o.purpose = 'reversal';
   IF expected IS NULL THEN
     RETURN NULL;
   END IF;
+  IF EXISTS (SELECT 1 FROM finance.settlements s
+              WHERE s.offset_id = reversal_id AND s.company_id <> reversal_company) THEN
+    RAISE EXCEPTION 'finance.offsets: the reversal % has a settlement of another company', reversal_id
+      USING ERRCODE = 'check_violation';
+  END IF;
   SELECT coalesce(sum(s.amount), 0) INTO settled FROM finance.settlements s
-   WHERE s.offset_id = reversal_id AND s.deleted_at IS NULL;
+   WHERE s.offset_id = reversal_id AND s.company_id = reversal_company AND s.deleted_at IS NULL;
   IF settled <> expected THEN
     RAISE EXCEPTION 'finance.offsets: the reversal % settles % instead of %',
       reversal_id, settled, expected
@@ -291,3 +300,21 @@ CREATE CONSTRAINT TRIGGER offsets_reversal_amount
   AFTER INSERT ON finance.offsets
   DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW WHEN (NEW.purpose = 'reversal') EXECUTE FUNCTION finance.check_reversal_amount();
+
+CREATE FUNCTION finance.keep_offset_purpose()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
+AS $fn$
+BEGIN
+  RAISE EXCEPTION 'finance.offsets: the purpose of offset % never changes', OLD.id
+    USING ERRCODE = 'restrict_violation';
+END
+$fn$;
+
+REVOKE EXECUTE ON FUNCTION finance.keep_offset_purpose() FROM PUBLIC;
+
+CREATE TRIGGER offsets_purpose_fixed
+  BEFORE UPDATE OF purpose ON finance.offsets
+  FOR EACH ROW WHEN (OLD.purpose IS DISTINCT FROM NEW.purpose)
+  EXECUTE FUNCTION finance.keep_offset_purpose();

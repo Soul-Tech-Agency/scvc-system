@@ -24,12 +24,14 @@ BEGIN
   END IF;
 END $$;
 
+DROP TRIGGER offsets_purpose_fixed ON finance.offsets;
 DROP TRIGGER offsets_reversal_amount ON finance.offsets;
 DROP TRIGGER settlements_reversal_amount ON finance.settlements;
 DROP TRIGGER settlements_guard_truncate ON finance.settlements;
 DROP TRIGGER settlements_guard_reversal ON finance.settlements;
 DROP TRIGGER offsets_guard_truncate ON finance.offsets;
 DROP TRIGGER offsets_guard_reversal ON finance.offsets;
+DROP FUNCTION finance.keep_offset_purpose();
 DROP FUNCTION finance.check_reversal_amount();
 DROP FUNCTION finance.guard_reversal();
 

@@ -569,20 +569,39 @@ pub(super) async fn write_title(
     }
 }
 
-async fn lock_changed_titles(
-    conn: &mut PgConnection,
-    titles: &[Stored<Title>],
-) -> Result<(), RepositoryError> {
-    let (ids, companies): (Vec<Uuid>, Vec<Uuid>) = titles
+fn reversal_ids(changes: &Changes) -> Vec<Uuid> {
+    changes
+        .offsets
         .iter()
         .filter_map(|change| match change {
+            Stored::New(offset) if offset.is_reversal() => Some(offset.id()),
+            _ => None,
+        })
+        .collect()
+}
+
+async fn lock_titles(
+    conn: &mut PgConnection,
+    changes: &Changes,
+    reversals: &[Uuid],
+) -> Result<(), RepositoryError> {
+    let mut keys: Vec<(Uuid, Uuid)> = changes
+        .unsettled_titles
+        .iter()
+        .flat_map(|guard| guard.title_ids.iter().map(|id| (*id, guard.company_id)))
+        .collect();
+    if !reversals.is_empty() {
+        keys.extend(changes.titles.iter().filter_map(|change| match change {
             Stored::Changed(title) => Some((title.id(), title.company_id())),
             Stored::New(_) => None,
-        })
-        .unzip();
-    if ids.is_empty() {
+        }));
+    }
+    if keys.is_empty() {
         return Ok(());
     }
+    keys.sort();
+    keys.dedup();
+    let (ids, companies): (Vec<Uuid>, Vec<Uuid>) = keys.into_iter().unzip();
     sqlx::query(
         "SELECT t.id FROM finance.titles t
          JOIN unnest($1::uuid[], $2::uuid[]) AS k(id, company_id)
@@ -641,14 +660,6 @@ async fn check_unsettled_titles(
     let mut ids = guard.title_ids.clone();
     ids.sort();
     ids.dedup();
-    sqlx::query(
-        "SELECT id FROM finance.titles WHERE company_id = $1 AND id = ANY($2)
-         ORDER BY id FOR UPDATE",
-    )
-    .bind(guard.company_id)
-    .bind(&ids)
-    .execute(&mut *conn)
-    .await?;
     let settled: bool = sqlx::query_scalar(
         "SELECT EXISTS (
            SELECT 1 FROM finance.settlements
@@ -2520,6 +2531,8 @@ impl PgUnitOfWork {
         for change in &changes.sales {
             write_sale(&mut tx, change).await?;
         }
+        let reversals = reversal_ids(&changes);
+        lock_titles(&mut tx, &changes, &reversals).await?;
         if let Some(guard) = &changes.unsettled_titles {
             check_unsettled_titles(&mut tx, guard).await?;
         }
@@ -2548,17 +2561,6 @@ impl PgUnitOfWork {
         write_brokerages(&mut tx, &changes).await?;
         for fixation in &changes.deleted_fixations {
             delete_fixation(&mut tx, fixation).await?;
-        }
-        let reversals: Vec<Uuid> = changes
-            .offsets
-            .iter()
-            .filter_map(|change| match change {
-                Stored::New(offset) if offset.is_reversal() => Some(offset.id()),
-                _ => None,
-            })
-            .collect();
-        if !reversals.is_empty() {
-            lock_changed_titles(&mut tx, &changes.titles).await?;
         }
         for change in &changes.offsets {
             if reversals.contains(&change.entity().id()) {

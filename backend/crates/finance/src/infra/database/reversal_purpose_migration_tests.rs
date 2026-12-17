@@ -1018,3 +1018,61 @@ async fn a_barter_settlement_moved_onto_a_reversal_is_refused_at_commit(pool: Pg
 
     assert!(error.contains("settles 800 instead of 500"), "{error}");
 }
+
+#[sqlx::test(migrations = false)]
+async fn an_offset_is_never_turned_into_a_reversal(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    let title = title(&pool, &kit).await;
+    let mut tx = pool.begin().await.unwrap();
+    let offset = Uuid::now_v7();
+    run(
+        &mut tx,
+        &format!(
+            "INSERT INTO finance.offsets
+               (id, company_id, amount, settled_on, created_at, purpose, reason, created_by)
+             VALUES ('{offset}', '{company}', 300, '2026-12-16', now(), 'not_charged',
+                     'Cliente quitou por fora', '{company}')",
+            company = kit.company_id
+        ),
+    )
+    .await
+    .unwrap();
+    insert_settlement(&mut tx, kit.company_id, title.id(), offset, 300)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let mut tx = pool.begin().await.unwrap();
+
+    let error = run(
+        &mut tx,
+        &format!(
+            "UPDATE finance.offsets
+             SET purpose = 'reversal', reason_code = 'sale_canceled', created_by = NULL
+             WHERE id = '{offset}'"
+        ),
+    )
+    .await
+    .unwrap_err();
+
+    assert!(error.contains("never changes"), "{error}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_settlement_of_another_company_on_a_reversal_is_refused_at_commit(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    let title = title(&pool, &kit).await;
+    let mut tx = pool.begin().await.unwrap();
+    let offset = insert_reversal(&mut tx, kit.company_id, 900).await.unwrap();
+    insert_settlement(&mut tx, kit.company_id, title.id(), offset, 600)
+        .await
+        .unwrap();
+    insert_settlement(&mut tx, Uuid::now_v7(), title.id(), offset, 300)
+        .await
+        .unwrap();
+
+    let error = tx.commit().await.unwrap_err().to_string();
+
+    assert!(error.contains("a settlement of another company"), "{error}");
+}
