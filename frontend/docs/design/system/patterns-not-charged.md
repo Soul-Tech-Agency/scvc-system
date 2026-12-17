@@ -2,7 +2,7 @@
 
 The one way to give up a charge or a debt, in every module (finance titles now; the grain debts of `inventory` follow it). The owner decides, item by item, with a reason, after a preview with the amount; nothing is deleted and the owner can undo it with a reason. Screens: `screens/finance/not-charged-dialog.md` (one company, N1), `screens/finance/not-charged-pair.md` (both companies, N2). Feature: `docs/product/features/waive-charges.md` (rev 3), contract: ADR 0042 amendment (#140).
 
-Texts marked **(proposed)** wait for the user's approval (the list is in the report of the task and in each screen spec). Every other text is the spec's or an existing one.
+Texts marked **(proposed)** wait for the user's approval (the list is in the report of the task and in each screen spec). Every other text is the spec's or an existing one. The user approved the texts of this pattern on 2026-12-17 (second round), except the single one still marked (proposed): the payable's step-1 title "Registrar dívida perdoada pelo credor".
 
 ## 1. The words
 
@@ -10,7 +10,7 @@ Texts marked **(proposed)** wait for the user's approval (the list is in the rep
 |---|---|---|
 | The action on a receivable | **Não cobrar** | perdoar, anular, cancelar, baixar, dar baixa |
 | The state of a receivable | **Não cobrado** (badge, filter, section, line) | Perdoado, Cancelado, Quitado |
-| The action on a payable (W-2 (a), decided) | **Dívida perdoada pelo credor** (proposed) | Não cobrar (the company is the debtor, it does not "not charge") |
+| The action on a payable (W-2 (a), decided) | **Registrar dívida perdoada pelo credor** (approved, 2026-12-17) | Não cobrar (the company is the debtor, it does not "not charge") |
 | The state of a payable | **Perdoado pelo credor** | |
 | Undo | **Estornar** (the Não cobrado), as for a baixa | Desfazer, excluir |
 | Between companies (N2) | **Não cobrar** too; the lines say "entre companhias" | |
@@ -21,7 +21,7 @@ Texts marked **(proposed)** wait for the user's approval (the list is in the rep
 
 - The **owner of the company** only (D-2). Everybody else: the item is **not drawn** (no disabled state, no hint; the permission matrix has no such permission). A hand-made request gets 403 and the screen shows the API's message and refreshes the permissions (section 8 of `permissions-errors.md`).
 - Not offered either (never drawn) on: a conta of origin `employee_payment` or `monthly_withholding`; a conta whose operation was undone (`origin_status` `reverted`) and a conta already with nothing open (`open_amount` 0).
-- A conta a pagar: drawn, as "Dívida perdoada pelo credor" (W-2 (a), decided).
+- A conta a pagar: drawn, as "Registrar dívida perdoada pelo credor" (W-2 (a), decided).
 - One item at a time: no checkbox column, no "selecionar tudo", no bulk menu, in any list (AC-3).
 
 ## 2a. The assistant
@@ -32,9 +32,9 @@ The assistant may read the Não cobrado data and **prepare the preview** for the
 
 A `Dialog` (it has fields; never an `AlertDialog`), `sm:max-w-md` (`sm:max-w-2xl` between companies). It uses the "two steps in one dialog" rule of 6.4: the second step needs the server's preview of the first. The preview is the API's (`.../preview`), never computed by the screen, because it carries the `preview_token` that makes "Confirmar" write exactly what was shown.
 
-| Step | Title (proposed) | Footer | Call |
+| Step | Title (approved, 2026-12-17) | Footer | Call |
 |---|---|---|---|
-| 1 | "Não cobrar esta conta" | `Cancelar` · **`Conferir`** (`default`) | `POST .../preview` on "Conferir" |
+| 1 | "Não cobrar esta conta" (a payable: "Registrar dívida perdoada pelo credor", PROPOSED) | `Cancelar` · **`Conferir`** (`default`) | `POST .../preview` on "Conferir" |
 | 2 | "Confira antes de confirmar" | `Voltar` · **`Confirmar`** (`destructive`) | `POST ...` (register) with the `preview_token` |
 
 - The description line is the conta: "{descrição} · {parceiro} · em aberto {R$}".
@@ -50,12 +50,12 @@ A `Dialog` (it has fields; never an `AlertDialog`), `sm:max-w-md` (`sm:max-w-2xl
   - The maximum is 200 (decided), kept as one constant, `REASON_MAX`, that the counter and the message read.
   - The reason is **one paragraph**: the API refuses control characters, so `Enter` inserts nothing (it does not submit either) and pasted line breaks become a space. Helper under the field: "Obrigatório. Escreva com as suas palavras, pelo menos 10 caracteres. Fica registrado com o seu nome." While it has 1 to 9 characters after blur the helper turns into "Faltam {x} caracteres." ("Falta 1 caractere." when {x} is 1; `aria-live` off; the error shows on "Conferir").
   - The reason is free text that may name a person: never in a toast, an `aria-live` message, the URL, or the browser draft (it is shown on the title and in the audit to whoever sees the title).
-  - **Commission question (Z-5), slice N1d (not in N1c: until then it is not drawn and a conta with a live commission is refused).** Only when the title has a commission (`has_commission` on the title or the preview; provisional name, see `not-charged-dialog.md` section 9): under "Motivo", a `RadioGroup` with the legend **"Estornar a comissão também?"** (proposed), options "Não" (**preselected**) and "Sim". Helper: "Escolha agora. Com Sim, a comissão do corretor sobre este valor é estornada." (approved, 2026-12-17). The field is `reverse_commission` (boolean; provisional name until the ADR amendment is final). Never preselected "Sim"; never hidden when the title has a commission. Without a commission the question is not drawn.
+  - **Commission question (Z-5), slice N1d (not in N1c: until then it is not drawn and a conta with a live commission is refused).** Only when the title has a commission (`has_commission` on the title or the preview; provisional name, see `not-charged-dialog.md` section 9): under "Motivo", a `RadioGroup` with the legend **"Estornar a comissão também?"** (proposed), options "Não" (**preselected**) and "Sim". The legend is approved (2026-12-17). Helper: "Escolha agora. Com Sim, a comissão do corretor sobre este valor é estornada." (approved, 2026-12-17). The field is `reverse_commission` (boolean; provisional name until the ADR amendment is final). Never preselected "Sim"; never hidden when the title has a commission. Without a commission the question is not drawn.
   - Inline validation on blur; on "Conferir" the first invalid field takes focus. The installment is not chosen: the API closes the open ones oldest due date first and says so in step 2.
 - **Step 2 content** (the `NotChargedPreview`, a `dl`): the item; "Valor da conta"; "Em aberto agora"; **"Não cobrado"** in the display figure (`text-2xl`, tabular, with `R$`), the one number the eye must find; "Fica em aberto"; "Parcelas que fecham" (one line each: "Parcela {n} · vence {data} · fecha {R$}"); "Data"; "Motivo" as typed. With "Sim", a block **"Comissão do corretor"** (approved, 2026-12-17) follows "Parcelas que fecham": "Comissão estornada: {R$} · {corretor}" (approved, 2026-12-17) and, only when the API says the commission was already paid, an `Alert` `warning`: "A comissão de {R$} já foi paga a {corretor}. O sistema propõe um débito de {R$} ao corretor, a descontar das próximas comissões." (approved, 2026-12-17). Figures come from the preview (`commission_reversal`, `broker_debit_proposal`; provisional names); the screen computes nothing. With "Não": the line "A comissão não muda." (approved, 2026-12-17). A fixed line: "Nenhum saldo bancário muda." (user, 2026-12-17; replaces "Nenhuma conta do banco é mexida.").
   - **A conta with a live broker's commission, refused (version A, approved 2026-12-17):** "Esta conta tem comissão de corretor e, por enquanto, não pode deixar de ser cobrada." No amount is refused for its size and no second confirmation exists (D-13).
 - Pending: the confirm shows `Spinner` and "Confirmando…"; every field and both buttons disabled; Esc and `X` blocked.
-- Success: the dialog closes; toast "Não cobrado registrado." (a payable: "Dívida perdoada pelo credor registrada."; proposed; no figures with a person, no reason); the page reads the conta again; focus goes to the heading of the "Não cobrado" section (the button that opened the dialog may be gone).
+- Success: the dialog closes; toast "Não cobrado registrado." (a payable: "Dívida perdoada pelo credor registrada."; both approved, 2026-12-17; no figures with a person, no reason); the page reads the conta again; focus goes to the heading of the "Não cobrado" section (the button that opened the dialog may be gone).
 - Esc, `X` and `Cancelar` close with no question in step 1 (what was typed can be typed again); in step 2 the same.
 
 ### Errors (the dialog stays open and keeps what was typed)
@@ -66,11 +66,11 @@ A `Dialog` (it has fields; never an `AlertDialog`), `sm:max-w-md` (`sm:max-w-2xl
 | 422 `settlement_exceeds_installment` | under "Valor" | "O valor passa do que está em aberto." |
 | 422 `period_closed` | under "Data" | the API's message |
 | 422 `not_charged_origin_excluded`, `not_charged_receivable_only`, `title_reversed` | `Alert` destructive at the top | the API's message (the screen never offers these cases: it is a stale screen); "Fechar" |
-| 422 `offset_title_intercompany` | `Alert` destructive | "Contas de acerto entre companhias só deixam de ser cobradas pelas duas companhias juntas." (proposed) |
+| 422 `offset_title_intercompany` | `Alert` destructive | "Contas de acerto entre companhias só deixam de ser cobradas pelas duas companhias juntas." (approved, 2026-12-17) |
 | 409 `conflict` | `Alert` destructive | "Esta conta mudou desde que você abriu. Atualize e tente de novo." with `Atualizar` (closes the dialog and reads the conta) |
 | 409 `preview_stale` (step 2) | `Alert` warning | "A conta mudou depois da prévia. Confira de novo antes de confirmar." with `Conferir de novo` (asks the preview again and shows the new figures in step 2; nothing was written) |
 | 404 | the dialog closes | toast "Esta conta não existe mais." and the list or page is read again |
-| 403 | `Alert` destructive | "Só o dono da companhia pode Não cobrar." (user, 2026-12-15, capital N); a payable: "Só o dono da companhia pode registrar dívida perdoada pelo credor." (proposed) or the API's message; permissions refreshed; the item disappears |
+| 403 | `Alert` destructive | "Só o dono da companhia pode Não cobrar." (user, 2026-12-15, capital N); a payable: "Só o dono da companhia pode registrar dívida perdoada pelo credor." (approved, 2026-12-17) or the API's message; permissions refreshed; the item disappears |
 | Network failure | `Alert` destructive | "Sem conexão com o servidor. Confira a internet e tente de novo." |
 
 ## 4. The line "Não cobrado" (`NotChargedLine`)
@@ -109,7 +109,7 @@ The user chose an own status. Variants, icons and colors: `patterns-badges.md` (
 | Part not charged, part still open | Em aberto or Parcial plus the selo |
 | Reversed (no live one) | no selo; the usual status |
 
-**Per parcela** (`installments[]` has only `open`, `partial`, `settled`): a parcela `settled` with `settled_money` 0 and `not_charged` above 0 shows the status "Não cobrado" (payable: "Perdoado pelo credor"); with money too, "Paga"/"Recebida" and the figure sits in the "Não cobrado" column (proposed; screen: `not-charged-dialog.md` section 3).
+**Per parcela** (`installments[]` has only `open`, `partial`, `settled`): a parcela `settled` with `settled_money` 0 and `not_charged` above 0 shows the status "Não cobrado" (payable: "Perdoado pelo credor"); with money too, "Paga"/"Recebida" and the figure sits in the "Não cobrado" column (approved, 2026-12-17; screen: `not-charged-dialog.md` section 3).
 
 **In the lists**, `status` `not_charged` is never inside "Pagas"/"Recebidas" (`settled`): see `titles.md` and `not-charged-dialog.md` section 4.
 
@@ -145,9 +145,9 @@ When the Não cobrado being reversed also reversed a commission ("Sim" to "Estor
 | Motivo do estorno | the same `Textarea` rules as "Motivo" (10 to 200, one paragraph) | yes | "Escreva o motivo do estorno (pelo menos 10 caracteres)." · "Use no máximo 200 caracteres." | `reason` |
 
 - Confirm "Estornar" (`destructive`; pending "Estornando…"); initial focus in the field. Call: `POST /offsets/{offset_id}/reverse` `{ reason, version }` (between companies: section 4 of `not-charged-pair.md`). Success: toast "Não cobrado estornado. A conta voltou a ficar em aberto."; the page reads again; focus to the section heading.
-- Errors: 404 (already reversed): closes, toast "Este Não cobrado já foi estornado."; 409 `conflict`: "Esta conta mudou desde que você abriu. Atualize e tente de novo." with `Atualizar`; 403: "Só o dono da companhia pode estornar o Não cobrado." (proposed); 422 `offset_is_intercompany` (stale screen): `Alert` "Este Não cobrado vale para as duas companhias. Estorne pelo acerto entre companhias." (proposed).
+- Errors: 404 (already reversed): closes, toast "Este Não cobrado já foi estornado."; 409 `conflict`: "Esta conta mudou desde que você abriu. Atualize e tente de novo." with `Atualizar`; 403: "Só o dono da companhia pode estornar o Não cobrado." (approved, 2026-12-17); 422 `offset_is_intercompany` (stale screen): `Alert` "Este Não cobrado vale para as duas companhias. Estorne pelo acerto entre companhias." (still PROPOSED: not in the user's list of 2026-12-17).
 
-### Texts of the estorno, receivable and payable (proposed, 2026-12-15)
+### Texts of the estorno, receivable and payable (the whole table approved, 2026-12-17)
 
 | Part | Receivable | Payable ("Dívida perdoada pelo credor") |
 |---|---|---|
@@ -162,7 +162,7 @@ When the Não cobrado being reversed also reversed a commission ("Sim" to "Estor
 | 404 toast | "Este Não cobrado já foi estornado." | "Esta dívida perdoada já foi estornada." |
 | 403 | "Só o dono da companhia pode estornar o Não cobrado." | "Só o dono da companhia pode estornar a dívida perdoada." |
 
-Menu item names (accessible name, owner only): conta's page "Não cobrar" / "Dívida perdoada pelo credor" (the page is the context); list row "Não cobrar a conta {descrição}" / "Dívida perdoada pelo credor na conta {descrição}". The icon is decorative (`aria-hidden`).
+Menu item names (accessible name, owner only): conta's page "Não cobrar" / "Registrar dívida perdoada pelo credor" (the page is the context); list row "Não cobrar a conta {descrição}" / "Registrar dívida perdoada pelo credor na conta {descrição}" (approved, 2026-12-17). The icon is decorative (`aria-hidden`).
 
 ## 7. Accessibility, shared
 

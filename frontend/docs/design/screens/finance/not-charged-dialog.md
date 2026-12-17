@@ -1,6 +1,6 @@
 # Não cobrar uma conta (#140, N1 and N1-FE)
 
-**Route:** none of its own. It adds a dialog and a section to screens that exist: the conta's page (`title.md`, `/financeiro/contas-a-receber/{id}` and `/financeiro/contas-a-pagar/{id}`) and the lists (`titles.md`) · **Layout:** App · **Users:** the **owner** only (the office clerk and every other member never see the action) · **Permission:** the company's owner; no permission grants it, and an integration key or the assistant cannot do it · **Company kinds:** farm and grain merchant · **Status:** proposed; texts marked (proposed) wait for the user. Checked on 2026-12-16 against the N1c backend (`agent/n1b2`: `title.rs`, `settlement.rs`, `not_charged.rs`); the field names in this spec are the real ones, except where a name is still marked provisional (the commission, N1d)
+**Route:** none of its own. It adds a dialog and a section to screens that exist: the conta's page (`title.md`, `/financeiro/contas-a-receber/{id}` and `/financeiro/contas-a-pagar/{id}`) and the lists (`titles.md`) · **Layout:** App · **Users:** the **owner** only (the office clerk and every other member never see the action) · **Permission:** the company's owner; no permission grants it, and an integration key or the assistant cannot do it · **Company kinds:** farm and grain merchant · **Status:** the texts were approved by the user on 2026-12-17 (second round), except the one marked (proposed) in section 2 (the payable's step-1 title). Checked on 2026-12-16 against the N1c backend (`agent/n1b2`: `title.rs`, `settlement.rs`, `not_charged.rs`); the field names in this spec are the real ones, except where a name is still marked provisional (the commission, N1d)
 
 Feature: `docs/product/features/waive-charges.md` rev 3 (AC-1 to AC-10, AC-20 to AC-22, AC-28, AC-29, AC-34). Contract: ADR 0042 amendment #140 (`0042-amendment-140-not-charged.md`, section A2, and its `.openapi.yaml`: `finance_title_not_charged_preview`, `finance_title_not_charged_register`, `finance_offset_reverse`, `TitleNotChargedFields`). Pattern, words and shared texts: `system/patterns-not-charged.md` (6.29), read it first. Related: `settlement-dialog.md`, `intercompany-payment.md`, `not-charged-pair.md` (N2).
 
@@ -28,16 +28,16 @@ flowchart TD
 
 | Screen | Where | Visible when |
 |---|---|---|
-| Conta's page (`title.md`) | the menu "Mais ações", item **Não cobrar** (a payable: **Dívida perdoada pelo credor**), before the `Separator` that precedes "Remover". It is not a button next to "Dar baixa": "Dar baixa" stays the one primary action | the owner and `can_not_charge` is `true` (`GET /titles/{id}` answers it: owner, open conta, an allowed origin, no live broker's commission). The server also decides `open_amount` above 0, origin not `employee_payment` or `monthly_withholding` (nor a payroll conta), `origin_status` not `reverted`; an inter-company origin opens the other dialog (`not-charged-pair.md`); a payable too (W-2 (a), decided) |
+| Conta's page (`title.md`) | the menu "Mais ações", item **Não cobrar** (a payable: **Registrar dívida perdoada pelo credor**), before the `Separator` that precedes "Remover". It is not a button next to "Dar baixa": "Dar baixa" stays the one primary action | the owner and `can_not_charge` is `true` (`GET /titles/{id}` answers it: owner, open conta, an allowed origin, no live broker's commission). The server also decides `open_amount` above 0, origin not `employee_payment` or `monthly_withholding` (nor a payroll conta), `origin_status` not `reverted`; an inter-company origin opens the other dialog (`not-charged-pair.md`); a payable too (W-2 (a), decided) |
 | Lists (`titles.md`), row menu "Ações da conta {descrição}" | the same item. The list items carry no `can_not_charge`, so the owner sees the item when the row is open (`open_amount` above 0) and its origin is not one of the excluded ones; the item opens the dialog, which first reads `GET /titles/{id}` (fresh `version` and `can_not_charge`). When `can_not_charge` comes `false` the dialog shows only an `Alert` `warning` with the API's reason (a live commission: 422 `not_charged_commission_pending`; text if the API sends none, version (A), approved 2026-12-17: "Esta conta tem comissão de corretor e, por enquanto, não pode deixar de ser cobrada.") and "Fechar" | same |
 | Launching a manual receivable (N4, `title-form.md`) | not in this spec; the tick "Não cobrar" at launch is N4 | N4 |
 
-Item in the menu (visible text and accessible name; proposed, 2026-12-15):
+Item in the menu (visible text and accessible name; approved by the user, 2026-12-17):
 
 | Where | Receivable | Payable |
 |---|---|---|
-| Conta's page (the page is the context) | "Não cobrar" | "Dívida perdoada pelo credor" |
-| List row menu | "Não cobrar a conta {descrição}" | "Dívida perdoada pelo credor na conta {descrição}" |
+| Conta's page (the page is the context) | "Não cobrar" | "Registrar dívida perdoada pelo credor" |
+| List row menu | "Não cobrar a conta {descrição}" | "Registrar dívida perdoada pelo credor na conta {descrição}" |
 
 Icon `CircleSlash`, `aria-hidden`.
 
@@ -45,7 +45,7 @@ Icon `CircleSlash`, `aria-hidden`.
 
 The pattern is in `patterns-not-charged.md` section 3; this is the screen's use. `Dialog` `sm:max-w-md`.
 
-### Step 1: "Não cobrar esta conta"
+### Step 1: "Não cobrar esta conta" (approved, 2026-12-17)
 
 ```
 +--------------------------------------------------------------+
@@ -84,11 +84,11 @@ Fields, rules and messages: `patterns-not-charged.md` section 3. Mapping:
 | Estornar a comissão também? | `reverse_commission` (boolean; provisional name) | **Not drawn and not sent until slice N1d.** The N1c backend has no such field in the request (`deny_unknown_fields`), its preview always answers `commission.present: false`, and a conta with a live commission is refused. When N1d lands: `RadioGroup`, "Não" preselected, drawn only when the preview says the conta has a commission |
 | (hidden) | `version` | the conta's `version` read when the dialog opened |
 
-A payable (decided): title "Dívida perdoada pelo credor", the amount label "Valor perdoado", the motivo label "Motivo", and under the description an `Alert` `info`: "A conta fica fechada neste valor, sem pagamento. A despesa, a categoria e o custo do plantio não mudam." (approved, 2026-12-17).
+A payable (decided): title "Registrar dívida perdoada pelo credor" (PROPOSED, 2026-12-17: the old title "Dívida perdoada pelo credor" is a noun and no longer matches the action's name in the menu; step 2 keeps "Confira antes de confirmar"), the amount label "Valor perdoado", the motivo label "Motivo", and under the description an `Alert` `info`: "A conta fica fechada neste valor, sem pagamento. A despesa, a categoria e o custo do plantio não mudam." (approved, 2026-12-17).
 
 "Conferir" (pending "Conferindo…") calls `POST /titles/{id}/not-charged/preview` with `{ amount, settled_on, reason, version }`.
 
-### Step 2: "Confira antes de confirmar"
+### Step 2: "Confira antes de confirmar" (approved, 2026-12-17)
 
 ```
 +--------------------------------------------------------------+
@@ -151,7 +151,7 @@ The table splits what closed each parcela. The column "Pago" (receivable: "Receb
 | Em aberto | as today | right | `installments[].open` |
 
 - **The column "Não cobrado" is drawn only when the conta's `not_charged_amount` is above 0.** A conta without it keeps the table it has today (same columns, no new empty column).
-- **Situação of a parcela** (`status` is `open`, `partial` or `settled`; the API has no `not_charged` status per parcela): a parcela with `status` `settled` whose `settled_money` is 0 and `not_charged` is above 0 shows the badge "Não cobrado" (payable: "Perdoado pelo credor"), as the conta's status does (`patterns-not-charged.md` section 5); with money and Não cobrado together it shows "Paga" ("Recebida"). The screen only reads two fields to choose the word; it decides nothing (proposed, see Questions).
+- **Situação of a parcela** (`status` is `open`, `partial` or `settled`; the API has no `not_charged` status per parcela): a parcela with `status` `settled` whose `settled_money` is 0 and `not_charged` is above 0 shows the badge "Não cobrado" (payable: "Perdoado pelo credor"), as the conta's status does (`patterns-not-charged.md` section 5); with money and Não cobrado together it shows "Paga" ("Recebida"). The screen only reads two fields to choose the word; it decides nothing (words approved, 2026-12-17).
 - **Footnote under the table**, drawn only when the "Não cobrado" column is: exactly "Recebido/Pago é só dinheiro. Não cobrado e Perdoado pelo credor não são pagamento." (approved by the user, 2026-12-16; the same text for both kinds). The old footnote idea "Pago inclui o Não cobrado" is **not true and is not written**.
 - Phone: each parcela block gains the pair "Não cobrado" between "Pago" and "Em aberto", under the same rule.
 - "Dar baixa" on a parcela is unchanged; its default amount is `open`.
@@ -178,7 +178,7 @@ Ver o histórico desta conta
 ```
 
 - One `NotChargedLine` per entry of `not_charged[]` (`patterns-not-charged.md` section 4). The API sends them **oldest first**; the screen shows them newest first by reading the array backwards (no new sort). Fields: `offset_id`, `purpose`, `amount`, `reason`, `created_by_name`, `settled_on` (the date shown is the typed date; `created_at` is the audit's), `reversed` (`null` when live) with `reversed.by_name`, `reversed.at`, `reversed.reason`.
-- **A name that came `null`** (`created_by_name` or `reversed.by_name`: the member is no longer found) never leaves a hole: the name is replaced by the mark "(não é mais membro)" (proposed, P-100 style; rule in `patterns-not-charged.md` section 4). Live: "Não cobrado: R$ 1.405,00 · Combinado com o dono. · (não é mais membro), 14/12/2026". Reversed, second line: "Estornado por (não é mais membro) em 15/12/2026: Foi lançado na conta errada." The same text is the accessible name's part, so the button "Estornar o Não cobrado de 14/12/2026, R$ 1.405,00" does not change.
+- **A name that came `null`** (`created_by_name` or `reversed.by_name`: the member is no longer found) never leaves a hole: the name is replaced by the mark "(não é mais membro)" (approved, 2026-12-17; P-100 style; rule in `patterns-not-charged.md` section 4). Live: "Não cobrado: R$ 1.405,00 · Combinado com o dono. · (não é mais membro), 14/12/2026". Reversed, second line: "Estornado por (não é mais membro) em 15/12/2026: Foi lançado na conta errada." The same text is the accessible name's part, so the button "Estornar o Não cobrado de 14/12/2026, R$ 1.405,00" does not change.
 - `reversed.at` is a date and time (`DateTime`); the line shows its date only. `reversed.reason` can be `null`: the line then ends after the date ("Estornado por Carlos Lima em 15/12/2026.").
 - **Which lines** the screen leaves to other specs: a `purpose` of `intercompany_not_charged` (the pair; `intercompany_settlement_id` is always `null` until `not-charged-pair.md` is built, so such a line has no estorno button yet).
 - "Estornar" (`outline`, `sm`; owner only; live lines only) opens the estorno dialog (`patterns-not-charged.md` section 6, which holds its title, description, field, button and toast, receivable and payable; `POST /offsets/{offset_id}/reverse`). A payable's button reads "Estornar a dívida perdoada de {data}, {R$}" as its accessible name.
@@ -221,7 +221,7 @@ Checked against the list items (`GET /titles`, the same `TitleData` as the get, 
 | A name `null` in a line | "(não é mais membro)" in its place (approved, T-1); never blank, never "—" alone |
 | Only reversed lines | the section is drawn (the history stays), the selo and the row in "A conta" are not (`not_charged_amount` is 0) |
 | No permission (not the owner) | the menu item, the section's "Estornar" and the filter's helper are not drawn; the section and the selo are still read by everyone who can open the conta |
-| Success of the registration | toast "Não cobrado registrado." (a payable: "Dívida perdoada pelo credor registrada."); the status or selo appears; focus on the section heading |
+| Success of the registration | toast "Não cobrado registrado." (a payable: "Dívida perdoada pelo credor registrada."; both approved, 2026-12-17); the status or selo appears; focus on the section heading |
 | Success of the estorno | toast "Não cobrado estornado. A conta voltou a ficar em aberto." (a payable: "Dívida perdoada estornada. A conta voltou a ficar em aberto."); the line gains "Estornado" and the open amount grows |
 | Origin not offered | the item is absent; no explanation (the owner never asked for it) |
 
