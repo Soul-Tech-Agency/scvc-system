@@ -2432,4 +2432,131 @@ mod tests {
             assert_eq!(answer["error"]["code"], "not_found", "{method} {uri}");
         }
     }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_version_routes_keep_the_rules_of_dates_last_version_and_company(pool: PgPool) {
+        let api = api(&pool).await;
+        let other = api.company(Uuid::now_v7());
+        let rule = api.producer_rule().await;
+        let id = rule["id"].as_str().unwrap().to_string();
+        let tomorrow = (Utc::now() + TimeDelta::days(1))
+            .format("%Y-%m-%d")
+            .to_string();
+        let yesterday = (Utc::now() - TimeDelta::days(2))
+            .format("%Y-%m-%d")
+            .to_string();
+        let version = |valid_from: &str| {
+            json!({
+                "valid_from": valid_from,
+                "nature": "Venda de produção do estabelecimento",
+                "cfop": "5102",
+                "taxes": { "from": "accountant" }
+            })
+        };
+
+        let (status, body) = api
+            .owner(
+                Method::POST,
+                &format!("/tax-rules/{id}/versions"),
+                Some(version(&yesterday)),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body["error"]["code"], "invalid");
+        assert_eq!(body["error"]["field"], "valid_from");
+
+        let (status, created) = api
+            .owner(
+                Method::POST,
+                &format!("/tax-rules/{id}/versions"),
+                Some(version(&tomorrow)),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let (status, again) = api
+            .owner(
+                Method::POST,
+                &format!("/tax-rules/{id}/versions"),
+                Some(version(&tomorrow)),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{again}");
+
+        let (_, listed) = api
+            .owner(Method::GET, &format!("/tax-rules/{id}/versions"), None)
+            .await;
+        let versions = listed["data"].as_array().unwrap();
+        assert_eq!(versions.len(), 2);
+        assert!(versions[0]["valid_from"].is_null());
+        assert_eq!(versions[1]["valid_from"], tomorrow);
+        let (_, shown) = api
+            .owner(Method::GET, &format!("/tax-rules/{id}"), None)
+            .await;
+        assert_eq!(shown["data"]["next_change_on"], tomorrow);
+        assert_eq!(shown["data"]["current_version"]["cfop"], "5101");
+
+        let first = versions[0]["id"].as_str().unwrap().to_string();
+        let second = created["data"]["id"].as_str().unwrap().to_string();
+        let (status, _) = api
+            .owner(
+                Method::DELETE,
+                &format!("/tax-rules/{id}/versions/{second}"),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (status, last) = api
+            .owner(
+                Method::DELETE,
+                &format!("/tax-rules/{id}/versions/{first}"),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{last}");
+        assert_eq!(last["error"]["code"], "tax_rule_last_version");
+
+        for (method, uri) in [
+            (Method::GET, format!("/tax-rules/{id}/versions")),
+            (Method::DELETE, format!("/tax-rules/{id}/versions/{first}")),
+            (Method::GET, format!("/tax-rules/{id}/history")),
+        ] {
+            let (status, answer) = other.owner(method.clone(), &uri, None).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{method} {uri}");
+            assert_eq!(answer["error"]["code"], "not_found", "{method} {uri}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_history_answers_404_before_reading_the_audit_and_refuses_pages_above_100(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let rule = api.producer_rule().await;
+        let id = rule["id"].as_str().unwrap().to_string();
+
+        let (status, answer) = api
+            .owner(
+                Method::GET,
+                &format!("/tax-rules/{}/history", Uuid::now_v7()),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{answer}");
+        assert_eq!(answer["error"]["code"], "not_found");
+
+        let (status, answer) = api
+            .owner(
+                Method::GET,
+                &format!("/tax-rules/{id}/history?per_page=101"),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
+        assert_eq!(answer["error"]["code"], "invalid");
+
+        let (status, answer) = api
+            .owner(Method::GET, &format!("/tax-rules/{id}/history"), None)
+            .await;
+        assert_eq!(status, StatusCode::BAD_GATEWAY, "{answer}");
+    }
 }

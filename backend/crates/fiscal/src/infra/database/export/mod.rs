@@ -2480,4 +2480,60 @@ mod tests {
             );
         }
     }
+    #[sqlx::test(migrations = false)]
+    async fn the_rules_file_takes_the_version_in_force_and_the_versions_file_lists_all(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let seed = Seed { pool: &pool };
+        let company = company(&seed, 100).await;
+        for (valid_from, cfop, removed) in [
+            ("2020-01-01", "5102", false),
+            ("2021-01-01", "5949", true),
+            ("2099-01-01", "5103", false),
+        ] {
+            sqlx::query(
+                "INSERT INTO fiscal.tax_rule_versions
+                   (id, company_id, rule_id, valid_from, nature, cfop, taxes, created_at,
+                    deleted_at)
+                 VALUES ($1, $2, $3, $4::date, 'Natureza nova', $5, '{}'::jsonb, now(),
+                         CASE WHEN $6 THEN now() END)",
+            )
+            .bind(Uuid::now_v7())
+            .bind(company.id)
+            .bind(company.rule_id)
+            .bind(valid_from)
+            .bind(cfop)
+            .bind(removed)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+
+        let (files, _) = page(&pool, company.id, 1).await;
+
+        let rules = lines(&files, TABLES[3]);
+        assert_eq!(rules.len(), 2);
+        assert!(rules[1].contains(";Natureza nova;5102;"), "{}", rules[1]);
+        let versions = lines(&files, TABLES[4]);
+        assert_eq!(versions.len(), 5);
+        let own = |from: &str, cfop: &str| {
+            versions.iter().any(|line| {
+                line.contains(&format!(";{from};")) && line.contains(&format!(";{cfop};"))
+            })
+        };
+        assert!(
+            versions[1..]
+                .iter()
+                .any(|line| line.starts_with(&format!("{rule};{rule};;", rule = company.rule_id)))
+        );
+        assert!(own("01/01/2020", "5102"));
+        assert!(own("01/01/2099", "5103"));
+        assert!(own("01/01/2021", "5949"));
+        assert!(
+            versions
+                .iter()
+                .any(|line| line.contains(";5949;") && !line.ends_with(';'))
+        );
+    }
 }

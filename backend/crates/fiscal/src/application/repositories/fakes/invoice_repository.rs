@@ -12,8 +12,9 @@ use super::fiscal_profile_repository::FakeFiscalProfileRepository;
 use super::paginate;
 use crate::application::repositories::traits::invoice_repository::{
     ACTIVE_SALE_CONFLICT, FileContent, FileInfo, InvoiceFilter, InvoiceRepository, NewFile,
-    ReceivedDetails, StoredFile,
+    RULE_CHANGED_CONFLICT, ReceivedDetails, StoredFile,
 };
+use crate::application::repositories::traits::tax_rule_repository::TaxRuleRepository;
 use crate::enterprise::entities::invoice::Invoice;
 use crate::enterprise::value_objects::invoice::{
     FileKind, InvoiceDirection, InvoiceOperation, IssueStatus, OperationKind,
@@ -44,6 +45,9 @@ pub struct FakeInvoiceRepository {
     profiles: Mutex<Option<Arc<FakeFiscalProfileRepository>>>,
     actions: Mutex<Vec<ActionPerformed>>,
     details: Mutex<HashMap<Uuid, ReceivedDetails>>,
+    rules: Mutex<Option<Arc<super::tax_rule_repository::FakeTaxRuleRepository>>>,
+    edit_rule_on_register: Mutex<Option<Uuid>>,
+    register_attempts: Mutex<usize>,
 }
 
 fn info(kind: FileKind, bytes: &[u8]) -> FileInfo {
@@ -95,6 +99,41 @@ impl FakeInvoiceRepository {
 
     pub fn numbering(&self, profiles: Arc<FakeFiscalProfileRepository>) {
         *self.profiles.lock().unwrap() = Some(profiles);
+    }
+
+    pub fn checking_rules(&self, rules: Arc<super::tax_rule_repository::FakeTaxRuleRepository>) {
+        *self.rules.lock().unwrap() = Some(rules);
+    }
+
+    pub fn rule_edited_during_the_issue(&self, rule_id: Uuid) {
+        *self.edit_rule_on_register.lock().unwrap() = Some(rule_id);
+    }
+
+    pub fn register_attempts(&self) -> usize {
+        *self.register_attempts.lock().unwrap()
+    }
+
+    async fn rule_revision_holds(&self, invoice: &Invoice) -> Result<(), RepositoryError> {
+        let Some(rules) = self.rules.lock().unwrap().clone() else {
+            return Ok(());
+        };
+        let (Some(expected), Some(issue)) = (invoice.rule_revision(), invoice.issue()) else {
+            return Ok(());
+        };
+        if let Some(rule_id) = self.edit_rule_on_register.lock().unwrap().take() {
+            rules.bump_revision(rule_id);
+        }
+        let stored = rules
+            .find_any(
+                invoice.company_id(),
+                issue.tax_rule_id,
+                chrono::Utc::now().date_naive(),
+            )
+            .await?;
+        if stored.map(|rule| rule.revision()) != Some(expected) {
+            return Err(RepositoryError::Conflict(RULE_CHANGED_CONFLICT.to_string()));
+        }
+        Ok(())
     }
 
     pub fn losing_the_number(self, times: usize) -> Self {
@@ -511,6 +550,8 @@ impl InvoiceRepository for FakeInvoiceRepository {
         number: i64,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
+        *self.register_attempts.lock().unwrap() += 1;
+        self.rule_revision_holds(invoice).await?;
         let mut conflicts = self.number_conflicts.lock().unwrap();
         if *conflicts > 0 {
             *conflicts -= 1;
@@ -565,6 +606,9 @@ impl InvoiceRepository for FakeInvoiceRepository {
         files: &[NewFile],
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
+        if previous == Some(IssueStatus::Rejected) {
+            self.rule_revision_holds(invoice).await?;
+        }
         let mut invoices = self.invoices.lock().unwrap();
         let Some(index) = invoices.iter().position(|stored| {
             stored.id() == invoice.id() && stored.company_id() == invoice.company_id()

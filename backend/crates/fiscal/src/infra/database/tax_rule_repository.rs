@@ -1115,6 +1115,71 @@ mod tests {
         assert_eq!(notes, 0);
     }
 
+    const WAIT: std::time::Duration = std::time::Duration::from_millis(300);
+
+    #[sqlx::test(migrations = false)]
+    async fn an_edit_waits_for_an_issue_holding_the_rule_and_then_goes_on(pool: PgPool) {
+        let (repository, rule) = registered(&pool).await;
+        let mut holder = pool.begin().await.unwrap();
+        sqlx::query("SELECT id FROM fiscal.tax_rules WHERE id = $1 FOR SHARE")
+            .bind(rule.id())
+            .fetch_one(&mut *holder)
+            .await
+            .unwrap();
+        let later = version_from(&rule, Some("2099-01-01"), "5102");
+        let action = action(rule.id());
+        let mut edit = tokio::spawn({
+            let repository = PgTaxRuleRepository::new(pool.clone());
+            async move {
+                repository
+                    .change_version(VersionChange::Register(&later), &action)
+                    .await
+            }
+        });
+
+        assert!(tokio::time::timeout(WAIT, &mut edit).await.is_err());
+        assert_eq!(revision(&repository, &rule).await, 0);
+        holder.commit().await.unwrap();
+
+        edit.await.unwrap().unwrap();
+        assert_eq!(revision(&repository, &rule).await, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_issue_waits_for_an_edit_holding_the_rule_then_sees_its_revision_and_numbers_nothing(
+        pool: PgPool,
+    ) {
+        let (_, rule) = registered(&pool).await;
+        let mut editor = pool.begin().await.unwrap();
+        sqlx::query("SELECT id FROM fiscal.tax_rules WHERE id = $1 FOR UPDATE")
+            .bind(rule.id())
+            .fetch_one(&mut *editor)
+            .await
+            .unwrap();
+        let mut issue = tokio::spawn({
+            let (pool, rule) = (pool.clone(), rule.clone());
+            async move { note_with(&pool, &rule, 0).await.1 }
+        });
+
+        assert!(tokio::time::timeout(WAIT, &mut issue).await.is_err());
+        sqlx::query("UPDATE fiscal.tax_rules SET revision = revision + 1 WHERE id = $1")
+            .bind(rule.id())
+            .execute(&mut *editor)
+            .await
+            .unwrap();
+        editor.commit().await.unwrap();
+
+        assert!(matches!(
+            issue.await.unwrap(),
+            RepositoryError::Conflict(name) if name == RULE_CHANGED_CONFLICT
+        ));
+        let notes: i64 = sqlx::query_scalar("SELECT count(*) FROM fiscal.invoices")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(notes, 0);
+    }
+
     #[sqlx::test(migrations = false)]
     async fn a_version_a_note_used_is_never_changed_and_the_note_keeps_it(pool: PgPool) {
         let (repository, mut rule) = registered(&pool).await;
@@ -1220,6 +1285,62 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(used, rule_id);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn t1_keeps_a_removed_rule_readable_through_the_version_its_note_stored(pool: PgPool) {
+        migrate(&pool).await;
+        revert_t1(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let profile_id = profile(&pool, company_id).await;
+        let (rule_id, note_id) = (Uuid::now_v7(), Uuid::now_v7());
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO fiscal.tax_rules
+               (id, company_id, name, operation, profile_id, destination, nature, cfop, taxes,
+                additional_info, created_at, deleted_at)
+             VALUES ('{rule_id}', '{company_id}', 'Venda', 'sale', '{profile_id}', 'in_state',
+                     'Venda de produção', '5101', '{{}}', 'Texto', now(), now());
+             INSERT INTO fiscal.invoices
+               (id, company_id, direction, kind, number, series, issuer_document, issuer_name,
+                issued_on, total, created_at, environment)
+             VALUES ('{note_id}', '{company_id}', 'issued', 'nfe', '1', '1', '11222333000181',
+                     'X', CURRENT_DATE, 0, now(), 'homologation');
+             INSERT INTO fiscal.issued_invoices
+               (invoice_id, sale_id, status, environment, tax_rule_id, processing_since)
+             VALUES ('{note_id}', '{}', 'processing', 'homologation', '{rule_id}', now());",
+            Uuid::now_v7()
+        )))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        crate::migrate(&pool).await.unwrap();
+
+        let repository = PgTaxRuleRepository::new(pool.clone());
+        let rule = repository
+            .find_with_version(company_id, rule_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(rule.is_removed());
+        assert_eq!(rule.version().unwrap().additional_info(), Some("Texto"));
+        assert!(
+            repository
+                .find_with_version(Uuid::now_v7(), rule_id)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let refused = repository
+            .change_version(
+                VersionChange::Update(rule.version().unwrap()),
+                &action(rule_id),
+            )
+            .await;
+        assert!(matches!(
+            refused,
+            Err(RepositoryError::Conflict(name)) if name == VERSION_IN_USE_CONFLICT
+        ));
     }
 
     #[sqlx::test(migrations = false)]

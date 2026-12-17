@@ -80,6 +80,15 @@ impl FakeTaxRuleRepository {
         .unwrap()
     }
 
+    pub fn bump_revision(&self, rule_id: Uuid) {
+        self.bump(rule_id);
+    }
+
+    pub fn with_versions(self, extra: Vec<TaxRuleVersion>) -> Self {
+        self.versions.lock().unwrap().extend(extra);
+        self
+    }
+
     fn bump(&self, rule_id: Uuid) {
         let mut rules = self.rules.lock().unwrap();
         if let Some(index) = rules.iter().position(|rule| rule.id() == rule_id) {

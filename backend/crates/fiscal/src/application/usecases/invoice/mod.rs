@@ -256,6 +256,8 @@ mod numbering_tests;
 mod partner_incomplete_qa_tests;
 #[cfg(test)]
 mod vehicles_tests;
+#[cfg(test)]
+mod version_tests;
 
 #[cfg(test)]
 mod tests {
