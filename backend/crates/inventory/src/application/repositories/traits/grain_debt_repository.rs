@@ -1,0 +1,85 @@
+use std::collections::HashSet;
+
+use async_trait::async_trait;
+use shared_kernel::{Page, PageRequest, RepositoryError};
+use uuid::Uuid;
+
+use super::movement_repository::{RecordMovements, Shortfall};
+use crate::enterprise::entities::grain_debt_action::GrainDebtAction;
+use crate::enterprise::entities::movement::Movement;
+use crate::enterprise::value_objects::grain_debt_action_kind::GrainDebtActionKind;
+use crate::enterprise::value_objects::period::Period;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OpenDebt {
+    pub product_id: Uuid,
+    pub owner_id: Uuid,
+    pub harvest_id: Option<Uuid>,
+    pub open_quantity: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct OpenDebtFilter {
+    pub product_id: Option<Uuid>,
+    pub owner_id: Option<Uuid>,
+    pub harvest_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProductDebtTotals {
+    pub product_id: Uuid,
+    pub open_quantity: i64,
+    pub system_total_quantity: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct GrainDebtHistoryFilter {
+    pub period: Period,
+    pub product_id: Option<Uuid>,
+    pub owner_id: Option<Uuid>,
+    pub kind: Option<GrainDebtActionKind>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChargeOutcome {
+    Charged(Movement),
+    DebtNotFound,
+    DebtChanged,
+    DebtExceeded { open_quantity: i64 },
+    Residue,
+    InsufficientStock(Shortfall),
+    Overflow(usize),
+    Unavailable(&'static str),
+}
+
+#[async_trait]
+pub trait GrainDebtRepository: Send + Sync {
+    async fn open_debts(
+        &self,
+        company_id: Uuid,
+        filter: &OpenDebtFilter,
+    ) -> Result<Vec<OpenDebt>, RepositoryError>;
+
+    async fn residue_product_ids(
+        &self,
+        company_id: Uuid,
+        product_ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, RepositoryError>;
+
+    async fn totals(&self, company_id: Uuid) -> Result<Vec<ProductDebtTotals>, RepositoryError>;
+
+    async fn history(
+        &self,
+        company_id: Uuid,
+        filter: &GrainDebtHistoryFilter,
+        page: &PageRequest,
+    ) -> Result<Page<GrainDebtAction>, RepositoryError>;
+
+    async fn charge(
+        &self,
+        action: &GrainDebtAction,
+        movement: &Movement,
+        expected_open_quantity: i64,
+        records: RecordMovements<'_>,
+    ) -> Result<ChargeOutcome, RepositoryError>;
+}

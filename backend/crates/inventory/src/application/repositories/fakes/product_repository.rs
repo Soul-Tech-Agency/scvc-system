@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 use async_trait::async_trait;
@@ -18,6 +18,8 @@ pub struct FakeProductRepository {
     with_stock: Mutex<HashSet<Uuid>>,
     stock_arriving: Mutex<HashSet<Uuid>>,
     in_use: Mutex<HashSet<Uuid>>,
+    residues: Mutex<HashMap<Uuid, String>>,
+    residue_marks: Mutex<HashSet<Uuid>>,
     actions: Mutex<Vec<ActionPerformed>>,
     events: Mutex<Vec<EventEnvelope>>,
 }
@@ -42,6 +44,19 @@ impl FakeProductRepository {
 
     pub fn used(self, product_id: Uuid) -> Self {
         self.in_use.lock().unwrap().insert(product_id);
+        self
+    }
+
+    pub fn residue_of_grain(self, product_id: Uuid, grain_name: &str) -> Self {
+        self.residues
+            .lock()
+            .unwrap()
+            .insert(product_id, grain_name.to_string());
+        self
+    }
+
+    pub fn marked_as_residue(self, product_id: Uuid) -> Self {
+        self.residue_marks.lock().unwrap().insert(product_id);
         self
     }
 
@@ -162,6 +177,23 @@ impl ProductRepository for FakeProductRepository {
 
     async fn in_use(&self, _company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError> {
         Ok(self.in_use.lock().unwrap().contains(&id))
+    }
+
+    async fn residue_of(
+        &self,
+        _company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<String>, RepositoryError> {
+        Ok(self.residues.lock().unwrap().get(&id).cloned())
+    }
+
+    async fn is_residue_product(
+        &self,
+        _company_id: Uuid,
+        id: Uuid,
+    ) -> Result<bool, RepositoryError> {
+        Ok(self.residue_marks.lock().unwrap().contains(&id)
+            || self.residues.lock().unwrap().contains_key(&id))
     }
 
     async fn register(

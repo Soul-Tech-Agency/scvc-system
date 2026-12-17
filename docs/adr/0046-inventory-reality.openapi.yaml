@@ -1,0 +1,759 @@
+# OpenAPI 3.1 fragment for ADR 0046 (#127 S1 to S7): grain debts, owner vs destination, cleaning residue, per-ticket service charge, receipts.
+# Revision 11 (2026-12-15 night): Q-25 (estoque) Variant F: charge_on fixed at register (422 service_contract_charge_on_fixed); R9-Q5 permissions decided.
+# Revision 10 (2026-12-15): ADR R10: expected_plan carries title_version and open_before (409 on a resend); receipt reads owner or settlement:read+title:read; charge_on change per Q-25 (estoque) variant.
+# Revision 9 (2026-12-15): S6/S7 (ADR section R9): service contract billing_mode/charge_on/per_ticket_category_id, nullable delivery_until, per_ticket statements, /receipts.
+# Quantities in grams, money in cents, dates ISO 8601. Synthetic ids, names and figures only. Texts marked "proposed" go to the PO/designer.
+# Every route works in the active company only; an id of another company answers 404. Integration keys get 403 on every grain-debt write.
+# Revision 6 (2026-12-15): release_waiting_tickets accepted; POST /movements use_grain_debt_route built (R2-Q4 decided).
+# Revision 4 (2026-12-15, EST-03): charge reversal never removes the receivable; new 422s on /movements/{id}/reverse.
+# Revision 3 (2026-12-15): /movements refusals, origin/purpose values, assistant 403 on reverse, release_waiting_tickets not accepted yet, charge owner rule named (waits for R2-Q1).
+# Revision 2 (2026-12-15, review round 1): ADR section R2 wins; changed in place: charge body and owner rule below the lousa, unmark 409, history sources and title:read nulls, residue settings compare-and-set.
+openapi: 3.1.0
+info: { title: ADR 0046 inventory reality (fragment), version: 0.1.0 }
+tags:
+  - { name: inventory, description: Dívidas de grão e resíduo da limpeza }
+  - { name: weighing, description: Não é depositante, impureza, resíduo do ticket }
+  - { name: finance, description: Destino e transportadora na retirada; cobrança por ticket; receber do cliente }
+paths:
+  /grain-debts:
+    get:
+      operationId: inventory_grain_debt_list
+      x-assistant: { class: read, label: Listar dívidas de grão }
+      tags: [inventory]
+      description: Negative partner balances of every product (owner or stock_balance:read). Ordered by open_quantity desc, then owner name.
+      parameters:
+        - { name: product_id, in: query, schema: { type: string, format: uuid } }
+        - { name: owner_id, in: query, schema: { type: string, format: uuid } }
+        - { name: harvest_id, in: query, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/PerPage' }
+      responses:
+        '200':
+          description: The open debts.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/GrainDebt' } }
+                  meta: { $ref: '#/components/schemas/Meta' }
+              example:
+                data:
+                  - owner_id: "0a000000-0000-4000-8000-000000000001"
+                    owner_name: "P1"
+                    owner_is_shareholder: false
+                    product_id: "0b000000-0000-4000-8000-000000000001"
+                    product_name: "Milho"
+                    category: grain
+                    unit: kilogram
+                    is_residue: false
+                    harvest_id: "0c000000-0000-4000-8000-000000000001"
+                    harvest_name: "Milho 2025/26"
+                    open_quantity: 18000000
+                    status: open
+                    actions: { charge: true, offset: true, waive: false }
+                meta: { page: 1, per_page: 20, total: 1 }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /grain-debts/summary:
+    get:
+      operationId: inventory_grain_debt_summary
+      x-assistant: { class: read, label: Totais das dívidas de grão }
+      tags: [inventory]
+      description: Per product with an open debt or a negative company-wide total; ignores list filters (AC-6, AC-7).
+      responses:
+        '200':
+          description: Per product.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [product_id, product_name, unit, open_quantity, system_total_quantity]
+                      properties:
+                        product_id: { type: string, format: uuid }
+                        product_name: { type: string }
+                        unit: { $ref: '#/components/schemas/Unit' }
+                        open_quantity: { type: integer, minimum: 0, description: sum of the open debts, grams }
+                        system_total_quantity: { type: integer, description: signed sum of every balance of the product (own and partners, all harvests) }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /grain-debts/history:
+    get:
+      operationId: inventory_grain_debt_history
+      x-assistant: { class: full_read, label: Histórico das dívidas de grão }
+      tags: [inventory]
+      description: Actions (charge, waive, offset) and entries that covered a debt (from the release on; no back-fill). Owner or stock_balance:read. Ordered by occurred_at desc.
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+        - { name: product_id, in: query, schema: { type: string, format: uuid } }
+        - { name: owner_id, in: query, schema: { type: string, format: uuid } }
+        - { name: action, in: query, schema: { type: string, enum: [charged, waived, paid_with_grain, covered] } }
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/PerPage' }
+      responses:
+        '200':
+          description: The history.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/GrainDebtHistoryEntry' } }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /grain-debts/charge:
+    post:
+      operationId: inventory_grain_debt_charge
+      x-assistant: { class: closed, label: Cobrar dívida de grão }
+      tags: [inventory]
+      description: >-
+        Owner or movement:create. One Sale transfer from the company's own stock to the partner (same product and harvest), priced by finance at
+        price_per_sack with no markup. Grain only; never a residue product (is_residue); never a sócio (#128). The server reads the lousa (reference_price_per_sack stored). Built only after the user's R2-Q1 (ADR R3.1); with the recommended (a), a price below the lousa or with no lousa in effect is for the company's owner only (422 charge_below_board_price_owner_only, error.reference_price_per_sack). Assistant connections refused (closed).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [owner_id, product_id, harvest_id, quantity, price_per_sack, expected_open_quantity]
+              properties:
+                owner_id: { type: string, format: uuid }
+                product_id: { type: string, format: uuid }
+                harvest_id: { type: [string, 'null'], format: uuid }
+                quantity: { type: integer, minimum: 1 }
+                price_per_sack: { type: integer, minimum: 1, description: cents per 60 kg }
+                expected_open_quantity: { type: integer, minimum: 1, description: the open quantity the dialog showed }
+                due_on: { type: [string, 'null'], format: date, description: "today..today+365 (Rev 2 R2.1); only with Q-1 (a)" }
+            example: { owner_id: "0a000000-0000-4000-8000-000000000001", product_id: "0b000000-0000-4000-8000-000000000001", harvest_id: "0c000000-0000-4000-8000-000000000001", quantity: 6000000, price_per_sack: 6000, expected_open_quantity: 18000000, due_on: "2026-12-14" }
+      responses:
+        '201':
+          description: The action.
+          content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/GrainDebtAction' } } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { description: "Not owner and lacks movement:create, an integration key, or an assistant connection (`forbidden`). With R2-Q1 (a), a member who is not the owner charging below the lousa or without one gets 422 charge_below_board_price_owner_only.", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '404': { description: "`not_found` (partner, product, harvest) or `grain_debt_not_found` (the balance is no longer negative)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: "`grain_debt_changed`", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { $ref: '#/components/responses/GrainDebtErrors' }
+  /grain-debts/offset:
+    post:
+      operationId: inventory_grain_debt_offset
+      x-assistant: { class: closed, label: Abater dívida de grão com outra safra }
+      tags: [inventory]
+      description: Owner or movement:create. One Correction transfer of the same owner from from_harvest_id (null = sem safra) to the debt's harvest. Grain only; the source never goes below zero.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [owner_id, product_id, harvest_id, from_harvest_id, quantity, expected_open_quantity]
+              properties:
+                owner_id: { type: string, format: uuid }
+                product_id: { type: string, format: uuid }
+                harvest_id: { type: [string, 'null'], format: uuid }
+                from_harvest_id: { type: [string, 'null'], format: uuid }
+                quantity: { type: integer, minimum: 1 }
+                expected_open_quantity: { type: integer, minimum: 1 }
+      responses:
+        '201': { description: The action., content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/GrainDebtAction' } } } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/GrainDebtErrors' }
+  /grain-debts/waive/preview:
+    post:
+      operationId: inventory_grain_debt_waive_preview
+      x-assistant: { class: full_read, label: Prévia de não cobrar dívida de grão, note: "allow-listed POST, owner check on the actor, preview_token null on an assistant connection" }
+      tags: [inventory]
+      description: Owner only; writes nothing. Same checks as the register except the own-stock refusal, which the preview reports as own_stock_sufficient false.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/WaiveRequest' } } }
+      responses:
+        '200':
+          description: The preview.
+          content:
+            application/json:
+              schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/WaivePreview' } } }
+              example:
+                data:
+                  owner_id: "0a000000-0000-4000-8000-000000000002"
+                  owner_name: "P2"
+                  product_id: "0b000000-0000-4000-8000-000000000002"
+                  product_name: "Soja"
+                  harvest_id: "0c000000-0000-4000-8000-000000000002"
+                  harvest_name: "Soja 2025/26"
+                  open_quantity: 7200000
+                  quantity: 7200000
+                  open_after: 0
+                  own_balance_before: 300000000
+                  own_balance_after: 292800000
+                  own_stock_sufficient: true
+                  reference_price_per_sack: 6200
+                  reference_value: 744000
+                  reason: "Acordo na entrega da safra com o produtor."
+                  preview_token: "eyJ0IjoiZXhhbXBsZSJ9.c3ludGhldGljLXNpZ25hdHVyZQ"
+                  expires_at: "2026-12-14T23:15:00-03:00"
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { description: "Not an owner of the active company, or an integration key; body not read", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/GrainDebtErrors' }
+  /grain-debts/waive:
+    post:
+      operationId: inventory_grain_debt_waive
+      x-assistant: { class: closed, label: Não cobrar dívida de grão }
+      tags: [inventory]
+      description: >-
+        Owner only, on a session (403 with an assistant connection). One DebtWaived transfer from the company's own stock to the partner; finance writes nothing.
+        preview_token required; 409 preview_stale when anything it binds changed. Dated now.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/WaiveRequest' }
+                - { type: object, required: [preview_token], properties: { preview_token: { type: string } } }
+      responses:
+        '201': { description: The action., content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/GrainDebtAction' } } } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { description: "`grain_debt_changed` or `preview_stale`", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { $ref: '#/components/responses/GrainDebtErrors' }
+  /grain-debts/waivers/{id}/reverse:
+    post:
+      operationId: inventory_grain_debt_waive_reverse
+      x-assistant: { class: closed, label: Estornar não cobrar de dívida de grão }
+      tags: [inventory]
+      description: Owner only, on a session. Reverses the DebtWaived transfer; the debt is open again. Reason 10..200.
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid }, description: the action id } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [reason], properties: { reason: { type: string, minLength: 10, maxLength: 200 } } }
+      responses:
+        '200': { description: The action with its reversal., content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/GrainDebtAction' } } } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { description: "`invalid` on reason; `movement_not_reversible` (`already_reversed`)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /residue-settings:
+    get:
+      operationId: inventory_residue_settings_get
+      x-assistant: { class: read, label: Consultar produto do resíduo da limpeza }
+      tags: [inventory]
+      description: GrainMerchant only. Owner or product:read. One row per grain product of the company.
+      responses:
+        '200':
+          description: The settings.
+          content:
+            application/json:
+              schema: { type: object, required: [data], properties: { data: { type: array, items: { $ref: '#/components/schemas/ResidueSetting' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+    put:
+      operationId: inventory_residue_settings_put
+      x-assistant: { class: closed, label: Definir produto do resíduo da limpeza }
+      tags: [inventory]
+      description: GrainMerchant only. Owner or product:update. Only the changed rows; all or nothing; moves no stock.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              minItems: 1
+              maxItems: 100
+              description: no duplicate grain_product_id (invalid)
+              items:
+                type: object
+                additionalProperties: false
+                required: [grain_product_id, residue_product_id, expected_residue_product_id]
+                properties:
+                  grain_product_id: { type: string, format: uuid }
+                  residue_product_id: { type: [string, 'null'], format: uuid }
+                  expected_residue_product_id: { type: [string, 'null'], format: uuid, description: compare-and-set (Rev 2 R2.9); a mismatch is 409 conflict }
+      responses:
+        '200': { description: The settings after the change., content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/ResidueSetting' } } } } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { description: "`product_not_in_kilograms`, `residue_product_crop_mismatch`, `invalid` (itself, a chain, not a grain)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /participant-aliases/{id}:
+    patch:
+      operationId: weighing_participant_alias_update
+      tags: [weighing]
+      description: "Existing route; adds not_depositor (producer aliases only, never with own_stock). Unchanged assistant class."
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                partner_id: { type: [string, 'null'], format: uuid }
+                own_stock: { type: boolean }
+                not_depositor: { type: boolean }
+                release_waiting_tickets: { type: boolean, description: "Accepted (R2-Q3 (a) decided 2026-12-15, ADR R6): required to unmark when outbound tickets wait for owner_to_confirm. not_depositor false is refused from an assistant connection." }
+      responses:
+        '200': { description: The alias, with not_depositor. }
+        '409': { description: "`not_depositor_has_waiting_tickets` with error.waiting_count", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: "`not_depositor_not_producer`, `not_depositor_own_stock`, existing codes", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /participant-aliases:
+    get:
+      operationId: weighing_participant_alias_list
+      tags: [weighing]
+      description: Existing route; adds the filter not_depositor and the field not_depositor on each alias.
+      parameters: [ { name: not_depositor, in: query, schema: { type: boolean } } ]
+      responses: { '200': { description: As today, plus not_depositor. } }
+  /discount-aliases/{id}:
+    patch:
+      operationId: weighing_discount_alias_update
+      tags: [weighing]
+      description: Existing route; adds impurity (never together with moisture). Unchanged assistant class.
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, properties: { moisture: { type: boolean }, impurity: { type: boolean } } }
+      responses:
+        '200': { description: The alias, with moisture and impurity. }
+        '422': { description: "`discount_mark_conflict`", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /discount-aliases:
+    get:
+      operationId: weighing_discount_alias_list
+      tags: [weighing]
+      description: Existing route; adds the filter impurity and the field impurity.
+      parameters: [ { name: impurity, in: query, schema: { type: boolean } } ]
+      responses: { '200': { description: As today, plus impurity. } }
+  /tickets:
+    get:
+      operationId: weighing_ticket_list
+      tags: [weighing]
+      description: Existing route; adds awaiting_reason (only meaningful with stock_status=awaiting_links) and the ticket fields of TicketAdditions.
+      parameters: [ { name: awaiting_reason, in: query, schema: { type: string, enum: [owner_to_confirm, missing_link] } } ]
+      responses: { '200': { description: As today; each ticket also carries TicketAdditions. } }
+  /tickets/{id}:
+    get:
+      operationId: weighing_ticket_get
+      tags: [weighing]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200':
+          description: As today, plus TicketAdditions.
+          content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/TicketAdditions' } } } } }
+  /movements:
+    post:
+      operationId: inventory_movement_register
+      tags: [inventory]
+      description: >-
+        Existing route (and /movements/batch). Rev 2/3 refusals: transfer_purpose debt_waived or shareholder_debt_charge → 422 invalid on transfer_purpose
+        ("Use a tela Dívidas de grão para esta operação."); a Sale transfer to a sócio → 422 shareholder_debt_in_account; a Sale transfer of an
+        is_residue product → 422 residue_debt_grain_only; price_per_sack (or any unknown field) → 400. Rev 6 (R2-Q4 decided): a Correction from the company's own stock,
+        a manual Entry or an increase Adjustment into a negative partner balance by anyone but the owner → 422 use_grain_debt_route.
+      responses:
+        '400': { $ref: '#/components/responses/Error' }
+        '422': { description: "`invalid` (transfer_purpose), `shareholder_debt_in_account`, `residue_debt_grain_only`, `use_grain_debt_route`, existing codes", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /movements/{id}/reverse:
+    post:
+      operationId: inventory_movement_reverse
+      tags: [inventory]
+      description: >-
+        Existing route (assistant class write, unchanged). Reverses a grain-debt charge (Sale) or offset (Correction), owner or movement:create.
+        From an assistant connection on any movement with origin grain_debt → 403. On a debt_waived movement → 422 movement_not_reversible, reason use_grain_debt_route.
+        On a ticket_residue movement → 422 movement_not_reversible (not_reversible).
+        Rev 4 (EST-03): on a grain-debt charge whose receivable has any live settlement except reversal → 422 grain_debt_charge_has_settlements (error.title_id);
+        under release option (B) until R2 → 422 grain_debt_charge_reversal_unavailable. The receivable is never removed: finance retires it as "Estornado".
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '403': { description: "`forbidden`: an assistant connection on a grain_debt movement", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: "`movement_not_reversible` (`use_grain_debt_route`, `not_reversible`, `already_reversed`), `grain_debt_charge_has_settlements`, `grain_debt_charge_reversal_unavailable` (Rev 4)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /service-contracts:
+    post:
+      operationId: finance_service_contract_register
+      tags: [finance]
+      description: >-
+        Rev 9 (R9.2), existing route (GrainMerchant). New body fields: billing_mode (statement default | per_ticket), per_ticket_category_id (required for per_ticket),
+        delivery_until nullable for per_ticket only. charge_on (entry default | exit) is accepted only from slice S6x; before it, 400 unknown field.
+        per_ticket lines: per_sack or per_ton only. Same fields on get/list; PATCH refuses a change of billing_mode or charge_on.
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ServiceContractAdditions' }
+            example: { billing_mode: per_ticket, per_ticket_category_id: "0c000000-0000-4000-8000-000000000001", delivery_until: null }
+      responses:
+        '409': { description: "`service_contract_per_ticket_exists` (one open per-ticket table per client and product), existing `service_contract_number_in_use`", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: "`invalid` (charge_on on a statement contract; per_ticket_category_id shape; delivery_until required for statement), `per_ticket_moisture_pricing`, `service_contract_billing_mode_fixed` (PATCH), `category_kind_mismatch`", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /service-statements:
+    get:
+      operationId: finance_service_statement_list
+      tags: [finance]
+      description: Rev 9, existing route. New filter kind (statement | per_ticket); each item answers kind, charged_ticket_id, charged_ticket_code, ticket_changed_after_billing.
+      parameters:
+        - { name: kind, in: query, schema: { type: string, enum: [statement, per_ticket] } }
+      responses:
+        '200': { description: Statements, content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/ServiceStatementAdditions' } } } } } } }
+    post:
+      operationId: finance_service_statement_confirm
+      tags: [finance]
+      description: Rev 9, existing route (and /service-statements/preview). On a per_ticket contract → 422 per_ticket_contract_no_statement ("Esta tabela cobra cada ticket sozinha; não há medição.", proposed).
+      responses:
+        '422': { $ref: '#/components/responses/Error' }
+  /service-statements/{id}/reverse:
+    post:
+      operationId: finance_service_statement_reverse
+      tags: [finance]
+      description: >-
+        Rev 9, existing route. On a per_ticket statement → 422 per_ticket_statement_reverse ("A cobrança de um ticket é estornada desfazendo o ticket na balança.
+        Para não cobrar, use «Não cobrar» na conta a receber.", proposed). A per-ticket charge is retired as "Estornado" only by the ticket's reversal (R9.5), never removed.
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '422': { $ref: '#/components/responses/Error' }
+  /receipts/preview:
+    post:
+      operationId: finance_receipt_preview
+      x-assistant: { class: read, label: Prévia de recebimento do cliente }
+      tags: [finance]
+      description: "Rev 9 (R9.4, AC-30); Rev 10: owner or (settlement:create and title:read); a read-class POST on the assistant allow-list. Plans the amount over the partner's open service_statement receivables, oldest due date first, then oldest ticket. Writes nothing."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/ReceiptRequest' } } }
+      responses:
+        '200':
+          description: The plan.
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: '#/components/schemas/ReceiptPlan' } } }
+              example:
+                data:
+                  total_open: 135000
+                  remaining_open: 45000
+                  plan:
+                    - { title_id: "0d000000-0000-4000-8000-000000000001", installment_number: 1, description: "Limpeza de Soja · ticket 1001 em 01/11/2026", due_on: "2026-11-01", open_before: 30000, amount: 30000, open_after: 0 }
+                    - { title_id: "0d000000-0000-4000-8000-000000000002", installment_number: 1, description: "Limpeza de Soja · ticket 1002 em 08/11/2026", due_on: "2026-11-08", open_before: 45000, amount: 45000, open_after: 0 }
+                    - { title_id: "0d000000-0000-4000-8000-000000000003", installment_number: 1, description: "Limpeza de Soja · ticket 1003 em 15/11/2026", due_on: "2026-11-15", open_before: 60000, amount: 15000, open_after: 45000 }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { description: "`invalid`, `receipt_exceeds_open` (\"O valor passa do total em aberto ({total}).\"), `receipt_nothing_open`", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /receipts:
+    post:
+      operationId: finance_receipt_register
+      x-assistant: { class: closed }
+      tags: [finance]
+      description: "Rev 9 (R9.4). Owner or settlement:create; integration key 403. One receipt, one Payment settlement per planned installment (each with its transaction), one transaction under the titles' locks."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/ReceiptRequest' }
+                - type: object
+                  required: [expected_plan]
+                  properties:
+                    expected_plan:
+                      type: array
+                      description: "Rev 10 (Sec M-1): as the preview answered it; any title_version or open_before differing under the locks → 409 receipt_changed, so a resend is always 409"
+                      items: { type: object, required: [title_id, installment_number, amount, title_version, open_before], properties: { title_id: { type: string, format: uuid }, installment_number: { type: integer }, amount: { type: integer }, title_version: { type: integer }, open_before: { type: integer } } }
+      responses:
+        '201': { description: The receipt, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Receipt' } } } } } }
+        '409': { description: "`receipt_changed` (\"As cobranças mudaram desde a prévia. Confira e tente de novo.\")", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: "as the preview", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    get:
+      operationId: finance_receipt_list
+      x-assistant: { class: read, label: Listar recebimentos }
+      tags: [finance]
+      description: Rev 10 (Sec L-3) owner or (settlement:read and title:read); 403 otherwise.
+      parameters:
+        - { name: partner_id, in: query, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/PerPage' }
+      responses:
+        '200': { description: Receipts, content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Receipt' } }, meta: { $ref: '#/components/schemas/Meta' } } } } } }
+  /receipts/{id}:
+    get:
+      operationId: finance_receipt_get
+      x-assistant: { class: read, label: Ver recebimento }
+      tags: [finance]
+      description: Rev 10 (Sec L-3) owner or (settlement:read and title:read); 403 otherwise.
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200': { description: The receipt, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Receipt' } } } } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /receipts/{id}/reverse:
+    post:
+      operationId: finance_receipt_reverse
+      x-assistant: { class: closed }
+      tags: [finance]
+      description: "Rev 9 (AC-31). Owner or settlement:delete. Removes every settlement of the receipt with its transaction (estorno da baixa), keeps the receipt with reversed_at."
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200': { description: The reversed receipt, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Receipt' } } } } } }
+        '422': { description: "`receipt_reversed`", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /settlements/{id}:
+    delete:
+      operationId: finance_settlement_remove
+      tags: [finance]
+      description: Rev 9, existing route (also PATCH). On a settlement with receipt_id → 422 settlement_in_receipt ("Esta baixa faz parte de um recebimento. Estorne o recebimento inteiro.", proposed), error.receipt_id.
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '422': { $ref: '#/components/responses/Error' }
+components:
+  parameters:
+    Page: { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+    PerPage: { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+  responses:
+    Error:
+      description: Error.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    GrainDebtErrors:
+      description: >-
+        `invalid` (field), `insufficient_stock` (own stock short, with error.balance; charge "…para cobrir esta dívida…", waive "…para absorver esta perda…"),
+        `grain_debt_exceeded` ("A quantidade passa da dívida em aberto: {x} sc."), `grain_debt_charge_not_grain`, `residue_debt_grain_only`
+        ("A quirera é cobrada em grão, nunca em dinheiro."), `shareholder_debt_in_account` ("A dívida de sócio é cobrada na conta corrente dele."),
+        `grain_debt_offset_not_grain`, `charge_below_board_price_owner_only` (Rev 2).
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            field: { type: string }
+            reason: { type: string }
+            balance: { type: object }
+    Meta:
+      type: object
+      properties: { page: { type: integer }, per_page: { type: integer }, total: { type: integer } }
+    Unit: { type: string, enum: [kilogram, liter, unit] }
+    MovementOrigin: { type: string, description: existing values plus the new ones, enum: [manual, ticket, purchase, input_purchase, field_application, harvest_closing, reversal, grain_debt, ticket_residue] }
+    TransferPurpose: { type: string, description: "existing values plus debt_waived; shareholder_debt_charge reserved for #128 S3", enum: [purchase, sale, correction, debt_waived] }
+    GrainDebt:
+      type: object
+      required: [owner_id, owner_name, owner_is_shareholder, product_id, product_name, category, unit, is_residue, harvest_id, harvest_name, open_quantity, status, actions]
+      properties:
+        owner_id: { type: string, format: uuid }
+        owner_name: { type: [string, 'null'] }
+        owner_is_shareholder: { type: boolean }
+        product_id: { type: string, format: uuid }
+        product_name: { type: string }
+        category: { type: string }
+        unit: { $ref: '#/components/schemas/Unit' }
+        is_residue: { type: boolean, description: the product is some grain's residue product }
+        harvest_id: { type: [string, 'null'], format: uuid }
+        harvest_name: { type: [string, 'null'] }
+        open_quantity: { type: integer, minimum: 1 }
+        status: { type: string, enum: [open] }
+        actions:
+          type: object
+          description: computed for the caller and the row; the server still checks every write
+          required: [charge, offset, waive]
+          properties: { charge: { type: boolean }, offset: { type: boolean }, waive: { type: boolean } }
+    GrainDebtAction:
+      type: object
+      required: [id, kind, owner_id, product_id, harvest_id, quantity, movement_id, created_by_name, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [charge, waive, offset] }
+        owner_id: { type: string, format: uuid }
+        product_id: { type: string, format: uuid }
+        harvest_id: { type: [string, 'null'], format: uuid }
+        from_harvest_id: { type: [string, 'null'], format: uuid }
+        quantity: { type: integer }
+        price_per_sack: { type: [integer, 'null'] }
+        due_on: { type: [string, 'null'], format: date }
+        reference_board_price_id: { type: [string, 'null'], format: uuid }
+        reference_price_per_sack: { type: [integer, 'null'], description: server-read lousa, charge and waive }
+        reference_value: { type: [integer, 'null'] }
+        reason: { type: [string, 'null'] }
+        movement_id: { type: string, format: uuid }
+        created_by_name: { type: [string, 'null'] }
+        created_at: { type: string, format: date-time }
+        reversed: { $ref: '#/components/schemas/Reversed' }
+    Reversed:
+      type: [object, 'null']
+      properties:
+        at: { type: string, format: date-time, description: reversed_at }
+        by_name: { type: [string, 'null'] }
+        reason: { type: [string, 'null'] }
+        reversal_movement_id: { type: string, format: uuid }
+    GrainDebtHistoryEntry:
+      type: object
+      required: [action, occurred_at, owner_id, product_id, quantity, movement_id]
+      properties:
+        action_id: { type: [string, 'null'], format: uuid, description: null for a delivery that covered the debt }
+        action: { type: string, enum: [charged, waived, paid_with_grain, covered] }
+        source: { type: [string, 'null'], enum: [offset, delivery, correction_from_partner, manual, sale, null], description: "Rev 2 R2.3: paid_with_grain = offset or delivery; covered = correction_from_partner, manual, sale" }
+        occurred_at: { type: string, format: date-time }
+        user_name: { type: [string, 'null'] }
+        owner_id: { type: string, format: uuid }
+        owner_name: { type: [string, 'null'] }
+        product_id: { type: string, format: uuid }
+        product_name: { type: string }
+        harvest_id: { type: [string, 'null'], format: uuid }
+        harvest_name: { type: [string, 'null'] }
+        from_harvest_id: { type: [string, 'null'], format: uuid }
+        from_harvest_name: { type: [string, 'null'] }
+        quantity: { type: integer }
+        price_per_sack: { type: [integer, 'null'], description: null without title:read (owner always) }
+        value: { type: [integer, 'null'], description: charge receivable in cents; null without title:read }
+        title_id: { type: [string, 'null'], format: uuid, description: null without title:read }
+        reason: { type: [string, 'null'] }
+        reference_price_per_sack: { type: [integer, 'null'], description: the server-read lousa (charge and waive) }
+        reference_value: { type: [integer, 'null'] }
+        ticket_id: { type: [string, 'null'], format: uuid }
+        ticket_code: { type: [string, 'null'] }
+        movement_id: { type: string, format: uuid }
+        reversed: { $ref: '#/components/schemas/Reversed' }
+    WaiveRequest:
+      type: object
+      additionalProperties: false
+      required: [owner_id, product_id, harvest_id, quantity, reason, expected_open_quantity]
+      properties:
+        owner_id: { type: string, format: uuid }
+        product_id: { type: string, format: uuid }
+        harvest_id: { type: [string, 'null'], format: uuid }
+        quantity: { type: integer, minimum: 1 }
+        reason: { type: string, minLength: 10, maxLength: 200, description: trimmed (Unicode spaces), no control characters }
+        expected_open_quantity: { type: integer, minimum: 1 }
+    WaivePreview:
+      type: object
+      required: [owner_id, product_id, harvest_id, open_quantity, quantity, open_after, own_balance_before, own_balance_after, own_stock_sufficient, reason, preview_token, expires_at]
+      properties:
+        owner_id: { type: string, format: uuid }
+        owner_name: { type: [string, 'null'] }
+        product_id: { type: string, format: uuid }
+        product_name: { type: string }
+        harvest_id: { type: [string, 'null'], format: uuid }
+        harvest_name: { type: [string, 'null'] }
+        open_quantity: { type: integer }
+        quantity: { type: integer }
+        open_after: { type: integer }
+        own_balance_before: { type: integer }
+        own_balance_after: { type: integer }
+        own_stock_sufficient: { type: boolean, description: bound by the token }
+        reference_price_per_sack: { type: [integer, 'null'] }
+        reference_value: { type: [integer, 'null'] }
+        reason: { type: string }
+        preview_token: { type: [string, 'null'], description: null on an assistant connection }
+        expires_at: { type: string, format: date-time }
+    ResidueSetting:
+      type: object
+      required: [grain_product_id, grain_product_name, residue_product_id, residue_product_name]
+      properties:
+        grain_product_id: { type: string, format: uuid }
+        grain_product_name: { type: string }
+        residue_product_id: { type: [string, 'null'], format: uuid }
+        residue_product_name: { type: [string, 'null'] }
+    TicketAdditions:
+      type: object
+      properties:
+        awaiting_reasons:
+          type: array
+          items: { type: string, enum: [missing_product, missing_producer, owner_to_confirm] }
+          description: empty unless stock_status is awaiting_links; computed, never stored
+        discounts:
+          type: array
+          items: { type: object, properties: { impurity: { type: boolean } } }
+        residue:
+          type: [object, 'null']
+          properties:
+            weight_kg: { type: string, example: "600" }
+            product_id: { type: string, format: uuid }
+            product_name: { type: [string, 'null'] }
+            movement_id: { type: string, format: uuid }
+            would_go_negative: { type: boolean, description: reverting now would take the company's residue balance below zero }
+        residue_skipped: { type: [string, 'null'], enum: [no_residue_product, residue_product_unavailable, null] }
+        participants:
+          type: array
+          items: { type: object, properties: { not_depositor: { type: boolean } } }
+    WithdrawalAndMovementAdditions:
+      type: object
+      description: "finance withdrawals (list and get) answer destination_name and carrier_name; inventory movements with origin ticket answer carrier_name beside counterparty_name. Read through weighing::find_ticket_parties; null shown as —."
+      properties:
+        destination_name: { type: [string, 'null'] }
+        carrier_name: { type: [string, 'null'] }
+    ServiceContractAdditions:
+      type: object
+      properties:
+        billing_mode: { type: string, enum: [statement, per_ticket], default: statement }
+        charge_on: { type: string, enum: [entry, exit], default: entry, description: "per_ticket only; accepted from slice S6x. Rev 11 (Q-25 (estoque), Variant F): fixed at register; a PATCH with a different value → 422 service_contract_charge_on_fixed" }
+        per_ticket_category_id: { type: [string, 'null'], format: uuid }
+        delivery_until: { type: [string, 'null'], format: date, description: "null only for per_ticket (open-ended); W1's window then has no end (Rev 10 F3)" }
+    ServiceStatementAdditions:
+      type: object
+      properties:
+        kind: { type: string, enum: [statement, per_ticket] }
+        charged_ticket_id: { type: [string, 'null'], format: uuid }
+        charged_ticket_code: { type: [string, 'null'] }
+        ticket_changed_after_billing: { type: boolean, description: "per_ticket: the charged movement was reversed while the title had a settlement (R9.5)" }
+    ReceiptRequest:
+      type: object
+      additionalProperties: false
+      required: [partner_id, account_id, amount, received_on]
+      properties:
+        partner_id: { type: string, format: uuid }
+        account_id: { type: string, format: uuid }
+        amount: { type: integer, minimum: 1, description: cents }
+        received_on: { type: string, format: date }
+    ReceiptPlan:
+      type: object
+      properties:
+        total_open: { type: integer }
+        remaining_open: { type: integer }
+        plan:
+          type: array
+          items:
+            type: object
+            properties:
+              title_id: { type: string, format: uuid }
+              installment_number: { type: integer }
+              description: { type: string }
+              due_on: { type: string, format: date }
+              title_version: { type: integer, description: Rev 10 }
+              open_before: { type: integer }
+              amount: { type: integer }
+              open_after: { type: integer }
+    Receipt:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        partner_id: { type: string, format: uuid }
+        partner_name: { type: [string, 'null'] }
+        account_id: { type: string, format: uuid }
+        amount: { type: integer }
+        received_on: { type: string, format: date }
+        settlements:
+          type: array
+          items: { type: object, properties: { settlement_id: { type: string, format: uuid }, title_id: { type: string, format: uuid }, installment_number: { type: integer }, amount: { type: integer } } }
+        reversed_at: { type: [string, 'null'], format: date-time }
+        reversed_by_name: { type: [string, 'null'] }
