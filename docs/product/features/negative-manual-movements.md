@@ -41,7 +41,7 @@ No production data and no production call is used in this spec or its tests.
 | Where | Today | Source |
 |---|---|---|
 | Which lines may take a partner below zero | a ticket `Exit`, a manual `Exit` (a withdrawal, with `confirm_negative_balance`), and the origin of a `Purchase` transfer; one place decides (`stock_policy::may_go_negative`) | [stock balances](../../../backend/crates/inventory/docs/stock-balances.md) |
-| Which lines still refuse | the company's own stock (any movement), losses, adjustments, the origin of `Correction` and `Sale`, every reversal | same |
+| Which lines still refuse | the company's own stock (any movement; for grain, reversed 2026-12-17 for manual movements, see #145), losses, adjustments, the origin of `Correction` and `Sale`, every reversal | same |
 | Reversal | `POST /movements/{id}/reverse` only for `Purchase`/`Sale` transfers and input-purchase entries; a `Correction` is undone with another `Correction`; **an adjustment has no reversal** (it is undone with an adjustment the other way) | [transfers and reversals](../../../backend/crates/inventory/docs/transfers-and-reversals.md) |
 | Confirmation | `negative_balance_unconfirmed` (422) exists for the manual `Exit`; the form asks with the shared dialog "O saldo do produtor vai ficar negativo" and resends with the flag; the message carries no numbers | [movements, Errors](../../../backend/crates/inventory/docs/movements.md); `frontend/src/components/shared/negative-balance-confirm.tsx` |
 | Balance key | owner × product × harvest; for grain the harvest may be "sem safra"; other products are always "sem safra"; each key is its own balance, never netted | [stock balances](../../../backend/crates/inventory/docs/stock-balances.md) |
@@ -50,7 +50,7 @@ No production data and no production call is used in this spec or its tests.
 
 ## Principles (binding on every slice)
 
-1. **The company's own stock is never negative.** No flag, screen or assistant changes this. It is still the source of the harvest's sobra técnica. *[confirmed]*
+1. ~~**The company's own stock is never negative.** No flag, screen or assistant changes this. It is still the source of the harvest's sobra técnica. *[confirmed]*~~ **Reversed 2026-12-17 for manual grain movements, see #145** ([company-negative-grain-balance](company-negative-grain-balance.md)): the company's own **grain** stock may go below zero by a confirmed manual movement, as a partner's; non-grain and scale tickets keep refusing.
 2. **A partner goes below zero only by an explicit confirmation**, on the screen or through the assistant's preview, never by default. *[confirmed]*
 3. **The ledger stays append-only.** A mistake is fixed by a new movement, never by an edit or SQL. *[confirmed]*
 4. **A logical operation on stock is written whole or not at all.** *[confirmed preference: atomic by default for stock movements]*
@@ -93,7 +93,7 @@ Numbers show in pt-BR, in the product's unit (kg in the movement form, as today)
   - The form and the assistant use these to offer the confirmation.
   - This replaces today's `insufficient_stock` for these two movements on a partner's balance.
   - The quantities follow #72's visibility rule: only for the owner or a member with `stock_balance:read`; otherwise `null`, with the message still saying the balance will go negative (AC-11).
-- **AC-4. Company stock never.** *[confirmed]*
+- **AC-4. Company stock never.** *[confirmed]* **Reversed 2026-12-17 for manual grain movements, see #145** ([company-negative-grain-balance](company-negative-grain-balance.md) AC-1 to AC-5): below, it holds only for a product outside `Grain`.
   - Given either movement with the company's own stock (`owner_id` null) as the origin or the adjusted balance, beyond its balance, then it is refused with `insufficient_stock` ("Saldo insuficiente no estoque da companhia."), with or without the flag. Nothing is written.
   - The error also carries the current balance *[proposal]*, so the form shows what is available. No confirmation is offered.
 - **AC-5. Other movements unchanged.** *(decided, Q-1, 2026-11-19)*
@@ -133,7 +133,7 @@ Numbers show in pt-BR, in the product's unit (kg in the movement form, as today)
 - **AC-11. Before sending.**
   - Given the movement form (`/estoque/movimentos/novo`), a transfer with purpose Correção or a decrease adjustment, and an origin partner whose balance does not cover the quantity, the form **no longer blocks**.
   - Next to "Disponível: {saldo}" it shows a warning: "O saldo de {parceiro} vai ficar negativo." The submit button stays enabled.
-  - Given the company's stock as the origin, the form still blocks, with "Disponível: {saldo}" and "Saldo insuficiente no estoque da companhia." as today.
+  - Given the company's stock as the origin, the form still blocks, with "Disponível: {saldo}" and "Saldo insuficiente no estoque da companhia." as today. **Reversed 2026-12-17 for manual grain movements, see #145** ([company-negative-grain-balance](company-negative-grain-balance.md) AC-11): it blocks only for a product outside `Grain`.
 - **AC-12. The confirmation step.**
   - Given the 422 of AC-3, then the confirmation dialog opens (the shared dialog of the manual `Exit` and the purchase).
   - It shows, in the product's unit:
@@ -201,6 +201,7 @@ Numbers show in pt-BR, in the product's unit (kg in the movement form, as today)
 - **AC-23. Company stock in the preview.**
   - Given an item that would take the company's stock below zero, then the preview is not ready, with "Saldo insuficiente no estoque da companhia." and the available quantity.
   - It never shows a confirmation for it.
+  - **Reversed 2026-12-17 for manual grain movements, see #145** ([company-negative-grain-balance](company-negative-grain-balance.md) AC-12): this AC holds only for a product outside `Grain`; for grain the preview is ready, with the confirmation.
 - **AC-24. The write still decides.**
   - The preview reflects the moment it was made. At the apply every check runs again. If one fails there (a ticket in between, a harvest removed), the atomic batch writes nothing (AC-14).
   - If a balance cannot be read in the preview, the preview says: "Não foi possível conferir o saldo de {parceiro} agora. Se o lançamento deixar o saldo negativo, ele não será lançado." It carries no flag, as #72 AC-3b does.

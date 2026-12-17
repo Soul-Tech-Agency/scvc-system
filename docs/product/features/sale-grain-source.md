@@ -12,7 +12,7 @@ Today the sócios are registered in finance settings ([board-price-and-settings]
 
 - The NF-e issuer is the company's single fiscal profile (one CNPJ or CPF per company, [fiscal profile](../../../backend/crates/fiscal/docs/profile-and-certificate.md)). Nothing in the system issues a note in a sócio's name.
 - A ticket's stock owner comes from its `Producer` participant ([weighing stock](../../../backend/crates/weighing/docs/stock.md)); `own_stock` means the company.
-- A producer's balance may go negative on ticket exits (ADR 0013), a company's own stock may not (it feeds the harvest closing sobra técnica).
+- A producer's balance may go negative on ticket exits (ADR 0013), a company's own stock may not (it feeds the harvest closing sobra técnica). **Reversed 2026-12-17 for manual grain movements, see #145** ([company-negative-grain-balance](company-negative-grain-balance.md)): the company's own grain stock may go below zero by a confirmed manual movement; its ticket exits still may not.
 - Sócios' balances and the company's are both "da casa": the position and the capacity panel already sum them.
 
 ## User stories

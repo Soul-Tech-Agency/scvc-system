@@ -79,7 +79,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Fechar safra / fechamento da safra | `HarvestClosing` |
 | Fechamento em vigor / reaberto / reabrir | `status` `closed` / `reopened` / `reopen` (with `reopen_reason`) |
 | Sobra já lançada (de um fechamento reaberto) | `carried_surplus_quantity` / `carried_surplus_value` |
-| Sobra técnica (o grão que sai além do que o razão tinha) | a closing's `surplus_quantity`, recorded as an adjustment of the company's own stock |
+| Sobra técnica (o grão que sai além do que o razão tinha) | a closing's `surplus_quantity` (the refused own-stock tickets plus a negative company grain balance, #145), recorded as an adjustment of the company's own stock |
 | Capacidade de recebimento ("quantas sacas posso receber de terceiros") | the receiving capacity (`docs/receiving-capacity.md`), computed, never stored |
 | Caixa / a receber / a pagar a produtores / grão de terceiros | `cash` / `receivable` / `producer_payables` / `third_party` |
 | Folga (entre o prazo do comprador e o do produtor) | `slack_days` |
