@@ -77,7 +77,7 @@ export function serveCategories(rows: CategoryData[]): Served {
     }),
     http.get("/categories/{id}", ({ params, response }) => {
       const category = rows.find((row) => row.id === params.id);
-      return category ? response(200).json({ data: category }) : response(404).json(NOT_FOUND);
+      return category ? response(200).json({ data: { ...category, forgiven_payables: null } }) : response(404).json(NOT_FOUND);
     }),
   );
   return record;

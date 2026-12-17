@@ -189,7 +189,7 @@ atual e o que fica; confirmar a prévia confirma o saldo negativo. O estoque da 
                 "Grava o lote de uma prévia: passe o objeto apply da prévia, sem mudar nada. Cada item responde \
 por si (gravado, ou o erro e a mensagem). Repetir devolve a primeira resposta, sem gravar de novo. \
 Um lote de movimentos de estoque é gravado inteiro ou não é gravado; se for recusado, nada foi gravado e é preciso gerar \
-uma nova prévia.",
+uma nova prévia. Se um item trouxer data.warnings, repita cada message ao membro.",
                 object(with_company(writes::apply_schema(), true)),
             )
             .annotate(

@@ -1924,6 +1924,70 @@ export interface paths {
         patch: operations["finance_freight_update"];
         trace?: never;
     };
+    "/grain-debts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["inventory_grain_debt_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/grain-debts/charge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["inventory_grain_debt_charge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/grain-debts/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["inventory_grain_debt_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/grain-debts/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["inventory_grain_debt_summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/harvest-closings": {
         parameters: {
             query?: never;
@@ -4454,6 +4518,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/residue-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["inventory_residue_settings_get"];
+        put: operations["inventory_residue_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sales": {
         parameters: {
             query?: never;
@@ -6672,6 +6752,12 @@ export interface components {
             /** @example freight */
             system_key: string | null;
         };
+        CategoryDetailBody: {
+            data: components["schemas"]["CategoryDetailData"];
+        };
+        CategoryDetailData: components["schemas"]["CategoryData"] & {
+            forgiven_payables: components["schemas"]["ForgivenPayablesData"] | null;
+        };
         CategoryListBody: {
             data: components["schemas"]["CategoryData"][];
             meta: components["schemas"]["PageMeta"];
@@ -6703,6 +6789,33 @@ export interface components {
              */
             not_charged: number;
             system_key: string | null;
+        };
+        CategoryUpdateBody: {
+            data: components["schemas"]["CategoryUpdateData"];
+        };
+        CategoryUpdateData: components["schemas"]["CategoryData"] & {
+            /** @description Always present, `[]` when none (#140 A16.7) */
+            warnings: components["schemas"]["CategoryUpdateWarningData"][];
+        };
+        /**
+         * @description #140 A16.7: the category was turned payroll while holding forgiven payables. Informational:
+         *     the update is never refused
+         */
+        CategoryUpdateWarningData: {
+            /**
+             * Format: int64
+             * @description The sum of their live forgiven amounts after the update, in cents
+             */
+            amount: number;
+            /** @description `forgiven_category_made_payroll` */
+            code: string;
+            /**
+             * Format: int64
+             * @description The payables with a live "Perdoado pelo credor", after the update
+             */
+            count: number;
+            /** @description The text to show, in pt-BR */
+            message: string;
         };
         CertificateData: {
             /** Format: date-time */
@@ -6764,6 +6877,36 @@ export interface components {
         };
         /** @enum {string} */
         Channel: "email" | "whatsapp";
+        ChargeGrainDebtBody: {
+            /** @example true */
+            confirmed?: boolean;
+            /**
+             * Format: date
+             * @example 2026-12-16
+             */
+            due_on?: string | null;
+            /**
+             * Format: int64
+             * @example 18000000
+             */
+            expected_open_quantity: number;
+            /** Format: uuid */
+            harvest_id: string | null;
+            /** Format: uuid */
+            owner_id: string;
+            /**
+             * Format: int64
+             * @example 6000
+             */
+            price_per_sack: number;
+            /** Format: uuid */
+            product_id: string;
+            /**
+             * Format: int64
+             * @example 6000000
+             */
+            quantity: number;
+        };
         ChargeGroupData: {
             /** Format: int64 */
             actual: number | null;
@@ -8745,6 +8888,19 @@ export interface components {
             grain_purchase: components["schemas"]["ForgivenAmountsData"] | null;
             withheld_taxes: components["schemas"]["ForgivenAmountsData"] | null;
         };
+        /** @description #140 A16.7: the category's live payables with a live "Perdoado pelo credor" */
+        ForgivenPayablesData: {
+            /**
+             * Format: int64
+             * @description The sum of their live forgiven amounts, in cents
+             */
+            amount: number;
+            /**
+             * Format: int64
+             * @description How many payables, 0 when none
+             */
+            count: number;
+        };
         FreightBody: {
             data: components["schemas"]["FreightData"];
         };
@@ -8802,6 +8958,109 @@ export interface components {
             /** Format: int64 */
             value: number;
         };
+        GrainDebtActionBody: {
+            data: components["schemas"]["GrainDebtHistoryEntryData"];
+        };
+        GrainDebtActionsData: {
+            charge: boolean;
+            offset: boolean;
+            waive: boolean;
+        };
+        GrainDebtData: {
+            actions: components["schemas"]["GrainDebtActionsData"];
+            /** @example grain */
+            category: string;
+            /** Format: uuid */
+            harvest_id: string | null;
+            /** @example Milho 2025/26 */
+            harvest_name: string | null;
+            is_residue: boolean;
+            /**
+             * Format: int64
+             * @example 18000000
+             */
+            open_quantity: number;
+            /** Format: uuid */
+            owner_id: string;
+            owner_is_shareholder: boolean;
+            /** @example P1 */
+            owner_name: string | null;
+            /** Format: uuid */
+            product_id: string;
+            /** @example Milho */
+            product_name: string;
+            status: components["schemas"]["GrainDebtStatusData"];
+            /** @example kilogram */
+            unit: string;
+        };
+        /** @enum {string} */
+        GrainDebtHistoryActionData: "charged" | "waived" | "paid_with_grain" | "covered";
+        GrainDebtHistoryBody: {
+            data: components["schemas"]["GrainDebtHistoryEntryData"][];
+            meta: components["schemas"]["PageMeta"];
+        };
+        GrainDebtHistoryEntryData: {
+            action: components["schemas"]["GrainDebtHistoryActionData"];
+            /** Format: uuid */
+            action_id: string | null;
+            /** @example grain */
+            category: string;
+            /** Format: uuid */
+            from_harvest_id: string | null;
+            from_harvest_name: string | null;
+            /** Format: uuid */
+            harvest_id: string | null;
+            harvest_name: string | null;
+            /** Format: uuid */
+            movement_id: string;
+            /** Format: date-time */
+            occurred_at: string;
+            /** Format: uuid */
+            owner_id: string;
+            owner_name: string | null;
+            /**
+             * Format: int64
+             * @example 6000
+             */
+            price_per_sack: number | null;
+            /** Format: uuid */
+            product_id: string;
+            /** @example Milho */
+            product_name: string;
+            /**
+             * Format: int64
+             * @example 6000000
+             */
+            quantity: number;
+            reason: string | null;
+            /**
+             * Format: int64
+             * @example 12000
+             */
+            reference_price_per_sack: number | null;
+            /**
+             * Format: int64
+             * @example 1200000
+             */
+            reference_value: number | null;
+            reversed: components["schemas"]["GrainDebtReversedData"] | null;
+            source: components["schemas"]["GrainDebtHistorySourceData"] | null;
+            ticket_code: string | null;
+            /** Format: uuid */
+            ticket_id: string | null;
+            /** Format: uuid */
+            title_id: string | null;
+            /** @example kilogram */
+            unit: string;
+            user_name: string | null;
+            /**
+             * Format: int64
+             * @example 600000
+             */
+            value: number | null;
+        };
+        /** @enum {string} */
+        GrainDebtHistorySourceData: "offset";
         GrainDebtLine: {
             /**
              * Format: uuid
@@ -8827,6 +9086,43 @@ export interface components {
              * @example 18037980
              */
             reference_value: number | null;
+        };
+        GrainDebtListBody: {
+            data: components["schemas"]["GrainDebtData"][];
+            meta: components["schemas"]["PageMeta"];
+        };
+        GrainDebtReversedData: {
+            /** Format: date-time */
+            at: string;
+            by_name: string | null;
+            reason: string | null;
+            /** Format: uuid */
+            reversal_movement_id: string;
+        };
+        /** @enum {string} */
+        GrainDebtStatusData: "open";
+        GrainDebtSummaryBody: {
+            data: components["schemas"]["GrainDebtSummaryData"][];
+        };
+        GrainDebtSummaryData: {
+            /** @example grain */
+            category: string;
+            /**
+             * Format: int64
+             * @example 18000000
+             */
+            open_quantity: number;
+            /** Format: uuid */
+            product_id: string;
+            /** @example Milho */
+            product_name: string;
+            /**
+             * Format: int64
+             * @example -1200000
+             */
+            system_total_quantity: number;
+            /** @example kilogram */
+            unit: string;
         };
         GrainDebtsData: {
             items: components["schemas"]["GrainDebtLine"][];
@@ -9983,7 +10279,7 @@ export interface components {
             meta: components["schemas"]["PageMeta"];
         };
         /** @enum {string} */
-        MovementOriginData: "manual" | "ticket" | "purchase" | "input_purchase" | "harvest_closing" | "field_application" | "reversal";
+        MovementOriginData: "manual" | "ticket" | "purchase" | "input_purchase" | "harvest_closing" | "field_application" | "reversal" | "grain_debt" | "ticket_residue";
         NameLoadBody: {
             /**
              * Format: uuid
@@ -13447,6 +13743,27 @@ export interface components {
              */
             status: number;
         };
+        ResidueSettingData: {
+            /** Format: uuid */
+            grain_product_id: string;
+            /** @example Milho */
+            grain_product_name: string;
+            /** Format: uuid */
+            residue_product_id: string | null;
+            /** @example Resíduo de Milho */
+            residue_product_name: string | null;
+        };
+        ResidueSettingItemBody: {
+            /** Format: uuid */
+            expected_residue_product_id: string | null;
+            /** Format: uuid */
+            grain_product_id: string;
+            /** Format: uuid */
+            residue_product_id: string | null;
+        };
+        ResidueSettingListBody: {
+            data: components["schemas"]["ResidueSettingData"][];
+        };
         ResponsibleData: {
             access: boolean;
             /** Format: uuid */
@@ -15780,6 +16097,35 @@ export interface components {
              * @example 1000000
              */
             overdue_amount: number;
+        };
+        TitleUpdateBody: {
+            data: components["schemas"]["TitleUpdateData"];
+        };
+        TitleUpdateData: components["schemas"]["TitleDetailData"] & {
+            /** @description Always present, `[]` when none (#140 A16.2) */
+            warnings: components["schemas"]["TitleUpdateWarningData"][];
+        };
+        /**
+         * @description #140 A16.2, A16.6: a forgiven payable ("Perdoado pelo credor") moved into the withheld-taxes or
+         *     a payroll category. Informational: the update is never refused
+         */
+        TitleUpdateWarningData: {
+            /**
+             * Format: int64
+             * @description The title's live `creditor_forgave` amount after the update, in cents
+             */
+            amount: number;
+            /**
+             * Format: uuid
+             * @description The new category
+             */
+            category_id: string;
+            /** @description The new category's current name */
+            category_name: string;
+            /** @description `forgiven_moved_to_withheld_tax` or `forgiven_moved_to_payroll` */
+            code: string;
+            /** @description The text to show, in pt-BR */
+            message: string;
         };
         TitleWithPaymentAccountBody: {
             data: components["schemas"]["TitleWithPaymentAccountData"];
@@ -20962,13 +21308,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The category */
+            /** @description The category, with `forgiven_payables` (its live payables with a live "Perdoado pelo credor": `count` and the forgiven `amount`, `{0,0}` when none; `null` unless the caller is an owner) */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CategoryBody"];
+                    "application/json": components["schemas"]["CategoryDetailBody"];
                 };
             };
             /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
@@ -21129,13 +21475,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The category with the new name */
+            /** @description The category with the changes, and `warnings` (always present, `[]` when none): `forgiven_category_made_payroll` when `is_payroll` went on while the category holds payables with a live "Perdoado pelo credor", with their `count`, the forgiven `amount` and the `message` to show; never refused (#140 A16.7) */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CategoryBody"];
+                    "application/json": components["schemas"]["CategoryUpdateBody"];
                 };
             };
             /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
@@ -31524,6 +31870,316 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    inventory_grain_debt_list: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+                product_id?: string;
+                owner_id?: string;
+                harvest_id?: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The open grain debts of the active company: each partner's balance below zero, of any product, per product and harvest (`harvest_id` null is "Sem safra"), ordered by `open_quantity` (grams, positive) from the largest, then by owner name. `is_residue` marks a product that is some grain's residue product; `owner_is_shareholder` a sócio. `actions` says what the caller may start on the row (the server still checks every write): `charge` for a grain that is not residue nor a sócio's debt, by the owner, in person; `offset` for a grain, by the owner or a member with `movement:create`, in person; `waive` only by the owner; all false for an integration key or an assistant connection */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrainDebtListBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `stock_balance:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    inventory_grain_debt_charge: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Charges part or all of one open grain debt in money ("Cobrar"): `quantity` in grams, at most the open quantity; `price_per_sack` in cents per 60 kg sack; `expected_open_quantity` is the open quantity the screen showed; `due_on` (optional, from the charge date to a year after) is the receivable's due date, the charge date when absent; `confirmed` must be `true`: the charge cannot be reversed for now. Any other field answers 400 */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChargeGrainDebtBody"];
+            };
+        };
+        responses: {
+            /** @description The charge, as a history entry: one `Sale` transfer of the company's own stock to the partner (same product and harvest), which `finance` prices at `price_per_sack` with no markup; the board price in effect, if any, is recorded as `reference_price_per_sack` */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrainDebtActionBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Only the company's owner charges a grain debt, in person: a member, an integration key or an assistant connection gets `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The partner, the product or the harvest (of the product's crop) is not in the company (`not_found`), or the balance is no longer below zero (`grain_debt_not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The open quantity is no longer `expected_open_quantity` (`grain_debt_changed`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invalid` (with `field`); `grain_debt_charge_unconfirmed` without `confirmed: true`; `grain_debt_charge_value_too_small` when quantity × price is under R$ 0,01; `residue_debt_grain_only` for a residue product; `grain_debt_charge_not_grain`; `shareholder_debt_in_account` for a sócio; `grain_debt_exceeded` (field `quantity`); `insufficient_stock` when the company's own stock of the product in the harvest is short (with `balance`). Nothing is written */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    inventory_grain_debt_history: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+                /** @example 2026-12-01T00:00:00-03:00 */
+                from?: string;
+                /** @example 2026-12-31T23:59:59-03:00 */
+                to?: string;
+                product_id?: string;
+                owner_id?: string;
+                action?: components["schemas"]["GrainDebtHistoryActionData"];
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The grain-debt actions of the active company, newest first, `from` and `to` included, each with the product's `category` and `unit` as stored (only `grain` is counted in sacks): a charge is `charged`, a waiver `waived` (with its `reason`), an offset `paid_with_grain` with `source` `offset`; the entries that covered a debt with a delivery or another movement are not listed yet, so `covered` answers none. `price_per_sack`, `value` (the charge's receivable in cents, rounded half up per 60 kg sack) and `title_id` (null until finance applies the charge) are null unless the caller is the owner or has `title:read`. `reference_price_per_sack` is the board price read when the action was registered; `reference_value` values a grain waiver at it (null without one); both are null unless the caller is the owner or has `board_price:read` or `title:read`. `reversed` is null until the action is reversed. `user_name`, `reason`, `reversed.by_name` and `reversed.reason` are null for an integration key: only people see them */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrainDebtHistoryBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `stock_balance:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page or a period that ends before it starts (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    inventory_grain_debt_summary: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One row per product of the active company with an open debt or a negative company-wide total, by product name, ignoring the list filters, with the product's `category` as stored (`grain` is shown in sacks): `open_quantity` is the sum of the partners' balances below zero (grams, positive or 0) and `system_total_quantity` the signed sum of every balance of the product (the company's own and every partner's, every harvest) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrainDebtSummaryBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `stock_balance:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     finance_harvest_closing_list: {
         parameters: {
             query?: {
@@ -37888,7 +38544,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals only: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance below zero without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's own stock, flag or not; as today on the other reversals); `invalid` on `reason`, or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds */
+            /** @description `grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals only: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance below zero without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's own stock, flag or not; as today on the other reversals); `invalid` on `reason`, or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -50570,6 +51226,167 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    inventory_residue_settings_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Each grain product of the company (not removed), by name, with the product its cleaning residue enters (`null` when none). Grain merchants only */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResidueSettingListBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `product:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The active company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    inventory_residue_settings_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 1 to 100 grains, each once: the residue product to set (`null` clears it) and, for the compare-and-set, the residue product the screen showed. Only existing products of the company: nothing is created, and no stock moves */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResidueSettingItemBody"][];
+            };
+        };
+        responses: {
+            /** @description Every grain's setting after the change, all rows applied or none; a row with the same value changes nothing */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResidueSettingListBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Only the company's owner, in person, configures the residue products: a member, an integration key or an assistant connection gets `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A product that is not in the company or was removed (`not_found`, with `index`), or the active company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A grain's setting is no longer the expected one, or a product changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The residue product is not in kilograms (`product_not_in_kilograms`), or `invalid`: the grain is not a grain product, the residue product is a grain product or the grain itself, a repeated grain, or not 1 to 100 rows (with `field`, and `index` for a row) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     finance_sale_list: {
         parameters: {
             query?: {
@@ -59419,13 +60236,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The title with the changes */
+            /** @description The title with the changes, and `warnings` (always present, `[]` when none): a payable with a live "Perdoado pelo credor" moved into the withheld-taxes category (`forgiven_moved_to_withheld_tax`) or from a non-payroll into a payroll category (`forgiven_moved_to_payroll`), with the live forgiven `amount`, the new category and the `message` to show; the move is never refused (#140 A16.2, A16.6) */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TitleBody"];
+                    "application/json": components["schemas"]["TitleUpdateBody"];
                 };
             };
             /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */

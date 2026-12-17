@@ -1,6 +1,6 @@
 import { HttpResponse, http as rawHttp } from "msw";
 
-import { API_URL } from "@/test/msw/http";
+import { API_URL, http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 
 import type {
@@ -81,19 +81,19 @@ export function aHistoryEntry(overrides: Partial<GrainDebtHistoryEntry> = {}): G
 }
 
 export function anAction(overrides: Partial<GrainDebtAction> = {}): GrainDebtAction {
-  return {
-    id: "0d000000-0000-4000-8000-000000000009",
-    kind: "charge",
-    owner_id: P1_ID,
-    product_id: MILHO_ID,
-    harvest_id: HARVEST_ID,
+  return aHistoryEntry({
+    action_id: "0d000000-0000-4000-8000-000000000009",
+    action: "charged",
+    occurred_at: "2026-12-16T10:00:00-03:00",
+    user_name: "Dono 1",
     quantity: 18_000_000,
     price_per_sack: 6_000,
+    value: 1_800_000,
+    title_id: null,
+    reference_price_per_sack: null,
     movement_id: "0f000000-0000-4000-8000-000000000009",
-    created_by_name: "Dono 1",
-    created_at: "2026-12-16T10:00:00-03:00",
     ...overrides,
-  };
+  });
 }
 
 function meta(query: URLSearchParams, total: number) {
@@ -107,13 +107,13 @@ export function serveGrainDebts(
 ): Served {
   const served: Served = { queries: [] };
   server.use(
-    rawHttp.get(`${API_URL}/grain-debts`, ({ request }) => {
+    http.get("/grain-debts", ({ request, response }) => {
       const query = new URL(request.url).searchParams;
       served.queries.push(query);
       const rows = pick(query);
-      if (rows instanceof Response) return rows;
+      if (rows instanceof Response) return response.untyped(rows);
       const perPage = Number(query.get("per_page") ?? 20);
-      return HttpResponse.json({ data: rows.slice(0, perPage), meta: meta(query, rows.length) });
+      return response(200).json({ data: rows.slice(0, perPage), meta: meta(query, rows.length) });
     }),
   );
   return served;
@@ -121,8 +121,8 @@ export function serveGrainDebts(
 
 export function serveSummary(rows: GrainDebtSummaryRow[] | (() => Response)) {
   server.use(
-    rawHttp.get(`${API_URL}/grain-debts/summary`, () =>
-      typeof rows === "function" ? rows() : HttpResponse.json({ data: rows }),
+    http.get("/grain-debts/summary", ({ response }) =>
+      typeof rows === "function" ? response.untyped(rows()) : response(200).json({ data: rows }),
     ),
   );
 }
@@ -132,12 +132,12 @@ export function serveHistory(
 ): Served {
   const served: Served = { queries: [] };
   server.use(
-    rawHttp.get(`${API_URL}/grain-debts/history`, ({ request }) => {
+    http.get("/grain-debts/history", ({ request, response }) => {
       const query = new URL(request.url).searchParams;
       served.queries.push(query);
       const rows = pick(query);
-      if (rows instanceof Response) return rows;
-      return HttpResponse.json({ data: rows, meta: meta(query, rows.length) });
+      if (rows instanceof Response) return response.untyped(rows);
+      return response.untyped(HttpResponse.json({ data: rows, meta: meta(query, rows.length) }));
     }),
   );
   return served;
@@ -146,11 +146,13 @@ export function serveHistory(
 export function serveCharge(answer: (body: ChargeGrainDebtBody) => Response | GrainDebtAction) {
   const bodies: ChargeGrainDebtBody[] = [];
   server.use(
-    rawHttp.post(`${API_URL}/grain-debts/charge`, async ({ request }) => {
-      const body = (await request.json()) as ChargeGrainDebtBody;
+    http.post("/grain-debts/charge", async ({ request, response }) => {
+      const body = await request.json();
       bodies.push(body);
       const result = answer(body);
-      return result instanceof Response ? result : HttpResponse.json({ data: result }, { status: 201 });
+      return response.untyped(
+        result instanceof Response ? result : HttpResponse.json({ data: result }, { status: 201 }),
+      );
     }),
   );
   return bodies;
