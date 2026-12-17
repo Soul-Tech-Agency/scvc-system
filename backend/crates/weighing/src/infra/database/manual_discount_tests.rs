@@ -976,3 +976,42 @@ async fn a_unit_of_10_accented_characters_is_stored_and_exported_beside_a_codes_
         .unwrap();
     assert!(code_line.ends_with(";g/L"));
 }
+
+#[sqlx::test(migrations = false)]
+async fn the_code_update_never_reaches_a_manual_kind_or_another_companys_code(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let ticket = pg.import(pg.request()).await;
+    let code = ticket.discounts()[0].alias_id();
+    let manual_kind = kind(&pg, "Umidade", false).await;
+    let aliases = PgDiscountAliasRepository::new(pool.clone());
+    let mark = |id: Uuid| {
+        move |current: &DiscountAlias| {
+            let mut marked = current.clone();
+            marked.mark_moisture(true);
+            Ok(Some((marked, action(id))))
+        }
+    };
+
+    let on_kind = aliases
+        .update(pg.company_id(), manual_kind, &mark(manual_kind))
+        .await
+        .unwrap();
+    let elsewhere = aliases
+        .update(Uuid::now_v7(), code, &mark(code))
+        .await
+        .unwrap();
+    let unchanged = aliases
+        .update(pg.company_id(), code, &|_: &DiscountAlias| Ok(None))
+        .await
+        .unwrap();
+
+    assert!(on_kind.is_none());
+    assert!(elsewhere.is_none());
+    assert!(!unchanged.unwrap().moisture());
+    let marked: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM weighing.discount_aliases WHERE moisture")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(marked, 0);
+}
