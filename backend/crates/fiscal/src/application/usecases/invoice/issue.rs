@@ -5,11 +5,14 @@ use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::issuing::{
-    Fingerprinted, IssuingDeps, PrepareInput, PrepareMode, PreviewOperation, already_invoiced,
-    prepare, preview_document, priced_sale, read_fingerprint, ready_profile, registered_action,
-    sale_conflict, same_as_preview, sign_and_send_detached, today,
+    Fingerprinted, IssuingDeps, PrepareInput, PrepareMode, PreviewOperation, VehicleInput,
+    VehicleSource, already_invoiced, check_plates, note_vehicles, prepare, preview_document,
+    priced_sale, read_fingerprint, ready_profile, registered_action, sale_conflict,
+    same_as_preview, sign_and_send_detached, today, typed_vehicles,
 };
-use crate::application::repositories::traits::invoice_repository::ACTIVE_SALE_CONFLICT;
+use crate::application::repositories::traits::invoice_repository::{
+    ACTIVE_SALE_CONFLICT, RULE_CHANGED_CONFLICT,
+};
 use crate::enterprise::entities::invoice::{Invoice, IssuedDraft};
 use crate::enterprise::value_objects::text::ADDITIONAL_INFO;
 
@@ -19,6 +22,7 @@ pub struct IssueInvoiceRequest {
     pub sale_id: Uuid,
     pub additional_info: Option<String>,
     pub document_sha256: Option<String>,
+    pub vehicles: Vec<VehicleInput>,
 }
 
 pub struct IssueInvoiceResponse {
@@ -42,6 +46,7 @@ impl IssueInvoiceUseCase {
         actor.require("invoice:create")?;
         let user_info = ADDITIONAL_INFO.optional(request.additional_info.as_deref())?;
         let expected = read_fingerprint(request.document_sha256)?;
+        let typed = typed_vehicles(request.vehicles)?;
         let deps = self.deps.as_ref();
         let company_id = actor.company_id();
         let now = Utc::now();
@@ -55,17 +60,20 @@ impl IssueInvoiceUseCase {
             actor,
             PrepareInput {
                 mode: PrepareMode::Issue,
-                number: profile.next_number(),
+                number: profile.next_number_for(profile.environment()),
                 environment: profile.environment(),
                 profile,
                 sale,
                 additional_info: user_info.clone(),
-                stored_rule: None,
+                stored_version: None,
+                vehicles: VehicleSource::Typed(typed),
                 now,
             },
         )
         .await?;
+        check_plates(&prepared.document.transport.vehicles)?;
         deps.gateway.validate(&prepared.document).await?;
+        let vehicles = note_vehicles(&prepared.document.transport.vehicles)?;
         same_as_preview(
             expected.as_deref(),
             Fingerprinted {
@@ -78,9 +86,17 @@ impl IssueInvoiceUseCase {
             },
         )?;
 
+        let rule_version_id = prepared
+            .rule
+            .version()
+            .map(|version| version.id())
+            .ok_or(UseCaseError::NotFound("tax_rule_version"))?;
         let mut attempt = 1;
         loop {
-            let number = prepared.profile.clone().issued_number()?;
+            let number = prepared
+                .profile
+                .clone()
+                .issued_number(prepared.document.environment)?;
             prepared.document.number = number;
             let invoice = Invoice::issued(IssuedDraft {
                 company_id,
@@ -95,7 +111,9 @@ impl IssueInvoiceUseCase {
                 environment: prepared.document.environment,
                 tax_rule_id: prepared.rule.id(),
                 additional_info: user_info.clone(),
-            })?;
+            })?
+            .with_vehicles(vehicles.clone())
+            .with_rule_version(rule_version_id, prepared.rule.revision());
             let action = registered_action(actor, "fiscal.invoice.issue", &invoice);
             match deps
                 .invoices
@@ -115,7 +133,9 @@ impl IssueInvoiceUseCase {
                     return Ok(IssueInvoiceResponse { data });
                 }
                 Err(RepositoryError::Conflict(name))
-                    if name != ACTIVE_SALE_CONFLICT && attempt < ATTEMPTS =>
+                    if name != ACTIVE_SALE_CONFLICT
+                        && name != RULE_CHANGED_CONFLICT
+                        && attempt < ATTEMPTS =>
                 {
                     attempt += 1;
                     prepared.profile = ready_profile(deps, company_id, now).await?;
@@ -187,6 +207,7 @@ pub(crate) mod tests {
         pub invoices: FakeInvoiceRepository,
         pub gateway: FakeNfeGateway,
         pub company_document: &'static str,
+        pub tickets: FakeTicketDirectory,
     }
 
     impl Default for Options {
@@ -204,6 +225,7 @@ pub(crate) mod tests {
                 invoices: FakeInvoiceRepository::default(),
                 gateway: FakeNfeGateway::authorizing(),
                 company_document: COMPANY_CNPJ,
+                tickets: FakeTicketDirectory::default(),
             }
         }
     }
@@ -292,7 +314,7 @@ pub(crate) mod tests {
                 product_id,
                 "Milho em grão",
             )),
-            tickets: Arc::new(FakeTicketDirectory::default()),
+            tickets: Arc::new(options.tickets),
             companies: Arc::new(
                 FakeCompanyDirectory::default().with(company_id, options.company_document),
             ),
@@ -324,6 +346,7 @@ pub(crate) mod tests {
                         sale_id: self.sale_id,
                         additional_info: Some("Pedido 123".to_string()),
                         document_sha256: None,
+                        vehicles: Vec::new(),
                     },
                 )
                 .await
@@ -846,6 +869,16 @@ pub(crate) mod tests {
                     sale_id,
                     additional_info: None,
                     document_sha256: None,
+                    vehicles: vec![
+                        VehicleInput {
+                            plate: "ABC1D23".to_string(),
+                            uf: "SP".to_string(),
+                        },
+                        VehicleInput {
+                            plate: "XYZ9K87".to_string(),
+                            uf: "PR".to_string(),
+                        },
+                    ],
                 },
             )
             .await
@@ -854,7 +887,12 @@ pub(crate) mod tests {
         let transport = &world.gateway.documents()[0].transport;
         assert_eq!(transport.mode, FreightMode::ByRecipient);
         assert_eq!(transport.carrier.as_ref().unwrap().name, "João da Silva");
-        assert_eq!(transport.plates, ["ABC1D23", "XYZ9K87"]);
+        let plates: Vec<&str> = transport
+            .vehicles
+            .iter()
+            .map(|vehicle| vehicle.plate.as_str())
+            .collect();
+        assert_eq!(plates, ["ABC1D23", "XYZ9K87"]);
     }
 
     #[tokio::test]
@@ -1325,6 +1363,7 @@ pub(crate) mod tests {
                         sale_id: world.sale_id,
                         additional_info: None,
                         document_sha256: None,
+                        vehicles: Vec::new(),
                     }
                 )
                 .await,
@@ -1338,6 +1377,7 @@ pub(crate) mod tests {
                         sale_id: world.sale_id,
                         additional_info: None,
                         document_sha256: None,
+                        vehicles: Vec::new(),
                     }
                 )
                 .await,
@@ -1364,6 +1404,7 @@ pub(crate) mod tests {
                         sale_id: Uuid::now_v7(),
                         additional_info: None,
                         document_sha256: None,
+                        vehicles: Vec::new(),
                     }
                 )
                 .await,

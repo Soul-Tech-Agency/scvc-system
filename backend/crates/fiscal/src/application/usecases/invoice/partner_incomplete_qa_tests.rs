@@ -35,6 +35,7 @@ async fn issue(world: &World) -> Result<Invoice, UseCaseError> {
                 sale_id: world.sale_id,
                 additional_info: None,
                 document_sha256: None,
+                vehicles: Vec::new(),
             },
         )
         .await

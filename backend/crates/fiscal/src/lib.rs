@@ -19,7 +19,11 @@ pub use application::ports::integration_key_directory::IntegrationKeyDirectory;
 pub use application::ports::member_directory::MemberDirectory;
 pub use application::ports::partner_directory::{PartnerDirectory, PartnerInfo, PartnerRef};
 pub use application::ports::product_catalog::{ProductCatalog, ProductInfo};
-pub use application::ports::ticket_directory::{TicketDirectory, TicketInfo};
+pub use application::ports::tax_rule_history::{
+    ACTION_PREFIX as TAX_RULE_HISTORY_ACTION_PREFIX, ENTITY as TAX_RULE_HISTORY_ENTITY,
+    TaxRuleChange, TaxRuleHistory,
+};
+pub use application::ports::ticket_directory::{TicketDirectory, TicketInfo, TicketVehicles};
 pub use application::usecases::import::{
     IMPORT_PERMISSION, PERMISSION as INVOICE_CREATE_PERMISSION,
 };
@@ -35,7 +39,7 @@ pub use infra::events::subscribers;
 pub use infra::gateways::icp_brasil_signature::{
     ALLOW_LEGACY_SHA1_CHAIN, RAIZ_V1_SHA256, signature_anchors,
 };
-pub use infra::http::{ApiDoc, router};
+pub use infra::http::{ApiDoc, router, router_with_history};
 pub use infra::jobs::{
     RETENTION_PURGE_DEFAULT, alert_expiring_certificates, check_processing_invoices,
     expand_invoice_import_zips, expire_invoice_imports, move_invoice_files,

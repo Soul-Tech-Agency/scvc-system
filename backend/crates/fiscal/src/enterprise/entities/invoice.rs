@@ -1,4 +1,4 @@
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, NaiveDate, SubsecRound, TimeDelta, Utc};
 use shared_kernel::DomainError;
 use shared_kernel::value_objects::Document;
 use uuid::Uuid;
@@ -9,6 +9,7 @@ use crate::enterprise::value_objects::invoice::{
 };
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
 use crate::enterprise::value_objects::text::{ISSUER_NAME, NUMBER, REASON, SERIES};
+use crate::enterprise::value_objects::vehicle::NoteVehicle;
 
 const MIN_REASON: usize = 15;
 
@@ -67,14 +68,39 @@ impl Cancellation {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnansweredCancellation {
+    pub reason: String,
+    pub sent_at: DateTime<Utc>,
+    pub failed_queries: i32,
+    pub queried_at: Option<DateTime<Utc>>,
+}
+
+pub const MARK_WAIT: TimeDelta = TimeDelta::minutes(3);
+pub const FREQUENT_QUERIES: i32 = 6;
+pub const SLOW_QUERY_INTERVAL: TimeDelta = TimeDelta::hours(1);
+
+impl UnansweredCancellation {
+    pub fn is_due(&self, now: DateTime<Utc>) -> bool {
+        self.sent_at < now - MARK_WAIT
+            && (self.failed_queries < FREQUENT_QUERIES
+                || self
+                    .queried_at
+                    .is_none_or(|queried_at| queried_at <= now - SLOW_QUERY_INTERVAL))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IssueData {
     pub status: IssueStatus,
     pub environment: NfeEnvironment,
     pub tax_rule_id: Uuid,
+    pub tax_rule_version_id: Uuid,
     pub processing_since: DateTime<Utc>,
     pub answers: Vec<SefazAnswer>,
     pub cancellation: Option<Cancellation>,
     pub additional_info: Option<String>,
+    pub unanswered_cancellation: Option<UnansweredCancellation>,
+    pub vehicles: Vec<NoteVehicle>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,6 +150,7 @@ pub struct Invoice {
     issue: Option<IssueData>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    rule_revision: Option<i64>,
 }
 
 pub struct InvoiceRecord {
@@ -204,6 +231,7 @@ impl Invoice {
             issue: None,
             created_at: Utc::now(),
             deleted_at: None,
+            rule_revision: None,
         })
     }
 
@@ -226,14 +254,25 @@ impl Invoice {
                 status: IssueStatus::Processing,
                 environment: draft.environment,
                 tax_rule_id: draft.tax_rule_id,
+                tax_rule_version_id: draft.tax_rule_id,
                 processing_since: Utc::now(),
                 answers: Vec::new(),
                 cancellation: None,
                 additional_info: draft.additional_info,
+                unanswered_cancellation: None,
+                vehicles: Vec::new(),
             }),
             created_at: Utc::now(),
             deleted_at: None,
+            rule_revision: None,
         })
+    }
+
+    pub fn with_vehicles(mut self, vehicles: Vec<NoteVehicle>) -> Self {
+        if let Some(issue) = self.issue.as_mut() {
+            issue.vehicles = vehicles;
+        }
+        self
     }
 
     pub fn restore(record: InvoiceRecord) -> Result<Self, DomainError> {
@@ -261,6 +300,7 @@ impl Invoice {
             issue: record.issue,
             created_at: record.created_at,
             deleted_at: record.deleted_at,
+            rule_revision: None,
         })
     }
 
@@ -391,12 +431,66 @@ impl Invoice {
         }
         issue.status = IssueStatus::Canceled;
         issue.cancellation = Some(cancellation);
+        issue.unanswered_cancellation = None;
         Ok(())
+    }
+
+    pub fn unanswered_cancellation(&self) -> Option<&UnansweredCancellation> {
+        self.issue
+            .as_ref()
+            .and_then(|issue| issue.unanswered_cancellation.as_ref())
+    }
+
+    pub fn mark_cancellation_unanswered(
+        &mut self,
+        reason: &str,
+        sent_at: DateTime<Utc>,
+    ) -> Result<(), DomainError> {
+        let reason = Cancellation::check_reason(reason)?;
+        let issue = self.issue_mut()?;
+        if issue.status != IssueStatus::Authorized {
+            return Err(not_authorized());
+        }
+        issue.unanswered_cancellation = Some(UnansweredCancellation {
+            reason,
+            sent_at: sent_at.trunc_subsecs(6),
+            failed_queries: 0,
+            queried_at: None,
+        });
+        Ok(())
+    }
+
+    pub fn record_failed_status_query(&mut self, now: DateTime<Utc>) -> Result<(), DomainError> {
+        let issue = self.issue_mut()?;
+        if let Some(mark) = issue.unanswered_cancellation.as_mut() {
+            mark.failed_queries = mark.failed_queries.saturating_add(1);
+            mark.queried_at = Some(now.trunc_subsecs(6));
+        }
+        Ok(())
+    }
+
+    pub fn clear_unanswered_cancellation(&mut self) -> Result<(), DomainError> {
+        self.issue_mut()?.unanswered_cancellation = None;
+        Ok(())
+    }
+
+    pub fn with_rule_version(mut self, version_id: Uuid, revision: i64) -> Self {
+        if let Some(issue) = self.issue.as_mut() {
+            issue.tax_rule_version_id = version_id;
+        }
+        self.rule_revision = Some(revision);
+        self
+    }
+
+    pub fn rule_revision(&self) -> Option<i64> {
+        self.rule_revision
     }
 
     pub fn retry(
         &mut self,
         tax_rule_id: Uuid,
+        tax_rule_version_id: Uuid,
+        rule_revision: i64,
         issued_on: NaiveDate,
         now: DateTime<Utc>,
         additional_info: Option<String>,
@@ -410,10 +504,12 @@ impl Invoice {
         }
         issue.status = IssueStatus::Processing;
         issue.tax_rule_id = tax_rule_id;
+        issue.tax_rule_version_id = tax_rule_version_id;
         issue.processing_since = now;
         issue.additional_info = additional_info;
         self.access_key = None;
         self.issued_on = issued_on;
+        self.rule_revision = Some(rule_revision);
         Ok(())
     }
 
@@ -663,6 +759,72 @@ mod tests {
     }
 
     #[test]
+    fn only_an_authorized_note_keeps_the_mark_of_an_unanswered_cancellation() {
+        let mut invoice = issued();
+        let sent_at = Utc::now();
+
+        assert!(matches!(
+            invoice.mark_cancellation_unanswered("Venda desfeita pelo comprador", sent_at),
+            Err(DomainError::Rule {
+                code: "invoice_not_authorized",
+                ..
+            })
+        ));
+        invoice
+            .record_answer(answer(
+                SefazStep::Transmission,
+                IssueStatus::Authorized,
+                Some("1"),
+            ))
+            .unwrap();
+        invoice
+            .mark_cancellation_unanswered("Venda desfeita pelo comprador", sent_at)
+            .unwrap();
+
+        assert_eq!(invoice.status(), Some(IssueStatus::Authorized));
+        assert_eq!(
+            invoice.unanswered_cancellation(),
+            Some(&UnansweredCancellation {
+                reason: "Venda desfeita pelo comprador".to_string(),
+                sent_at: sent_at.trunc_subsecs(6),
+                failed_queries: 0,
+                queried_at: None,
+            })
+        );
+        invoice.clear_unanswered_cancellation().unwrap();
+        assert!(invoice.unanswered_cancellation().is_none());
+    }
+
+    #[test]
+    fn a_cancellation_clears_the_mark_of_an_unanswered_one() {
+        let mut invoice = issued();
+        invoice
+            .record_answer(answer(
+                SefazStep::Transmission,
+                IssueStatus::Authorized,
+                Some("1"),
+            ))
+            .unwrap();
+        invoice
+            .mark_cancellation_unanswered("Venda desfeita pelo comprador", Utc::now())
+            .unwrap();
+
+        invoice
+            .cancel(
+                Cancellation::new(
+                    "Venda desfeita pelo comprador",
+                    "135260000000001",
+                    Utc::now(),
+                )
+                .unwrap(),
+            )
+            .unwrap();
+
+        assert_eq!(invoice.status(), Some(IssueStatus::Canceled));
+        assert!(invoice.unanswered_cancellation().is_none());
+    }
+
+    #[test]
     fn the_reason_of_a_cancellation_has_fifteen_to_two_hundred_fifty_five_characters() {
         assert!(Cancellation::check_reason("curto demais").is_err());
         assert!(Cancellation::check_reason(&"a".repeat(15)).is_ok());
@@ -672,16 +834,24 @@ mod tests {
 
     #[test]
     fn only_a_rejected_note_is_sent_again_and_it_keeps_its_number() {
-        let mut invoice = issued();
+        let vehicles = vec![NoteVehicle {
+            role: crate::enterprise::value_objects::vehicle::VehicleRole::Tractor,
+            plate: "ABC1D23".to_string(),
+            uf: crate::enterprise::value_objects::vehicle::VehicleUf::new("ABC1D23", "SP").unwrap(),
+        }];
+        let mut invoice = issued().with_vehicles(vehicles.clone());
         invoice.sign(AccessKey::new(KEY).unwrap()).unwrap();
         invoice
             .record_answer(answer(SefazStep::Transmission, IssueStatus::Rejected, None))
             .unwrap();
         let rule_id = Uuid::now_v7();
+        let version_id = Uuid::now_v7();
 
         invoice
             .retry(
                 rule_id,
+                version_id,
+                3,
                 "2026-10-16".parse().unwrap(),
                 Utc::now(),
                 Some("Pedido 9".to_string()),
@@ -691,6 +861,9 @@ mod tests {
         assert_eq!(invoice.status(), Some(IssueStatus::Processing));
         assert_eq!(invoice.number(), "42");
         assert_eq!(invoice.issue().unwrap().tax_rule_id, rule_id);
+        assert_eq!(invoice.issue().unwrap().tax_rule_version_id, version_id);
+        assert_eq!(invoice.rule_revision(), Some(3));
+        assert_eq!(invoice.issue().unwrap().vehicles, vehicles);
         assert!(invoice.access_key().is_none());
     }
 
@@ -704,6 +877,8 @@ mod tests {
         assert!(matches!(
             invoice.retry(
                 Uuid::now_v7(),
+                Uuid::now_v7(),
+                0,
                 "2026-10-16".parse().unwrap(),
                 Utc::now(),
                 None
@@ -747,5 +922,53 @@ mod tests {
         assert_eq!(invoice.operation(), Some(purchase));
         assert_eq!(invoice.total(), 100);
         assert!(invoice.is_removed());
+    }
+
+    fn mark(
+        sent_at: DateTime<Utc>,
+        failed_queries: i32,
+        queried_at: Option<DateTime<Utc>>,
+    ) -> UnansweredCancellation {
+        UnansweredCancellation {
+            reason: "Venda desfeita pelo comprador".to_string(),
+            sent_at,
+            failed_queries,
+            queried_at,
+        }
+    }
+
+    #[test]
+    fn a_mark_is_queried_only_after_the_wait_and_hourly_after_six_failed_queries() {
+        let now = Utc::now();
+        let old = now - TimeDelta::hours(5);
+
+        assert!(!mark(now - TimeDelta::minutes(2), 0, None).is_due(now));
+        assert!(mark(now - TimeDelta::minutes(4), 0, None).is_due(now));
+        assert!(mark(old, 5, Some(now - TimeDelta::minutes(5))).is_due(now));
+        assert!(!mark(old, 6, Some(now - TimeDelta::minutes(59))).is_due(now));
+        assert!(mark(old, 6, Some(now - TimeDelta::minutes(60))).is_due(now));
+    }
+
+    #[test]
+    fn a_failed_status_query_is_counted_on_the_mark() {
+        let mut invoice = issued();
+        invoice
+            .record_answer(answer(
+                SefazStep::Transmission,
+                IssueStatus::Authorized,
+                Some("1"),
+            ))
+            .unwrap();
+        invoice
+            .mark_cancellation_unanswered("Venda desfeita pelo comprador", Utc::now())
+            .unwrap();
+        let now = Utc::now();
+
+        invoice.record_failed_status_query(now).unwrap();
+        invoice.record_failed_status_query(now).unwrap();
+
+        let stored = invoice.unanswered_cancellation().unwrap();
+        assert_eq!(stored.failed_queries, 2);
+        assert_eq!(stored.queried_at, Some(now.trunc_subsecs(6)));
     }
 }

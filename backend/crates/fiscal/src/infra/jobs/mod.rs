@@ -33,7 +33,9 @@ pub async fn companies_with_processing_notes(pool: &PgPool) -> Result<Vec<Uuid>,
         "SELECT DISTINCT i.company_id
          FROM fiscal.invoices i
          JOIN fiscal.issued_invoices s ON s.invoice_id = i.id
-         WHERE s.status = 'processing' AND s.processing_since < $1
+         WHERE (s.status = 'processing' AND s.processing_since < $1)
+            OR (s.status = 'authorized' AND s.unanswered_cancel_sent_at < $1
+                AND s.unanswered_cancel_reason IS NOT NULL)
          ORDER BY i.company_id",
     )
     .bind(Utc::now() - PROCESSING_WAIT)
