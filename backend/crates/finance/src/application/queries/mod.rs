@@ -1,3 +1,4 @@
+pub mod board_price;
 pub mod category;
 pub mod fiscal_note;
 pub mod operation;
