@@ -1,6 +1,7 @@
 # ADR 0031: Manual movements on a partner's negative balance, atomic stock batches, validate-only preview
 
 **Status:** **accepted** (2026-11-19; proposed and amended the same day). Not built.
+**Amended by ADR 0052** (2026-12-17, #145): D1's row "any line of the company's own stock → `Never`" holds only outside `Grain`; D2's company refusal and D8's "O estoque da companhia nunca fica negativo." change there.
 - **User decisions (2026-11-19 ~02:15, "ok nas 5"; `docs/delivery/decisions.md`):** the spec's Q-1..Q-5 as the PO recommended, with one change to Q-3:
   - Q-1: only `Correction` transfers and decrease adjustments are added (D1);
   - Q-2: stock batches are always all-or-nothing, with no opt-out (D4);

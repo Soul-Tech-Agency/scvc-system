@@ -1,6 +1,7 @@
 # ADR 0013: A producer's grain balance may go negative (warning instead of `insufficient_stock`)
 
 **Status:** proposed (2026-11-04, Software Architect with Database Architect duties), not built · **Spec:** [negative-producer-balance](../product/features/negative-producer-balance.md) (#72, Bússola, branch `build/po-discovery-1103` `fc6b1a0`; AC numbers cited below are that draft's) · **User decisions:** [decisions](../delivery/decisions.md), 2026-11-04 00:35 (1 to 5) · **Related:** [inventory stock balances](../../backend/crates/inventory/docs/stock-balances.md), [inventory tickets and purchases](../../backend/crates/inventory/docs/tickets-and-purchases.md), [inventory concurrency](../../backend/crates/inventory/docs/integration.md#concurrency), [weighing stock](../../backend/crates/weighing/docs/stock.md), [finance stock and pricing](../../backend/crates/finance/docs/stock-and-pricing.md), [finance harvest position](../../backend/crates/finance/docs/harvest-position.md), [harvest-close](../product/features/harvest-close.md)
+**Amended by ADR 0052** (2026-12-17, #145): the company's own `Grain` balance may go below zero on a confirmed manual movement; D1's row "The company's own stock … any flow" and D3/A3's `CHECK` are replaced there.
 
 ## Context
 

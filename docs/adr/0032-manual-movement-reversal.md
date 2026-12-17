@@ -1,6 +1,7 @@
 # ADR 0032: Reversing manual exits, losses and adjustments
 
 **Status:** **proposed** (2026-11-19). It is written from the plan `inbox/reports/prancheta-manual-reversal-plan.md` and the user's decisions of 2026-11-19 ~14:20 (`docs/delivery/decisions.md`, "manual movement reversal Q-1..Q-8 … with changes").
+**Amended by ADR 0052** (2026-12-17, #145): D4 "Company stock: … flag or not" holds only outside `Grain`.
 - **The contract (D6 and the OpenAPI fragment) is ready for Bigorna (S1) and Lixa (MSW and tests).**
 - Gates before it is accepted: Code Review, QA Backend, and QA Security (the write path on the reverse route and the negative confirmation). Alicerce only if a migration appears; none is expected.
 
