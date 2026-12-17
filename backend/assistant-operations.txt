@@ -321,6 +321,10 @@ fiscal_tax_rule_list                       read       -        Listar regras tri
 fiscal_tax_rule_register                   write      -        Cadastrar regra tributária
 fiscal_tax_rule_remove                     write      soft     Remover regra tributária
 fiscal_tax_rule_update                     write      -        Atualizar regra tributária
+inventory_grain_debt_charge                closed     -        Cobrar dívida de grão
+inventory_grain_debt_history               full_read  -        Consultar histórico da dívida de grão
+inventory_grain_debt_list                  read       -        Listar dívidas de grão
+inventory_grain_debt_summary               read       -        Consultar resumo das dívidas de grão
 inventory_harvest_costs                    read       -        Consultar custos da safra
 inventory_harvest_get                      read       -        Consultar safra
 inventory_harvest_list                     read       -        Listar safras
@@ -340,6 +344,8 @@ inventory_product_purge                    purge      physical Excluir produto d
 inventory_product_register                 write      -        Cadastrar produto
 inventory_product_remove                   write      soft     Remover produto
 inventory_product_update                   write      -        Atualizar produto
+inventory_residue_settings_get             read       -        Consultar configuração de resíduos
+inventory_residue_settings_put             closed     -        Atualizar configuração de resíduos
 inventory_stock_balance_list               read       -        Listar saldos de estoque
 monitoring_camera_get                      read       -        Consultar câmera
 monitoring_camera_issue_viewer_token       closed     -        -

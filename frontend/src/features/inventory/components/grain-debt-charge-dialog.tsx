@@ -36,6 +36,7 @@ import { formatQuantity } from "@/lib/units";
 import { useReturnFocus } from "@/lib/use-return-focus";
 import { useThrottledValue } from "@/lib/use-throttled-value";
 import { isCalendarDate } from "@/lib/validators";
+import { valueOf } from "@/lib/grain-value";
 
 import {
   useBoardPriceAt,
@@ -44,7 +45,7 @@ import {
   type GrainDebt,
   type GrainDebtAction,
 } from "../api/grain-debts";
-import { debtLine, harvestName, partnerName, sacks, valueOf } from "../lib/grain-debts";
+import { debtLine, harvestName, partnerName, sacks } from "../lib/grain-debts";
 import { balanceQuery } from "../lib/stock-params";
 import {
   chargeFormSchema,

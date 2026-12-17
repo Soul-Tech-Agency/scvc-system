@@ -31,12 +31,12 @@ import { formatCalendarDate, formatCount, formatDate, formatMoney } from "@/lib/
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
 import { useReturnFocus } from "@/lib/use-return-focus";
+import { valueOf } from "@/lib/grain-value";
 
 import { OverdueBadge, TitleStatusBadge } from "../../components/finance-badges";
 import { RefreshAlert } from "../../components/detail-parts";
 import { RowActions, type RowAction } from "../../components/row-actions";
 import { useFinanceSettings } from "../../api/settings";
-import { valueOf } from "../../lib/grain-value";
 import {
   SHORTFALL_PAGE_SIZE,
   refreshShortfallCharges,

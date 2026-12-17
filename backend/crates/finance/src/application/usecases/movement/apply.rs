@@ -1,5 +1,7 @@
 use serde_json::json;
-use shared_kernel::events::{ActionPerformed, BalanceChange, InboxEntry, MovementRegistered};
+use shared_kernel::events::{
+    ActionPerformed, BalanceChange, InboxEntry, MovementRegistered, ORIGIN_GRAIN_DEBT,
+};
 use shared_kernel::value_objects::{MovementKind, TransferPurpose};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
@@ -38,11 +40,6 @@ const ACTION_SALE: &str = "finance.sale.apply_movement";
 const ACTION_WITHDRAWAL: &str = "finance.withdrawal.apply_movement";
 const ACTION_PURCHASE: &str = "finance.purchase.apply_movement";
 const ACTION_INPUT_PURCHASE: &str = "finance.input_purchase.apply_movement";
-
-/// ADR 0046 D2.1, R13: the stored origin text of a grain-debt action's movement. Until it is
-/// shared from `shared_kernel` (`ORIGIN_GRAIN_DEBT`, beside `MovementRegistered`), the same value
-/// lives here, pinned by a test.
-pub const ORIGIN_GRAIN_DEBT: &str = "grain_debt";
 
 /// ADR 0046 R2.7: a typed price is taken only from a grain-debt action (its action id and its
 /// origin `grain_debt`); otherwise it is ignored and logged as a broken contract. A grain-debt

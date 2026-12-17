@@ -1,4 +1,4 @@
-use shared_kernel::events::{BalanceChange, MovementRegistered};
+use shared_kernel::events::{BalanceChange, MovementRegistered, ORIGIN_GRAIN_DEBT};
 use shared_kernel::value_objects::{MovementKind, TransferPurpose};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -10,7 +10,7 @@ use super::repositories as pg_repositories;
 use super::testing::migrate;
 use crate::application::usecases::fixtures::{Kit, inbox, moment, sacks};
 use crate::application::usecases::movement::apply::{
-    ApplyMovementRequest, ApplyMovementUseCase, MovementOutcome, ORIGIN_GRAIN_DEBT,
+    ApplyMovementRequest, ApplyMovementUseCase, MovementOutcome,
 };
 
 fn charge(kit: &Kit, price: i64) -> MovementRegistered {

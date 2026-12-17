@@ -251,6 +251,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
   },
   {
     group: "inventory",
+    label: "Dívidas de grão",
+    href: "/estoque/dividas-de-grao",
+    icon: HandCoins,
+    kinds: EVERY_KIND,
+    requires: "stock_balance:read",
+  },
+  {
+    group: "inventory",
     label: "Movimentos",
     href: "/estoque/movimentos",
     icon: ArrowLeftRight,

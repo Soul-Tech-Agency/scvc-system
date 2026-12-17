@@ -5,8 +5,7 @@ import { formatCalendarDate } from "@/lib/formatters";
 import { addDays } from "@/lib/period";
 import { formatQuantity } from "@/lib/units";
 import { isCalendarDate } from "@/lib/validators";
-
-import { valueOf } from "../lib/grain-debts";
+import { valueOf } from "@/lib/grain-value";
 
 export const CHARGE_MAX_DAYS = 365;
 

@@ -36,7 +36,6 @@ import { useUpdateSale, type Sale } from "../api/sales";
 import { contractDueSentence, productAndHarvest, sacksText, spotDueSentence } from "../lib/commercial";
 import { termsOf } from "../lib/contracts";
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
-import { valueOf } from "../lib/grain-value";
 import { usePoliteText } from "../lib/use-polite-text";
 import {
   changedSaleBody,
@@ -48,6 +47,7 @@ import { selectableContracts, ContractSelect } from "./contract-select";
 import { RefreshAlert } from "./detail-parts";
 import { useChosenContract } from "./purchase-price-fields";
 import { RadioField } from "@/components/shared/radio-field";
+import { valueOf } from "@/lib/grain-value";
 
 export const SALE_PRICE_TEXTS = {
   title: "Definir o comprador e o preço",

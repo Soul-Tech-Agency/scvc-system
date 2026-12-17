@@ -15,13 +15,13 @@ use utoipa_scalar::{Scalar, Servable};
 
 use crate::adapters::{
     FarmingFieldDirectory, FarmingPlantingDirectory, FinanceCostDirectory,
-    FinanceHarvestClosingDirectory, FinancePayrollDirectory, FinancePlantingExpenses,
-    FinanceSalaryDirectory, FiscalNoteDirectory, InventoryFinanceClosedHarvests,
-    InventoryHarvestCatalog, InventoryProductCatalog, InventoryStockDirectory,
-    PartyAssistantCompanyDirectory, PartyAuthActorDirectory, PartyCompanyDirectory,
-    PartyMemberDirectory, PartyMembershipDirectory, PartyOwnerDirectory, PartyPartnerDirectory,
-    PartyUserDirectory, StaffEmployeeDirectory, StaffPayrollEmployeeDirectory,
-    WeighingTicketDirectory, fiscal_ports,
+    FinanceGrainDebtDirectory, FinanceHarvestClosingDirectory, FinancePayrollDirectory,
+    FinancePlantingExpenses, FinanceSalaryDirectory, FiscalNoteDirectory,
+    InventoryFinanceClosedHarvests, InventoryHarvestCatalog, InventoryProductCatalog,
+    InventoryStockDirectory, PartyAssistantCompanyDirectory, PartyAuthActorDirectory,
+    PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory, PartyOwnerDirectory,
+    PartyPartnerDirectory, PartyUserDirectory, StaffEmployeeDirectory,
+    StaffPayrollEmployeeDirectory, WeighingTicketDirectory, fiscal_ports,
 };
 use crate::config::{Config, Environment, MediaConfig};
 use crate::gateways::Gateways;
@@ -295,6 +295,7 @@ fn api_routes(
     let products = Arc::new(InventoryProductCatalog::new(pool.clone()));
     let harvests = Arc::new(InventoryHarvestCatalog::new(pool.clone()));
     let closed_harvests = Arc::new(InventoryFinanceClosedHarvests::new(pool.clone()));
+    let grain_debt_finance = Arc::new(FinanceGrainDebtDirectory::new(pool.clone()));
 
     let routes = Router::new()
         .route("/permissions", get(permissions))
@@ -322,8 +323,18 @@ fn api_routes(
                 Arc::new(PartyCompanyDirectory::new(pool.clone())),
                 Arc::new(FinanceHarvestClosingDirectory::new(pool.clone())),
                 config.inventory_batch,
+                inventory::GrainDebtDirectories {
+                    shareholders: grain_debt_finance.clone(),
+                    sales: grain_debt_finance.clone(),
+                    users: Arc::new(PartyMemberDirectory::new(pool.clone())),
+                    board_prices: grain_debt_finance,
+                },
             ),
             inventory::COMPANY_KINDS,
+        ))
+        .merge(company_kind::serving(
+            inventory::residue_settings_router(pool.clone()),
+            inventory::RESIDUE_SETTINGS_COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
             weighing::router(

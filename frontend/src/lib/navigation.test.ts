@@ -26,7 +26,7 @@ function labels(sections: ReturnType<typeof visibleNavigation>) {
 }
 
 describe("visibleNavigation", () => {
-  const STOCK = ["Estoque", ["Saldos", "Movimentos", "Produtos", "Safras"]];
+  const STOCK = ["Estoque", ["Saldos", "Dívidas de grão", "Movimentos", "Produtos", "Safras"]];
   const COMMERCIAL = [
     "Comercial",
     ["Contratos", "Compras", "Vendas", "Posição da safra", "Padrões de classificação"],
@@ -128,6 +128,7 @@ describe("visibleNavigation", () => {
       ["/secagem/custo", "drying_cost:read"],
       ["/secagem/secadores", "dryer:read"],
       ["/estoque/saldos", "stock_balance:read"],
+      ["/estoque/dividas-de-grao", "stock_balance:read"],
       ["/estoque/movimentos", "movement:read"],
       ["/estoque/produtos", "product:read"],
       ["/estoque/safras", "harvest:read"],

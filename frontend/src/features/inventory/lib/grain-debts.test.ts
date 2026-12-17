@@ -12,7 +12,6 @@ import {
   openTabLabel,
   openTabName,
   productHarvestText,
-  valueOf,
 } from "./grain-debts";
 
 function plain(text: string): string {
@@ -76,14 +75,5 @@ describe("historyBadge", () => {
       "Coberta por lançamento manual",
     );
     expect(historyBadge(aHistoryEntry({ action: "covered", source: "sale" })).label).toBe("Vendida ao parceiro");
-  });
-});
-
-describe("valueOf", () => {
-  it("rounds half up to the cent with integer math", () => {
-    expect(valueOf(6_000_000, 6_000)).toBe(600_000);
-    expect(valueOf(30_000, 1)).toBe(1);
-    expect(valueOf(29_999, 1)).toBe(0);
-    expect(valueOf(18_000_000, 6_001)).toBe(1_800_300);
   });
 });

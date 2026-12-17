@@ -4,7 +4,7 @@ import { ArrowLeftRight, Ban, CheckCircle2, PencilLine, Receipt } from "lucide-r
 import type { StatusBadgeVariant } from "@/components/shared/status-badge";
 import { formatCount, formatMoney } from "@/lib/formatters";
 import { isGrain } from "@/lib/product-categories";
-import { GRAMS_PER_SACA, formatQuantity, productUnitSymbol, type QuantityUnit } from "@/lib/units";
+import { formatQuantity, productUnitSymbol, type QuantityUnit } from "@/lib/units";
 
 import type {
   GrainDebt,
@@ -171,19 +171,6 @@ export function chargedStatusText(
         ? "Resta 1 dívida em aberto."
         : `Restam ${formatCount(remaining)} dívidas em aberto.`;
   return `${done} ${left}`;
-}
-
-const ZERO = BigInt(0);
-const TWO = BigInt(2);
-const SACA = BigInt(GRAMS_PER_SACA);
-
-export function valueOf(grams: number, centsPerSack: number): number {
-  const product = BigInt(grams) * BigInt(centsPerSack);
-  const negative = product < ZERO;
-  const absolute = negative ? -product : product;
-  const quotient = absolute / SACA;
-  const rounded = (absolute % SACA) * TWO >= SACA ? quotient + BigInt(1) : quotient;
-  return Number(negative ? -rounded : rounded);
 }
 
 export function pricePerSackText(cents: number): string {

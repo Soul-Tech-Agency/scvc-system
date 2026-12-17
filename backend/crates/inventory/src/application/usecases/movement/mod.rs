@@ -13,7 +13,9 @@ pub mod reverse_ticket_stock;
 use chrono::{DateTime, NaiveDate, Utc};
 use chrono_tz::America::Sao_Paulo;
 use serde_json::json;
-use shared_kernel::events::{ActionPerformed, BalanceChange, EventEnvelope, MovementRegistered};
+use shared_kernel::events::{
+    ActionPerformed, BalanceChange, EventEnvelope, MovementRegistered, ORIGIN_GRAIN_DEBT,
+};
 use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
@@ -35,7 +37,6 @@ pub const MOVEMENT_NOT_FOUND: &str = "movement_not_found";
 pub const INSUFFICIENT_STOCK: &str = "insufficient_stock";
 pub const NEGATIVE_BALANCE_UNCONFIRMED: &str = "negative_balance_unconfirmed";
 pub const INVALID: &str = "invalid";
-pub const ORIGIN_GRAIN_DEBT: &str = "grain_debt";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
