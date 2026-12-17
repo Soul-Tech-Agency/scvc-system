@@ -256,3 +256,57 @@ async fn the_production_counter_at_its_last_number_issues_nothing_and_stays() {
     ));
     assert!(world.invoices.all().is_empty());
 }
+
+fn production_profile_without_counter(company_id: Uuid) -> FiscalProfile {
+    let stored = production_profile(company_id);
+    FiscalProfile::restore(FiscalProfileRecord {
+        company_id,
+        data: ProfileData {
+            next_production_number: None,
+            ..stored.data()
+        },
+        environment: NfeEnvironment::Production,
+        certificate: stored.certificate().cloned(),
+        updated_at: Utc::now(),
+    })
+    .unwrap()
+}
+
+#[tokio::test]
+async fn an_empty_production_counter_refuses_a_production_issue_and_preview_before_a_number_is_taken()
+ {
+    let ids = ids();
+    let world = world(ids, |_| Options {
+        profile: Some(production_profile_without_counter(ids.0)),
+        ..Options::default()
+    });
+    let expected =
+        "Falta preencher o número da última nota emitida em produção. Preencha no Perfil fiscal.";
+
+    let issued = IssueInvoiceUseCase::new(world.deps.clone())
+        .handle(&actor(&world), request(&world))
+        .await;
+    let previewed = PreviewInvoiceUseCase::new(world.deps.clone())
+        .handle(
+            &actor(&world),
+            PreviewInvoiceRequest::Issue {
+                sale_id: world.sale_id,
+                additional_info: None,
+                vehicles: Vec::new(),
+            },
+        )
+        .await;
+
+    for result in [issued.map(|_| ()), previewed.map(|_| ())] {
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Domain(shared_kernel::DomainError::Rule { code: "nfe_data_pending", ref message }))
+                if message == expected
+        ));
+    }
+    assert!(world.invoices.all().is_empty());
+    assert!(world.gateway.calls().is_empty());
+    let profile = world.profiles.stored(world.company_id).unwrap();
+    assert_eq!(profile.next_production_number(), None);
+    assert_eq!(profile.next_number(), Some(41));
+}

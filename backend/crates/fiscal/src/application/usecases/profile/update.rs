@@ -577,6 +577,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_homologation_note_does_not_lock_the_production_counter() {
+        let company_id = Uuid::now_v7();
+        let homologation = Invoice::issued(draft(company_id)).unwrap();
+        let setup = setup(vec![profile(company_id)], vec![homologation], company_id);
+
+        let updated = setup
+            .usecase
+            .handle(
+                &owner(company_id),
+                UpdateProfileRequest {
+                    last_production_number: Some(41),
+                    ..UpdateProfileRequest::default()
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(updated.next_production_number(), Some(42));
+    }
+
+    #[tokio::test]
     async fn the_production_counter_is_locked_after_the_first_production_note() {
         let company_id = Uuid::now_v7();
         let production = Invoice::issued(IssuedDraft {

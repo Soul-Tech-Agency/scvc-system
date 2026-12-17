@@ -146,6 +146,30 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_missing_certificate_is_refused_before_an_empty_production_counter() {
+        let company_id = Uuid::now_v7();
+        let mut stored = profile(company_id);
+        stored
+            .change(crate::enterprise::entities::fiscal_profile::ProfileData {
+                next_production_number: None,
+                ..stored.data()
+            })
+            .unwrap();
+        let profiles = Arc::new(FakeFiscalProfileRepository::with(vec![stored]));
+
+        assert!(matches!(
+            usecase(profiles.clone(), company_id)
+                .handle(&owner(company_id), production())
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "fiscal_profile_incomplete",
+                ..
+            }))
+        ));
+        assert!(profiles.actions().is_empty());
+    }
+
+    #[tokio::test]
     async fn production_is_refused_while_its_counter_is_empty() {
         let company_id = Uuid::now_v7();
         let mut stored = ready_profile(company_id);
