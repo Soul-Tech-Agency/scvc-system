@@ -13,14 +13,15 @@ The company as the issuer of notes. One per company.
 | tax_regime | `TaxRegime` | required |
 | address | `Address` (shared_kernel) | required |
 | environment | `NfeEnvironment` | starts as `Homologation` |
-| series | `i32` | 1 to 999; **starts empty**, filled only by the owner (see Series and last number start empty). Today the first save fills 1 |
-| next_number | `i64` | the next note's number in the series, 1 to 999,999,999; **starts empty**: the owner types the last number issued and the system stores it plus 1 (see Series and last number start empty). Today the first save fills 1 |
+| series | `i32` | **0 to 889** (decided, not built; today 1 to 999): 890 to 899 (NF-e avulsa) and 900 to 999 (the old SCAN contingency) are reserved by SEFAZ and never used by the company's system (user, 2026-12-17, Q-26 (nfe)); **starts empty**, filled only by the owner (see Series and last number start empty). Today the first save fills 1 |
+| next_number | `i64` | the next note's number in the series, 1 to 999,999,999; **starts empty**: the owner types the last number issued (0 to 999,999,998) and the system stores it plus 1 (see Series and last number start empty). Today the first save fills 1 |
 | certificate | `Option<Certificate>` | the A1 certificate, once uploaded: the `.pfx` file and its password, encrypted, the `owner` (the name in it), `expires_at`, and `last_warned_days` (see Certificate and Certificate expiry warning) |
 | updated_at | `DateTime<Utc>` | |
 
 ## Homologation first
 
 - A new profile starts in `Homologation`: its notes go to SEFAZ's test environment and have no fiscal value. Only the owner switches to `Production`, and only with a complete profile and a valid certificate.
+- Decided, not built (user, 2026-12-17, Q-27 (nfe) (b); `docs/product/features/nfe-number-voiding.md` AC-21, AC-31 at the repository root): the switch to `Production` is also refused while the production counter is empty (`production_number_missing`, see Errors), after the checks above; the environment stays `Homologation`. With it filled, the dialog shows "A próxima nota em produção será a nº {n}." before confirming. Whether an empty series refuses the switch too is open (Q-29 (nfe)).
 - In `Homologation`, the recipient's name goes as `NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL`, as SEFAZ requires.
 
 ## Numbering per environment
@@ -34,12 +35,15 @@ The company as the issuer of notes. One per company.
 
 ## Series and last number start empty
 
-> Decided, not built (user, 2026-12-17, Q-25 (nfe) (b); `docs/product/features/nfe-number-voiding.md` AC-24 to AC-30 at the repository root). Texts proposed, not approved.
+> Decided, not built (user, 2026-12-17, Q-25 (nfe) (b), Q-26 (nfe) (a) with the series limited to 0 to 889, Q-27 (nfe) (b); `docs/product/features/nfe-number-voiding.md` AC-24 to AC-33 at the repository root). Texts approved 2026-12-17 unless marked proposed.
 
 | Rule | |
 |---|---|
 | Empty start | a new profile has no series and no counter in either environment: no default 1, nothing suggested or copied from another company. The profile saves without them |
-| The input | the owner types the series and, per environment, "Número da última nota emitida nesta série"; the system stores the counter as that number plus 1, so the previous system's sequence goes on without repeating or skipping a number. 0 means no note issued yet (proposed, Q-26 (nfe)); so the input is 0 to 999,999,998 |
+| The input | the owner types the series (0 to 889) and, per environment, the number of the last note issued in this series (label proposed: "Número da última nota emitida nesta série"); the system stores the counter as that number plus 1, so the previous system's sequence goes on without repeating or skipping a number. 0 means no note issued yet; so the input is 0 to 999,999,998 and the counter 1 to 999,999,999. Under the field: "A próxima nota será a nº {n}."; once locked, "Próximo número: {n}" |
+| Input errors | 422 `invalid` on the field, nothing saved: `series` not a whole number or outside 0 to 889, "Informe uma série de 0 a 889." (replaces "Informe a série, um número inteiro de 1 a 999."); a last number not a whole number or outside 0 to 999,999,998, "Informe um número de 0 a 999.999.998." The limit is checked on the value sent at save, never on a note already numbered |
+| Reserved series | 890 to 899 (NF-e avulsa) and 900 to 999 (the old SCAN contingency) are reserved by SEFAZ: the company's system never issues on them, in any mode, contingency included. The database's `CHECK` on `series` (today 1 to 999) is widened to take 0 and never narrowed to 889, so no stored value is refused. A stored series of 890 to 999 is open (Q-28 (nfe), `docs/pending.md` item 7): proposal, kept as stored; the issue, its preview, and the switch to production refused with `series_reserved`; the owner's next save needs 0 to 889 |
+| Production switch | refused while the production counter is empty (see Homologation first) |
 | Who | the owner only (Q-21 (nfe) (a)); each counter until the first note of its environment, then `next_number_locked` |
 | Refusal | an issue, or its preview, whose profile has no series, or no counter for the environment the note is built for, is refused with `nfe_data_pending`, one sentence per missing item (see Errors in `docs/issuing.md`); no number is taken. A counter of the other environment left empty doesn't block. A retry keeps its note's own series and number and is not refused for this |
 | Existing profiles | a release never blanks, recomputes, or changes a stored series or counter (`backend/docs/production-data.md`): profiles saved before this rule keep their series and `next_number` as stored, even the 1 filled by default. The production counter added by Numbering per environment is a new value: it starts empty on every profile, since no production note exists yet (AC-22's check) |
@@ -95,6 +99,8 @@ The company as the issuer of notes. One per company.
 |---|---|---|---|
 | `fiscal_profile_incomplete` | 422 | Para emitir notas, complete o perfil fiscal e envie um certificado digital válido. | issue, retry, or cancel without a profile or a valid certificate; production without a valid certificate |
 | `next_number_locked` | 422 | O próximo número é controlado pelo sistema depois da primeira nota emitida. | profile `update` changing `next_number` after the first issued note |
+| `production_number_missing` (name for the Architect) | 422 | Falta preencher o número da última nota emitida em produção. Preencha no Perfil fiscal antes de passar para produção. (proposed, not approved) | set environment to `Production` while the production counter is empty (decided, not built, Q-27 (nfe)) |
+| `series_reserved` (name for the Architect) | 422 | A série {série} é reservada pela SEFAZ e não pode ser usada por este sistema. Mude a série no Perfil fiscal. (proposed, not approved) | proposal, pending Q-28 (nfe): issue, its preview, or the switch to production with a stored series of 890 to 999 |
 
 ## Tables
 
