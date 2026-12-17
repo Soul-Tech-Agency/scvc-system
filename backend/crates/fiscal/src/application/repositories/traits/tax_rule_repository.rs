@@ -37,6 +37,12 @@ pub enum VersionChange<'a> {
     },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct VersionEdit<'a> {
+    pub before: &'a TaxRuleVersion,
+    pub after: &'a TaxRuleVersion,
+}
+
 impl<'a> VersionChange<'a> {
     pub fn target(&self) -> &'a TaxRuleVersion {
         match *self {
@@ -129,7 +135,7 @@ pub trait TaxRuleRepository: Send + Sync {
     async fn save(
         &self,
         rule: &TaxRule,
-        version: Option<&TaxRuleVersion>,
+        version: Option<VersionEdit<'_>>,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;
 

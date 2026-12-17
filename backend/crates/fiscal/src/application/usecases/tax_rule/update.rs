@@ -7,7 +7,9 @@ use uuid::Uuid;
 
 use super::{check_unique, profile_names, tax_rule_json, today, version_conflict};
 use crate::application::repositories::traits::customer_tax_profile_repository::CustomerTaxProfileRepository;
-use crate::application::repositories::traits::tax_rule_repository::TaxRuleRepository;
+use crate::application::repositories::traits::tax_rule_repository::{
+    TaxRuleRepository, VersionEdit,
+};
 use crate::enterprise::entities::tax_rule::{TaxRule, TaxRuleScope, VersionData};
 use crate::enterprise::value_objects::cfop::Cfop;
 use crate::enterprise::value_objects::destination::Destination;
@@ -82,6 +84,7 @@ impl UpdateTaxRuleUseCase {
         };
         let name = request.name.unwrap_or_else(|| rule.name().to_string());
         rule.rename(&name, scope)?;
+        let read_version = rule.version().cloned();
         let changes_content = request.nature.is_some()
             || request.cfop.is_some()
             || request.taxes.is_some()
@@ -128,9 +131,10 @@ impl UpdateTaxRuleUseCase {
         let action = ActionPerformed::new(actor, "fiscal.tax_rule.update", "tax_rule", rule.id())
             .before(before.clone())
             .after(after.clone());
-        let changed_version = (after["version"] != before["version"])
-            .then(|| rule.version())
-            .flatten();
+        let changed_version = match (read_version.as_ref(), rule.version()) {
+            (Some(before), Some(after)) if after != before => Some(VersionEdit { before, after }),
+            _ => None,
+        };
         self.tax_rule_repository
             .save(&rule, changed_version, &action)
             .await

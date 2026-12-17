@@ -9,7 +9,7 @@ use super::partner_tax_profile_repository::lock_profile;
 use super::{conflict, corrupt};
 use crate::application::repositories::traits::tax_rule_repository::{
     LAST_VERSION_CONFLICT, RULE_GONE, TaxRuleFilter, TaxRuleRepository, VERSION_GONE,
-    VERSION_IN_USE_CONFLICT, VERSION_STALE_CONFLICT, VersionChange,
+    VERSION_IN_USE_CONFLICT, VERSION_STALE_CONFLICT, VersionChange, VersionEdit,
 };
 use crate::enterprise::entities::tax_rule::{
     TaxRule, TaxRuleRecord, TaxRuleScope, TaxRuleVersion, TaxRuleVersionRecord, VersionData,
@@ -649,7 +649,7 @@ impl TaxRuleRepository for PgTaxRuleRepository {
     async fn save(
         &self,
         rule: &TaxRule,
-        version: Option<&TaxRuleVersion>,
+        version: Option<VersionEdit<'_>>,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
@@ -657,9 +657,10 @@ impl TaxRuleRepository for PgTaxRuleRepository {
         if !rule.is_removed() {
             lock_profile(&mut tx, rule.company_id(), rule.scope().profile_id).await?;
         }
-        if let Some(version) = version {
-            refuse_used(&mut tx, version.id()).await?;
-            update_version(&mut tx, version).await?;
+        if let Some(VersionEdit { before, after }) = version {
+            lock_current(&mut tx, before).await?;
+            refuse_used(&mut tx, after.id()).await?;
+            update_version(&mut tx, after).await?;
         }
         let updated = sqlx::query(
             "UPDATE fiscal.tax_rules SET
@@ -1151,6 +1152,104 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn a_stale_rule_patch_after_a_version_edit_answers_conflict(pool: PgPool) {
+        let (repository, rule) = registered(&pool).await;
+        let read = stored(&repository, rule.version().unwrap()).await;
+        let mut edited = read.clone();
+        edited
+            .change(VersionData {
+                cfop: Cfop::new("5109").unwrap(),
+                ..edited.data()
+            })
+            .unwrap();
+        repository
+            .change_version(
+                VersionChange::Update {
+                    before: &read,
+                    after: &edited,
+                },
+                &action(rule.id()),
+            )
+            .await
+            .unwrap();
+        let mut stale = read.clone();
+        stale
+            .change(VersionData {
+                nature: "Venda de mercadoria".to_string(),
+                ..stale.data()
+            })
+            .unwrap();
+
+        let refused = repository
+            .save(
+                &rule,
+                Some(VersionEdit {
+                    before: &read,
+                    after: &stale,
+                }),
+                &action(rule.id()),
+            )
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(RepositoryError::Conflict(name)) if name == VERSION_STALE_CONFLICT
+        ));
+        assert_eq!(
+            version_row(&pool, read.id()).await,
+            ("5109".to_string(), false)
+        );
+        assert_eq!(revision(&repository, &rule).await, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_rule_patch_on_a_removed_version_answers_not_found(pool: PgPool) {
+        let (repository, rule) = registered(&pool).await;
+        let later = later_version(&repository, &rule).await;
+        let read = stored(&repository, rule.version().unwrap()).await;
+        let mut removed = read.clone();
+        removed.remove();
+        repository
+            .change_version(
+                VersionChange::Remove {
+                    before: &read,
+                    after: &removed,
+                },
+                &action(rule.id()),
+            )
+            .await
+            .unwrap();
+        let mut stale = read.clone();
+        stale
+            .change(VersionData {
+                cfop: Cfop::new("5109").unwrap(),
+                ..stale.data()
+            })
+            .unwrap();
+
+        let refused = repository
+            .save(
+                &rule,
+                Some(VersionEdit {
+                    before: &read,
+                    after: &stale,
+                }),
+                &action(rule.id()),
+            )
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(RepositoryError::Conflict(name)) if name == VERSION_GONE
+        ));
+        assert!(version_row(&pool, read.id()).await.1);
+        assert_eq!(
+            version_row(&pool, later.id()).await,
+            ("5102".to_string(), false)
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn a_version_of_a_removed_rule_is_neither_added_nor_changed(pool: PgPool) {
         let (repository, mut rule) = registered(&pool).await;
         let read = later_version(&repository, &rule).await;
@@ -1409,20 +1508,27 @@ mod tests {
 
     #[sqlx::test(migrations = false)]
     async fn a_version_a_note_used_is_never_changed_and_the_note_keeps_it(pool: PgPool) {
-        let (repository, mut rule) = registered(&pool).await;
+        let (repository, rule) = registered(&pool).await;
         let (note, error) = note_with(&pool, &rule, 0).await;
         assert!(matches!(error, RepositoryError::Conflict(name) if name == "none"));
 
-        let version = rule.version_mut().unwrap();
+        let read = stored(&repository, rule.version().unwrap()).await;
+        let mut version = read.clone();
         version
             .change(VersionData {
                 cfop: Cfop::new("5109").unwrap(),
                 ..version.data()
             })
             .unwrap();
-        let version = rule.version().unwrap().clone();
         let edited = repository
-            .save(&rule, Some(&version), &action(rule.id()))
+            .save(
+                &rule,
+                Some(VersionEdit {
+                    before: &read,
+                    after: &version,
+                }),
+                &action(rule.id()),
+            )
             .await;
         let before = stored(&repository, &version).await;
         let mut removed = before.clone();

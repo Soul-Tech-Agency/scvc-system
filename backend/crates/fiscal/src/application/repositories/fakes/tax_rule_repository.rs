@@ -9,7 +9,7 @@ use uuid::Uuid;
 use super::paginate;
 use crate::application::repositories::traits::tax_rule_repository::{
     LAST_VERSION_CONFLICT, RULE_GONE, TaxRuleFilter, TaxRuleRepository, VERSION_DATE_CONFLICT,
-    VERSION_GONE, VERSION_IN_USE_CONFLICT, VERSION_STALE_CONFLICT, VersionChange,
+    VERSION_GONE, VERSION_IN_USE_CONFLICT, VERSION_STALE_CONFLICT, VersionChange, VersionEdit,
 };
 use crate::enterprise::entities::tax_rule::{
     TaxRule, TaxRuleRecord, TaxRuleScope, TaxRuleVersion, in_force, next_change,
@@ -331,16 +331,33 @@ impl TaxRuleRepository for FakeTaxRuleRepository {
     async fn save(
         &self,
         rule: &TaxRule,
-        version: Option<&TaxRuleVersion>,
+        version: Option<VersionEdit<'_>>,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
-        if let Some(version) = version {
+        if let Some(VersionEdit {
+            before,
+            after: version,
+        }) = version
+        {
+            let mut versions = self.versions.lock().unwrap();
+            let Some(current) = versions.iter().find(|stored| {
+                stored.id() == before.id()
+                    && stored.rule_id() == before.rule_id()
+                    && stored.company_id() == before.company_id()
+                    && stored.deleted_at().is_none()
+            }) else {
+                return Err(RepositoryError::Conflict(VERSION_GONE.to_string()));
+            };
+            if current != before {
+                return Err(RepositoryError::Conflict(
+                    VERSION_STALE_CONFLICT.to_string(),
+                ));
+            }
             if self.used.lock().unwrap().contains(&version.id()) {
                 return Err(RepositoryError::Conflict(
                     VERSION_IN_USE_CONFLICT.to_string(),
                 ));
             }
-            let mut versions = self.versions.lock().unwrap();
             if let Some(index) = versions
                 .iter()
                 .position(|stored| stored.id() == version.id())

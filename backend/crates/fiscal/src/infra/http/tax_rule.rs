@@ -324,7 +324,7 @@ pub async fn get(
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `tax_rule:update` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such rule or profile in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 404, description = "No such rule or profile in the company, or it was removed, or the version in force was removed meanwhile (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another rule has this name (`tax_rule_name_in_use`) or this scope (`tax_rule_scope_in_use`), the version in force today was used by a note (`tax_rule_version_in_use`), or it was changed at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "Invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
