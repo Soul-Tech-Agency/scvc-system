@@ -31,11 +31,15 @@ pub fn weight_field(index: usize) -> &'static str {
 
 pub const DISCOUNT_UNIT_MAX_CHARS: usize = 10;
 
+pub fn breaks_line(character: char) -> bool {
+    character.is_control() || matches!(character, '\u{2028}' | '\u{2029}')
+}
+
 pub fn discount_unit(input: Option<&str>) -> Result<Option<String>, DomainError> {
     let Some(unit) = input.map(str::trim).filter(|unit| !unit.is_empty()) else {
         return Ok(None);
     };
-    if unit.chars().any(char::is_control) {
+    if unit.chars().any(breaks_line) {
         return Err(invalid(
             "unit",
             "A unidade não pode ter quebra de linha nem caracteres de controle.",
@@ -291,6 +295,11 @@ mod tests {
         ));
         assert!(matches!(
             discount_unit(Some("g/\nL")),
+            Err(DomainError::Invalid { field: "unit", message })
+                if message == "A unidade não pode ter quebra de linha nem caracteres de controle."
+        ));
+        assert!(matches!(
+            discount_unit(Some("g\u{2028}L")),
             Err(DomainError::Invalid { field: "unit", message })
                 if message == "A unidade não pode ter quebra de linha nem caracteres de controle."
         ));

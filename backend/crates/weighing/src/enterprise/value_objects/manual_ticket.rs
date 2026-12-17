@@ -5,6 +5,7 @@ use unicode_normalization::char::is_combining_mark;
 use uuid::Uuid;
 
 use crate::enterprise::value_objects::direction::Direction;
+use crate::enterprise::value_objects::discount_values::breaks_line;
 use crate::enterprise::value_objects::plate::Plate;
 
 pub const MANUAL_REASON_OTHER_MIN_CHARS: usize = 10;
@@ -281,7 +282,7 @@ pub fn manual_discount_kind_name(input: &str) -> Result<String, DomainError> {
     if name.is_empty() {
         return Err(invalid("name", "Informe o nome do tipo de desconto."));
     }
-    if name.chars().any(char::is_control) {
+    if name.chars().any(breaks_line) {
         return Err(invalid(
             "name",
             "O nome não pode ter quebra de linha nem caracteres de controle.",
@@ -607,6 +608,13 @@ mod tests {
         assert_eq!(
             field_of(manual_discount_kind_name("   ").unwrap_err()),
             ("name", "Informe o nome do tipo de desconto.".to_string())
+        );
+        assert_eq!(
+            field_of(manual_discount_kind_name("Umi\u{2029}dade").unwrap_err()),
+            (
+                "name",
+                "O nome não pode ter quebra de linha nem caracteres de controle.".to_string()
+            )
         );
         assert_eq!(
             field_of(manual_discount_kind_name("Umi\ndade").unwrap_err()),

@@ -1,13 +1,12 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::corrupt;
 use crate::application::repositories::traits::discount_alias_repository::{
-    DiscountAliasFilter, DiscountAliasRepository,
+    ApplyAlias, DiscountAliasFilter, DiscountAliasRepository,
 };
 use crate::enterprise::entities::discount_alias::{DiscountAlias, DiscountAliasRecord};
 
@@ -147,13 +146,33 @@ impl DiscountAliasRepository for PgDiscountAliasRepository {
         Ok(Page { items, total })
     }
 
-    async fn save(
+    async fn update(
         &self,
-        alias: &DiscountAlias,
-        action: &ActionPerformed,
-    ) -> Result<(), RepositoryError> {
+        company_id: Uuid,
+        id: Uuid,
+        apply: &ApplyAlias<'_>,
+    ) -> Result<Option<DiscountAlias>, RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        let updated = sqlx::query(
+        let current = sqlx::query_as::<_, DiscountAliasRow>(concat!(
+            select_aliases!(),
+            " WHERE id = $1 AND company_id = $2
+                AND scale_id IN (SELECT s.id FROM weighing.scales s
+                                 WHERE s.company_id = $2 AND s.kind = 'scale')
+              FOR UPDATE"
+        ))
+        .bind(id)
+        .bind(company_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .map(DiscountAliasRow::into_alias)
+        .transpose()?;
+        let Some(current) = current else {
+            return Ok(None);
+        };
+        let Some((alias, action)) = apply(&current).map_err(corrupt)? else {
+            return Ok(Some(current));
+        };
+        sqlx::query(
             "UPDATE weighing.discount_aliases SET moisture = $3, unit = $4
              WHERE id = $1 AND company_id = $2",
         )
@@ -163,23 +182,96 @@ impl DiscountAliasRepository for PgDiscountAliasRepository {
         .bind(alias.unit())
         .execute(&mut *tx)
         .await?;
-        if updated.rows_affected() != 1 {
-            return Err(RepositoryError::Conflict(
-                "weighing.discount_aliases".to_string(),
-            ));
-        }
-        outbox::enqueue(&mut tx, action, &[]).await?;
+        outbox::enqueue(&mut tx, &action, &[]).await?;
         tx.commit().await?;
-        Ok(())
+        Ok(Some(alias))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use shared_kernel::Caller;
+    use shared_kernel::events::ActionPerformed;
 
     use super::*;
     use crate::infra::database::testing::migrate;
+
+    fn mark(moisture: bool) -> impl Fn(&DiscountAlias) -> ApplyResult + Send + Sync {
+        move |current: &DiscountAlias| {
+            let mut alias = current.clone();
+            alias.mark_moisture(moisture);
+            Ok(Some((alias.clone(), action(alias.id()))))
+        }
+    }
+
+    fn set_unit(unit: &'static str) -> impl Fn(&DiscountAlias) -> ApplyResult + Send + Sync {
+        move |current: &DiscountAlias| {
+            let mut alias = current.clone();
+            alias.change_unit(Some(unit))?;
+            Ok(Some((alias.clone(), action(alias.id()))))
+        }
+    }
+
+    type ApplyResult = Result<Option<(DiscountAlias, ActionPerformed)>, shared_kernel::DomainError>;
+
+    fn action(id: Uuid) -> ActionPerformed {
+        ActionPerformed::new(&Caller::system(None), "weighing.test", "test", id)
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn two_changes_of_a_code_at_once_on_two_connections_both_survive(pool: PgPool) {
+        migrate(&pool).await;
+        let (company_id, scale_id, id) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        sqlx::query(
+            "INSERT INTO weighing.scales (id, company_id, name, responsible_user_id, created_at)
+             VALUES ($1, $2, 'Balança 1', $3, now())",
+        )
+        .bind(scale_id)
+        .bind(company_id)
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO weighing.discount_aliases
+               (id, company_id, scale_id, external_id, name, normalized_name, created_at)
+             VALUES ($1, $2, $3, '01', 'UMIDADE', 'umidade', now())",
+        )
+        .bind(id)
+        .bind(company_id)
+        .bind(scale_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let holder = PgDiscountAliasRepository::new(pool.clone());
+        let mut lock = pool.begin().await.unwrap();
+        sqlx::query("SELECT 1 FROM weighing.discount_aliases WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .execute(&mut *lock)
+            .await
+            .unwrap();
+
+        let unit = {
+            let repository = PgDiscountAliasRepository::new(pool.clone());
+            tokio::spawn(async move { repository.update(company_id, id, &set_unit("%")).await })
+        };
+        let moisture = {
+            let repository = PgDiscountAliasRepository::new(pool.clone());
+            tokio::spawn(async move { repository.update(company_id, id, &mark(true)).await })
+        };
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        lock.commit().await.unwrap();
+        unit.await.unwrap().unwrap().unwrap();
+        moisture.await.unwrap().unwrap().unwrap();
+
+        let stored = holder
+            .find_scale_alias(company_id, id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.unit(), Some("%"));
+        assert!(stored.moisture());
+    }
 
     #[sqlx::test(migrations = false)]
     async fn saves_the_moisture_mark_and_filters_by_it(pool: PgPool) {
@@ -214,19 +306,15 @@ mod tests {
             ids.push(id);
         }
         let repository = PgDiscountAliasRepository::new(pool.clone());
-        let mut alias = repository
+        let alias = repository
             .find_scale_alias(company_id, ids[0])
             .await
             .unwrap()
             .unwrap();
         assert!(!alias.moisture());
 
-        alias.mark_moisture(true);
         repository
-            .save(
-                &alias,
-                &ActionPerformed::new(&Caller::system(None), "weighing.test", "test", alias.id()),
-            )
+            .update(company_id, alias.id(), &mark(true))
             .await
             .unwrap();
 

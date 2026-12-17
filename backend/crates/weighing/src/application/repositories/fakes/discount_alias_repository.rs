@@ -1,12 +1,11 @@
 use async_trait::async_trait;
-use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use super::paginate;
 use super::store::FakeStore;
 use crate::application::repositories::traits::discount_alias_repository::{
-    DiscountAliasFilter, DiscountAliasRepository,
+    ApplyAlias, DiscountAliasFilter, DiscountAliasRepository,
 };
 use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::value_objects::normalized_name::NormalizedName;
@@ -67,22 +66,28 @@ impl DiscountAliasRepository for FakeStore {
         Ok(paginate(aliases, page))
     }
 
-    async fn save(
+    async fn update(
         &self,
-        alias: &DiscountAlias,
-        action: &ActionPerformed,
-    ) -> Result<(), RepositoryError> {
+        company_id: Uuid,
+        id: Uuid,
+        apply: &ApplyAlias<'_>,
+    ) -> Result<Option<DiscountAlias>, RepositoryError> {
+        let Some(current) = DiscountAliasRepository::find_scale_alias(self, company_id, id).await?
+        else {
+            return Ok(None);
+        };
+        let Some((alias, action)) =
+            apply(&current).map_err(|error| RepositoryError::Unexpected(Box::new(error)))?
+        else {
+            return Ok(Some(current));
+        };
         let mut aliases = self.discount_aliases.lock().unwrap();
-        let Some(index) = aliases.iter().position(|stored| {
-            stored.id() == alias.id() && stored.company_id() == alias.company_id()
-        }) else {
-            return Err(RepositoryError::Conflict(
-                "weighing.discount_aliases".to_string(),
-            ));
+        let Some(index) = aliases.iter().position(|stored| stored.id() == alias.id()) else {
+            return Ok(None);
         };
         aliases[index] = alias.clone();
         drop(aliases);
-        self.record(action, &[]);
-        Ok(())
+        self.record(&action, &[]);
+        Ok(Some(alias))
     }
 }

@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Page, PageRequest, RepositoryError};
+use shared_kernel::{DomainError, Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use crate::enterprise::entities::discount_alias::DiscountAlias;
@@ -12,6 +12,12 @@ pub struct DiscountAliasFilter {
     pub search: Option<NormalizedName>,
     pub moisture: Option<bool>,
 }
+
+/// Applies a change to the code as it is now; `None` when nothing changes.
+pub type ApplyAlias<'a> = dyn Fn(&DiscountAlias) -> Result<Option<(DiscountAlias, ActionPerformed)>, DomainError>
+    + Send
+    + Sync
+    + 'a;
 
 #[async_trait]
 pub trait DiscountAliasRepository: Send + Sync {
@@ -36,9 +42,12 @@ pub trait DiscountAliasRepository: Send + Sync {
         page: &PageRequest,
     ) -> Result<Page<DiscountAlias>, RepositoryError>;
 
-    async fn save(
+    /// Holds the code's row (of a physical scale), applies the change to it
+    /// as it is now, and saves it; `None` when there is no such code.
+    async fn update(
         &self,
-        alias: &DiscountAlias,
-        action: &ActionPerformed,
-    ) -> Result<(), RepositoryError>;
+        company_id: Uuid,
+        id: Uuid,
+        apply: &ApplyAlias<'_>,
+    ) -> Result<Option<DiscountAlias>, RepositoryError>;
 }

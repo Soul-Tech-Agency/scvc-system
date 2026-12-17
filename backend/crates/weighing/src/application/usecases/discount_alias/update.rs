@@ -53,30 +53,32 @@ impl UpdateDiscountAliasUseCase {
             .map(|unit| discount_unit(unit.as_deref()))
             .transpose()?;
 
-        let mut alias = self
-            .discount_alias_repository
-            .find_scale_alias(actor.company_id(), request.id)
-            .await?
-            .ok_or(UseCaseError::NotFound("discount_alias"))?;
-        let previous = alias.clone();
-        if let Some(moisture) = request.moisture {
-            alias.mark_moisture(moisture);
-        }
-        if let Some(unit) = &unit {
-            alias.change_unit(unit.as_deref())?;
-        }
-
-        if alias != previous {
+        let apply = |current: &DiscountAlias| {
+            let mut alias = current.clone();
+            if let Some(moisture) = request.moisture {
+                alias.mark_moisture(moisture);
+            }
+            if let Some(unit) = &unit {
+                alias.change_unit(unit.as_deref())?;
+            }
+            if alias == *current {
+                return Ok(None);
+            }
             let action = ActionPerformed::new(
                 actor,
                 "weighing.discount_alias.update",
                 "discount_alias",
                 alias.id(),
             )
-            .before(alias_json(&previous))
+            .before(alias_json(current))
             .after(alias_json(&alias));
-            self.discount_alias_repository.save(&alias, &action).await?;
-        }
+            Ok(Some((alias, action)))
+        };
+        let alias = self
+            .discount_alias_repository
+            .update(actor.company_id(), request.id, &apply)
+            .await?
+            .ok_or(UseCaseError::NotFound("discount_alias"))?;
 
         let labels = labels(
             self.scale_repository.as_ref(),

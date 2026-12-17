@@ -203,13 +203,15 @@ async fn a_scale_discount_keeps_its_name_and_its_code_mark_when_saved(pool: PgPo
         [(Some("Umidade".to_string()), Some(false))]
     );
     let aliases = PgDiscountAliasRepository::new(pool.clone());
-    let mut code = aliases
-        .find_many(pg.company_id(), &[ticket.discounts()[0].alias_id()])
+    let code = ticket.discounts()[0].alias_id();
+    aliases
+        .update(pg.company_id(), code, &|current: &DiscountAlias| {
+            let mut marked = current.clone();
+            marked.mark_moisture(true);
+            Ok(Some((marked, action(code))))
+        })
         .await
-        .unwrap()
-        .remove(0);
-    code.mark_moisture(true);
-    aliases.save(&code, &action(code.id())).await.unwrap();
+        .unwrap();
     let service = find_service_tickets(&pool, pg.company_id(), &[ticket.id()])
         .await
         .unwrap();
@@ -502,12 +504,15 @@ impl DiscountAliasRepository for StaleKinds {
         })
     }
 
-    async fn save(
+    async fn update(
         &self,
-        _alias: &DiscountAlias,
-        _action: &shared_kernel::events::ActionPerformed,
-    ) -> Result<(), shared_kernel::RepositoryError> {
-        Ok(())
+        _company_id: Uuid,
+        _id: Uuid,
+        _apply: &crate::application::repositories::traits::discount_alias_repository::ApplyAlias<
+            '_,
+        >,
+    ) -> Result<Option<DiscountAlias>, shared_kernel::RepositoryError> {
+        Ok(None)
     }
 }
 

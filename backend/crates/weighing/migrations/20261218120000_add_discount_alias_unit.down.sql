@@ -1,3 +1,5 @@
+SET LOCAL lock_timeout = '5s';
+
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM weighing.discount_aliases WHERE unit IS NOT NULL) THEN
