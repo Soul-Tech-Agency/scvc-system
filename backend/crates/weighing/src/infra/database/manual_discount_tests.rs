@@ -1079,3 +1079,34 @@ async fn the_moisture_down_refuses_while_a_snapshot_is_set(pool: PgPool) {
         .await
         .unwrap();
 }
+
+#[sqlx::test(migrations = false)]
+async fn the_repository_answers_not_found_for_a_gone_kind_or_one_of_another_company(pool: PgPool) {
+    use crate::application::repositories::traits::manual_discount_kind_repository::KindRemoval;
+    let pg = PgWorld::new(pool.clone()).await;
+    let umidade = kind(&pg, "Umidade", true).await;
+
+    let other_company = kinds(&pool)
+        .remove(Uuid::from_u128(0xdead), umidade, &|_: &DiscountAlias| {
+            action(umidade)
+        })
+        .await
+        .unwrap();
+    let first = kinds(&pool)
+        .remove(pg.company_id(), umidade, &|_: &DiscountAlias| {
+            action(umidade)
+        })
+        .await
+        .unwrap();
+    let second = kinds(&pool)
+        .remove(pg.company_id(), umidade, &|_: &DiscountAlias| {
+            action(umidade)
+        })
+        .await
+        .unwrap();
+
+    assert!(matches!(other_company, KindRemoval::NotFound));
+    assert!(matches!(first, KindRemoval::Removed(_)));
+    assert!(matches!(second, KindRemoval::NotFound));
+    assert_eq!(actions(&pool, "weighing.test").await.len(), 2);
+}
