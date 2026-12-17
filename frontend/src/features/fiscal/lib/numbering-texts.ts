@@ -13,9 +13,6 @@ export const NUMBERING_TEXTS = {
   lastNumberInvalid: "Informe um número de 0 a 999.999.998.",
   productionNumberMissing:
     "Falta preencher o número da última nota emitida em produção. Preencha no Perfil fiscal antes de passar para produção.",
-  askOwnerToFillProfile: "Peça a um dono da companhia para preencher o perfil fiscal.",
-  openProfile: "Abrir o perfil fiscal",
-  openRules: "Abrir as regras fiscais",
   close: "Fechar",
 } as const;
 
@@ -29,19 +26,4 @@ export function nextProductionNoteText(next: number): string {
 
 export function nextNumberText(next: number): string {
   return `Próximo número: ${formatCount(next)}`;
-}
-
-export function nfeDataPendingLines(message: string): string[] {
-  return message
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
-}
-
-export function pointsToProfile(line: string): boolean {
-  return line.includes("Perfil fiscal");
-}
-
-export function pointsToRules(line: string): boolean {
-  return line.includes("Regras fiscais");
 }

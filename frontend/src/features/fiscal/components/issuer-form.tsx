@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { useId, useState, type RefObject } from "react";
+import { useEffect, useId, useState, type RefObject } from "react";
 import { useForm, useFormState, useWatch, type Control } from "react-hook-form";
 
 import { AddressFields } from "@/components/shared/address-fields";
@@ -242,6 +242,14 @@ export function IssuerForm({
     mode: "onTouched",
     defaultValues: inputOf(profile),
   });
+
+  const storedProduction = profile?.next_production_number ?? null;
+  const { resetField, getFieldState } = form;
+  useEffect(() => {
+    if (getFieldState("last_production_number").isDirty) return;
+    const last = lastNumberOf(storedProduction);
+    resetField("last_production_number", { defaultValue: last === null ? "" : String(last) });
+  }, [storedProduction, resetField, getFieldState]);
 
   const refresh = async () => {
     const fresh = await queryClient.fetchQuery({

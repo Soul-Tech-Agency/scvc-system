@@ -196,5 +196,6 @@ describe("Passar para produção with the production number", () => {
     await waitFor(() => expect(reads).toBeGreaterThan(1));
     await userEvent.click(within(dialog).getByRole("button", { name: "Fechar" }));
     await waitFor(() => expect(lastNumberField("Produção")).toHaveFocus());
+    expect(lastNumberField("Produção")).toHaveValue("");
   });
 });

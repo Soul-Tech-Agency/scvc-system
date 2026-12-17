@@ -20,7 +20,7 @@ import { DownloadButton } from "@/components/shared/download-button";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { INVOICE_STATUS_BADGES } from "@/components/shared/invoice-badges";
-import { useInvoiceRefusalFix } from "@/components/shared/invoice-refusal-fix";
+import { RefusalMessage, useInvoiceRefusalFix } from "@/components/shared/invoice-refusal-fix";
 import { NotFoundState } from "@/components/shared/not-found-state";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
@@ -76,7 +76,6 @@ import {
   useCanCreateTitle,
 } from "./duplicatas-section";
 import { LinkSuggestionAlert } from "./link-suggestion-alert";
-import { NFE_DATA_PENDING, NfeDataPendingNotice } from "./nfe-data-pending-notice";
 import { useInvoiceDownloads } from "./invoice-actions";
 import { InvoiceFacts, InvoiceFiles, LINK_VALUE_ID, SefazAnswers } from "./invoice-details";
 import { useOperationTarget } from "./operation-link";
@@ -443,13 +442,8 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
   const cancellation = invoice.issue?.cancellation ?? null;
   const refusedCancel = status === "authorized" ? refusedCancellation(invoice) : null;
 
-  const refusalAlert = refusal?.code === NFE_DATA_PENDING ? (
-    <NfeDataPendingNotice
-      message={refusal.message}
-      renderLink={(href, text) => <TextLink href={href}>{text}</TextLink>}
-    />
-  ) : refusal ? (
-    <ErrorNotice message={refusal.message} className="text-left">
+  const refusalAlert = refusal ? (
+    <ErrorNotice message={<RefusalMessage code={refusal.code} message={refusal.message} />} className="text-left">
       {refusal.code === "invoice_not_rejected" ? (
         <AlertButton onClick={refresh}>{REFRESH_LABEL}</AlertButton>
       ) : (
