@@ -66,7 +66,7 @@ The company as the issuer of notes. One per company.
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| profile get / update | owner only | `update` changes everything but `environment`, `next_number` after the first issued note, and the certificate |
+| profile get / update | owner only (`get` also `fiscal_profile:read`: decided, not built, #142) | `update` changes everything but `environment`, `next_number` after the first issued note, and the certificate. No permission lets anyone else change the profile, the accountant included: he sees it and asks the owner (user, 2026-12-17, Q-21 (nfe) (a)). Decided, not built (#142): the installments' payment means joins the profile, starting empty (Q-23 (nfe) (a)) |
 | profile set certificate | owner only | see Certificate |
 | profile set environment | owner only | see Homologation first |
 | alert_expiring_certificates | `System` only | `AlertExpiringCertificatesUseCase`, run daily by `app`; see Certificate expiry warning |
