@@ -307,6 +307,53 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn a_fully_reversed_forgiveness_gives_no_warning_when_turning_payroll_on() {
+            use crate::application::usecases::not_charged::reverse::{
+                ReverseOffsetRequest, ReverseOffsetUseCase,
+            };
+
+            let kit = Kit::new();
+            let title = forgiven_payable(&kit, 1_000, 500).await;
+            let offset_id = kit.store.state().offsets[0].id();
+            ReverseOffsetUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    ReverseOffsetRequest {
+                        id: offset_id,
+                        reason: "Lançado por engano.".to_string(),
+                        version: title.version(),
+                    },
+                )
+                .await
+                .unwrap();
+
+            let response = toggle(&kit, &kit.expense(), true).await;
+
+            assert!(response.data.is_payroll());
+            assert!(response.warnings.is_empty());
+        }
+
+        #[tokio::test]
+        async fn a_member_with_category_update_cannot_turn_payroll_on_and_nothing_is_counted() {
+            let kit = Kit::new();
+            forgiven_payable(&kit, 1_000, 500).await;
+
+            let result = UpdateCategoryUseCase::new(kit.repositories.clone())
+                .handle(
+                    &kit.member(&["category:update"]),
+                    UpdateCategoryRequest {
+                        id: kit.expense().id(),
+                        name: None,
+                        is_payroll: Some(true),
+                    },
+                )
+                .await;
+
+            assert!(matches!(result, Err(UseCaseError::Forbidden(_))));
+            assert!(!kit.expense().is_payroll());
+        }
+
+        #[tokio::test]
         async fn a_not_charged_receivable_is_never_counted() {
             use crate::application::repositories::traits::settlement_repository::SettlementRepository;
 

@@ -1033,6 +1033,50 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn two_live_forgivenesses_of_one_payable_add_up_in_the_warning() {
+            let kit = Kit::new();
+            let title = forgiven_payable(&kit, 300).await;
+            let title = not_charge(&kit, &title, 200).await;
+
+            let response = move_to(&kit, &title, &kit.category("Impostos retidos")).await;
+
+            assert_eq!(response.warnings.len(), 1);
+            assert_eq!(response.warnings[0].amount, 500);
+        }
+
+        #[tokio::test]
+        async fn a_payable_with_no_forgiveness_moves_into_both_categories_with_no_warning() {
+            let kit = Kit::new();
+            let title = kit.manual_title(TitleKind::Payable, "2026-12-31", 1_000);
+            let wages = payroll(&kit, "Manutenção");
+
+            let taxes = move_to(&kit, &title, &kit.category("Impostos retidos")).await;
+            let payroll = move_to(&kit, &taxes.data.title, &wages).await;
+
+            assert!(taxes.warnings.is_empty());
+            assert!(payroll.warnings.is_empty());
+        }
+
+        #[tokio::test]
+        async fn the_title_of_another_company_is_not_found_and_warns_nothing() {
+            let kit = Kit::new();
+            let title = forgiven_payable(&kit, 600).await;
+            let taxes = kit.category("Impostos retidos");
+
+            let result = UpdateTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &Kit::new().owner(),
+                    UpdateTitleRequest {
+                        category_id: Some(taxes.id()),
+                        ..request(title.id())
+                    },
+                )
+                .await;
+
+            assert!(matches!(result, Err(UseCaseError::NotFound(_))));
+        }
+
+        #[tokio::test]
         async fn a_receivable_never_gets_the_warning() {
             let kit = Kit::new();
             let title = kit.manual_title(TitleKind::Receivable, "2026-12-31", 1_000);
