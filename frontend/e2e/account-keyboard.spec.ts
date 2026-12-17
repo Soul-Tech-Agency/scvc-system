@@ -87,7 +87,7 @@ test.describe("Keyboard only", () => {
     await expect(page).toHaveURL(/\/tarefas\/minhas$/);
   });
 
-  test("submits the sign-in form with Enter and shows the field error to a keyboard user", async ({ page }) => {
+  test("submits the sign-in form with Enter and shows the field error to a keyboard user", { tag: "@visual" }, async ({ page }) => {
     await mockApi(page, signedOut);
     await page.goto("/entrar");
     await waitForHydration(page);

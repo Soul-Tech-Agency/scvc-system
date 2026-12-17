@@ -40,7 +40,7 @@ function api(overrides: Handlers = {}, state = "awaiting"): Handlers {
 }
 
 test.describe("Aprovar pedido do assistente", () => {
-  test("is accessible, focuses the heading, fits the screen and approves by keyboard", async ({ page }) => {
+  test("is accessible, focuses the heading, fits the screen and approves by keyboard", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     const calls = await mockApi(page, api());
     await page.goto(PAGE);
@@ -58,7 +58,7 @@ test.describe("Aprovar pedido do assistente", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("refuses only after confirming", async ({ page }) => {
+  test("refuses only after confirming", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     const calls = await mockApi(page, api());
     await page.goto(PAGE);
@@ -78,7 +78,7 @@ test.describe("Aprovar pedido do assistente", () => {
     ["used", "Este pedido já foi decidido."],
     ["approved", "Aprovado. Volte à conversa e peça ao assistente para continuar."],
   ] as const) {
-    test(`shows the ${state} state without buttons`, async ({ page }) => {
+    test(`shows the ${state} state without buttons`, { tag: "@visual" }, async ({ page }) => {
       await storeActiveCompany(page, owner.id);
       await mockApi(page, api({}, state));
       await page.goto(PAGE);
@@ -88,7 +88,7 @@ test.describe("Aprovar pedido do assistente", () => {
     });
   }
 
-  test("shows not found for another member's confirmation", async ({ page }) => {
+  test("shows not found for another member's confirmation", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(
       page,

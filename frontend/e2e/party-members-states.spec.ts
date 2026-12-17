@@ -95,7 +95,7 @@ function membersApi(overrides: Handlers = {}, companies = [owner]): Handlers {
 }
 
 test.describe("Membros: states", () => {
-  test("shows the forbidden state to who may not read the members", async ({ page }) => {
+  test("shows the forbidden state to who may not read the members", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, outsider.id);
     const calls = await mockApi(page, membersApi({}, [outsider]));
     await page.goto("/membros");
@@ -108,7 +108,7 @@ test.describe("Membros: states", () => {
     expect(calls).not.toContain("GET /members");
   });
 
-  test("shows the not-found state for a member that does not exist", async ({ page }) => {
+  test("shows the not-found state for a member that does not exist", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(page, membersApi());
     await page.goto("/membros/00000000-0000-7000-8000-000000000000");
@@ -118,7 +118,7 @@ test.describe("Membros: states", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("shows the API message with Tentar de novo and recovers in the same page", async ({ page }) => {
+  test("shows the API message with Tentar de novo and recovers in the same page", { tag: "@visual" }, async ({ page }) => {
     let attempts = 0;
     await storeActiveCompany(page, owner.id);
     await mockApi(
@@ -142,7 +142,7 @@ test.describe("Membros: states", () => {
     await expect(page.getByText("Erro interno. Tente novamente.")).toHaveCount(0);
   });
 
-  test("shows a reader the list with no link on the names and only the own leaving", async ({ page }) => {
+  test("shows a reader the list with no link on the names and only the own leaving", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, reader.id);
     await mockApi(page, membersApi({}, [reader]));
     await page.goto("/membros");
@@ -167,7 +167,7 @@ test.describe("Membros: states", () => {
     await expect(page.getByRole("button", { name: "Ações de Ana Pereira" })).toBeVisible();
   });
 
-  test("shows a reader the member page read-only", async ({ page }) => {
+  test("shows a reader the member page read-only", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, reader.id);
     await mockApi(page, membersApi({}, [reader]));
     await page.goto("/membros/m9");
@@ -179,7 +179,7 @@ test.describe("Membros: states", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 
-  test("keeps a long name and e-mail inside the screen", async ({ page }) => {
+  test("keeps a long name and e-mail inside the screen", { tag: "@visual" }, async ({ page }) => {
     const long = aMember({
       id: "m10",
       name: "Maria Aparecida de Fátima Nascimento Albuquerque Siqueira de Carvalho Filho",
@@ -199,7 +199,7 @@ test.describe("Membros: states", () => {
 });
 
 test.describe("Membros: the add form", () => {
-  test("announces the account that was not found under the contact and focuses it", async ({ page }) => {
+  test("announces the account that was not found under the contact and focuses it", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(
       page,
@@ -228,7 +228,7 @@ test.describe("Membros: the add form", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("announces that the person is already a member, with a link to the members", async ({ page }) => {
+  test("announces that the person is already a member, with a link to the members", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(
       page,
@@ -252,7 +252,7 @@ test.describe("Membros: the add form", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("shows the contact validation accessibly and keeps the focus on the field", async ({ page }) => {
+  test("shows the contact validation accessibly and keeps the focus on the field", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(page, membersApi());
     await page.goto("/membros/novo");
@@ -290,7 +290,7 @@ test.describe("Membros: the add form", () => {
     expect(sent).toEqual({ contact: "+5514999999999", role: "restricted", permissions: [] });
   });
 
-  test("asks before discarding what was typed, and returns to the field on Continuar editando", async ({
+  test("asks before discarding what was typed, and returns to the field on Continuar editando", { tag: "@visual" }, async ({
     page,
   }) => {
     await storeActiveCompany(page, owner.id);
@@ -337,7 +337,7 @@ test.describe("Membros: the add form", () => {
     expect(calls).toContain("POST /members");
   });
 
-  test("shows a focus indicator on every stop of the add form", async ({ page }) => {
+  test("shows a focus indicator on every stop of the add form", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(page, membersApi());
     await page.goto("/membros/novo");
@@ -420,7 +420,7 @@ test.describe("Membros: removing and editing", () => {
     expect(calls).not.toContain("DELETE /members/m9");
   });
 
-  test("shows the last owner refusal inside the leaving dialog", async ({ page }) => {
+  test("shows the last owner refusal inside the leaving dialog", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(
       page,
@@ -446,7 +446,7 @@ test.describe("Membros: removing and editing", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("puts the role back on Dono and explains when the last owner would be demoted", async ({ page }) => {
+  test("puts the role back on Dono and explains when the last owner would be demoted", { tag: "@visual" }, async ({ page }) => {
     const second = aMember({ id: "m11", name: "Bia Souza", email: "bia@fazenda.com.br", role: "owner", permissions: [] });
     await storeActiveCompany(page, owner.id);
     await mockApi(
@@ -473,7 +473,7 @@ test.describe("Membros: removing and editing", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("shows the conflict of an edit with Atualizar and loads the member again", async ({ page }) => {
+  test("shows the conflict of an edit with Atualizar and loads the member again", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     const calls = await mockApi(
       page,

@@ -37,7 +37,7 @@ async function open(page: Page, path = "/comercial/contratos") {
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 1280) < 768;
 
 test.describe("Contracts filters, lote 1b", () => {
-  test("three main filters, none stretched, no overflow, accessible", async ({ page }) => {
+  test("three main filters, none stretched, no overflow, accessible", { tag: "@visual" }, async ({ page }) => {
     await open(page);
     const bar = page.getByRole("group", { name: "Filtros da lista" });
     await expect(bar.getByRole("combobox", { name: /^Situação/ })).toBeVisible();
@@ -72,7 +72,7 @@ test.describe("Contracts filters, lote 1b", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 
-  test("a hidden filter applies at once on desktop, shows chip and count, and is removed", async ({ page }) => {
+  test("a hidden filter applies at once on desktop, shows chip and count, and is removed", { tag: "@visual" }, async ({ page }) => {
     test.skip(isPhone(page), "desktop panel");
     await open(page);
     const trigger = page.getByRole("button", { name: /^Mais filtros/ });
@@ -90,7 +90,7 @@ test.describe("Contracts filters, lote 1b", () => {
     await expect(page).not.toHaveURL(/pagamento=/);
   });
 
-  test("on a phone Situação and Via assinada stay inline and the sheet holds the rest", async ({ page }) => {
+  test("on a phone Situação and Via assinada stay inline and the sheet holds the rest", { tag: "@visual" }, async ({ page }) => {
     test.skip(!isPhone(page), "phone sheet");
     await open(page);
     await page.getByRole("button", { name: /^Mais filtros/ }).click();
@@ -110,7 +110,7 @@ test.describe("Contracts filters, lote 1b", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 
-  test("the number search is the first item of the bar, reachable submit, focus after Limpar filtros", async ({ page }) => {
+  test("the number search is the first item of the bar, reachable submit, focus after Limpar filtros", { tag: "@visual" }, async ({ page }) => {
     await open(page);
     const bar = page.getByRole("group", { name: "Filtros da lista" });
     const search = bar.getByRole("textbox", { name: "Buscar contratos pelo número" });

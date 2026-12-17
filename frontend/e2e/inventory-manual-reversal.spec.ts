@@ -59,7 +59,7 @@ async function openManualDialog(page: Page, name: string) {
 }
 
 test.describe("Estorno de um movimento manual", () => {
-  test("reverses a manual exit with a reason and shows the movement as Estornado", async ({ page }) => {
+  test("reverses a manual exit with a reason and shows the movement as Estornado", { tag: "@visual" }, async ({ page }) => {
     let reversed = false;
     const bodies: (string | null)[] = [];
     await openFinance(page, "/estoque/movimentos/m7", {
@@ -89,7 +89,7 @@ test.describe("Estorno de um movimento manual", () => {
     expect(bodies.map((body) => JSON.parse(body ?? "null"))).toEqual([{ reason: "Saída lançada por engano" }]);
   });
 
-  test("asks before a partner's balance goes negative and resends with the confirmation", async ({ page }) => {
+  test("asks before a partner's balance goes negative and resends with the confirmation", { tag: "@visual" }, async ({ page }) => {
     let reversed = false;
     const bodies: unknown[] = [];
     await openFinance(page, "/estoque/movimentos/m8", {

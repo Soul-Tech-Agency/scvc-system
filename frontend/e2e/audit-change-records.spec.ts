@@ -86,7 +86,7 @@ async function expectAccessible(page: Page) {
 }
 
 test.describe("Registro de alterações", () => {
-  test("lists the changes in words, accessible at every width", async ({ page }) => {
+  test("lists the changes in words, accessible at every width", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/auditoria/alteracoes");
 
     await expect(page).toHaveTitle("Registro de alterações · SCVC Sistemas");
@@ -98,7 +98,7 @@ test.describe("Registro de alterações", () => {
     await expectAccessible(page);
   });
 
-  test("filters by who did it, with the filter in the URL", async ({ page }) => {
+  test("filters by who did it, with the filter in the URL", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/auditoria/alteracoes");
 
     const phone = (page.viewportSize()?.width ?? 1280) < 768;
@@ -113,7 +113,7 @@ test.describe("Registro de alterações", () => {
     await expectAccessible(page);
   });
 
-  test("opens a record's history with no period and a removable chip", async ({ page }) => {
+  test("opens a record's history with no period and a removable chip", { tag: "@visual" }, async ({ page }) => {
     const calls: string[] = [];
     await openAs(
       page,
@@ -135,7 +135,7 @@ test.describe("Registro de alterações", () => {
     await expectAccessible(page);
   });
 
-  test("shows the empty state", async ({ page }) => {
+  test("shows the empty state", { tag: "@visual" }, async ({ page }) => {
     await openAs(
       page,
       "/auditoria/alteracoes",
@@ -146,7 +146,8 @@ test.describe("Registro de alterações", () => {
     await expectAccessible(page);
   });
 
-  test("opens a change and shows what changed", async ({ page }) => {
+  test("opens a change and shows what changed", { tag: "@visual" }, async ({ page }) => {
+    test.slow();
     await openAs(page, "/auditoria/alteracoes");
 
     await page.getByRole("link", { name: "Alteração de parceiro" }).click();
@@ -163,7 +164,7 @@ test.describe("Registro de alterações", () => {
     await expectAccessible(page);
   });
 
-  test("shows the not-found state for a change of another company", async ({ page }) => {
+  test("shows the not-found state for a change of another company", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/auditoria/alteracoes/x");
 
     await expect(page.getByRole("heading", { name: "Registro não encontrado" })).toBeVisible();

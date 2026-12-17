@@ -53,7 +53,7 @@ async function openPurge(page: Page) {
 }
 
 test.describe("Apagar a companhia", () => {
-  test("asks, confirms with a code, and shows the request scheduled, with the shell's banner", async ({ page }) => {
+  test("asks, confirms with a code, and shows the request scheduled, with the shell's banner", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, "c1");
     const { handlers } = purgeApi();
     const calls = await mockApi(page, handlers);
@@ -111,7 +111,7 @@ test.describe("Apagar a companhia", () => {
     await expect(page.getByRole("radio", { name: "E-mail" })).toBeFocused();
   });
 
-  test("keeps too many attempts in the code step's alert", async ({ page }) => {
+  test("keeps too many attempts in the code step's alert", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, "c1");
     const { handlers } = purgeApi({
       "POST /auth/company-purge-confirmations": () => ({
@@ -132,7 +132,7 @@ test.describe("Apagar a companhia", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("shows the rate limit of the request in an alert", async ({ page }) => {
+  test("shows the rate limit of the request in an alert", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, "c1");
     const { handlers } = purgeApi({
       "POST /company/purge": () => ({
@@ -151,7 +151,7 @@ test.describe("Apagar a companhia", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("cancels a scheduled request from the page and returns to the explanation", async ({ page }) => {
+  test("cancels a scheduled request from the page and returns to the explanation", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, "c1");
     const { handlers } = purgeApi({}, { scheduled: true });
     await mockApi(page, handlers);
@@ -172,7 +172,7 @@ test.describe("Apagar a companhia", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Apagar a companhia" })).toBeFocused();
   });
 
-  test("shows no permission to a member who is not an owner", async ({ page }) => {
+  test("shows no permission to a member who is not an owner", { tag: "@visual" }, async ({ page }) => {
     const member = aCompany({
       id: "c1",
       membership: { member_id: "m2", role: "restricted", permissions: ["company:update"], effective_permissions: ["company:update"] },
@@ -186,7 +186,7 @@ test.describe("Apagar a companhia", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("shows a visible focus on every stop of the first step", async ({ page }) => {
+  test("shows a visible focus on every stop of the first step", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, "c1");
     const { handlers } = purgeApi();
     await mockApi(page, handlers);

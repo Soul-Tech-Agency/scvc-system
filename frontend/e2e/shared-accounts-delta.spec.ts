@@ -76,7 +76,7 @@ async function clean(page: Page) {
 }
 
 test.describe("titles list: origin filter and counterpart company", () => {
-  test("?origem=&origem_id= is sent as origin/origin_id; row names the company; chip; axe", async ({ page }) => {
+  test("?origem=&origem_id= is sent as origin/origin_id; row names the company; chip; axe", { tag: "@visual" }, async ({ page }) => {
     const queries: string[] = [];
     await open(
       page,
@@ -101,7 +101,7 @@ test.describe("titles list: origin filter and counterpart company", () => {
 });
 
 test.describe("title page: Pagar a / Origem blocks, links end to end, category lock", () => {
-  test("B payable: company, origin line, 'Ver a conta paga' goes to the paid conta", async ({ page }) => {
+  test("B payable: company, origin line, 'Ver a conta paga' goes to the paid conta", { tag: "@visual" }, async ({ page }) => {
     await open(
       page,
       baseHandlers([ownerCompany, farmOwned], {
@@ -124,7 +124,7 @@ test.describe("title page: Pagar a / Origem blocks, links end to end, category l
     await expect(page).toHaveURL(new RegExp(`${EXPENSE_TITLE}$`));
   });
 
-  test("A receivable without baixa: mirrored, link to its own statement, B's receipt invisible (AC-37; A's own baixa is in shared-accounts-receipt.spec.ts)", async ({ page }) => {
+  test("A receivable without baixa: mirrored, link to its own statement, B's receipt invisible (AC-37; A's own baixa is in shared-accounts-receipt.spec.ts)", { tag: "@visual" }, async ({ page }) => {
     await open(
       page,
       baseHandlers([ownerCompany, farmOwned], {
@@ -143,7 +143,7 @@ test.describe("title page: Pagar a / Origem blocks, links end to end, category l
     await clean(page);
   });
 
-  test("edit form: category is read-only text with the reason", async ({ page }) => {
+  test("edit form: category is read-only text with the reason", { tag: "@visual" }, async ({ page }) => {
     await open(
       page,
       baseHandlers([ownerCompany, farmOwned], { "GET /titles/*": () => ({ status: 200, body: { data: acerto("intercompany_payable") } }) }),
@@ -156,7 +156,7 @@ test.describe("title page: Pagar a / Origem blocks, links end to end, category l
 });
 
 test.describe("B's inter-company baixa: comprovante row (AC-36)", () => {
-  test("Sem comprovante + Anexar comprovante opens the attach dialog; focus returns on Cancelar/Escape", async ({ page }) => {
+  test("Sem comprovante + Anexar comprovante opens the attach dialog; focus returns on Cancelar/Escape", { tag: "@visual" }, async ({ page }) => {
     await open(
       page,
       baseHandlers([ownerCompany, farmOwned], {
@@ -190,7 +190,7 @@ test.describe("settlement: stale offered selection (M2) and the 404 split", () =
     return dialog;
   }
 
-  test("offer withdrawn meanwhile: 422 clears the choice, refetch shows none, nothing reaches POST /settlements", async ({ page }) => {
+  test("offer withdrawn meanwhile: 422 clears the choice, refetch shows none, nothing reaches POST /settlements", { tag: "@visual" }, async ({ page }) => {
     let withdrawn = false;
     const calls = await open(
       page,
@@ -283,7 +283,7 @@ test.describe("permission checkbox on /membros/novo (AC-32, AC-35)", () => {
     ...extra,
   });
 
-  test("owner, no link: enabled, no-link line is the accessible description, grant still posts", async ({ page }) => {
+  test("owner, no link: enabled, no-link line is the accessible description, grant still posts", { tag: "@visual" }, async ({ page }) => {
     let sent: unknown = null;
     await open(
       page,
@@ -316,7 +316,7 @@ test.describe("permission checkbox on /membros/novo (AC-32, AC-35)", () => {
     await expect(page.getByText(NO_LINK)).toHaveCount(0);
   });
 
-  test("non-owner: aria-disabled, focusable, cannot be ticked, reason shown, no links request", async ({ page }) => {
+  test("non-owner: aria-disabled, focusable, cannot be ticked, reason shown, no links request", { tag: "@visual" }, async ({ page }) => {
     const calls = await open(
       page,
       { ...world([]), ...baseHandlers([memberOf(["member:create", "partner:read"])], { "GET /permissions": () => ({ status: 200, body: { data: catalog } }) }) },
@@ -360,7 +360,7 @@ test.describe("contrast of destructive text (measured, for the Designer)", () =>
   const log = (project: string, what: string, m: unknown) =>
     test.info().annotations.push({ type: "contrast", description: `${project} | ${what} | ${JSON.stringify(m)}` });
 
-  test("Desfazer vínculo and refusal messages", async ({ page }, info) => {
+  test("Desfazer vínculo and refusal messages", { tag: "@visual" }, async ({ page }, info) => {
     await open(
       page,
       baseHandlers([ownerCompany, farmOwned], {
@@ -386,7 +386,7 @@ test.describe("contrast of destructive text (measured, for the Designer)", () =>
     expect((m2 as { ratio: number }).ratio).toBeGreaterThanOrEqual(4.5);
   });
 
-  test("token text-destructive on card / background / popover", async ({ page }, info) => {
+  test("token text-destructive on card / background / popover", { tag: "@visual" }, async ({ page }, info) => {
     await open(page, baseHandlers([ownerCompany, farmOwned], { "GET /sharing-links": () => ({ status: 200, body: { data: [link()] } }) }), "/financeiro/contas/entre-companhias");
     await expect(page.getByRole("button", { name: "Desfazer vínculo" })).toBeVisible();
     for (const surface of ["card", "background", "popover", "muted"]) {

@@ -78,7 +78,7 @@ test.describe("expense report print page on a phone", () => {
   test.skip(() => test.info().project.name !== "desktop", "sets its own phone widths");
 
   for (const width of [360, 320]) {
-    test(`at ${width} px the page does not scroll sideways; the tables scroll in their own region`, async ({ page }) => {
+    test(`at ${width} px the page does not scroll sideways; the tables scroll in their own region`, { tag: "@visual" }, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
       await storeActiveCompany(page, owner.id);
       await mockApi(page, {

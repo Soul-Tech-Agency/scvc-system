@@ -35,7 +35,7 @@ async function chooseFile(page: import("@playwright/test").Page) {
 }
 
 test.describe("Importar folha", () => {
-  test("step 1 renders with template download and no horizontal scroll; axe", async ({ page }) => {
+  test("step 1 renders with template download and no horizontal scroll; axe", { tag: "@visual" }, async ({ page }) => {
     await openPayroll(page, "/folha/importar", { handlers: { "GET /payroll/runs": () => json({ data: [], meta: aRunMeta() }) } });
     await expect(page.getByRole("heading", { name: "Importar folha", level: 1 })).toBeVisible();
     await expect(page.getByText("Etapa 1 de 3")).toBeVisible();
@@ -44,7 +44,7 @@ test.describe("Importar folha", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 
-  test("validates, blocks on error problems, then imports with typed totals", async ({ page }) => {
+  test("validates, blocks on error problems, then imports with typed totals", { tag: "@visual" }, async ({ page }) => {
     test.skip(!wide(page.viewportSize()?.width), "flow on desktop");
     const commits: Record<string, unknown>[] = [];
     let problems: unknown[] = [{ row: 2, column: "valor", code: "invalid_amount", severity: "error", message: "Valor inválido na linha 2." }];
@@ -128,7 +128,7 @@ const charges = (overrides: Record<string, unknown> = {}) => ({
 const runsOk = () => json({ data: [aRunSummary({ competence: "2026-10-01" })], meta: aRunMeta({ total: 1 }) });
 
 test.describe("Encargos (leitura)", () => {
-  test("renders groups, sem guia, withholdings; removed employee in FGTS; axe + overflow", async ({ page }) => {
+  test("renders groups, sem guia, withholdings; removed employee in FGTS; axe + overflow", { tag: "@visual" }, async ({ page }) => {
     await openPayroll(page, "/folha/encargos?competencia=2026-10", {
       handlers: { "GET /payroll/charges": () => json({ data: charges() }), "GET /payroll/runs": runsOk },
     });

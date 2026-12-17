@@ -7,7 +7,7 @@ import { wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
 import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany } from "./support/mock-api";
 
-test("validates and registers a purchase request, accessible at every width", async ({ page }) => {
+test("validates and registers a purchase request, accessible at every width", { tag: "@visual" }, async ({ page }) => {
   let body: unknown = null;
   const created = aRequest({ id: "new-id" });
   await page.clock.setFixedTime(new Date("2026-10-14T10:00:00-03:00"));

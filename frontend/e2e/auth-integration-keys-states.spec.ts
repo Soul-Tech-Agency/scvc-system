@@ -52,7 +52,7 @@ function keysApi(overrides: Handlers = {}, companies = [owner]): Handlers {
 }
 
 test.describe("Chaves de integração: states", () => {
-  test("shows the forbidden state to who may not read the keys", async ({ page }) => {
+  test("shows the forbidden state to who may not read the keys", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, outsider.id);
     const calls = await mockApi(page, keysApi({}, [outsider]));
     await page.goto("/chaves-de-integracao");
@@ -64,7 +64,7 @@ test.describe("Chaves de integração: states", () => {
     expect(calls).not.toContain("GET /integration-keys");
   });
 
-  test("invites to create the first key", async ({ page }) => {
+  test("invites to create the first key", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(
       page,
@@ -78,7 +78,7 @@ test.describe("Chaves de integração: states", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 
-  test("shows the API message with Tentar de novo and recovers in the same page", async ({ page }) => {
+  test("shows the API message with Tentar de novo and recovers in the same page", { tag: "@visual" }, async ({ page }) => {
     let attempts = 0;
     await storeActiveCompany(page, owner.id);
     await mockApi(
@@ -101,7 +101,7 @@ test.describe("Chaves de integração: states", () => {
     await expect(page.getByRole("link", { name: "Automação da balança" }).first()).toBeVisible();
   });
 
-  test("shows the not-found state for a key that does not exist or was revoked", async ({ page }) => {
+  test("shows the not-found state for a key that does not exist or was revoked", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(page, keysApi());
     await page.goto("/chaves-de-integracao/00000000-0000-7000-8000-000000000000");
@@ -113,7 +113,7 @@ test.describe("Chaves de integração: states", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("shows a reader the list with Ver only and the key read-only", async ({ page }) => {
+  test("shows a reader the list with Ver only and the key read-only", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, reader.id);
     await mockApi(page, keysApi({}, [reader]));
     await page.goto("/chaves-de-integracao");
@@ -134,7 +134,7 @@ test.describe("Chaves de integração: states", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 
-  test("lets a restricted creator give only the permissions they hold", async ({ page }) => {
+  test("lets a restricted creator give only the permissions they hold", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, creator.id);
     await mockApi(page, keysApi({}, [creator]));
     await page.goto("/chaves-de-integracao/nova");
@@ -147,7 +147,7 @@ test.describe("Chaves de integração: states", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("keeps the focus visible and inside the key dialog", async ({ page }) => {
+  test("keeps the focus visible and inside the key dialog", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(
       page,
@@ -178,7 +178,7 @@ test.describe("Chaves de integração: states", () => {
     await expect(dialog.getByRole("button", { name: "Concluir" })).toBeEnabled();
   });
 
-  test("keeps a long key name inside a phone's screen", async ({ page }) => {
+  test("keeps a long key name inside a phone's screen", { tag: "@visual" }, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 800 });
     const long = anIntegrationKey({
       id: "01960000-0000-7000-8000-0000000000f9",

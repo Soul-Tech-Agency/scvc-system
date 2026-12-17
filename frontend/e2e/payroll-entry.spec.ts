@@ -18,7 +18,7 @@ const base = {
 const wide = (width: number | undefined) => (width ?? 1280) >= 768;
 
 test.describe("Nova folha / correção", () => {
-  test("new run: prefilled employees, required totals message, axe + overflow", async ({ page }) => {
+  test("new run: prefilled employees, required totals message, axe + overflow", { tag: "@visual" }, async ({ page }) => {
     await openPayroll(page, "/folha/nova?competencia=2026-10", { handlers: base });
     await expect(page.getByRole("heading", { name: "Registrar folha", level: 1 })).toBeVisible();
     await expect(page.getByText("Ana Souza").first()).toBeVisible();
@@ -60,7 +60,7 @@ test.describe("Nova folha / correção", () => {
     await expect(page.getByLabel("Proventos").first()).not.toHaveValue("");
   });
 
-  test("correction: read-only competência/tipo, reason required, base_number sent, removed employee sent with job_title null", async ({ page }) => {
+  test("correction: read-only competência/tipo, reason required, base_number sent, removed employee sent with job_title null", { tag: "@visual" }, async ({ page }) => {
     test.skip(!wide(page.viewportSize()?.width), "flow on desktop");
     const bodies: Record<string, unknown>[] = [];
     await openPayroll(page, `/folha/nova?corrigir=${RUN_ID}`, {

@@ -7,7 +7,7 @@ import { waitForHydration } from "./support/hydration";
 import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany } from "./support/mock-api";
 
 test.describe("Alterar e-mail ou celular", () => {
-  test("changes the e-mail with a code and shows it once the profile has it", async ({ page }) => {
+  test("changes the e-mail with a code and shows it once the profile has it", { tag: "@visual" }, async ({ page }) => {
     let confirmed = false;
     const handlers = signedIn();
     await storeActiveCompany(page, owner.id);
@@ -62,7 +62,7 @@ test.describe("Alterar e-mail ou celular", () => {
     expect(calls).toContain("POST /auth/contact-changes");
   });
 
-  test("opens the celular dialog accessibly", async ({ page }) => {
+  test("opens the celular dialog accessibly", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(page, signedIn());
     await page.goto("/perfil");

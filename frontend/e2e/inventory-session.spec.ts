@@ -62,7 +62,7 @@ test.describe("Estoque and the session", () => {
     await expect(page).toHaveURL(/\/entrar\?retorno=%2Festoque%2Fmovimentos%2Fnovo%3Ftipo%3Dexit%26produto%3Dd1&motivo=sessao$/);
   });
 
-  test("shows the forbidden state on a 403 from the balances", async ({ page }) => {
+  test("shows the forbidden state on a 403 from the balances", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/estoque/saldos", {
       "GET /stock-balances": () => ({
         status: 403,
@@ -74,7 +74,7 @@ test.describe("Estoque and the session", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("shows a server failure on the balances with a retry that loads them", async ({ page }) => {
+  test("shows a server failure on the balances with a retry that loads them", { tag: "@visual" }, async ({ page }) => {
     let calls = 0;
     await open(page, "/estoque/saldos", {
       "GET /stock-balances": (request) => {
@@ -95,7 +95,7 @@ test.describe("Estoque and the session", () => {
     await expect(page.getByRole("table", { name: "Saldos de estoque" }).or(page.getByRole("list", { name: "Saldos de estoque" }))).toBeVisible();
   });
 
-  test("shows the negative-balance notice beside the list's error when only the list fails", async ({ page }) => {
+  test("shows the negative-balance notice beside the list's error when only the list fails", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/estoque/saldos", {
       "GET /stock-balances": (request) =>
         new URL(request.url()).searchParams.get("negative") === "true"

@@ -18,7 +18,7 @@ import { wcagViolations } from "./support/axe";
 import { horizontalOverflow } from "./support/mock-api";
 
 test.describe("company data exports, loading and failing", () => {
-  test("shows the title and the legal notice at once and 3 skeleton rows while the list loads", async ({ page }) => {
+  test("shows the title and the legal notice at once and 3 skeleton rows while the list loads", { tag: "@visual" }, async ({ page }) => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -52,7 +52,7 @@ test.describe("company data exports, loading and failing", () => {
     await expect(page).toHaveURL(/\/entrar\?retorno=%2Fcompanhias%2Fexportacoes&motivo=sessao$/);
   });
 
-  test("shows the API's message on a server failure, keeps the title, and loads the list on retry", async ({ page }) => {
+  test("shows the API's message on a server failure, keeps the title, and loads the list on retry", { tag: "@visual" }, async ({ page }) => {
     let failures = 0;
     await openExports(page, {
       list: () => {
@@ -74,7 +74,7 @@ test.describe("company data exports, loading and failing", () => {
     await expect(page.getByText("Erro interno. Tente novamente.")).toHaveCount(0);
   });
 
-  test("tells the person to check the connection when the server cannot be reached", async ({ page }) => {
+  test("tells the person to check the connection when the server cannot be reached", { tag: "@visual" }, async ({ page }) => {
     await openExports(page, {
       beforeGoto: async (target) => {
         await target.route(
@@ -140,7 +140,7 @@ test.describe("company data exports, the download", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Dados exportados" })).toBeVisible();
   });
 
-  test("draws no button at all for a file whose 30 days pass while the page is open, and says Expirado after the next refresh", async ({
+  test("draws no button at all for a file whose 30 days pass while the page is open, and says Expirado after the next refresh", { tag: "@visual" }, async ({
     page,
   }) => {
     const soon = aReadyExport({ expires_at: "2026-10-16T15:00:30Z" });
@@ -191,7 +191,7 @@ test.describe("company data exports, formats and the pager", () => {
     });
   });
 
-  test("shows the pager only past 100 exports and goes back to the first page", async ({ page }) => {
+  test("shows the pager only past 100 exports and goes back to the first page", { tag: "@visual" }, async ({ page }) => {
     await openExports(page, {
       path: `${EXPORTS_PATH}?pagina=2`,
       list: (_call, request) =>

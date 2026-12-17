@@ -7,7 +7,7 @@ import { wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
 import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany } from "./support/mock-api";
 
-test("requester filter searches on the server (trimmed, debounced, loading cue) and stays accessible", async ({ page }, info) => {
+test("requester filter searches on the server (trimmed, debounced, loading cue) and stays accessible", { tag: "@visual" }, async ({ page }, info) => {
   test.skip(info.project.name !== "desktop", "combobox is inside the phone sheet; desktop only");
   const terms: string[] = [];
   await storeActiveCompany(page, owner.id);

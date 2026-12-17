@@ -31,7 +31,7 @@ async function signUpUntilTheCode(page: Page, handlers: Handlers = {}) {
 }
 
 test.describe("Accessibility of the public screens in every state", () => {
-  test("the code step after three wrong tries and after asking for a new code", async ({ page }) => {
+  test("the code step after three wrong tries and after asking for a new code", { tag: "@visual" }, async ({ page }) => {
     await signUpUntilTheCode(page);
     const code = page.getByRole("textbox", { name: "Código de 6 dígitos" });
 
@@ -47,7 +47,7 @@ test.describe("Accessibility of the public screens in every state", () => {
     await expect(page.getByRole("button", { name: /Receber por/ })).toHaveCount(0);
   });
 
-  test("the sign-up code step asks a new code only at the chosen contact and says it may take a moment, with no WCAG violations", async ({ page }) => {
+  test("the sign-up code step asks a new code only at the chosen contact and says it may take a moment, with no WCAG violations", { tag: "@visual" }, async ({ page }) => {
     const asked: unknown[] = [];
     await page.clock.install();
     await signUpUntilTheCode(page, {
@@ -68,7 +68,7 @@ test.describe("Accessibility of the public screens in every state", () => {
     await clean(page);
   });
 
-  test("the countdown to a new code reads in steps of ten seconds and announces when it ends", async ({ page }) => {
+  test("the countdown to a new code reads in steps of ten seconds and announces when it ends", { tag: "@visual" }, async ({ page }) => {
     await page.clock.install();
     await signUpUntilTheCode(page);
 
@@ -83,7 +83,7 @@ test.describe("Accessibility of the public screens in every state", () => {
     await clean(page);
   });
 
-  test("the sign-in screen with the notice of a removed account", async ({ page }) => {
+  test("the sign-in screen with the notice of a removed account", { tag: "@visual" }, async ({ page }) => {
     await mockApi(page, signedOut);
     await page.goto("/entrar?motivo=conta-removida");
 
@@ -91,7 +91,7 @@ test.describe("Accessibility of the public screens in every state", () => {
     await clean(page);
   });
 
-  test("the sign-up while it sends, and with a taken phone, a taken document, and a network failure", async ({ page }) => {
+  test("the sign-up while it sends, and with a taken phone, a taken document, and a network failure", { tag: "@visual" }, async ({ page }) => {
     let attempt = 0;
     await mockApi(page, {
       ...signedOut,
@@ -126,7 +126,7 @@ test.describe("Accessibility of the public screens in every state", () => {
 });
 
 test.describe("Accessibility of the screens of the app in every state", () => {
-  test("the company picker with its error, then the list", async ({ page }) => {
+  test("the company picker with its error, then the list", { tag: "@visual" }, async ({ page }) => {
     let attempts = 0;
     await mockApi(page, {
       ...signedIn(),
@@ -148,7 +148,7 @@ test.describe("Accessibility of the screens of the app in every state", () => {
     await clean(page);
   });
 
-  test("the discard dialog of a company form with something typed", async ({ page }) => {
+  test("the discard dialog of a company form with something typed", { tag: "@visual" }, async ({ page }) => {
     await mockApi(page, signedIn({ companies: [] }));
     await page.goto("/companhias/nova");
     await waitForHydration(page);
@@ -163,7 +163,7 @@ test.describe("Accessibility of the screens of the app in every state", () => {
     await expect(page.getByRole("textbox", { name: "Nome da companhia" })).toHaveValue("Fazenda");
   });
 
-  test("the company settings while loading, with a conflict, and with an error", async ({ page }) => {
+  test("the company settings while loading, with a conflict, and with an error", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     let loads = 0;
     const handlers = signedIn();
@@ -192,7 +192,7 @@ test.describe("Accessibility of the screens of the app in every state", () => {
     await clean(page);
   });
 
-  test("the profile with its error, and the removal blocked by the last owner", async ({ page }) => {
+  test("the profile with its error, and the removal blocked by the last owner", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     let loads = 0;
     const handlers = signedIn();
@@ -215,7 +215,7 @@ test.describe("Accessibility of the screens of the app in every state", () => {
     await clean(page);
   });
 
-  test("the removal of the account blocked by the last owner", async ({ page }) => {
+  test("the removal of the account blocked by the last owner", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(page, {
       ...signedIn(),
@@ -237,7 +237,7 @@ test.describe("Accessibility of the screens of the app in every state", () => {
     await clean(page);
   });
 
-  test("the sessions with only this device, and with a failure to load", async ({ page }) => {
+  test("the sessions with only this device, and with a failure to load", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     let loads = 0;
     await mockApi(page, {
@@ -258,7 +258,7 @@ test.describe("Accessibility of the screens of the app in every state", () => {
     await clean(page);
   });
 
-  test("the switcher with a search box for more than five companies", async ({ page }) => {
+  test("the switcher with a search box for more than five companies", { tag: "@visual" }, async ({ page }) => {
     const many = Array.from({ length: 7 }, (_, index) =>
       aCompany({
         id: `m${index}`,
@@ -283,7 +283,7 @@ test.describe("Accessibility of the screens of the app in every state", () => {
     await expect.poll(() => page.evaluate(() => window.localStorage.getItem("active_company_id"))).toBe("m4");
   });
 
-  test("the profile with a conflict on saving, and after Atualizar", async ({ page }) => {
+  test("the profile with a conflict on saving, and after Atualizar", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     let conflicted = false;
     const handlers = signedIn();
@@ -315,7 +315,7 @@ test.describe("Accessibility of the screens of the app in every state", () => {
     await clean(page);
   });
 
-  test("the sessions with the notice that a session had already ended", async ({ page }) => {
+  test("the sessions with the notice that a session had already ended", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     let reads = 0;
     await mockApi(page, {

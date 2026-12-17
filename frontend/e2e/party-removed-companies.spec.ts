@@ -87,7 +87,7 @@ function removedApi(rows = [santaLuzia, antiga], overrides: Handlers = {}) {
 }
 
 test.describe("Companhias removidas", () => {
-  test("lists the removed companies in the bare shell, with the way back to the active company", async ({ page }) => {
+  test("lists the removed companies in the bare shell, with the way back to the active company", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     const { handlers } = removedApi();
     await mockApi(page, handlers);
@@ -109,7 +109,7 @@ test.describe("Companhias removidas", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 
-  test("cancels a scheduled request from the row's menu", async ({ page }) => {
+  test("cancels a scheduled request from the row's menu", { tag: "@visual" }, async ({ page }) => {
     const { handlers } = removedApi();
     await mockApi(page, handlers);
     await page.goto("/companhias/removidas");
@@ -127,7 +127,7 @@ test.describe("Companhias removidas", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Companhias removidas" })).toBeFocused();
   });
 
-  test("asks to erase a removed company's data and shows the request scheduled", async ({ page }) => {
+  test("asks to erase a removed company's data and shows the request scheduled", { tag: "@visual" }, async ({ page }) => {
     const { handlers } = removedApi();
     const calls = await mockApi(page, handlers);
     await page.goto("/companhias/removidas");
@@ -152,7 +152,7 @@ test.describe("Companhias removidas", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("explains the empty list", async ({ page }) => {
+  test("explains the empty list", { tag: "@visual" }, async ({ page }) => {
     const { handlers } = removedApi([]);
     await mockApi(page, handlers);
 

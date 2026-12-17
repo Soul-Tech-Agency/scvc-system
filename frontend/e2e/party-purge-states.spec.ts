@@ -25,7 +25,7 @@ async function failConfirmationConnection(page: Page) {
 }
 
 test.describe("Apagar a companhia, states", () => {
-  test("says it is registering, then that the request has not appeared, and lets the person ask again", async ({
+  test("says it is registering, then that the request has not appeared, and lets the person ask again", { tag: "@visual" }, async ({
     page,
   }) => {
     await page.clock.install();
@@ -61,7 +61,7 @@ test.describe("Apagar a companhia, states", () => {
     await expect(page.getByRole("button", { name: "Receber código" })).toBeVisible();
   });
 
-  test("shows the request another owner made first, with the API's message", async ({ page }) => {
+  test("shows the request another owner made first, with the API's message", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, "c1");
     const { handlers, state } = activePurgeApi({
       "POST /company/purge": () => {
@@ -84,7 +84,7 @@ test.describe("Apagar a companhia, states", () => {
     await expectClean(page);
   });
 
-  test("keeps the typed code and says the connection failed", async ({ page }) => {
+  test("keeps the typed code and says the connection failed", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, "c1");
     const { handlers } = activePurgeApi();
     await mockApi(page, handlers);
@@ -103,7 +103,7 @@ test.describe("Apagar a companhia, states", () => {
     await expectClean(page);
   });
 
-  test("clears a wrong code, announces the message under the field, and keeps the focus on the first slot", async ({
+  test("clears a wrong code, announces the message under the field, and keeps the focus on the first slot", { tag: "@visual" }, async ({
     page,
   }) => {
     await storeActiveCompany(page, "c1");
@@ -172,7 +172,7 @@ test.describe("Apagar a companhia, states", () => {
 });
 
 test.describe("Apagar os dados de uma companhia removida, states", () => {
-  test("shows the file being prepared with the link to the exported data and nothing to cancel", async ({
+  test("shows the file being prepared with the link to the exported data and nothing to cancel", { tag: "@visual" }, async ({
     page,
   }) => {
     await storeActiveCompany(page, "c1");
@@ -192,7 +192,7 @@ test.describe("Apagar os dados de uma companhia removida, states", () => {
     await expectClean(page);
   });
 
-  test("keeps the dialog open with the API's message when the export began, and the page then shows the file being prepared", async ({
+  test("keeps the dialog open with the API's message when the export began, and the page then shows the file being prepared", { tag: "@visual" }, async ({
     page,
   }) => {
     await storeActiveCompany(page, "c1");
@@ -227,7 +227,7 @@ test.describe("Apagar os dados de uma companhia removida, states", () => {
     await expect(page.getByRole("button", { name: "Cancelar o pedido" })).toHaveCount(0);
   });
 
-  test("shows not found for a company that is not among the user's removed ones", async ({ page }) => {
+  test("shows not found for a company that is not among the user's removed ones", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, "c1");
     const { handlers } = removedPurgeApi([]);
     await mockApi(page, handlers);
@@ -242,7 +242,7 @@ test.describe("Apagar os dados de uma companhia removida, states", () => {
     await expectClean(page);
   });
 
-  test("opens without an active company, in the bare layout, with no way back to a company", async ({ page }) => {
+  test("opens without an active company, in the bare layout, with no way back to a company", { tag: "@visual" }, async ({ page }) => {
     const { handlers } = removedPurgeApi();
     await mockApi(page, handlers);
 
@@ -256,7 +256,7 @@ test.describe("Apagar os dados de uma companhia removida, states", () => {
 });
 
 test.describe("Companhias removidas, states", () => {
-  test("wraps a very long name and a file being prepared without sideways scroll", async ({ page }) => {
+  test("wraps a very long name and a file being prepared without sideways scroll", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, "c1");
     const longName = `Fazenda${"SantaLuziaDoOeste".repeat(6)}`;
     const { handlers } = removedPurgeApi([
@@ -272,7 +272,7 @@ test.describe("Companhias removidas, states", () => {
     await expectClean(page);
   });
 
-  test("shows the API's message with a retry when the list fails", async ({ page }) => {
+  test("shows the API's message with a retry when the list fails", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, "c1");
     let fail = true;
     const { handlers, state } = removedPurgeApi([removedCompany()], {

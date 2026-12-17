@@ -75,7 +75,7 @@ test.describe("Chaves de integração with the keyboard only", () => {
     expect(sent).toEqual({ name: "Automação da balança", permissions: ["ticket:create"] });
   });
 
-  test("keeps the focus inside the key dialog and lets the key be selected whole", async ({ page }) => {
+  test("keeps the focus inside the key dialog and lets the key be selected whole", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/chaves-de-integracao/nova", {
       "POST /integration-keys": () => ({ status: 201, body: { data: scale, key: SCALE_KEY_SECRET } }),
     });
@@ -173,7 +173,7 @@ test.describe("Chaves de integração with the keyboard only", () => {
     expect(sent).toEqual({ permissions: ["ticket:read", "ticket:create", "ticket:update"] });
   });
 
-  test("shows a visible focus on the list and on the edit page", async ({ page }) => {
+  test("shows a visible focus on the list and on the edit page", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/chaves-de-integracao");
     expect(await focusIndicatorProblems(page, 10)).toEqual([]);
 

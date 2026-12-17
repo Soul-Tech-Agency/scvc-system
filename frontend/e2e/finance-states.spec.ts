@@ -93,7 +93,7 @@ function isPhone(page: Page): boolean {
 }
 
 test.describe("Contas e caixa: menu, removal, and states", () => {
-  test("lists the row actions in the spec's order and keeps them 44 px high on a phone", async ({ page }) => {
+  test("lists the row actions in the spec's order and keeps them 44 px high on a phone", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/financeiro/contas");
 
     await page.getByRole("button", { name: "Ações da conta Caixa da balança" }).click();
@@ -125,7 +125,7 @@ test.describe("Contas e caixa: menu, removal, and states", () => {
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
   });
 
-  test("removes an account with a zero balance and returns the focus to the heading", async ({ page }) => {
+  test("removes an account with a zero balance and returns the focus to the heading", { tag: "@visual" }, async ({ page }) => {
     let removed = false;
     await open(
       page,
@@ -158,7 +158,7 @@ test.describe("Contas e caixa: menu, removal, and states", () => {
     await expect(page.getByRole("link", { name: "Caixa da balança" })).toHaveCount(0);
   });
 
-  test("shows the refusal for a balance inside the dialog with the way out", async ({ page }) => {
+  test("shows the refusal for a balance inside the dialog with the way out", { tag: "@visual" }, async ({ page }) => {
     await open(
       page,
       "/financeiro/contas",
@@ -183,7 +183,7 @@ test.describe("Contas e caixa: menu, removal, and states", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("shows the empty state with the way to register the first account", async ({ page }) => {
+  test("shows the empty state with the way to register the first account", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/financeiro/contas", finance({ "GET /accounts": () => ({ status: 200, body: pageOf([]) }) }));
 
     await expect(page.getByRole("heading", { name: "Nenhuma conta cadastrada" })).toBeVisible();
@@ -199,7 +199,7 @@ test.describe("Contas e caixa: menu, removal, and states", () => {
     await expectAccessible(page);
   });
 
-  test("shows the list without the actions to a member who may only read", async ({ page }) => {
+  test("shows the list without the actions to a member who may only read", { tag: "@visual" }, async ({ page }) => {
     const reader = aCompany({
       id: "c-reader",
       membership: { member_id: "m-reader", role: "restricted", permissions: ["account:read"], effective_permissions: ["account:read"] },
@@ -219,7 +219,7 @@ test.describe("Contas e caixa: menu, removal, and states", () => {
     await expectAccessible(page);
   });
 
-  test("closes the page to a member without account:read", async ({ page }) => {
+  test("closes the page to a member without account:read", { tag: "@visual" }, async ({ page }) => {
     const nobody = aCompany({
       id: "c-nobody",
       membership: { member_id: "m-nobody", role: "restricted", permissions: ["category:read"], effective_permissions: ["category:read"] },
@@ -237,7 +237,7 @@ test.describe("Contas e caixa: menu, removal, and states", () => {
 });
 
 test.describe("Conta: the form", () => {
-  test("registers a bank account with a negative opening balance", async ({ page }) => {
+  test("registers a bank account with a negative opening balance", { tag: "@visual" }, async ({ page }) => {
     let body: unknown = null;
     await open(
       page,
@@ -270,7 +270,7 @@ test.describe("Conta: the form", () => {
     });
   });
 
-  test("asks for the three bank fields of a bank account", async ({ page }) => {
+  test("asks for the three bank fields of a bank account", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/financeiro/contas/nova");
 
     await page.getByRole("textbox", { name: "Nome" }).fill("Itaú Reserva");
@@ -283,7 +283,7 @@ test.describe("Conta: the form", () => {
     await expectAccessible(page);
   });
 
-  test("puts a name already in use under Nome and focuses it", async ({ page }) => {
+  test("puts a name already in use under Nome and focuses it", { tag: "@visual" }, async ({ page }) => {
     await open(
       page,
       "/financeiro/contas/nova",
@@ -305,7 +305,7 @@ test.describe("Conta: the form", () => {
     await expectAccessible(page);
   });
 
-  test("lets the opening of an account with no lançamento change and shows the caixa without bank", async ({
+  test("lets the opening of an account with no lançamento change and shows the caixa without bank", { tag: "@visual" }, async ({
     page,
   }) => {
     await open(page, `/financeiro/contas/${CASH_ID}`);
@@ -317,7 +317,7 @@ test.describe("Conta: the form", () => {
     await expectAccessible(page);
   });
 
-  test("shows the account read-only to a member who may only read", async ({ page }) => {
+  test("shows the account read-only to a member who may only read", { tag: "@visual" }, async ({ page }) => {
     const reader = aCompany({
       id: "c-reader",
       membership: { member_id: "m-reader", role: "restricted", permissions: ["account:read"], effective_permissions: ["account:read"] },
@@ -337,7 +337,7 @@ test.describe("Conta: the form", () => {
 });
 
 test.describe("Lançamentos: filters, removal, and states", () => {
-  test("filters by direction and puts it in the address", async ({ page }) => {
+  test("filters by direction and puts it in the address", { tag: "@visual" }, async ({ page }) => {
     const queries: string[] = [];
     await open(
       page,
@@ -373,7 +373,7 @@ test.describe("Lançamentos: filters, removal, and states", () => {
     await expectAccessible(page);
   });
 
-  test("shows the extrato with the balance column only for one account", async ({ page }) => {
+  test("shows the extrato with the balance column only for one account", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/financeiro/lancamentos");
     if (!isPhone(page)) {
       await expect(page.getByRole("columnheader", { name: "Saldo" })).toHaveCount(0);
@@ -391,7 +391,7 @@ test.describe("Lançamentos: filters, removal, and states", () => {
     await expectAccessible(page);
   });
 
-  test("removes a manual lançamento and returns the focus to the heading", async ({ page }) => {
+  test("removes a manual lançamento and returns the focus to the heading", { tag: "@visual" }, async ({ page }) => {
     let removed = false;
     await open(
       page,
@@ -437,7 +437,7 @@ test.describe("Lançamentos: filters, removal, and states", () => {
     await expect(remove).toHaveAccessibleDescription("Vem de uma baixa: estorne a baixa na conta.");
   });
 
-  test("shows the empty month and the empty filter with their ways out", async ({ page }) => {
+  test("shows the empty month and the empty filter with their ways out", { tag: "@visual" }, async ({ page }) => {
     await open(
       page,
       "/financeiro/lancamentos",
@@ -459,7 +459,7 @@ test.describe("Lançamentos: filters, removal, and states", () => {
     await expectAccessible(page);
   });
 
-  test("shows the kind chooser alone before a kind is picked", async ({ page }) => {
+  test("shows the kind chooser alone before a kind is picked", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/financeiro/lancamentos/novo");
 
     await expect(page.getByText("Escolha o tipo de lançamento para continuar.")).toBeVisible();
@@ -469,7 +469,7 @@ test.describe("Lançamentos: filters, removal, and states", () => {
     await expectAccessible(page);
   });
 
-  test("registers another entrada keeping the kind and the account", async ({ page }) => {
+  test("registers another entrada keeping the kind and the account", { tag: "@visual" }, async ({ page }) => {
     const bodies: unknown[] = [];
     await open(
       page,
@@ -504,7 +504,7 @@ test.describe("Lançamentos: filters, removal, and states", () => {
     await expectAccessible(page);
   });
 
-  test("asks for the destination account of a transfer", async ({ page }) => {
+  test("asks for the destination account of a transfer", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/financeiro/lancamentos/novo?tipo=transferencia&conta=${ACCOUNT_ID}`);
 
     await page.getByRole("textbox", { name: "Valor" }).fill("100,00");
@@ -516,7 +516,7 @@ test.describe("Lançamentos: filters, removal, and states", () => {
 });
 
 test.describe("Categorias: dialogs and states", () => {
-  test("renames a system category with its explanation and keeps the type read-only", async ({ page }) => {
+  test("renames a system category with its explanation and keeps the type read-only", { tag: "@visual" }, async ({ page }) => {
     let body: unknown = null;
     await open(
       page,
@@ -550,7 +550,7 @@ test.describe("Categorias: dialogs and states", () => {
     expect(body).toEqual({ name: "Compra de soja e milho" });
   });
 
-  test("refuses a name in use under Nome without closing the dialog", async ({ page }) => {
+  test("refuses a name in use under Nome without closing the dialog", { tag: "@visual" }, async ({ page }) => {
     await open(
       page,
       "/financeiro/categorias",
@@ -575,7 +575,7 @@ test.describe("Categorias: dialogs and states", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("blocks the removal of a system category and explains the refusal for use", async ({ page }) => {
+  test("blocks the removal of a system category and explains the refusal for use", { tag: "@visual" }, async ({ page }) => {
     await open(
       page,
       "/financeiro/categorias",
@@ -608,7 +608,7 @@ test.describe("Categorias: dialogs and states", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("filters by kind and shows the empty filter", async ({ page }) => {
+  test("filters by kind and shows the empty filter", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/financeiro/categorias");
 
     await page.getByRole("combobox", { name: "Tipo: Todos" }).click();
@@ -624,7 +624,7 @@ test.describe("Categorias: dialogs and states", () => {
 });
 
 test.describe("Resumo por categoria: states", () => {
-  test("invites to change the period when nothing happened", async ({ page }) => {
+  test("invites to change the period when nothing happened", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/financeiro/resumo-por-categoria");
 
     await expect(page.getByRole("heading", { name: "Nada neste período" })).toBeVisible();
@@ -636,7 +636,7 @@ test.describe("Resumo por categoria: states", () => {
     expect(await wcagViolationsWhileSelectIsOpen(page)).toEqual([]);
   });
 
-  test("keeps the quiet categories in the list and hides the difference when nothing was done", async ({ page }) => {
+  test("keeps the quiet categories in the list and hides the difference when nothing was done", { tag: "@visual" }, async ({ page }) => {
     await open(
       page,
       "/financeiro/resumo-por-categoria",
@@ -661,7 +661,7 @@ test.describe("Resumo por categoria: states", () => {
 });
 
 test.describe("Configurações do financeiro: read-only and conflict", () => {
-  test("shows the values as text to a member who is not an owner", async ({ page }) => {
+  test("shows the values as text to a member who is not an owner", { tag: "@visual" }, async ({ page }) => {
     const clerk = aCompany({
       id: "c-clerk",
       membership: { member_id: "m-clerk", role: "restricted", permissions: [], effective_permissions: [] },
@@ -681,7 +681,7 @@ test.describe("Configurações do financeiro: read-only and conflict", () => {
     await expectAccessible(page);
   });
 
-  test("saves only the markup without a question and says it was saved", async ({ page }) => {
+  test("saves only the markup without a question and says it was saved", { tag: "@visual" }, async ({ page }) => {
     let body: unknown = null;
     await open(
       page,
@@ -701,7 +701,7 @@ test.describe("Configurações do financeiro: read-only and conflict", () => {
     await expectAccessible(page);
   });
 
-  test("asks for the markup and refuses an absurd value", async ({ page }) => {
+  test("asks for the markup and refuses an absurd value", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/financeiro/configuracoes");
 
     const markup = page.getByRole("textbox", { name: /^Acréscimo na compra para retirada por saca/ });

@@ -96,7 +96,7 @@ async function fillCorrection(page: Page) {
 }
 
 test.describe("Registrar movimento — a partner may go below zero on a correction or a decrease (#82 S1)", () => {
-  test("partner already negative: warns, confirms with current and resulting, resends with the flag, and saves", async ({ page }) => {
+  test("partner already negative: warns, confirms with current and resulting, resends with the flag, and saves", { tag: "@visual" }, async ({ page }) => {
     const sent: Sent[] = [];
     await open(
       page,

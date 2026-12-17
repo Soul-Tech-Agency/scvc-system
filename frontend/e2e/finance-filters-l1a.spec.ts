@@ -55,7 +55,7 @@ async function open(page: Page, path: string) {
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 1280) < 768;
 
 test.describe("Finance filters, lote 1a", () => {
-  test("compras: three main filters, none stretched, the rest in Mais filtros", async ({ page }) => {
+  test("compras: three main filters, none stretched, the rest in Mais filtros", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/comercial/compras");
     const bar = page.getByRole("group", { name: "Filtros da lista" });
     await expect(bar).toBeVisible();
@@ -78,7 +78,7 @@ test.describe("Finance filters, lote 1a", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("compras: a hidden filter applies at once, shows chip and count, and is removed", async ({ page }) => {
+  test("compras: a hidden filter applies at once, shows chip and count, and is removed", { tag: "@visual" }, async ({ page }) => {
     test.skip(isPhone(page), "desktop panel");
     await open(page, "/comercial/compras");
     const trigger = page.getByRole("button", { name: /^Mais filtros/ });
@@ -99,7 +99,7 @@ test.describe("Finance filters, lote 1a", () => {
     await expect(trigger).toHaveAccessibleName("Mais filtros");
   });
 
-  test("compras on a phone: the sheet holds every filter, applies, and returns focus", async ({ page }) => {
+  test("compras on a phone: the sheet holds every filter, applies, and returns focus", { tag: "@visual" }, async ({ page }) => {
     test.skip(!isPhone(page), "phone sheet");
     await open(page, "/comercial/compras");
     const button = page.getByRole("button", { name: /^Filtros/ });
@@ -119,7 +119,7 @@ test.describe("Finance filters, lote 1a", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 
-  test("lançamentos: four main filters in the bar, no overflow", async ({ page }) => {
+  test("lançamentos: four main filters in the bar, no overflow", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/financeiro/lancamentos");
     if (isPhone(page)) {
       await expect(page.getByRole("button", { name: /^Filtros/ })).toBeVisible();
@@ -135,7 +135,7 @@ test.describe("Finance filters, lote 1a", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("comissões: a single bar of three natural-width filters", async ({ page }) => {
+  test("comissões: a single bar of three natural-width filters", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/financeiro/comissoes");
     if (!isPhone(page)) {
       const bar = page.getByRole("group", { name: "Filtros da lista" });

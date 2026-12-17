@@ -46,7 +46,7 @@ async function open(page: Page, path = "/tarefas") {
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 1280) < 768;
 
 test.describe("Tasks filters (lote 0)", () => {
-  test("shows only the three main filters and no overflow at every width", async ({ page }) => {
+  test("shows only the three main filters and no overflow at every width", { tag: "@visual" }, async ({ page }) => {
     await open(page);
     const bar = page.getByRole("group", { name: "Filtros da lista" });
     await expect(bar).toBeVisible();
@@ -78,7 +78,7 @@ test.describe("Tasks filters (lote 0)", () => {
     expect(search.width).toBeLessThanOrEqual(limit + 1);
   });
 
-  test("applies a hidden filter at once on desktop, shows chip and count, and removes it", async ({ page }) => {
+  test("applies a hidden filter at once on desktop, shows chip and count, and removes it", { tag: "@visual" }, async ({ page }) => {
     test.skip(isPhone(page), "desktop panel");
     await open(page);
     const trigger = page.getByRole("button", { name: /^Mais filtros/ });
@@ -110,7 +110,7 @@ test.describe("Tasks filters (lote 0)", () => {
     await expect(trigger).toBeFocused();
   });
 
-  test("a hidden filter coming from the URL is visible as chip and badge; Limpar restores defaults", async ({ page }) => {
+  test("a hidden filter coming from the URL is visible as chip and badge; Limpar restores defaults", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/tarefas?area=${AREA_ID}&prioridade=high&busca=lamp`);
     const chips = page.getByRole("list", { name: "Filtros aplicados" });
     await expect(chips.getByRole("button", { name: /^Prioridade: Alta/ })).toBeVisible();
@@ -125,7 +125,7 @@ test.describe("Tasks filters (lote 0)", () => {
     await expect(chips).toHaveCount(0);
   });
 
-  test("phone: the sheet opens, applies a draft and returns focus; no overflow", async ({ page }) => {
+  test("phone: the sheet opens, applies a draft and returns focus; no overflow", { tag: "@visual" }, async ({ page }) => {
     test.skip(!isPhone(page), "phone sheet");
     await open(page);
     const trigger = page.getByRole("button", { name: /^Filtros/ });

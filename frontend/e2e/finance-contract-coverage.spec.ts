@@ -38,7 +38,7 @@ async function open(page: Page) {
 }
 
 test.describe("Contract coverage bar", () => {
-  test("shows the bar, words and figures per state, without a sideways scroll, accessible", async ({ page }) => {
+  test("shows the bar, words and figures per state, without a sideways scroll, accessible", { tag: "@visual" }, async ({ page }) => {
     await open(page);
     const bars = page.getByRole("img", { name: /^(Cobertura|Nenhuma cobertura|Coberto|Com destino|Sem destino)/ }).filter({ visible: true });
     await expect(bars).toHaveCount(contracts.length);

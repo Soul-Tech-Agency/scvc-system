@@ -17,7 +17,7 @@ import { wcagViolations, wcagViolationsWhileSelectIsOpen } from "./support/axe";
 
 for (const dataset of DATASETS) {
   test.describe(`Compras with ${dataset.name}`, () => {
-    test("says the period is empty and opens the period filter from the empty state", async ({ page }) => {
+    test("says the period is empty and opens the period filter from the empty state", { tag: "@visual" }, async ({ page }) => {
       await open(page, "/comercial/compras", dataset, {
         "GET /purchases": () => ({ status: 200, body: pageOf([]) }),
       });
@@ -29,7 +29,7 @@ for (const dataset of DATASETS) {
       expect(await wcagViolations(page)).toEqual([]);
     });
 
-    test("says nothing matches a filter and clears it", async ({ page }) => {
+    test("says nothing matches a filter and clears it", { tag: "@visual" }, async ({ page }) => {
       await open(page, "/comercial/compras?situacao=canceled", dataset, {
         "GET /purchases": () => ({ status: 200, body: pageOf([]) }),
       });
@@ -39,7 +39,7 @@ for (const dataset of DATASETS) {
       await expect(page).not.toHaveURL(/situacao=/);
     });
 
-    test("lists every kind of purchase and keeps every row menu inside the screen", async ({ page }) => {
+    test("lists every kind of purchase and keeps every row menu inside the screen", { tag: "@visual" }, async ({ page }) => {
       await open(page, "/comercial/compras", dataset);
       await expect(page.getByText("9 compras", { exact: true })).toBeVisible();
       await expectAccessible(page);
@@ -52,7 +52,7 @@ for (const dataset of DATASETS) {
       }
     });
 
-    test("opens the filters of a phone and the chip of a contract", async ({ page }) => {
+    test("opens the filters of a phone and the chip of a contract", { tag: "@visual" }, async ({ page }) => {
       await open(page, `/comercial/compras?contrato=${CONTRACT_ID}`, dataset);
       await expect(page.getByRole("button", { name: /^Só deste contrato: .* \(remover filtro\)$/ })).toBeVisible();
       await expectAccessible(page);
@@ -73,7 +73,7 @@ for (const dataset of DATASETS) {
       ["a purchase kept as Desfeita", id(16), "Situação: Desfeita"],
       ["a priced purchase whose conta has a baixa", id(17), "Situação: Precificada"],
     ] as const) {
-      test(`shows ${label}`, async ({ page }) => {
+      test(`shows ${label}`, { tag: "@visual" }, async ({ page }) => {
         await open(page, `/comercial/compras/${purchase}`, dataset);
         await expect(page.getByRole("heading", { level: 2, name: expected })).toBeVisible();
         await expect(page.getByRole("heading", { level: 2, name: "Notas fiscais" })).toBeVisible();
@@ -94,7 +94,7 @@ for (const dataset of DATASETS) {
       await expect(page.getByRole("link", { name: "Registrar compra" }).first()).toBeVisible();
     });
 
-    test("keeps the price dialog readable in contract mode and with the refusal of a purchase already priced", async ({
+    test("keeps the price dialog readable in contract mode and with the refusal of a purchase already priced", { tag: "@visual" }, async ({
       page,
     }) => {
       await open(page, `/comercial/compras/${id(11)}`, dataset, {
@@ -120,7 +120,7 @@ for (const dataset of DATASETS) {
       expect(await wcagViolations(page)).toEqual([]);
     });
 
-    test("warns about the baixa inside the reverse dialog", async ({ page }) => {
+    test("warns about the baixa inside the reverse dialog", { tag: "@visual" }, async ({ page }) => {
       await open(page, `/comercial/compras/${id(17)}`, dataset);
       await expect(
         page.getByText(
@@ -133,7 +133,7 @@ for (const dataset of DATASETS) {
       expect(await wcagViolations(page)).toEqual([]);
     });
 
-    test("shows a member who can only read a purchase without the actions", async ({ page }) => {
+    test("shows a member who can only read a purchase without the actions", { tag: "@visual" }, async ({ page }) => {
       await open(page, `/comercial/compras/${id(11)}`, dataset, {}, { company: memberWith("purchase:read") });
       await expect(page.getByRole("heading", { level: 2, name: "Situação: Sem preço" })).toBeVisible();
       await expect(page.getByRole("button", { name: "Definir preço" })).toHaveCount(0);
@@ -143,7 +143,7 @@ for (const dataset of DATASETS) {
   });
 
   test.describe(`Registrar compra with ${dataset.name}`, () => {
-    test("keeps the form readable in each way of pricing", async ({ page }) => {
+    test("keeps the form readable in each way of pricing", { tag: "@visual" }, async ({ page }) => {
       // Five full checks (overflow + axe) in one test: 15-30 s on a quiet host, past 30 s at load ~20.
       test.slow();
       await open(page, "/comercial/compras/nova", dataset);
@@ -173,7 +173,7 @@ for (const dataset of DATASETS) {
       await expectAccessible(page);
     });
 
-    test("keeps the form readable when no lousa is in effect and the lousa dialog opens over it", async ({ page }) => {
+    test("keeps the form readable when no lousa is in effect and the lousa dialog opens over it", { tag: "@visual" }, async ({ page }) => {
       await open(page, "/comercial/compras/nova", dataset, {
         "GET /board-prices": () => ({ status: 200, body: pageOf([]) }),
       });
@@ -193,7 +193,7 @@ for (const dataset of DATASETS) {
       await expect(page.getByRole("button", { name: "Lançar lousa" })).toBeFocused();
     });
 
-    test("keeps the form readable when the contract came from the URL and when it is dropped", async ({ page }) => {
+    test("keeps the form readable when the contract came from the URL and when it is dropped", { tag: "@visual" }, async ({ page }) => {
       await open(page, `/comercial/compras/nova?contrato=${id(2)}`, dataset);
       await expect(page.getByRole("button", { name: "Registrar fixação", exact: true })).toBeVisible();
       await expect(page.getByRole("button", { name: "Esta compra não é deste contrato? Registrar uma compra comum" })).toBeVisible();
@@ -204,7 +204,7 @@ for (const dataset of DATASETS) {
       await expectAccessible(page);
     });
 
-    test("puts the refusals of the API inside the screen", async ({ page }) => {
+    test("puts the refusals of the API inside the screen", { tag: "@visual" }, async ({ page }) => {
       await open(page, "/comercial/compras/nova", dataset, {
         "POST /purchases": () => ({
           status: 422,
@@ -231,7 +231,7 @@ for (const dataset of DATASETS) {
   });
 
   test.describe(`Vendas with ${dataset.name}`, () => {
-    test("says there is no sale in the period and offers an exit", async ({ page }) => {
+    test("says there is no sale in the period and offers an exit", { tag: "@visual" }, async ({ page }) => {
       await open(page, "/comercial/vendas", dataset, { "GET /sales": () => ({ status: 200, body: pageOf([]) }) });
       await expect(page.getByRole("heading", { name: "Nenhuma venda neste período" })).toBeVisible();
       await expect(page.getByRole("link", { name: "Registrar saída" })).toHaveAttribute(
@@ -241,7 +241,7 @@ for (const dataset of DATASETS) {
       await expectAccessible(page);
     });
 
-    test("says no sale is pending as good news", async ({ page }) => {
+    test("says no sale is pending as good news", { tag: "@visual" }, async ({ page }) => {
       await open(page, "/comercial/vendas?situacao=pending&periodo=todos", dataset, {
         "GET /sales": () => ({ status: 200, body: pageOf([]) }),
       });
@@ -249,7 +249,7 @@ for (const dataset of DATASETS) {
       await expectAccessible(page);
     });
 
-    test("lists every kind of sale, with the strip, and keeps every row menu inside the screen", async ({ page }) => {
+    test("lists every kind of sale, with the strip, and keeps every row menu inside the screen", { tag: "@visual" }, async ({ page }) => {
       await open(page, "/comercial/vendas", dataset);
       await expect(page.getByText("9 vendas", { exact: true })).toBeVisible();
       await expect(page.getByText("4 vendas estão pendentes e ainda não geraram conta a receber.")).toBeVisible();
@@ -264,7 +264,7 @@ for (const dataset of DATASETS) {
       }
     });
 
-    test("shows the chips of a ticket and a movement", async ({ page }) => {
+    test("shows the chips of a ticket and a movement", { tag: "@visual" }, async ({ page }) => {
       await open(page, `/comercial/vendas?ticket=${TICKET_ID}&movimento=${id(40)}`, dataset);
       await expect(page.getByRole("button", { name: /^Só deste ticket: .* \(remover filtro\)$/ })).toBeVisible();
       await expect(page.getByRole("button", { name: "Só deste movimento (remover filtro)" })).toBeVisible();
@@ -282,7 +282,7 @@ for (const dataset of DATASETS) {
       ["a sale kept as Desfeita", id(26), "Situação: Desfeita"],
       ["a canceled sale", id(27), "Situação: Cancelada"],
     ] as const) {
-      test(`shows ${label}`, async ({ page }) => {
+      test(`shows ${label}`, { tag: "@visual" }, async ({ page }) => {
         await open(page, `/comercial/vendas/${sale}`, dataset);
         await expect(page.getByRole("heading", { level: 2, name: expected })).toBeVisible();
         await expectAccessible(page);
@@ -296,7 +296,7 @@ for (const dataset of DATASETS) {
       await expect(page.getByText("Sem comprador").first()).toBeVisible();
     });
 
-    test("offers the lousa to a sale to a producer that found none, and keeps the dialog over the page", async ({ page }) => {
+    test("offers the lousa to a sale to a producer that found none, and keeps the dialog over the page", { tag: "@visual" }, async ({ page }) => {
       await open(page, `/comercial/vendas/${id(21)}`, dataset);
       await expect(page.getByText(/^O preço: não havia lousa de .* em vigor naquele momento\.$/)).toBeVisible();
       await page.getByRole("status").getByRole("button", { name: "Lançar lousa" }).click();
@@ -306,7 +306,7 @@ for (const dataset of DATASETS) {
       expect(await wcagViolations(page)).toEqual([]);
     });
 
-    test("keeps the dialog of buyer and price readable in both ways of charging", async ({ page }) => {
+    test("keeps the dialog of buyer and price readable in both ways of charging", { tag: "@visual" }, async ({ page }) => {
       await open(page, `/comercial/vendas/${id(20)}`, dataset);
       await page.getByRole("status").getByRole("button", { name: "Definir comprador e preço" }).click();
       const dialog = page.getByRole("dialog", { name: "Definir o comprador e o preço" });
@@ -323,7 +323,7 @@ for (const dataset of DATASETS) {
       expect(await wcagViolations(page)).toEqual([]);
     });
 
-    test("explains a sale without harvest when choosing a contract", async ({ page }) => {
+    test("explains a sale without harvest when choosing a contract", { tag: "@visual" }, async ({ page }) => {
       await open(page, `/comercial/vendas/${id(20)}`, dataset, (world) => ({
         "GET /sales/*": () => ({
           status: 200,
@@ -338,7 +338,7 @@ for (const dataset of DATASETS) {
       expect(await wcagViolations(page)).toEqual([]);
     });
 
-    test("keeps the cancel confirmation and its refusal inside the screen", async ({ page }) => {
+    test("keeps the cancel confirmation and its refusal inside the screen", { tag: "@visual" }, async ({ page }) => {
       await open(page, `/comercial/vendas/${id(20)}`, dataset, {
         "POST /sales/*/cancel": () => ({
           status: 422,
@@ -357,7 +357,7 @@ for (const dataset of DATASETS) {
       expect(await wcagViolations(page)).toEqual([]);
     });
 
-    test("keeps the notes block of a priced sale readable and the issue button enabled", async ({ page }) => {
+    test("keeps the notes block of a priced sale readable and the issue button enabled", { tag: "@visual" }, async ({ page }) => {
       await open(page, `/comercial/vendas/${id(22)}`, dataset, {
         "GET /invoices": () => ({ status: 200, body: pageOf([]) }),
       });
@@ -367,7 +367,7 @@ for (const dataset of DATASETS) {
       await expectAccessible(page);
     });
 
-    test("explains why a pending sale cannot be invoiced", async ({ page }) => {
+    test("explains why a pending sale cannot be invoiced", { tag: "@visual" }, async ({ page }) => {
       await open(page, `/comercial/vendas/${id(20)}`, dataset);
       const button = page.getByRole("button", { name: "Emitir nota fiscal" });
       await expect(button).toBeDisabled();
@@ -376,7 +376,7 @@ for (const dataset of DATASETS) {
       await expectAccessible(page);
     });
 
-    test("opens the issue dialog on a priced sale and keeps it inside the screen", async ({ page }) => {
+    test("opens the issue dialog on a priced sale and keeps it inside the screen", { tag: "@visual" }, async ({ page }) => {
       await open(page, `/comercial/vendas/${id(22)}`, dataset);
       const opener = page.getByRole("button", { name: "Emitir nota fiscal" });
       await opener.click();
@@ -390,7 +390,7 @@ for (const dataset of DATASETS) {
       await expect(opener).toBeFocused();
     });
 
-    test("shows the issue refusal of a note in the dialog and the note in the block after issuing", async ({ page }) => {
+    test("shows the issue refusal of a note in the dialog and the note in the block after issuing", { tag: "@visual" }, async ({ page }) => {
       let issued = false;
       await open(page, `/comercial/vendas/${id(22)}`, dataset, {
         "POST /invoices/issue": () => {
@@ -415,7 +415,7 @@ for (const dataset of DATASETS) {
       await expectAccessible(page);
     });
 
-    test("hides the notes block from a member without fiscal permissions", async ({ page }) => {
+    test("hides the notes block from a member without fiscal permissions", { tag: "@visual" }, async ({ page }) => {
       await open(page, `/comercial/vendas/${id(22)}`, dataset, {}, { company: memberWith("sale:read") });
       await expect(page.getByRole("heading", { level: 2, name: "Situação: Precificada" })).toBeVisible();
       await expect(page.getByRole("heading", { level: 2, name: "Notas fiscais" })).toHaveCount(0);
@@ -424,13 +424,13 @@ for (const dataset of DATASETS) {
   });
 
   test.describe(`Retiradas with ${dataset.name}`, () => {
-    test("says there is no withdrawal in the period", async ({ page }) => {
+    test("says there is no withdrawal in the period", { tag: "@visual" }, async ({ page }) => {
       await open(page, "/comercial/retiradas", dataset, { "GET /withdrawals": () => ({ status: 200, body: pageOf([]) }) });
       await expect(page.getByRole("heading", { name: "Nenhuma retirada neste período" })).toBeVisible();
       await expectAccessible(page);
     });
 
-    test("says no withdrawal is without a fee", async ({ page }) => {
+    test("says no withdrawal is without a fee", { tag: "@visual" }, async ({ page }) => {
       await open(page, "/comercial/retiradas?situacao=pending&periodo=todos", dataset, {
         "GET /withdrawals": () => ({ status: 200, body: pageOf([]) }),
       });
@@ -438,7 +438,7 @@ for (const dataset of DATASETS) {
       await expectAccessible(page);
     });
 
-    test("lists every kind of withdrawal and keeps every row menu inside the screen", async ({ page }) => {
+    test("lists every kind of withdrawal and keeps every row menu inside the screen", { tag: "@visual" }, async ({ page }) => {
       await open(page, "/comercial/retiradas", dataset);
       await expect(page.getByText("5 retiradas", { exact: true })).toBeVisible();
       await expect(page.getByText("3 retiradas estão sem taxa e ainda não geraram conta a receber.")).toBeVisible();
@@ -452,7 +452,7 @@ for (const dataset of DATASETS) {
       }
     });
 
-    test("tells a member who is not an owner to ask for the default fee", async ({ page }) => {
+    test("tells a member who is not an owner to ask for the default fee", { tag: "@visual" }, async ({ page }) => {
       await open(page, "/comercial/retiradas", dataset, {}, { company: memberWith("withdrawal:read") });
       await expect(
         page.getByText(
@@ -470,7 +470,7 @@ for (const dataset of DATASETS) {
       ["a withdrawal that is not charged", id(32), "Situação: Não cobrada"],
       ["a withdrawal kept as Desfeita", id(33), "Situação: Desfeita"],
     ] as const) {
-      test(`shows ${label}`, async ({ page }) => {
+      test(`shows ${label}`, { tag: "@visual" }, async ({ page }) => {
         await open(page, `/comercial/retiradas/${withdrawal}`, dataset);
         await expect(page.getByRole("heading", { level: 2, name: expected })).toBeVisible();
         await expectAccessible(page);
@@ -488,7 +488,7 @@ for (const dataset of DATASETS) {
       await expectReachable(page, page.getByRole("menu"));
     });
 
-    test("keeps the fee dialog readable with the refusal of a baixa", async ({ page }) => {
+    test("keeps the fee dialog readable with the refusal of a baixa", { tag: "@visual" }, async ({ page }) => {
       await open(page, `/comercial/retiradas/${id(30)}`, dataset, {
         "PATCH /withdrawals/*": () => ({
           status: 422,
@@ -508,7 +508,7 @@ for (const dataset of DATASETS) {
       expect(await wcagViolations(page)).toEqual([]);
     });
 
-    test("keeps the não cobrar confirmation and its refusal inside the screen", async ({ page }) => {
+    test("keeps the não cobrar confirmation and its refusal inside the screen", { tag: "@visual" }, async ({ page }) => {
       await open(page, `/comercial/retiradas/${id(30)}`, dataset, {
         "POST /withdrawals/*/cancel": () => ({
           status: 422,
