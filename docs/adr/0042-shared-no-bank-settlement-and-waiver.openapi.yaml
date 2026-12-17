@@ -123,7 +123,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorBody' }
-              example: { error: { code: not_a_shareholder, message: "Só um sócio cadastrado nas configurações tem conta corrente." } }
+              example: { error: { code: not_a_shareholder, message: "Só sócios cadastrados nas configurações têm conta corrente." } }
   /shareholder-bill-marks:
     post:
       operationId: finance_shareholder_bill_mark_register
