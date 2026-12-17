@@ -60,8 +60,6 @@ pub struct NotChargedDraft {
     pub created_by: Uuid,
 }
 
-/// ADR 0042 D2.R: what a reversal records. `amount` is `None` for a full reversal and the part
-/// reversed for a partial one; `month_closed` says `settled_on` was moved past a closed month.
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "R2 1-0c2 writes the first reversal")

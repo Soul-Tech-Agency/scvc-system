@@ -525,3 +525,41 @@ async fn the_up_refuses_two_live_titles_of_one_origin(pool: PgPool) {
 
     assert!(error.contains("more than one live title"), "{error}");
 }
+
+#[sqlx::test(migrations = false)]
+async fn two_reversals_over_the_same_titles_in_opposite_orders_never_deadlock(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    let repositories = seeded(&pool, &kit).await;
+
+    for _ in 0..10 {
+        let first = stored(&repositories, &kit, TitleOrigin::Sale(Uuid::now_v7())).await;
+        let second = stored(&repositories, &kit, TitleOrigin::Sale(Uuid::now_v7())).await;
+        let crossed = |reversed: &Title, touched: &Title| {
+            let mut reversed = reversed.clone();
+            let (mut changes, _) = reversal_changes(&mut reversed);
+            let mut touched = touched.clone();
+            touched.describe("Venda de soja revista").unwrap();
+            changes.titles.push(Stored::Changed(touched));
+            changes
+        };
+        let one = crossed(&first, &second);
+        let other = crossed(&second, &first);
+        let left = pg_repositories(&pool);
+        let right = pg_repositories(&pool);
+
+        let (a, b) = tokio::join!(
+            left.unit_of_work.commit(one),
+            right.unit_of_work.commit(other)
+        );
+
+        let outcomes = [a, b];
+        for outcome in &outcomes {
+            assert!(
+                matches!(outcome, Ok(true) | Err(RepositoryError::Conflict(_))),
+                "{outcome:?}"
+            );
+        }
+        assert!(outcomes.iter().any(|outcome| matches!(outcome, Ok(true))));
+    }
+}

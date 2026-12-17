@@ -1,16 +1,9 @@
--- ADR 0042 D9.R and D9.R3 (R3-1 to R3-12), ADR 0043 §9.1 slice 1-0a: the `reversal` purpose. Adds
--- the nullable `reason_code` with its own CHECK, widens `offsets_purpose_check` and
--- `offsets_purpose_shape` by content under their own names (NOT VALID, validated by
--- 20261216140100_validate_offsets_reversal_purpose), replaces the shared guard
--- `finance.assert_offsets_checks_known()` with version 2 (N1a's is version 1), and adds the
--- reversal triggers. Every existing row passes the new checks; the proof below says so under the lock.
 SET LOCAL lock_timeout = '5s';
 
 LOCK TABLE finance.offsets IN ACCESS EXCLUSIVE MODE;
 
 SELECT finance.assert_offsets_checks_known();
 
--- The expected md5 of pg_get_functiondef was taken on PostgreSQL 16.16, production's major.
 DO $$
 BEGIN
   IF md5(pg_get_functiondef('finance.assert_offsets_checks_known()'::regprocedure))

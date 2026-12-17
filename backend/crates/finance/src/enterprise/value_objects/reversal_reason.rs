@@ -1,7 +1,5 @@
 use chrono::NaiveDate;
 
-/// ADR 0042 D2.R 3: the codes `offsets_reason_code_check` accepts as built by 1-0a; each later code
-/// arrives with its owner's widening.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ReversalReason {
     TicketReversed,
@@ -37,8 +35,6 @@ impl ReversalReason {
         }
     }
 
-    /// The stored `reason`: the code's text, and, when the cause's month was closed, the date the
-    /// reversal was posted on instead (D2.R 2).
     pub fn reason(self, moved_to: Option<NaiveDate>) -> String {
         match moved_to {
             Some(date) => format!(

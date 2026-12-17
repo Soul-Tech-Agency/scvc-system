@@ -1,6 +1,3 @@
--- ADR 0037 amendment R2 §10.5 step 2 (approved by the user, Q-19e, 2026-12-12 evening):
--- `titles_origin_active_key` takes the place of `titles_origin_key`, so a reversed title and its
--- re-issue can share an origin.
 SET LOCAL lock_timeout = '5s';
 
 DO $$

@@ -53,7 +53,6 @@ BEGIN
   END IF;
 END $$;
 
--- B3's view first, before its column goes; never CASCADE.
 CREATE OR REPLACE VIEW finance.titles_missing_invoice AS
 SELECT t.company_id, t.id AS title_id
 FROM finance.titles t

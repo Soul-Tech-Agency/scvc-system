@@ -569,6 +569,34 @@ pub(super) async fn write_title(
     }
 }
 
+async fn lock_changed_titles(
+    conn: &mut PgConnection,
+    titles: &[Stored<Title>],
+) -> Result<(), RepositoryError> {
+    let (ids, companies): (Vec<Uuid>, Vec<Uuid>) = titles
+        .iter()
+        .filter_map(|change| match change {
+            Stored::Changed(title) => Some((title.id(), title.company_id())),
+            Stored::New(_) => None,
+        })
+        .unzip();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    sqlx::query(
+        "SELECT t.id FROM finance.titles t
+         JOIN unnest($1::uuid[], $2::uuid[]) AS k(id, company_id)
+           ON k.id = t.id AND k.company_id = t.company_id
+         ORDER BY t.id
+         FOR UPDATE OF t",
+    )
+    .bind(&ids)
+    .bind(&companies)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 async fn check_titles_cover_settlements(
     conn: &mut PgConnection,
     titles: &[Stored<Title>],
@@ -2529,6 +2557,9 @@ impl PgUnitOfWork {
                 _ => None,
             })
             .collect();
+        if !reversals.is_empty() {
+            lock_changed_titles(&mut tx, &changes.titles).await?;
+        }
         for change in &changes.offsets {
             if reversals.contains(&change.entity().id()) {
                 write_offset(&mut tx, change).await?;

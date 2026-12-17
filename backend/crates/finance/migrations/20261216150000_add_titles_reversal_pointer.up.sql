@@ -1,11 +1,3 @@
--- ADR 0037 amendment R2 §10.5, §14.1, §14.3 (DBA A-H1, A-M2, A-M3) and ADR 0043 §9.1, §9.3 (DBA R3-17
--- to R3-20), slice 1-0b1: a write-once pointer from a title to the `reversal` that closed it, the
--- history number of a title per origin, at most one active title per origin, and the triggers that
--- keep a reversed title closed. Every existing row gets `origin_seq` 1 and no pointer, and
--- `titles_origin_key` already makes `(origin, origin_id)` unique among live rows, so both new
--- indexes build; the `DO` below proves it first. The view `titles_missing_invoice` keeps B3's
--- columns and only drops reversed titles; its text is guarded by content (B3's or this one's,
--- deparsed on PostgreSQL 16.16).
 SET LOCAL lock_timeout = '5s';
 
 LOCK TABLE finance.titles IN ACCESS EXCLUSIVE MODE;
@@ -54,10 +46,6 @@ DO $$
 DECLARE
   shared bigint;
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                  WHERE conrelid = 'finance.titles'::regclass AND conname = 'titles_id_company_key') THEN
-    ALTER TABLE finance.titles ADD CONSTRAINT titles_id_company_key UNIQUE (id, company_id);
-  END IF;
   SELECT count(*) INTO shared FROM (
     SELECT 1 FROM finance.titles
      WHERE origin_id IS NOT NULL AND deleted_at IS NULL
@@ -130,7 +118,8 @@ REVOKE EXECUTE ON FUNCTION finance.guard_title_reversed_by() FROM PUBLIC;
 
 CREATE TRIGGER titles_reversed_by_write_once
   BEFORE UPDATE ON finance.titles
-  FOR EACH ROW EXECUTE FUNCTION finance.guard_title_reversed_by();
+  FOR EACH ROW WHEN (OLD.reversed_by_offset_id IS NOT NULL)
+  EXECUTE FUNCTION finance.guard_title_reversed_by();
 
 CREATE FUNCTION finance.check_title_reversed()
 RETURNS trigger
@@ -179,13 +168,21 @@ RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp
 AS $fn$
+DECLARE
+  changed_title uuid;
 BEGIN
+  IF TG_OP = 'DELETE' THEN
+    changed_title := OLD.title_id;
+  ELSE
+    changed_title := NEW.title_id;
+  END IF;
   IF EXISTS (SELECT 1 FROM finance.titles t
-              JOIN finance.installments i ON i.title_id = t.id
-              WHERE t.id = NEW.title_id AND t.reversed_by_offset_id IS NOT NULL
-                AND i.settled <> i.amount) THEN
+              WHERE t.id = changed_title AND t.reversed_by_offset_id IS NOT NULL
+                AND (NOT EXISTS (SELECT 1 FROM finance.installments i WHERE i.title_id = t.id)
+                     OR EXISTS (SELECT 1 FROM finance.installments i
+                                 WHERE i.title_id = t.id AND i.settled <> i.amount))) THEN
     RAISE EXCEPTION 'finance.installments: the reversed title % must stay fully settled',
-      NEW.title_id
+      changed_title
       USING ERRCODE = 'check_violation';
   END IF;
   RETURN NULL;
@@ -195,6 +192,6 @@ $fn$;
 REVOKE EXECUTE ON FUNCTION finance.check_installment_reversed() FROM PUBLIC;
 
 CREATE CONSTRAINT TRIGGER installments_reversed_closed
-  AFTER INSERT OR UPDATE ON finance.installments
+  AFTER INSERT OR UPDATE OR DELETE ON finance.installments
   DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW EXECUTE FUNCTION finance.check_installment_reversed();

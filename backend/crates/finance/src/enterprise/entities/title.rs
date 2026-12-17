@@ -373,13 +373,10 @@ impl Title {
         self.deleted_at.is_some()
     }
 
-    /// Its place in its origin's history: 1 for the first title, one more for each re-issue
-    /// (ADR 0037 amendment R2 §10.5).
     pub fn origin_seq(&self) -> i16 {
         self.origin_seq
     }
 
-    /// The `reversal` offset that closed this title for good (ADR 0042 D2.R 1); written once.
     pub fn reversed_by_offset_id(&self) -> Option<Uuid> {
         self.reversed_by_offset_id
     }
@@ -388,7 +385,6 @@ impl Title {
         self.reversed_by_offset_id.is_some()
     }
 
-    /// A re-issue takes the number after the last title of its origin (R2 §10.5).
     #[cfg_attr(
         not(test),
         expect(dead_code, reason = "R2 1-0c2 writes the first re-issue")
@@ -702,11 +698,6 @@ impl Title {
         }
     }
 
-    /// ADR 0042 D2.R 1: a no-bank `reversal` of this receivable. A `sale` or `sale_allocation`
-    /// receivable with no settlement is reversed in full and retired (its pointer is set, so it
-    /// never reopens); a `fixation` receivable is reversed in part and stays active. Any other
-    /// title is refused. The caller writes the offset and its settlements before this title
-    /// (R2 §14.3).
     #[cfg_attr(
         not(test),
         expect(dead_code, reason = "R2 1-0c2 writes the first reversal")

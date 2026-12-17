@@ -82,10 +82,14 @@ BEGIN
     SELECT array_agg(quote_literal(e.enumlabel) ORDER BY e.enumsortorder) INTO out FROM pg_enum e WHERE e.enumtypid = type_oid;
     IF p_n > 1 THEN SELECT array_agg(x ORDER BY o DESC) INTO out FROM unnest(out) WITH ORDINALITY AS u(x, o); END IF;
   ELSIF base_type = 'uuid' THEN
-    IF col = 'company_id' OR (tbl = 'party.companies' AND col = 'id') THEN
-      out := ARRAY[quote_literal(ci_gate.company_id())];
+    IF tbl = 'finance.titles' AND col = 'reversed_by_offset_id' THEN
+      out := '{}';
+    ELSE
+      IF col = 'company_id' OR (tbl = 'party.companies' AND col = 'id') THEN
+        out := ARRAY[quote_literal(ci_gate.company_id())];
+      END IF;
+      out := out || quote_literal(md5(tbl || '.' || col || ':' || k)::uuid);
     END IF;
-    out := out || quote_literal(md5(tbl || '.' || col || ':' || k)::uuid);
   ELSIF base_type IN ('int2', 'int4', 'int8') THEN
     out := ARRAY[k::text, '0', '1', '100', '2026', (1000 + k)::text, '5000', '10000', '-1'];
   ELSIF base_type IN ('numeric', 'float4', 'float8', 'money') THEN
