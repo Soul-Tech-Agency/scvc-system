@@ -1,6 +1,6 @@
 # Issuing NF-e in contingency (SEFAZ unavailable)
 
-**Status:** slice 1 (SEFAZ's status and the stuck notes made visible, the owners told) ready; slice 2 (issuing in contingency) specified, **waits only for the accountant** (A-6 and A-7 (nfe)). User answers 2026-12-16: Q-7, Q-8, Q-9 (nfe) as recommended; every text approved (Q-12 (nfe)) · **Backlog:** #18 · **Modules:** `fiscal`; `app` (jobs, the assistant's classes); `notification` and `shared_kernel` (slice 1, the owners' message); `mcp`; frontend · **Company kinds:** `Farm`, `GrainMerchant`
+**Status:** slice 1 (SEFAZ's status and the stuck notes made visible, the owners told) ready; slice 2 (issuing in contingency) specified, **waits only for the user's answer** to A-6 and A-7 (nfe) (no longer the accountant's, 2026-12-17). User answers 2026-12-16: Q-7, Q-8, Q-9 (nfe) as recommended; every text approved (Q-12 (nfe)) · **Backlog:** #18 · **Modules:** `fiscal`; `app` (jobs, the assistant's classes); `notification` and `shared_kernel` (slice 1, the owners' message); `mcp`; frontend · **Company kinds:** `Farm`, `GrainMerchant`
 
 Rules today: [fiscal, Issuing engine](../../../backend/crates/fiscal/docs/issuing.md#issuing-engine) (cStat 108, 109, 656, 999 are gateway failures: the note stays `Processing`), [Issuing a note for a sale](../../../backend/crates/fiscal/docs/issuing.md#issuing-a-note-for-a-sale) (the 5-minute check), [fiscal, Pending](../../../backend/crates/fiscal/docs/pending.md) (item 2). The taxes of a note in contingency are the sale's rule: contingency adds no CFOP and no tax.
 
@@ -79,4 +79,4 @@ Who enters and how is decided (Q-7 (nfe), 2026-12-16); the mode's flow (AC-7, AC
 
 ## Open questions
 
-None for the user (answered 2026-12-16). For the accountant: A-6, A-7 (nfe), which block slice 2.
+For the user (moved from the accountant, user 2026-12-17: the accountant is no longer asked; [fiscal, Pending 2](../../../backend/crates/fiscal/docs/pending.md)): A-6, A-7 (nfe), which block slice 2. The mode and the procedure are how the system works, not tax values, so they are not settings the accountant fills.

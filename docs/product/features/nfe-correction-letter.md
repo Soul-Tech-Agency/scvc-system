@@ -94,4 +94,4 @@ All point to [fiscal, issuing](../../../backend/crates/fiscal/docs/issuing.md) a
 
 ## Open questions
 
-None for the user (answered 2026-12-16). For the accountant, not blocking: A-10 (nfe). Technical, for the Architect (not the user): where the letters' XML live (`fiscal.invoice_files` has one row per kind and note, so a table of their own), the query that finds a lost letter, the export page's weight, and whether a letter publishes `FiscalNoteChanged`.
+None for the user (answered 2026-12-16). For the user, not blocking (moved from the accountant, user 2026-12-17): A-10 (nfe). Technical, for the Architect (not the user): where the letters' XML live (`fiscal.invoice_files` has one row per kind and note, so a table of their own), the query that finds a lost letter, the export page's weight, and whether a letter publishes `FiscalNoteChanged`.

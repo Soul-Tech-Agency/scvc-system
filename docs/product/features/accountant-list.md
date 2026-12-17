@@ -1,5 +1,12 @@
 # The accountant's list (2026-12-16)
 
+**Not to be sent (user, 2026-12-17).** NF-e issuing is configurable: tax values and the like are settings the accountant fills in the system, never asked of him before building ([fiscal, Configurable NF-e issuing](../../../backend/crates/fiscal/docs/tax-rules.md#configurable-nf-e-issuing)). So:
+- **Part A** stays as the guide of what the accountant fills on screen once he has access ([accountant-tax-rules](accountant-tax-rules.md)); nothing in it is asked.
+- **Part B, values, now settings (no longer asked):** A-8 (the production counter the owner sets before the first production note), A-12 (IBS/CBS values and dates: versions of a rule), A-14 (payment means: the fiscal profile's default), A-15 (the regime: the fiscal profile's), A-16 (the farm: its own company, profile and grid; only a regime other than normal stays open).
+- **Part B, flows and notes, now product questions for the user** ([fiscal, Pending](../../../backend/crates/fiscal/docs/pending.md)): A2, A3, A4 (the NFS-e flow; its codes and rates are settings), A5, V1, V2, V3, A-6, A-7, A-9, A-10, A-11, A-17.
+
+The text below is kept as the record of what was prepared on 2026-12-16.
+
 What the system needs from the company's accountant, in two parts, ready to send. Part A he fills in himself on the screen, once he has access ([accountant-tax-rules](accountant-tax-rules.md)); Part B needs his written answer. The text to send is in pt-BR below; the codes keep their suffix so they are never confused with other lists. Each answer goes back to the PO, who writes it into the module docs (`fiscal/docs/pending.md`, `tax-rules.md`, `issuing.md`).
 
 Revised with the user's answers of 2026-12-16: A-8 asks for the series and last number in use (homologation and production number independently, nothing is voided for the tests); A-13 is merged into A-12 (one question on IBS/CBS from 2026 to 2027); A-15 (the regime), A-16 (the farm), and A-17 (plates on a sale without freight; meanwhile such notes carry no plates) are added.

@@ -1,12 +1,14 @@
 # The accountant fills in the tax rules himself
 
-**Status:** ready (user request and answers 2026-12-16: Q-13 to Q-16, Q-18, Q-19 (nfe) as recommended; Q-17 (nfe) option (b) and its unique index swap approved; texts approved) · **Backlog:** #142 (slices 1 to 3), #143 (slice 4, a prerequisite of production issuing) · **Modules:** `fiscal`; `shared_kernel` (`OWNER_GRANTED_PERMISSIONS`); `audit` (slice 3, a read); frontend (`/fiscal/regras`, the members screen) · **Company kinds:** `Farm`, `GrainMerchant`
+**Status:** ready (user request and answers 2026-12-16: Q-13 to Q-16, Q-18, Q-19 (nfe) as recommended; Q-17 (nfe) option (b) and its unique index swap approved; texts approved; 2026-12-17: NF-e issuing is configurable and the accountant configures it in the system, so nothing here waits on the accountant) · **Backlog:** #142 (slices 1 to 3), #143 (slice 4, a prerequisite of production issuing) · **Modules:** `fiscal`; `shared_kernel` (`OWNER_GRANTED_PERMISSIONS`); `audit` (slice 3, a read); frontend (`/fiscal/regras`, the members screen) · **Company kinds:** `Farm`, `GrainMerchant`
 
 Rules today: [fiscal, TaxRule](../../../backend/crates/fiscal/docs/tax-rules.md#taxrule), [Choosing a note's tax rule](../../../backend/crates/fiscal/docs/tax-rules.md#choosing-a-notes-tax-rule), [fiscal, Pending 1](../../../backend/crates/fiscal/docs/pending.md), [fiscal permissions](../../../backend/crates/fiscal/CLAUDE.md#this-modules-permissions), [authorization](../../../backend/docs/authorization.md#authorization), [party, Member](../../../backend/crates/party/docs/companies-and-members.md#member), [audit](../../../backend/crates/audit/CLAUDE.md), [gateways-and-audit, Audit](../../../backend/docs/gateways-and-audit.md#audit); screens `frontend/docs/design/screens/fiscal/tax-rule-form.md`; features [tax-rules](tax-rules.md). What the accountant is asked: [accountant-list](accountant-list.md).
 
 ## Problem
 
 Production NF-e waits for the accountant's tax values (fiscal Pending 1). Passing them by message to the owner, who types them, is slow and error-prone. The user wants the accountant to log in and fill the grid of rules at `/fiscal/regras` himself, seeing nothing else of the company.
+
+**Rule (user, 2026-12-17):** NF-e issuing is customizable. Tax values and the like are settings the accountant configures in the system, never values fixed in code and never asked of the accountant before building ([fiscal, Configurable NF-e issuing](../../../backend/crates/fiscal/docs/tax-rules.md#configurable-nf-e-issuing)). The questions of [accountant-list](accountant-list.md) that are values (Part A, A-8, A-12, A-14, A-15 (nfe)) are settings now and no longer asked; the others went to the user ([fiscal, Pending](../../../backend/crates/fiscal/docs/pending.md)).
 
 But today **no one can create a rule**: the shape of the taxes (`TaxRule.taxes`, the fields of "Tributos") was left to be set with the accountant, so the form keeps "Cadastrar regra" disabled (`tax-rule-form.md`, Q51) and the engine refuses every note with `nfe_data_pending`. The accountant can't fill a grid whose fields don't exist. Slice 1 breaks this circle: the **fields** come from the NF-e layout and are decided now; only the **values** are the accountant's.
 
@@ -40,13 +42,13 @@ But today **no one can create a rule**: the shape of the taxes (`TaxRule.taxes`,
 
 ### Slice 1: the taxes' fields (lifts the block on creating a rule)
 
-- **AC-1** `TaxRule.taxes` gets a defined shape for the regime normal (Lucro Real, CRT 3, CST; decided 2026-11-27, to be confirmed by the accountant, A-15 (nfe)), field by field from the NF-e layout:
+- **AC-1** `TaxRule.taxes` gets a defined shape for the regime normal (Lucro Real, CRT 3, CST; decided 2026-11-27; the regime is a setting of the fiscal profile, 2026-12-17), field by field from the NF-e layout:
   - **ICMS:** CST, one of **00, 20, 40, 41, 50, 51, 90** (the CSTs without substituição tributária; Q-16 (nfe)); origem da mercadoria; modalidade da base; percentual de redução da base (CST 20, and 90 when used); alíquota (00, 20, 51, 90); percentual do diferimento (51); motivo da desoneração (20, 40, 41, 50, and 90 when used).
   - **PIS** and **COFINS**, each: CST; alíquota (when the CST is taxed).
-  - **IBS and CBS:** CST; classificação tributária (cClassTrib); alíquotas of IBS (state and municipal) and CBS; required or not per A-12 (nfe).
+  - **IBS and CBS:** CST; classificação tributária (cClassTrib); alíquotas of IBS (state and municipal) and CBS; whether a version carries the IBS/CBS group is open (question Q-20 (nfe) below), and its values and the dates they change are settings, as versions (slice 4).
   Values are never suggested and never invented; only their format and the combinations the layout forbids are checked (a CST without a rate refuses a rate). The form offers only these CSTs; the API refuses any other as `invalid` on its field. The Architect writes the shape into `fiscal/docs/tax-rules.md`.
 - **AC-2** The engine builds each item's tax groups from the rule's `taxes` (today a stub answers `nfe_data_pending` for every note); `nfe_data_pending` then remains only for a rule saved without a required field, or a profile without the payment means (AC-2a).
-- **AC-2a** The payment means of the note's installments (`tPag`) is a **default of the company's fiscal profile** ("Meio de pagamento na nota", Q-18 (nfe)), set by the owner with the accountant's value (A-14 (nfe)); every note takes it.
+- **AC-2a** The payment means of the note's installments (`tPag`) is a **default of the company's fiscal profile** ("Meio de pagamento na nota", Q-18 (nfe)), a setting (2026-12-17; A-14 (nfe) is no longer asked), set today by the owner, who alone changes the profile (who else may set it: Q-21 (nfe) below); every note takes it.
 - **AC-3** "Cadastrar regra" is enabled: the notice "Os campos dos tributos ainda estão sendo definidos com o contador…" goes away and "Tributos" shows the fields of AC-1 (`tax-rule-form.md` is updated by `ux-ui-designer`). A rule is never saved with empty taxes (Q51 stands).
 - **AC-4** Given a rule with its taxes, when a note is issued in **homologation**, then SEFAZ's test environment authorizes it with those values; this is how the accountant checks his grid before production (fiscal, Homologation first).
 
@@ -91,6 +93,18 @@ Decided 2026-12-16 (Q-17 (nfe) (b)); the unique index swap is approved by the us
 - Rules for operations other than the sale (the notes of A2, A3, A5 come with their own features).
 - ICMS with substituição tributária (CST 10, 30, 60, 70): added only if the accountant asks.
 
-## Open questions
+## Open questions (for the user, in pt-BR)
 
-None for the user. For the accountant: Part A of [accountant-list](accountant-list.md), A-12, A-14, A-15, A-16 (nfe). Technical, for the Architect: the shape in `tax-rules.md`, the history read, the versions' table and the index swap.
+Nothing for the accountant any more (user, 2026-12-17): Part A of [accountant-list](accountant-list.md), A-8, A-12, A-14, A-15 (nfe) are settings he fills in the system. A-16 (nfe), the farm, is a setting too (its own company, profile and grid), except a regime other than normal ([fiscal, Pending 1](../../../backend/crates/fiscal/docs/pending.md)). None blocks slices 1 to 4.
+
+1. **Q-20 (nfe). O grupo de IBS/CBS na nota.** A regra deve sempre ter IBS e CBS, ou o contador escolhe em cada vigência se a nota leva esse grupo?
+   - (a) O contador escolhe por vigência: se preencher, a nota leva; se deixar vazio, não leva. Flexível para 2026 (ano de teste) e 2027; o risco é esquecer de preencher quando passar a ser obrigatório.
+   - (b) Sempre obrigatório. Simples; obriga a inventar valores se a empresa ainda não deve informar.
+   - **Recomendado: (a)**, porque segue a regra de que imposto é configuração, e a SEFAZ de homologação mostra o erro antes da produção.
+2. **Q-21 (nfe). Quem altera o perfil fiscal.** Hoje só o dono altera o perfil (regime, série, próximo número, meio de pagamento das parcelas). O contador pode alterar esses campos de configuração?
+   - (a) Só o dono, como hoje; o contador vê (`fiscal_profile:read`) e pede ao dono. Mais seguro: série e número errados travam a emissão.
+   - (b) Uma permissão nova "Perfil fiscal: editar configuração" (regime, meio de pagamento), dada só pelo dono; série, número, ambiente e certificado continuam só do dono.
+   - **Recomendado: (a)** por agora; (b) só se o dono pedir.
+3. **Q-22 (nfe). Texto do erro `nfe_data_pending`.** Hoje diz "...ainda não foram definidos com o contador.". Proposta: "Os impostos da regra fiscal ou o meio de pagamento das parcelas não estão preenchidos. Preencha em Fiscal > Regras fiscais ou no Perfil fiscal." (proposto, para aprovação).
+
+Technical, for the Architect: the shape in `tax-rules.md`, the history read, the versions' table and the index swap.

@@ -38,7 +38,7 @@ The profile a partner gets instead of the derived one.
 
 ## TaxRule
 
-The taxes of one kind of operation, for one kind of customer, in or out of the state, filled with the accountant. Each issued note uses one rule, chosen by the system (see Choosing a note's tax rule).
+The taxes of one kind of operation, for one kind of customer, in or out of the state, filled in the system by the company's accountant (see Configurable NF-e issuing). Each issued note uses one rule, chosen by the system (see Choosing a note's tax rule).
 
 | Field | Type | Rules |
 |---|---|---|
@@ -48,17 +48,31 @@ The taxes of one kind of operation, for one kind of customer, in or out of the s
 | operation | `FiscalOperation` | required |
 | profile_id | `Uuid` | a `CustomerTaxProfile` of the company, not removed |
 | destination | `Destination` | `InState` or `OutOfState` |
-| ncm | `Option<String>` | 8 digits: a rule only for that NCM (e.g., corn), when the accountant says a crop differs; `None` = every product |
+| ncm | `Option<String>` | 8 digits: a rule only for that NCM (e.g., corn), when the company's settings say a crop differs; `None` = every product |
 | nature | `String` | the natureza da operação |
 | cfop | `String` | 4 digits |
-| taxes | `serde_json::Value` (`JSONB`) | the CST or CSOSN and the rates of ICMS (including deferral), PIS, COFINS, IBS, and CBS, and the IBS/CBS classification; its exact shape is set with the accountant (see `docs/pending.md`) |
+| taxes | `serde_json::Value` (`JSONB`) | the CST or CSOSN and the rates of ICMS (including deferral), PIS, COFINS, IBS, and CBS, and the IBS/CBS classification; its fields come from the NF-e layout (decided 2026-12-16, below), its values are the company's settings (Configurable NF-e issuing) |
 | additional_info | `Option<String>` | the legal text the note must carry; up to 5,000 characters, the NF-e's limit for `infCpl` |
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
 
 - One rule per scope (`operation`, `profile_id`, `destination`, `ncm`) among the rules not removed; another one is `RepositoryError::Conflict`.
-- Tax values are always data from the accountant: never invent a CFOP, a CST, or a rate in code, and never create a rule with values on the company's behalf.
+- Tax values are always the company's settings: never invent a CFOP, a CST, or a rate in code, and never create a rule with values on the company's behalf (see Configurable NF-e issuing, below).
 - **Decided, not built (user, 2026-12-16; backlog #142 and #143, `docs/product/features/accountant-tax-rules.md` at the repository root):** `taxes` gets its fields from the NF-e layout for the regime normal (ICMS CSTs 00, 20, 40, 41, 50, 51, 90 only; PIS, COFINS, IBS and CBS with their CST, classification, and rates); the installments' payment means is a default of the fiscal profile; `tax_rule:create`, `tax_rule:update`, and `tax_rule:delete` become owner-granted, and a new `fiscal_profile:read` lets a member see the profile. Rules get **versions by "vale a partir de"**: a note takes, per scope, the version with the latest date on or before its issue date; a version used by a note never changes; the unique index becomes one per scope and date (approved by the user 2026-12-16). #143 is a prerequisite of production issuing (CBS 2027). The Architect writes the exact shape here.
+
+## Configurable NF-e issuing
+
+Decided by the user 2026-12-17, not built beyond what exists; spec `docs/product/features/accountant-tax-rules.md` at the repository root.
+
+| Rule | |
+|---|---|
+| Settings, not code | NF-e issuing is customizable: everything a note carries that depends on the company's tax situation is a **setting** the company keeps in the system, never a value in code, a seed, or a migration |
+| What is a setting | per rule (and per version, "vale a partir de"): the natureza, CFOP, legal text (`additional_info`), and every tax value of `taxes` (CSTs, origin, base mode, reduction, rates, deferral, exemption reason, IBS/CBS classification and rates); the customer tax profiles; the products' NCM and unit (`ProductTax`); in the fiscal profile: the regime (CRT), the series, the next number per environment, and the installments' payment means |
+| Who fills it | the company's accountant, in the system, with the "Contador" set of permissions (or the owner); the profile's fields stay owner only (`docs/profile-and-certificate.md`) until the user decides otherwise |
+| Not asked now | no tax value is asked of the accountant before building or before production: a feature that needs one ships with the setting, empty; the accountant fills it on screen and checks the result in homologation |
+| Empty setting | a note whose setting is not filled is refused, as today (`tax_rule_missing`, `nfe_data_pending`); no number is taken; the system never fills a value by itself and never suggests one |
+
+What is not a setting (a note that does not exist yet, its flow, or when it is issued) is a product decision: see `docs/pending.md`.
 
 ## Value objects
 
