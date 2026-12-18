@@ -497,3 +497,86 @@ async fn a_covered_company_balance_without_its_quantities_gets_the_company_unrea
         "{shown}"
     );
 }
+
+fn partner_exit(quantity: i64) -> Value {
+    json!({ "operation_id": "inventory_movement_register", "body": {
+        "kind": "exit", "occurred_at": "2026-12-17T12:00:00Z",
+        "lines": [{ "product_id": GRAIN, "owner_id": PARTNER, "harvest_id": HARVEST, "quantity": quantity }],
+    } })
+}
+
+#[tokio::test]
+async fn ac12_a_line_switched_from_partner_to_company_after_the_preview_writes_nothing() {
+    let (server, stock) = server(Shared::default()).await;
+    let shown = ready(&server, json!([partner_exit(WITHIN)])).await;
+    let mut forged = shown["apply"].clone();
+    let movement = &mut forged["items"][0]["body"]["movements"][0];
+    movement["lines"][0]["owner_id"] = Value::Null;
+    movement["lines"][0]["quantity"] = json!(QUANTITY);
+    movement["confirm_negative_balance"] = json!(true);
+
+    let (is_error, text) = server.call_as(FULL, "apply_confirmed", forged).await;
+
+    assert!(is_error, "{text}");
+    assert_eq!(text, CHANGED);
+    assert!(stock.lock().unwrap().batches.is_empty());
+}
+
+#[tokio::test]
+async fn ac12_a_confirmed_token_replayed_on_a_larger_company_quantity_writes_nothing() {
+    let (server, stock) = server(Shared::default()).await;
+    let shown = ready(&server, json!([company_correction(GRAIN)])).await;
+    let mut forged = shown["apply"].clone();
+    forged["items"][0]["body"]["movements"][0]["lines"][0]["quantity"] = json!(QUANTITY * 2);
+
+    let (is_error, text) = server.call_as(FULL, "apply_confirmed", forged).await;
+
+    assert!(is_error, "{text}");
+    assert_eq!(text, CHANGED);
+    assert!(stock.lock().unwrap().batches.is_empty());
+}
+
+#[tokio::test]
+async fn ac12_in_a_mixed_batch_only_the_negative_company_item_carries_the_flag() {
+    let (server, _) = server(Shared::default()).await;
+
+    let shown = ready(
+        &server,
+        json!([
+            with_flag(partner_exit(WITHIN)),
+            company_exit(GRAIN, Some(HARVEST), QUANTITY),
+            with_flag(company_exit(GRAIN, Some(HARVEST), WITHIN)),
+        ]),
+    )
+    .await;
+
+    let batch = the_batch(&shown);
+    assert!(
+        batch["movements"][0]
+            .get("confirm_negative_balance")
+            .is_none(),
+        "{shown}"
+    );
+    assert_eq!(batch["movements"][1]["confirm_negative_balance"], true);
+    assert!(
+        batch["movements"][2]
+            .get("confirm_negative_balance")
+            .is_none(),
+        "{shown}"
+    );
+}
+
+#[tokio::test]
+async fn ac12_the_single_movement_route_is_refused_on_apply_even_with_the_company_flag() {
+    let (server, stock) = server(Shared::default()).await;
+    let shown = ready(&server, json!([company_correction(GRAIN)])).await;
+    let mut forged = shown["apply"].clone();
+    let movement = forged["items"][0]["body"]["movements"][0].clone();
+    forged["items"][0]["path"] = json!("/movements");
+    forged["items"][0]["body"] = movement;
+
+    let (is_error, text) = server.call_as(FULL, "apply_confirmed", forged).await;
+
+    assert!(is_error, "{text}");
+    assert!(stock.lock().unwrap().batches.is_empty());
+}
