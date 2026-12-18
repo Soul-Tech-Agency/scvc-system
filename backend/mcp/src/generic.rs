@@ -546,8 +546,11 @@ impl Assistant {
         let (Some(current), Some(resulting)) =
             (balance["current"].as_i64(), balance["resulting"].as_i64())
         else {
+            let Some(owner) = balance["owner_id"].as_str() else {
+                return crate::stock::COMPANY_UNREAD.to_owned();
+            };
             let partner = self
-                .partner_name(identity, employees, names, balance["owner_id"].as_str())
+                .partner_name(identity, employees, names, Some(owner))
                 .await;
             return crate::stock::unread_line(partner.as_deref());
         };

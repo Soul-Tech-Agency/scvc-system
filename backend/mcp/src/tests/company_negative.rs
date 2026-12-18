@@ -19,6 +19,7 @@ const GRAIN: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000f1";
 const NON_GRAIN: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000f2";
 const HIDDEN: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000f3";
 const UNNAMED_GRAIN: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000f4";
+const UNQUANTIFIED: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000f8";
 const HARVEST: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000f5";
 const PARTNER: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000f6";
 const STORED: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000f7";
@@ -85,6 +86,12 @@ fn previewed(body: &Value) -> Response {
         } else {
             let mut taken = balance;
             taken["below_zero"] = json!(false);
+            if line["product_id"] == UNQUANTIFIED
+                && let Some(fields) = taken.as_object_mut()
+            {
+                fields.remove("current");
+                fields.remove("resulting");
+            }
             balances.push(taken);
         }
     }
@@ -467,5 +474,26 @@ async fn ac12_the_preview_tool_no_longer_says_the_company_stock_never_goes_negat
     assert!(
         description.contains("No estoque da companhia, só saída, ajuste para menos e correção de dono ou safra de grão podem deixá-lo negativo, e só depois da confirmação do usuário. Outros produtos e outros lançamentos recusam com «Saldo insuficiente no estoque da companhia.»"),
         "{description}"
+    );
+}
+
+#[tokio::test]
+async fn a_covered_company_balance_without_its_quantities_gets_the_company_unread_line() {
+    let (server, _) = server(Shared::default()).await;
+
+    let shown = ready(
+        &server,
+        json!([company_exit(UNQUANTIFIED, Some(HARVEST), WITHIN)]),
+    )
+    .await;
+
+    let shown_lines = lines(&shown, 0);
+    assert!(
+        shown_lines.contains(&"Não foi possível conferir o saldo do estoque da companhia agora. Se o lançamento deixar o saldo negativo, ele não será lançado.".to_owned()),
+        "{shown}"
+    );
+    assert!(
+        !shown_lines.iter().any(|line| line.contains("do parceiro")),
+        "{shown}"
     );
 }
