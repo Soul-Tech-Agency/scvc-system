@@ -67,15 +67,19 @@ export const HARVEST_CLOSING_FORM_TEXTS = {
   intro:
     "O fechamento guarda a posição da safra como ela está agora. Depois dele, compras, vendas, retiradas e tickets continuam sendo aceitos, mas o que foi guardado não muda.",
   surplusExplanation:
-    "O grão que saiu do silo da companhia além do que o estoque tinha: cargas do estoque da companhia que o estoque recusou por falta de saldo.",
-  noLoads: "Nenhuma carga da companhia foi recusada por falta de saldo. Não há sobra técnica nesta safra.",
+    "O grão que saiu do silo da companhia além do que o estoque tinha: cargas recusadas por falta de saldo e saldo negativo do estoque da companhia.",
+  negativeAlways: "O saldo negativo do estoque da companhia entra sempre na sobra.",
+  noLoads:
+    "Nenhuma carga da companhia foi recusada por falta de saldo e o estoque da companhia não está negativo. Não há sobra técnica nesta safra.",
   noneIncluded: "Nenhuma carga incluída: não há sobra técnica.",
   included: "Cargas incluídas",
   minusStock: "Menos o estoque da companhia na safra",
+  plusNegativeStock: "Mais o estoque da companhia negativo na safra",
   surplus: "Sobra técnica",
   price: "Preço da sobra",
   perSack: "por saca",
   priceHelp: "Entra no resultado do fechamento; o dinheiro de verdade vem das vendas das cargas.",
+  priceHelpNoLoads: "Entra no resultado do fechamento.",
   surplusValue: "Valor da sobra",
   totalResult: "Resultado total",
   notComputed: "não calculado",
@@ -280,28 +284,35 @@ function SurplusSection({
   const value = typeof price === "number" && price > 0 ? valueOf(surplus, price) : null;
   const polite = usePoliteText(`Sobra de ${name}: ${sacks(surplus)}.`);
   const board = product.price_per_sack;
+  const negative = product.company_stock < 0;
+  const hasLoads = product.tickets.length > 0;
+  const priceHelp = included.length > 0 ? HARVEST_CLOSING_FORM_TEXTS.priceHelp : HARVEST_CLOSING_FORM_TEXTS.priceHelpNoLoads;
 
   return (
     <section aria-labelledby={`sobra-${id}`} className="flex flex-col gap-4">
       <h3 id={`sobra-${id}`} className="font-semibold">{`Sobra técnica de ${name}`}</h3>
       <CarriedSurplus product={product} help={HARVEST_CLOSING_FORM_TEXTS.carriedHelp} />
-      {product.tickets.length === 0 ? (
+      {!hasLoads && !negative ? (
         <p>{HARVEST_CLOSING_FORM_TEXTS.noLoads}</p>
       ) : (
         <>
           <div className="flex flex-col gap-1">
             <p>{HARVEST_CLOSING_FORM_TEXTS.surplusExplanation}</p>
-            {harvestStart ? (
+            {harvestStart && hasLoads ? (
               <p className="text-sm text-muted-foreground">
-                {`Entram só cargas de saída do estoque da companhia, pesadas desde ${formatCalendarDate(harvestStart)} e recusadas por falta de saldo. Retiradas de produtores e de sócios, pesagens avulsas e tickets recusados por outro motivo não entram.`}
+                {`Entram só cargas de saída do estoque da companhia, pesadas desde ${formatCalendarDate(harvestStart)} e recusadas por falta de saldo. Retiradas de produtores e de sócios, pesagens avulsas e tickets recusados por outro motivo não entram.${
+                  negative ? ` ${HARVEST_CLOSING_FORM_TEXTS.negativeAlways}` : ""
+                }`}
               </p>
             ) : null}
           </div>
-          <LoadsTable product={product} control={control} />
+          {hasLoads ? <LoadsTable product={product} control={control} /> : null}
           <dl className="flex flex-col gap-1 tabular-nums">
             {[
               [HARVEST_CLOSING_FORM_TEXTS.included, includedQuantity(product, included)],
-              [HARVEST_CLOSING_FORM_TEXTS.minusStock, product.company_stock],
+              negative
+                ? [HARVEST_CLOSING_FORM_TEXTS.plusNegativeStock, -product.company_stock]
+                : [HARVEST_CLOSING_FORM_TEXTS.minusStock, product.company_stock],
               [HARVEST_CLOSING_FORM_TEXTS.surplus, surplus],
             ].map(([label, grams]) => (
               <div key={label} className="flex items-baseline justify-between gap-3 last:font-semibold">
@@ -315,7 +326,7 @@ function SurplusSection({
           <p role="status" className="sr-only">
             {polite}
           </p>
-          {included.length === 0 ? <p>{HARVEST_CLOSING_FORM_TEXTS.noneIncluded}</p> : null}
+          {hasLoads && included.length === 0 && !negative ? <p>{HARVEST_CLOSING_FORM_TEXTS.noneIncluded}</p> : null}
           {surplus > 0 ? (
             <div className="flex flex-col gap-2">
               <FormField
@@ -325,7 +336,7 @@ function SurplusSection({
                 description={
                   board === null
                     ? `Não há lousa de ${name} em vigor. Digite o preço da sobra.`
-                    : `Começa pela lousa de agora (${formatMoney(board)} / sc). ${HARVEST_CLOSING_FORM_TEXTS.priceHelp}`
+                    : `Começa pela lousa de agora (${formatMoney(board)} / sc). ${priceHelp}`
                 }
                 render={({ field, controlProps }) => (
                   <MoneyInput
@@ -404,7 +415,11 @@ function confirmationLines(
     const name = product.product_name ?? "Produto";
     if (surplus > 0) {
       withSurplus = true;
-      lines.push(`O estoque da companhia ganha ${sacks(surplus)} de ${name} (sobra técnica).`);
+      lines.push(
+        product.company_stock < 0
+          ? `O estoque da companhia ganha ${sacks(surplus)} de ${name} (sobra técnica) e o saldo negativo volta para ${sacks(0)}.`
+          : `O estoque da companhia ganha ${sacks(surplus)} de ${name} (sobra técnica).`,
+      );
     }
     const codes = product.tickets.filter((ticket) => included.includes(ticket.ticket_id)).map((ticket) => codeOf(ticket.ticket_scale_code));
     if (codes.length === 1) {

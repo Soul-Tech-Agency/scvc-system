@@ -74,7 +74,7 @@ export function harvestClosingSchema(preview: HarvestClosingPreview) {
       (values): CloseHarvestBody => ({
         harvest_id: preview.harvest_id,
         products: preview.products
-          .filter((product) => product.tickets.length > 0)
+          .filter((product) => product.tickets.length > 0 || product.company_stock < 0)
           .map((product) => {
             const input = values.products[product.product_id] ?? { included: [], price: null };
             const price = surplusOf(product, input.included) > 0 && typeof input.price === "number" ? input.price : null;

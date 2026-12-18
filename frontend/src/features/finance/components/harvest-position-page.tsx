@@ -73,6 +73,10 @@ export const HARVEST_POSITION_TEXTS = {
   reopenedBefore: "Esta safra já foi fechada e reaberta antes.",
   closingHistory: "Ver o histórico de fechamentos",
   keptOwners: "Saldos de antes da sobra. A sobra fica à parte.",
+  negativeHidden: "negativo: ",
+  negativeCoverage:
+    "O estoque da companhia está negativo: saiu mais grão do que o estoque tinha. A conta acima já desconta isso e, no fechamento da safra, ele vira sobra técnica.",
+  negativeOwners: "O estoque da companhia está negativo: «Da casa» já desconta esse grão, e ele não entra em «Devendo».",
 };
 
 export type FiguresMode = "live" | "preview" | "kept";
@@ -96,9 +100,22 @@ function sackNumber(grams: number): string {
   return sacks(Math.abs(grams)).replace(/\s*sc$/, "");
 }
 
+function signedSackNumber(grams: number): string {
+  return grams < 0 ? `${MINUS}${sackNumber(grams)}` : sackNumber(grams);
+}
+
 export function coverageSum(product: Pick<ProductPosition, "to_deliver" | "company_stock" | "to_receive" | "uncovered">): string {
-  const result = product.uncovered < 0 ? `${MINUS}${sackNumber(product.uncovered)}` : sackNumber(product.uncovered);
-  return `${sackNumber(product.to_deliver)} ${MINUS} (${sackNumber(product.company_stock)} + ${sackNumber(product.to_receive)}) = ${result} sc`;
+  return `${sackNumber(product.to_deliver)} ${MINUS} (${signedSackNumber(product.company_stock)} + ${sackNumber(product.to_receive)}) = ${signedSackNumber(product.uncovered)} sc`;
+}
+
+function SignedQuantity({ value, also }: { value: number; also?: "kg" }) {
+  if (value >= 0) return <Quantity value={value} unit="sc" also={also} layout="inline" />;
+  return (
+    <span className="text-destructive">
+      <span className="sr-only">{HARVEST_POSITION_TEXTS.negativeHidden}</span>
+      <Quantity value={value} unit="sc" also={also} layout="inline" />
+    </span>
+  );
 }
 
 export function missingPriceText(product: Pick<ProductPosition, "average_purchase_price" | "average_sale_price">): string {
@@ -156,7 +173,7 @@ function OwnerGroup({
             )}
           </TableHead>
           <TableCell role="cell" className="px-3 text-right max-sm:py-2">
-            <Quantity value={owner.quantity} unit="sc" also="kg" layout="inline" />
+            <SignedQuantity value={owner.quantity} also="kg" />
           </TableCell>
         </TableRow>
       ))}
@@ -189,6 +206,7 @@ function OwnersBalances({
   const house = owners.filter((owner) => owner.group === "house");
   const thirdParty = owners.filter((owner) => owner.group !== "house");
   const noShareholder = house.every((owner) => owner.owner_id === null);
+  const companyNegative = owners.some((owner) => owner.owner_id === null && owner.quantity < 0);
   return (
     <>
       <div className="rounded-lg border">
@@ -229,6 +247,12 @@ function OwnersBalances({
           </TextLink>
         ) : null}
       </p>
+      {companyNegative ? (
+        <p className="flex items-start gap-1.5 text-sm text-muted-foreground">
+          <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          {HARVEST_POSITION_TEXTS.negativeOwners}
+        </p>
+      ) : null}
     </>
   );
 }
@@ -431,7 +455,7 @@ export function HarvestProductFigures({
                   </MaybeLink>
                 </TableHead>
                 <TableCell role="cell" className={cn("px-3 text-right", "max-sm:block max-sm:px-3 max-sm:pb-2 max-sm:text-left")}>
-                  <Quantity value={product.company_stock} unit="sc" />
+                  <SignedQuantity value={product.company_stock} />
                 </TableCell>
               </TableRow>
               <TableRow role="row" className={cn("hover:bg-transparent", ROW)}>
@@ -448,6 +472,9 @@ export function HarvestProductFigures({
           </Table>
           <CoverageStatus product={product} />
         </div>
+        {product.company_stock < 0 ? (
+          <p className="text-sm text-muted-foreground">{HARVEST_POSITION_TEXTS.negativeCoverage}</p>
+        ) : null}
       </div>
       <div className="flex flex-col gap-2">
         <h3 className="font-semibold">{HARVEST_POSITION_TEXTS.owners}</h3>

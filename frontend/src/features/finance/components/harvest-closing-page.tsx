@@ -77,7 +77,7 @@ export const HARVEST_CLOSING_TEXTS = {
   carriedHelp: "Vem de um fechamento reaberto.",
   lastLine: "Cargas recusadas depois do fechamento não entram aqui. Registre-as à mão: um ajuste de estoque e, depois, o relançamento do ticket.",
   lastLineOwner:
-    "Cargas recusadas depois do fechamento não entram aqui. Registre-as à mão (um ajuste de estoque e, depois, o relançamento do ticket) ou, se for o dono, reabra a safra e feche de novo.",
+    "Cargas recusadas e saldo negativo do estoque da companhia depois do fechamento não entram aqui. Registre-os à mão (um ajuste de estoque e, depois, o relançamento do ticket) ou, se for o dono, reabra a safra e feche de novo.",
   history: "Fechamentos desta safra",
   notFoundTitle: "Fechamento não encontrado",
   notFoundText: "Confira o endereço ou volte para a posição da safra.",
@@ -229,6 +229,9 @@ function SurplusBlock({
       {status === RECORDED ? (
         <div className="flex flex-col items-start gap-1">
           <p>{`O estoque da companhia ganhou ${sacks(product.surplus_quantity)} de ${name}.`}</p>
+          {product.company_stock < 0 ? (
+            <p>{`Desta sobra, ${sacks(-product.company_stock)} cobriram o saldo negativo do estoque da companhia.`}</p>
+          ) : null}
           {canReadMovements && product.surplus_movement_id ? (
             <TextLink href={movementPath(product.surplus_movement_id)} className="max-md:inline-flex max-md:min-h-11 max-md:items-center">
               {HARVEST_CLOSING_TEXTS.viewAdjustment}

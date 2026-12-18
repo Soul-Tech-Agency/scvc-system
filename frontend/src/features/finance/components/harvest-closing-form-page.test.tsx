@@ -221,7 +221,7 @@ describe("HarvestClosingFormPage", () => {
     renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
 
     expect(
-      await screen.findByText("Nenhuma carga da companhia foi recusada por falta de saldo. Não há sobra técnica nesta safra."),
+      await screen.findByText("Nenhuma carga da companhia foi recusada por falta de saldo e o estoque da companhia não está negativo. Não há sobra técnica nesta safra."),
     ).toBeInTheDocument();
     expect(screen.getByText(/Há 300,00 sc vendidas sem preço: o resultado fica parcial./)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Ver vendas sem preço.*abre em outra aba/ })).toHaveAttribute("target", "_blank");
