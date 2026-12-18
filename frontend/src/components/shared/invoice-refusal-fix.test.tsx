@@ -201,6 +201,16 @@ describe("nfe_data_pending", () => {
     expect(screen.getByTestId("fix")).not.toHaveTextContent("contador");
   });
 
+  it("shows the rule and the payment method lines together and links both fixes", () => {
+    const payment = "Falta preencher o meio de pagamento das parcelas. Preencha no Perfil fiscal.";
+    const message = `${RULE}\n${payment}`;
+    renderFix(<Probe code="nfe_data_pending" message={message} />);
+
+    expect(screen.getAllByRole("link", { name: "Abrir o perfil fiscal" })).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "Abrir as regras fiscais" })).toBeInTheDocument();
+    expect(nfeDataPendingLines(message)).toEqual([RULE, payment]);
+  });
+
   it("asks someone who is not an owner to have the profile filled", () => {
     renderFix(<Probe code="nfe_data_pending" message={SERIES} />, restrictedTo("invoice:create"));
 
