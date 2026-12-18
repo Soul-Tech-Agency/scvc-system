@@ -268,7 +268,7 @@ pub fn kilograms(grams: i64) -> String {
 }
 
 /// Sacas of 60 kg with two decimals, half up, as the screens show them.
-fn sacks(grams: i64) -> String {
+pub(crate) fn sacks(grams: i64) -> String {
     let sign = if grams < 0 { "-" } else { "" };
     let grams = grams.unsigned_abs();
     let rest = grams % GRAMS_PER_SACA;

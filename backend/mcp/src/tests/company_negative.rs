@@ -252,7 +252,7 @@ async fn ac12_a_company_grain_correction_below_zero_shows_the_harvest_line_and_c
     let shown = ready(&server, json!([company_correction(GRAIN)])).await;
 
     assert!(
-        lines(&shown, 0).contains(&"Saldo negativo: este lançamento deixa o estoque da companhia em Milho, safra Milho safrinha 2026, em -25.926,04 kg (hoje: 50.000,00 kg). Ao confirmar, ele é lançado mesmo assim.".to_owned()),
+        lines(&shown, 0).contains(&"Saldo negativo: este lançamento deixa o estoque da companhia em Milho, safra Milho safrinha 2026, em -432,10 sc (hoje: 833,33 sc). Ao confirmar, ele é lançado mesmo assim.".to_owned()),
         "{shown}"
     );
     assert_eq!(
@@ -270,7 +270,7 @@ async fn ac12_a_company_grain_exit_without_harvest_says_sem_safra() {
     let shown = ready(&server, json!([company_exit(GRAIN, None, QUANTITY)])).await;
 
     assert!(
-        lines(&shown, 0).contains(&"Saldo negativo: este lançamento deixa o estoque da companhia em Milho, sem safra, em -25.926,04 kg (hoje: 50.000,00 kg). Ao confirmar, ele é lançado mesmo assim.".to_owned()),
+        lines(&shown, 0).contains(&"Saldo negativo: este lançamento deixa o estoque da companhia em Milho, sem safra, em -432,10 sc (hoje: 833,33 sc). Ao confirmar, ele é lançado mesmo assim.".to_owned()),
         "{shown}"
     );
 }

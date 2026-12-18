@@ -37,8 +37,12 @@ pub fn negative_line(
     resulting: i64,
     unit: &str,
 ) -> String {
-    let current = quantity(current, unit);
-    let resulting = quantity(resulting, unit);
+    let shown = |value: i64| match (owner, unit) {
+        (None, "kilogram") => format!("{} sc", crate::enrichers::sacks(value)),
+        _ => quantity(value, unit),
+    };
+    let current = shown(current);
+    let resulting = shown(resulting);
     match (owner, harvest) {
         (Some(partner), Some(harvest)) => format!(
             "Saldo negativo: este lançamento deixa o saldo de {partner} em {product}, safra {harvest}, em {resulting} (hoje: {current}). Ao confirmar, ele é lançado mesmo assim."
@@ -272,6 +276,32 @@ mod tests {
         assert_eq!(
             quantity(i64::MIN, "kilogram"),
             "-9.223.372.036.854.775,81 kg"
+        );
+    }
+
+    #[test]
+    fn the_company_negative_line_shows_sacas_and_the_partner_line_its_unit() {
+        assert_eq!(
+            negative_line(
+                None,
+                "Milho",
+                Some("2026"),
+                112_498_310,
+                -24_414_130,
+                "kilogram"
+            ),
+            "Saldo negativo: este lançamento deixa o estoque da companhia em Milho, safra 2026, em -406,90 sc (hoje: 1.874,97 sc). Ao confirmar, ele é lançado mesmo assim."
+        );
+        assert_eq!(
+            negative_line(
+                Some("X"),
+                "Milho",
+                None,
+                -1_000_000,
+                -61_000_000,
+                "kilogram"
+            ),
+            "Saldo negativo: este lançamento deixa o saldo de X em Milho, sem safra, em -61.000,00 kg (hoje: -1.000,00 kg). Ao confirmar, ele é lançado mesmo assim."
         );
     }
 
