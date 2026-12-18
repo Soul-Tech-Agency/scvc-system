@@ -27,24 +27,32 @@ pub fn not_applied(failed: usize) -> String {
     format!("Não aplicado: o lote foi desfeito porque o item {failed} falhou.")
 }
 
-/// AC-22: a partner's balance the movement leaves below zero.
+/// AC-22: a partner's balance the movement leaves below zero; #145 AC-12:
+/// the company's own balance (`owner` `None`).
 pub fn negative_line(
-    partner: &str,
+    owner: Option<&str>,
     product: &str,
     harvest: Option<&str>,
     current: i64,
     resulting: i64,
     unit: &str,
 ) -> String {
-    let harvest = match harvest {
-        Some(harvest) => format!("safra {harvest}"),
-        None => "sem safra".to_owned(),
-    };
-    format!(
-        "Saldo negativo: este lançamento deixa o saldo de {partner} em {product}, {harvest}, em {} (hoje: {}). Ao confirmar, ele é lançado mesmo assim.",
-        quantity(resulting, unit),
-        quantity(current, unit),
-    )
+    let current = quantity(current, unit);
+    let resulting = quantity(resulting, unit);
+    match (owner, harvest) {
+        (Some(partner), Some(harvest)) => format!(
+            "Saldo negativo: este lançamento deixa o saldo de {partner} em {product}, safra {harvest}, em {resulting} (hoje: {current}). Ao confirmar, ele é lançado mesmo assim."
+        ),
+        (Some(partner), None) => format!(
+            "Saldo negativo: este lançamento deixa o saldo de {partner} em {product}, sem safra, em {resulting} (hoje: {current}). Ao confirmar, ele é lançado mesmo assim."
+        ),
+        (None, Some(harvest)) => format!(
+            "Saldo negativo: este lançamento deixa o estoque da companhia em {product}, safra {harvest}, em {resulting} (hoje: {current}). Ao confirmar, ele é lançado mesmo assim."
+        ),
+        (None, None) => format!(
+            "Saldo negativo: este lançamento deixa o estoque da companhia em {product}, sem safra, em {resulting} (hoje: {current}). Ao confirmar, ele é lançado mesmo assim."
+        ),
+    }
 }
 
 /// AC-22 first bullet (ADR 0031 D5.1): a balance a line takes from that stays
@@ -85,6 +93,14 @@ pub fn hidden_line(partner: Option<&str>) -> String {
         of(partner)
     )
 }
+
+/// #145 AC-12 (AC-24a): the line for a member without `stock_balance:read`
+/// whose movement takes from the company's own stock.
+pub const COMPANY_HIDDEN: &str = "Não foi possível conferir o saldo do estoque da companhia com a sua permissão. Se o lançamento deixar o saldo negativo, ele não será lançado.";
+
+/// #145 AC-12 (AC-24): the line when the names of the company's negative
+/// balance cannot be read; the item then carries no confirmation.
+pub const COMPANY_UNREAD: &str = "Não foi possível conferir o saldo do estoque da companhia agora. Se o lançamento deixar o saldo negativo, ele não será lançado.";
 
 /// AC-24: the line when the names of a negative balance cannot be read; the
 /// item then carries no confirmation.
@@ -140,12 +156,15 @@ fn decreases(body: &Value) -> bool {
     }
 }
 
+/// The balance the movement's origin line takes from, if any: `Some(None)`
+/// is the company's own stock.
+pub fn takes_from_balance(body: &Value) -> Option<Option<&str>> {
+    decreases(body).then(|| body["lines"][0]["owner_id"].as_str())
+}
+
 /// The partner whose balance the movement's origin line takes from, if any.
 pub fn takes_from_partner(body: &Value) -> Option<&str> {
-    if !decreases(body) {
-        return None;
-    }
-    body["lines"][0]["owner_id"].as_str()
+    takes_from_balance(body).flatten()
 }
 
 /// ADR 0039 D7 (AC-14): the manual exits that take from a sócio's balance

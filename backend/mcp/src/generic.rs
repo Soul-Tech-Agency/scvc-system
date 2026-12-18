@@ -500,14 +500,13 @@ impl Assistant {
         names: &mut Names,
         balance: &Value,
     ) -> Option<String> {
-        let partner = self
-            .memo_name(
-                identity,
-                employees,
-                names,
-                format!("/partners/{}", balance["owner_id"].as_str()?),
-            )
-            .await?;
+        let partner = match balance["owner_id"].as_str() {
+            Some(owner) => Some(
+                self.memo_name(identity, employees, names, format!("/partners/{owner}"))
+                    .await?,
+            ),
+            None => None,
+        };
         let product = self
             .memo_name(
                 identity,
@@ -524,7 +523,7 @@ impl Assistant {
             None => None,
         };
         Some(crate::stock::negative_line(
-            &partner,
+            partner.as_deref(),
             &product,
             harvest.as_deref(),
             balance["current"].as_i64()?,
@@ -689,26 +688,31 @@ impl Assistant {
                                     bodies[index][enrichers::NEGATIVE_FLAG] = Value::Bool(true);
                                 }
                             }
-                            None => {
-                                let partner = self
-                                    .partner_name(
-                                        identity,
-                                        employees,
-                                        &mut names,
-                                        balance["owner_id"].as_str(),
-                                    )
-                                    .await;
-                                lines[index].push(crate::stock::unread_line(partner.as_deref()));
-                            }
+                            None => match balance["owner_id"].as_str() {
+                                Some(owner) => {
+                                    let partner = self
+                                        .partner_name(identity, employees, &mut names, Some(owner))
+                                        .await;
+                                    lines[index]
+                                        .push(crate::stock::unread_line(partner.as_deref()));
+                                }
+                                None => lines[index].push(crate::stock::COMPANY_UNREAD.to_owned()),
+                            },
                         }
                     }
                 } else {
                     for (index, body) in bodies.iter().enumerate() {
-                        if let Some(partner) = crate::stock::takes_from_partner(body) {
-                            let name = self
-                                .partner_name(identity, employees, &mut names, Some(partner))
-                                .await;
-                            lines[index].push(crate::stock::hidden_line(name.as_deref()));
+                        match crate::stock::takes_from_balance(body) {
+                            Some(Some(partner)) => {
+                                let name = self
+                                    .partner_name(identity, employees, &mut names, Some(partner))
+                                    .await;
+                                lines[index].push(crate::stock::hidden_line(name.as_deref()));
+                            }
+                            Some(None) => {
+                                lines[index].push(crate::stock::COMPANY_HIDDEN.to_owned());
+                            }
+                            None => {}
                         }
                     }
                 }

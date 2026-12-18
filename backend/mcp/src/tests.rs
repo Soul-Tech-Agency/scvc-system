@@ -13,6 +13,7 @@ use crate::config::Config;
 
 mod attach;
 mod companies;
+mod company_negative;
 mod corrections;
 mod generic;
 mod int84_flags;
