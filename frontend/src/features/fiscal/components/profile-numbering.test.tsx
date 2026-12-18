@@ -140,6 +140,26 @@ describe("Perfil fiscal numbering", () => {
     expect(homologation).toHaveTextContent("Próximo número: 1.000.000.000");
     expect(within(homologation).queryByRole("textbox")).toBeNull();
   });
+
+  it.each([
+    { environment: "Homologação", field: "last_homologation_number", overrides: { next_number: 1_000_000_000, next_number_locked: true } },
+    {
+      environment: "Produção",
+      field: "last_production_number",
+      overrides: { next_production_number: 1_000_000_000, next_production_number_locked: true },
+    },
+  ] as const)("saves other changes with the $environment counter exhausted and locked", async ({ field, overrides }) => {
+    const success = vi.spyOn(notify, "success");
+    const { record } = serveProfile(aFiscalProfile(overrides));
+    renderPage(<ProfilePage />);
+
+    await userEvent.type(await screen.findByRole("textbox", { name: "Rua" }), " 2");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Alterações salvas."));
+    expect(lastBody(record)).toEqual({ address: expect.objectContaining({ street: "Rua das Flores 2" }) });
+    expect(lastBody(record)).not.toHaveProperty(field);
+  });
 });
 
 describe("Passar para produção with the production number", () => {

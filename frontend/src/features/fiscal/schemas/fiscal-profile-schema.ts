@@ -36,7 +36,12 @@ function optionalWholeNumber(message: string, max: number, kept: number | null =
   });
 }
 
-export function issuerSchema(kind: IssuerDocumentKind, storedSeries: number | null = null) {
+export function issuerSchema(
+  kind: IssuerDocumentKind,
+  storedSeries: number | null = null,
+  storedLastHomologation: number | null = null,
+  storedLastProduction: number | null = null,
+) {
   const legalNameMessage = kind === "cpf" ? ISSUER_MESSAGES.legalNameCpf : ISSUER_MESSAGES.legalNameCnpj;
   return z.object({
     legal_name: z
@@ -61,8 +66,8 @@ export function issuerSchema(kind: IssuerDocumentKind, storedSeries: number | nu
       }),
     address: addressSchema(),
     series: optionalWholeNumber(ISSUER_MESSAGES.series, SERIES_MAX, storedSeries),
-    last_homologation_number: optionalWholeNumber(ISSUER_MESSAGES.lastNumber, LAST_NUMBER_MAX),
-    last_production_number: optionalWholeNumber(ISSUER_MESSAGES.lastNumber, LAST_NUMBER_MAX),
+    last_homologation_number: optionalWholeNumber(ISSUER_MESSAGES.lastNumber, LAST_NUMBER_MAX, storedLastHomologation),
+    last_production_number: optionalWholeNumber(ISSUER_MESSAGES.lastNumber, LAST_NUMBER_MAX, storedLastProduction),
   });
 }
 

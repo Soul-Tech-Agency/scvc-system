@@ -238,7 +238,14 @@ export function IssuerForm({
     production: Boolean(profile?.next_production_number_locked) || lockedByApi.production,
   };
   const form = useForm<IssuerInput, unknown, IssuerValues>({
-    resolver: zodResolver(issuerSchema(documentKind, profile?.series ?? null)),
+    resolver: zodResolver(
+      issuerSchema(
+        documentKind,
+        profile?.series ?? null,
+        lastNumberOf(profile?.next_number),
+        lastNumberOf(profile?.next_production_number),
+      ),
+    ),
     mode: "onTouched",
     defaultValues: inputOf(profile),
   });
