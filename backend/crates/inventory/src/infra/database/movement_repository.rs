@@ -4609,6 +4609,86 @@ mod tests {
         assert_eq!(balance(&pool, &soybean, None).await, (300, 0));
     }
 
+    async fn race_company_exits(
+        pool: &PgPool,
+        soybean: &Product,
+        confirmed: [bool; 2],
+    ) -> Vec<Registration> {
+        let tasks: Vec<_> = confirmed
+            .into_iter()
+            .map(|confirm| {
+                let repository = PgMovementRepository::new(pool.clone());
+                let exit = company_decrease(soybean, MovementKind::Exit, 700)
+                    .confirming_negative_balance(confirm);
+                tokio::spawn(async move { register(&repository, &exit).await })
+            })
+            .collect();
+        let mut results = Vec::new();
+        for task in tasks {
+            results.push(task.await.unwrap());
+        }
+        results
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn two_confirmed_company_exits_racing_both_register_and_the_balance_is_their_sum(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let soybean = soybean(Uuid::now_v7());
+        stored(&pool, &[&soybean]).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        settled(&repository, &entry_of(&soybean, None, 1_000, 0)).await;
+
+        let results = race_company_exits(&pool, &soybean, [true, true]).await;
+
+        let mut negatives: Vec<i64> = Vec::new();
+        for result in &results {
+            match result {
+                Registration::Registered(_, found) => {
+                    negatives.extend(found.iter().map(|negative| negative.quantity))
+                }
+                other => panic!("expected both to register, got {other:?}"),
+            }
+        }
+        assert_eq!(negatives, vec![-400]);
+        assert_eq!(balance(&pool, &soybean, None).await, (-400, 0));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn two_unconfirmed_company_exits_racing_never_leave_the_balance_below_zero(pool: PgPool) {
+        migrate(&pool).await;
+        let soybean = soybean(Uuid::now_v7());
+        stored(&pool, &[&soybean]).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        settled(&repository, &entry_of(&soybean, None, 1_000, 0)).await;
+
+        let results = race_company_exits(&pool, &soybean, [false, false]).await;
+
+        let registered = results
+            .iter()
+            .filter(
+                |result| matches!(result, Registration::Registered(_, found) if found.is_empty()),
+            )
+            .count();
+        let asked = results
+            .iter()
+            .filter(|result| {
+                matches!(
+                    result,
+                    Registration::NegativeUnconfirmed(Shortfall {
+                        owner_id: None,
+                        current: 300,
+                        resulting: -400,
+                        ..
+                    })
+                )
+            })
+            .count();
+        assert_eq!((registered, asked), (1, 1), "{results:?}");
+        assert_eq!(balance(&pool, &soybean, None).await, (300, 0));
+    }
+
     const MAIN_INVENTORY_HEAD: i64 = 20261215100200;
     const WIDENED_CHECK: &str = "CHECK (((quantity >= 0) OR (value = 0)))";
     const PARTNER_CHECK: &str =
