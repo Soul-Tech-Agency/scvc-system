@@ -148,6 +148,16 @@ impl ReverseMovementUseCase {
             .register(&reversals, None, &records)
             .await?;
         let (saved, negative_balances) = match registration {
+            Registration::NegativeUnconfirmed(shortfall)
+                if manual && shortfall.owner_id.is_none() && !honours_confirmation(actor) =>
+            {
+                return Err(refusal(
+                    actor,
+                    &products,
+                    Registration::InsufficientStock(shortfall),
+                    false,
+                ));
+            }
             Registration::NegativeUnconfirmed(_) | Registration::InsufficientStock(_) if manual => {
                 return Err(refusal(actor, &products, registration, false));
             }
@@ -1192,7 +1202,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn d6_an_integration_key_or_an_assistant_cannot_take_the_company_grain_below_zero_by_a_reversal()
+    async fn d6_an_integration_key_or_an_assistant_taking_the_company_grain_below_zero_by_a_reversal_gets_insufficient_stock()
      {
         let actors: [fn(Uuid) -> Actor; 2] = [
             |company_id| integration(company_id, &["movement:create"]),
@@ -1214,18 +1224,21 @@ mod tests {
                 )
                 .await;
 
-            assert!(
-                matches!(
-                    result,
-                    Err(UseCaseError::StockShortfall {
-                        code: "negative_balance_unconfirmed",
-                        ..
-                    })
-                ),
-                "{:?}",
-                result.err()
-            );
+            match result {
+                Err(UseCaseError::StockShortfall {
+                    code,
+                    message,
+                    shortfall,
+                    ..
+                }) => {
+                    assert_eq!(code, "insufficient_stock");
+                    assert_eq!(message, "Saldo insuficiente no estoque da companhia.");
+                    assert_eq!(shortfall.owner_id, None);
+                }
+                other => panic!("expected insufficient stock, got {:?}", other.err()),
+            }
             assert_eq!(world.movements.balance(world.key), (400, 0));
+            assert!(world.movements.actions().is_empty());
         }
     }
 
