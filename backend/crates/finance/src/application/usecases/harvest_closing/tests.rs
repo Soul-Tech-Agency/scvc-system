@@ -1273,3 +1273,208 @@ async fn the_audit_of_the_stock_answer_marks_the_reopen_reason_as_personal() {
         .unwrap();
     assert_eq!(action.personal_fields, ["/reopen_reason"]);
 }
+
+const NEGATIVE_406_90: i64 = -24_414_000;
+
+fn company_balance(kit: &Kit, product_id: Uuid, grams: i64) {
+    kit.stock.set(
+        kit.company_id,
+        product_id,
+        None,
+        Some(kit.harvest.id),
+        grams,
+    );
+}
+
+#[tokio::test]
+async fn the_preview_proposes_a_negative_company_balance_as_a_sobra_without_tickets() {
+    let example = example();
+    let kit = &example.kit;
+    kit.tickets.clear_refused();
+    company_balance(kit, kit.soybean.id, NEGATIVE_406_90);
+
+    let view = preview(kit, &example.owner).await.unwrap();
+
+    let product = &view.closing.products()[0];
+    assert_eq!(product.figures.company_stock, NEGATIVE_406_90);
+    assert_eq!(product.surplus.quantity, 24_414_000);
+    assert_eq!(product.surplus.price_per_sack, Some(12_000));
+    assert_eq!(product.surplus.value, 4_882_800);
+    assert!(view.tickets.is_empty());
+    let company = view
+        .owners
+        .as_ref()
+        .unwrap()
+        .iter()
+        .find(|owner| owner.owner.owner_id.is_none())
+        .unwrap();
+    assert_eq!(company.owner.quantity, NEGATIVE_406_90);
+    assert_eq!(company.owner.group, OwnerGroup::House);
+}
+
+#[tokio::test]
+async fn closing_a_negative_company_balance_asks_the_stock_for_the_sobra_with_no_tickets() {
+    let example = example();
+    let kit = &example.kit;
+    kit.tickets.clear_refused();
+    company_balance(kit, kit.soybean.id, NEGATIVE_406_90);
+
+    let view = close(kit, &example.owner, priced(kit, 12_000))
+        .await
+        .unwrap();
+
+    let product = &view.closing.products()[0];
+    assert_eq!(product.surplus.quantity, 24_414_000);
+    assert_eq!(product.surplus.value, 4_882_800);
+    assert_eq!(product.surplus.status, Some(SurplusStatus::Requested));
+    assert_eq!(
+        view.closing.total_result(),
+        product
+            .figures
+            .gross_result
+            .map(|result| result + 4_882_800)
+    );
+    assert!(view.closing.tickets().is_empty());
+    let events = closed_events(kit);
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].closing_id, view.closing.id());
+    assert_eq!(events[0].surplus.len(), 1);
+    assert_eq!(events[0].surplus[0].product_id, kit.soybean.id);
+    assert_eq!(events[0].surplus[0].quantity, 24_414_000);
+    assert!(events[0].surplus[0].ticket_ids.is_empty());
+}
+
+#[tokio::test]
+async fn with_refused_tickets_the_negative_company_balance_adds_to_their_weight() {
+    let example = example();
+    let kit = &example.kit;
+    company_balance(kit, kit.soybean.id, NEGATIVE_406_90);
+
+    let view = close(kit, &example.owner, priced(kit, 12_000))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        view.closing.products()[0].surplus.quantity,
+        21_399_000 + 24_414_000
+    );
+    let event = &closed_events(kit)[0];
+    assert_eq!(event.surplus[0].quantity, 21_399_000 + 24_414_000);
+    assert_eq!(
+        event.surplus[0].ticket_ids,
+        [example.ticket_1201, example.ticket_1202]
+    );
+}
+
+#[tokio::test]
+async fn one_closing_sends_tickets_without_a_sobra_and_a_sobra_without_tickets() {
+    let example = example();
+    let kit = &example.kit;
+    company_balance(kit, kit.soybean.id, sacks(1_000));
+    company_balance(kit, kit.corn.id, NEGATIVE_406_90);
+    kit.board_price(kit.corn.id, "2026-04-01T12:00:00Z", 6_000);
+
+    let view = close(
+        kit,
+        &example.owner,
+        vec![ClosingInput {
+            product_id: kit.corn.id,
+            surplus_price_per_sack: Some(6_000),
+            excluded_ticket_ids: Vec::new(),
+        }],
+    )
+    .await
+    .unwrap();
+
+    let status_of = |product_id| {
+        view.closing
+            .products()
+            .iter()
+            .find(|product| product.product_id == product_id)
+            .map(|product| product.surplus.status)
+    };
+    assert_eq!(status_of(kit.soybean.id), Some(None));
+    assert_eq!(status_of(kit.corn.id), Some(Some(SurplusStatus::Requested)));
+    let event = &closed_events(kit)[0];
+    let mut surplus: Vec<_> = event
+        .surplus
+        .iter()
+        .map(|item| (item.product_id, item.quantity, item.ticket_ids.len()))
+        .collect();
+    surplus.sort();
+    let mut expected = vec![(kit.soybean.id, 0, 2), (kit.corn.id, 24_414_000, 0)];
+    expected.sort();
+    assert_eq!(surplus, expected);
+}
+
+#[tokio::test]
+async fn a_sobra_that_covered_a_negative_is_never_recorded_twice_after_a_reopening() {
+    let example = example();
+    let kit = &example.kit;
+    kit.tickets.clear_refused();
+    company_balance(kit, kit.soybean.id, NEGATIVE_406_90);
+    let first = close(kit, &example.owner, priced(kit, 12_000))
+        .await
+        .unwrap();
+    answer(
+        kit,
+        first.closing.id(),
+        SurplusResult::Recorded(vec![(kit.soybean.id, Uuid::now_v7())]),
+    )
+    .await;
+    company_balance(kit, kit.soybean.id, 0);
+    reopen(
+        kit,
+        &example.owner,
+        first.closing.id(),
+        "Venda lançada depois do fechamento",
+    )
+    .await
+    .unwrap();
+
+    let second = close(kit, &example.owner, Vec::new()).await.unwrap();
+
+    let product = &second.closing.products()[0];
+    assert_eq!(product.carried_surplus_quantity, 24_414_000);
+    assert_eq!(product.carried_surplus_value, 4_882_800);
+    assert_eq!(product.surplus.quantity, 0);
+    assert_eq!(product.surplus.status, None);
+    assert_eq!(closed_events(kit).len(), 1);
+}
+
+#[tokio::test]
+async fn after_a_reopening_only_a_negative_left_since_makes_a_new_sobra() {
+    let example = example();
+    let kit = &example.kit;
+    kit.tickets.clear_refused();
+    company_balance(kit, kit.soybean.id, NEGATIVE_406_90);
+    let first = close(kit, &example.owner, priced(kit, 12_000))
+        .await
+        .unwrap();
+    answer(
+        kit,
+        first.closing.id(),
+        SurplusResult::Recorded(vec![(kit.soybean.id, Uuid::now_v7())]),
+    )
+    .await;
+    reopen(
+        kit,
+        &example.owner,
+        first.closing.id(),
+        "Saída manual lançada depois do fechamento",
+    )
+    .await
+    .unwrap();
+    company_balance(kit, kit.soybean.id, -sacks(10));
+
+    let second = close(kit, &example.owner, priced(kit, 12_000))
+        .await
+        .unwrap();
+
+    let product = &second.closing.products()[0];
+    assert_eq!(product.carried_surplus_quantity, 24_414_000);
+    assert_eq!(product.surplus.quantity, sacks(10));
+    let events = closed_events(kit);
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[1].surplus[0].quantity, sacks(10));
+}

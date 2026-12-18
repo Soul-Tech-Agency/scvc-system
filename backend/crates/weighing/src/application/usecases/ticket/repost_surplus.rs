@@ -287,6 +287,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_sobra_without_tickets_reposts_nothing_and_succeeds() {
+        let world = World::new().linked();
+        let rejected = ticket(&world, "1", StockStatus::Rejected).await;
+
+        let reposted = usecase(&world)
+            .handle(
+                &system(world.company_id),
+                request(&world, Vec::new(), inbox("weighing.HarvestSurplusRecorded")),
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert!(reposted.is_empty());
+        assert_eq!(
+            world.store.ticket(rejected.id()).unwrap().stock().status(),
+            StockStatus::Rejected
+        );
+        assert!(world.store.published::<TicketStockRequested>().is_empty());
+        assert!(world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
     async fn only_the_system_reposts_the_surplus() {
         let world = World::new().linked();
         let rejected = ticket(&world, "1", StockStatus::Rejected).await;

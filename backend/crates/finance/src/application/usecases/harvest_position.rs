@@ -31,12 +31,20 @@ pub struct OwnerBalance {
     pub group: OwnerGroup,
 }
 
+pub fn counts_in_group_total(owner_id: Option<Uuid>, quantity: i64) -> bool {
+    quantity > 0 || owner_id.is_none()
+}
+
+pub fn counts_as_owing(owner_id: Option<Uuid>, quantity: i64) -> bool {
+    quantity < 0 && owner_id.is_some()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OwnerBalances {
     pub owners: Vec<OwnerBalance>,
     pub house_total: i64,
     pub third_party_total: i64,
-    /// Sum of the negative balances (zero or less): grain that left beyond a producer's balance.
+    /// Sum of the partners' negative balances (zero or less): grain that left beyond a producer's balance.
     pub owing_total: i64,
     /// Net: `house_total + third_party_total + owing_total`.
     pub silo_total: i64,
@@ -385,7 +393,10 @@ pub async fn compute(
                     checked_sum(
                         owners
                             .iter()
-                            .filter(|owner| owner.group == group && owner.quantity > 0)
+                            .filter(|owner| {
+                                owner.group == group
+                                    && counts_in_group_total(owner.owner_id, owner.quantity)
+                            })
                             .map(|owner| owner.quantity),
                     )
                 };
@@ -394,7 +405,7 @@ pub async fn compute(
                 let owing_total = checked_sum(
                     owners
                         .iter()
-                        .filter(|owner| owner.quantity < 0)
+                        .filter(|owner| counts_as_owing(owner.owner_id, owner.quantity))
                         .map(|owner| owner.quantity),
                 )?;
                 Some(OwnerBalances {
@@ -1146,6 +1157,76 @@ mod tests {
         assert_eq!(balances.silo_total, sacks(37_011));
         assert_eq!(response.owing_total, Some(-sacks(350)));
         assert_eq!(response.silo_total, Some(sacks(37_011)));
+    }
+
+    const NEGATIVE_406_90: i64 = -24_414_000;
+
+    #[tokio::test]
+    async fn a_negative_company_balance_lowers_the_house_and_never_enters_owing() {
+        let kit = Kit::new();
+        owners_example(&kit);
+        kit.stock.set(
+            kit.company_id,
+            kit.soybean.id,
+            None,
+            Some(kit.harvest.id),
+            NEGATIVE_406_90,
+        );
+
+        let response = position_as(&kit, &["finance_report:read", "stock_balance:read"]).await;
+
+        let product = &response.products[0];
+        let balances = product.balances.clone().unwrap();
+        assert_eq!(product.position.company_stock, NEGATIVE_406_90);
+        assert_eq!(
+            product.position.uncovered().unwrap(),
+            sacks(2_000) - (NEGATIVE_406_90 + sacks(500))
+        );
+        assert_eq!(
+            (
+                balances.owners[0].owner_id,
+                balances.owners[0].group,
+                balances.owners[0].quantity
+            ),
+            (None, OwnerGroup::House, NEGATIVE_406_90)
+        );
+        assert_eq!(balances.house_total, sacks(35_561) + NEGATIVE_406_90);
+        assert_eq!(balances.third_party_total, sacks(2_000));
+        assert_eq!(balances.owing_total, 0);
+        assert_eq!(balances.silo_total, sacks(37_561) + NEGATIVE_406_90);
+        assert_eq!(response.owing_total, Some(0));
+        assert_eq!(response.silo_total, Some(sacks(37_561) + NEGATIVE_406_90));
+    }
+
+    #[tokio::test]
+    async fn with_a_negative_company_balance_owing_counts_only_the_partners() {
+        let kit = Kit::new();
+        let (_marco, _carlito, pedro) = owners_example(&kit);
+        kit.stock.set(
+            kit.company_id,
+            kit.soybean.id,
+            None,
+            Some(kit.harvest.id),
+            NEGATIVE_406_90,
+        );
+        kit.stock.set(
+            kit.company_id,
+            kit.soybean.id,
+            Some(pedro),
+            Some(kit.harvest.id),
+            -sacks(300),
+        );
+
+        let response = position_as(&kit, &["finance_report:read", "stock_balance:read"]).await;
+
+        let balances = response.products[0].balances.clone().unwrap();
+        assert_eq!(balances.owing_total, -sacks(300));
+        assert_eq!(balances.house_total, sacks(35_561) + NEGATIVE_406_90);
+        assert_eq!(
+            balances.silo_total,
+            sacks(35_561) + NEGATIVE_406_90 + sacks(800) - sacks(300)
+        );
+        assert_eq!(response.owing_total, Some(-sacks(300)));
     }
 
     #[tokio::test]

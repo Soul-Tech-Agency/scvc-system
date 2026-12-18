@@ -27,7 +27,11 @@ pub struct CloseHarvestUseCase {
 }
 
 fn surplus_event(closing: &HarvestClosing) -> Option<HarvestClosed> {
-    if closing.tickets().is_empty() {
+    let has_surplus = closing
+        .products()
+        .iter()
+        .any(|product| product.surplus.quantity > 0);
+    if closing.tickets().is_empty() && !has_surplus {
         return None;
     }
     let mut ticket_ids: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
@@ -46,13 +50,15 @@ fn surplus_event(closing: &HarvestClosing) -> Option<HarvestClosed> {
             .products()
             .iter()
             .filter_map(|product| {
-                ticket_ids
-                    .remove(&product.product_id)
-                    .map(|ticket_ids| HarvestSurplus {
-                        product_id: product.product_id,
-                        quantity: product.surplus.quantity,
-                        ticket_ids,
-                    })
+                let ticket_ids = ticket_ids.remove(&product.product_id);
+                if ticket_ids.is_none() && product.surplus.quantity <= 0 {
+                    return None;
+                }
+                Some(HarvestSurplus {
+                    product_id: product.product_id,
+                    quantity: product.surplus.quantity,
+                    ticket_ids: ticket_ids.unwrap_or_default(),
+                })
             })
             .collect(),
     })
