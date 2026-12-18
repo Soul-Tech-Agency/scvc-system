@@ -7,42 +7,56 @@
 --        -v tickets='<ticket codes to inspect whatever their owner, comma separated, or empty>' \
 --        -f docs/ops/checks/producer-grain-movement-audit.sql
 -- Example: -v producer='Marco Filho' -v product='Milho' -v harvest='safrinha 2026' -v tickets='1044,1085,1093,1129'
--- Every variable is required (tickets may be ''). A name matches any part of it, case-insensitive; check section 1 first.
+-- Every variable is required (tickets may be ''). A value is an exact uuid, or at least 3 characters matched against any
+-- part of the name, case-insensitive (% and _ are taken literally); check section 1 first.
 -- Quantities: kg and sc (60 kg). Dates in Brasília time. It shows only what the app's screens show: names, ticket codes,
 -- dates, quantities, contract numbers, and the movement reason. Keep the output outside the repository.
 BEGIN READ ONLY;
+SET LOCAL statement_timeout = '60s';
+SET LOCAL lock_timeout = '5s';
+SET LOCAL idle_in_transaction_session_timeout = '5min';
 
 \echo '== 1. What the parameters matched (partners, products, harvests)'
 WITH prm AS (
-    SELECT :'company_id'::uuid AS company_id, :'producer'::text AS producer, :'product'::text AS product, :'harvest'::text AS harvest
+    SELECT :'company_id'::uuid AS company_id, trim(:'producer') AS producer,
+           CASE WHEN length(trim(:'producer')) >= 3
+                THEN '%' || replace(replace(replace(trim(:'producer'), '\', '\\'), '%', '\%'), '_', '\_') || '%' END AS producer_like, trim(:'product') AS product,
+           CASE WHEN length(trim(:'product')) >= 3
+                THEN '%' || replace(replace(replace(trim(:'product'), '\', '\\'), '%', '\%'), '_', '\_') || '%' END AS product_like, trim(:'harvest') AS harvest,
+           CASE WHEN length(trim(:'harvest')) >= 3
+                THEN '%' || replace(replace(replace(trim(:'harvest'), '\', '\\'), '%', '\%'), '_', '\_') || '%' END AS harvest_like
 )
 SELECT 'partner' AS matched, p.id, p.name, p.deleted_at IS NOT NULL AS removed, p.merged_into_partner_id::text AS detail
 FROM party.partners p, prm
 WHERE p.company_id = prm.company_id
-  AND (p.id::text = prm.producer OR p.name ILIKE '%' || prm.producer || '%')
+  AND (p.id::text = prm.producer OR p.name ILIKE prm.producer_like)
 UNION ALL
 SELECT 'product', pr.id, pr.name, pr.deleted_at IS NOT NULL, pr.category || '/' || coalesce(pr.subcategory, '') || '/' || pr.unit
 FROM inventory.products pr, prm
 WHERE pr.company_id = prm.company_id
-  AND (pr.id::text = prm.product OR pr.name ILIKE '%' || prm.product || '%')
+  AND (pr.id::text = prm.product OR pr.name ILIKE prm.product_like)
 UNION ALL
 SELECT 'harvest', h.id, h.name, h.deleted_at IS NOT NULL, h.crop || ' ' || h.season || ' ' || h.starts_on || '..' || coalesce(h.ends_on::text, '')
 FROM inventory.harvests h, prm
 WHERE h.company_id = prm.company_id
-  AND (h.id::text = prm.harvest OR h.name ILIKE '%' || prm.harvest || '%')
+  AND (h.id::text = prm.harvest OR h.name ILIKE prm.harvest_like)
 ORDER BY 1, 3;
 
 \echo '== 2. Balances of the producer for the product, in every harvest: stored balance vs. sum of the ledger lines'
 WITH prm AS (
-    SELECT :'company_id'::uuid AS company_id, :'producer'::text AS producer, :'product'::text AS product
+    SELECT :'company_id'::uuid AS company_id, trim(:'producer') AS producer,
+           CASE WHEN length(trim(:'producer')) >= 3
+                THEN '%' || replace(replace(replace(trim(:'producer'), '\', '\\'), '%', '\%'), '_', '\_') || '%' END AS producer_like, trim(:'product') AS product,
+           CASE WHEN length(trim(:'product')) >= 3
+                THEN '%' || replace(replace(replace(trim(:'product'), '\', '\\'), '%', '\%'), '_', '\_') || '%' END AS product_like
 ),
 who AS (
     SELECT p.id, p.name FROM party.partners p, prm
-    WHERE p.company_id = prm.company_id AND (p.id::text = prm.producer OR p.name ILIKE '%' || prm.producer || '%')
+    WHERE p.company_id = prm.company_id AND (p.id::text = prm.producer OR p.name ILIKE prm.producer_like)
 ),
 prod AS (
     SELECT pr.id, pr.name FROM inventory.products pr, prm
-    WHERE pr.company_id = prm.company_id AND (pr.id::text = prm.product OR pr.name ILIKE '%' || prm.product || '%')
+    WHERE pr.company_id = prm.company_id AND (pr.id::text = prm.product OR pr.name ILIKE prm.product_like)
 ),
 ledger AS (
     SELECT l.owner_id, l.product_id, l.harvest_id, sum(l.quantity) AS quantity, count(*) AS lines
@@ -77,19 +91,25 @@ ORDER BY w.name, pd.name, h.starts_on NULLS FIRST, h.name;
 
 \echo '== 3. Ledger: every stock line of the producer in the harvest and in "sem safra", in date order, with running balance'
 WITH prm AS (
-    SELECT :'company_id'::uuid AS company_id, :'producer'::text AS producer, :'product'::text AS product, :'harvest'::text AS harvest
+    SELECT :'company_id'::uuid AS company_id, trim(:'producer') AS producer,
+           CASE WHEN length(trim(:'producer')) >= 3
+                THEN '%' || replace(replace(replace(trim(:'producer'), '\', '\\'), '%', '\%'), '_', '\_') || '%' END AS producer_like, trim(:'product') AS product,
+           CASE WHEN length(trim(:'product')) >= 3
+                THEN '%' || replace(replace(replace(trim(:'product'), '\', '\\'), '%', '\%'), '_', '\_') || '%' END AS product_like, trim(:'harvest') AS harvest,
+           CASE WHEN length(trim(:'harvest')) >= 3
+                THEN '%' || replace(replace(replace(trim(:'harvest'), '\', '\\'), '%', '\%'), '_', '\_') || '%' END AS harvest_like
 ),
 who AS (
     SELECT p.id FROM party.partners p, prm
-    WHERE p.company_id = prm.company_id AND (p.id::text = prm.producer OR p.name ILIKE '%' || prm.producer || '%')
+    WHERE p.company_id = prm.company_id AND (p.id::text = prm.producer OR p.name ILIKE prm.producer_like)
 ),
 prod AS (
     SELECT pr.id FROM inventory.products pr, prm
-    WHERE pr.company_id = prm.company_id AND (pr.id::text = prm.product OR pr.name ILIKE '%' || prm.product || '%')
+    WHERE pr.company_id = prm.company_id AND (pr.id::text = prm.product OR pr.name ILIKE prm.product_like)
 ),
 crop AS (
     SELECT h.id FROM inventory.harvests h, prm
-    WHERE h.company_id = prm.company_id AND (h.id::text = prm.harvest OR h.name ILIKE '%' || prm.harvest || '%')
+    WHERE h.company_id = prm.company_id AND (h.id::text = prm.harvest OR h.name ILIKE prm.harvest_like)
 ),
 ledger_rows AS (
     SELECT l.movement_id, l.line, l.owner_id, l.product_id, l.harvest_id, l.quantity,
@@ -122,10 +142,13 @@ SELECT coalesce(h.name, 'sem safra') AS bucket,
            ELSE coalesce(r.origin_id::text, '')
        END AS origin_detail,
        CASE WHEN cl.movement_id IS NULL THEN ''
+            WHEN cl.company_id <> l_company.company_id
+                THEN CASE WHEN r.quantity < 0 THEN 'para outra companhia' ELSE 'de outra companhia' END
             ELSE CASE WHEN r.quantity < 0 THEN 'para ' ELSE 'de ' END
-                 || coalesce(cp.name, CASE WHEN cl.owner_id IS NULL THEN 'estoque da companhia' ELSE cl.owner_id::text END)
-                 || ' / ' || coalesce(ch.name, 'sem safra')
-                 || CASE WHEN cl.company_id <> l_company.company_id THEN ' (outra companhia)' ELSE '' END
+                 || CASE WHEN cl.owner_id IS NULL THEN 'estoque da companhia'
+                         ELSE coalesce(cp.name, 'parceiro não encontrado') END
+                 || ' / ' || CASE WHEN cl.harvest_id IS NULL THEN 'sem safra'
+                                  ELSE coalesce(ch.name, 'safra não encontrada') END
        END AS transfer_counterpart,
        coalesce(r.reason, '') AS reason,
        round(r.quantity / 1000.0, 3) AS quantity_kg,
@@ -147,8 +170,8 @@ LEFT JOIN finance.contracts pc ON pc.id = pu.contract_id
 LEFT JOIN inventory.movements o ON r.origin = 'reversal' AND o.id = r.origin_id
 LEFT JOIN weighing.tickets ot ON o.origin = 'ticket' AND ot.id = o.origin_id
 LEFT JOIN inventory.movement_lines cl ON cl.movement_id = r.movement_id AND cl.line <> r.line
-LEFT JOIN party.partners cp ON cp.id = cl.owner_id
-LEFT JOIN inventory.harvests ch ON ch.id = cl.harvest_id
+LEFT JOIN party.partners cp ON cp.id = cl.owner_id AND cp.company_id = l_company.company_id
+LEFT JOIN inventory.harvests ch ON ch.id = cl.harvest_id AND ch.company_id = l_company.company_id
 LEFT JOIN inventory.movements rv ON rv.origin = 'reversal' AND rv.origin_id = r.movement_id
 WINDOW w AS (PARTITION BY r.owner_id, r.product_id, r.harvest_id
              ORDER BY r.occurred_at, r.created_at, r.movement_id, r.line)
@@ -156,16 +179,20 @@ ORDER BY ow.name, pd.name, h.starts_on NULLS FIRST, r.occurred_at, r.created_at,
 
 \echo '== 4. Scale tickets: the producer''s (by link or by the name on the ticket) and the listed codes, with their stock state'
 WITH prm AS (
-    SELECT :'company_id'::uuid AS company_id, :'producer'::text AS producer, :'product'::text AS product,
+    SELECT :'company_id'::uuid AS company_id, trim(:'producer') AS producer,
+           CASE WHEN length(trim(:'producer')) >= 3
+                THEN '%' || replace(replace(replace(trim(:'producer'), '\', '\\'), '%', '\%'), '_', '\_') || '%' END AS producer_like, trim(:'product') AS product,
+           CASE WHEN length(trim(:'product')) >= 3
+                THEN '%' || replace(replace(replace(trim(:'product'), '\', '\\'), '%', '\%'), '_', '\_') || '%' END AS product_like,
            array_remove(regexp_split_to_array(trim(:'tickets'), '\s*,\s*'), '') AS codes
 ),
 who AS (
     SELECT p.id FROM party.partners p, prm
-    WHERE p.company_id = prm.company_id AND (p.id::text = prm.producer OR p.name ILIKE '%' || prm.producer || '%')
+    WHERE p.company_id = prm.company_id AND (p.id::text = prm.producer OR p.name ILIKE prm.producer_like)
 ),
 prod AS (
     SELECT pr.id FROM inventory.products pr, prm
-    WHERE pr.company_id = prm.company_id AND (pr.id::text = prm.product OR pr.name ILIKE '%' || prm.product || '%')
+    WHERE pr.company_id = prm.company_id AND (pr.id::text = prm.product OR pr.name ILIKE prm.product_like)
 ),
 tk AS (
     SELECT t.*, tp.name AS producer_on_ticket, pa.partner_id AS linked_partner_id, pa.own_stock,
@@ -181,7 +208,7 @@ tk AS (
     LEFT JOIN weighing.product_aliases pal ON pal.id = tpr.alias_id AND pal.company_id = t.company_id
     WHERE t.company_id = prm.company_id
       AND (t.scale_code = ANY (prm.codes) OR t.external_id = ANY (prm.codes)
-           OR ((pa.partner_id IN (SELECT id FROM who) OR tp.name ILIKE '%' || prm.producer || '%')
+           OR ((pa.partner_id IN (SELECT id FROM who) OR tp.name ILIKE prm.producer_like)
                AND (pal.product_id IN (SELECT id FROM prod) OR pal.product_id IS NULL)))
 )
 SELECT tk.scale_code,
@@ -222,15 +249,19 @@ ORDER BY tk.second_weighing_at, tk.scale_code;
 
 \echo '== 5. Grain purchases from the producer (finance), with the stock transfer they made'
 WITH prm AS (
-    SELECT :'company_id'::uuid AS company_id, :'producer'::text AS producer, :'product'::text AS product
+    SELECT :'company_id'::uuid AS company_id, trim(:'producer') AS producer,
+           CASE WHEN length(trim(:'producer')) >= 3
+                THEN '%' || replace(replace(replace(trim(:'producer'), '\', '\\'), '%', '\%'), '_', '\_') || '%' END AS producer_like, trim(:'product') AS product,
+           CASE WHEN length(trim(:'product')) >= 3
+                THEN '%' || replace(replace(replace(trim(:'product'), '\', '\\'), '%', '\%'), '_', '\_') || '%' END AS product_like
 ),
 who AS (
     SELECT p.id FROM party.partners p, prm
-    WHERE p.company_id = prm.company_id AND (p.id::text = prm.producer OR p.name ILIKE '%' || prm.producer || '%')
+    WHERE p.company_id = prm.company_id AND (p.id::text = prm.producer OR p.name ILIKE prm.producer_like)
 ),
 prod AS (
     SELECT pr.id FROM inventory.products pr, prm
-    WHERE pr.company_id = prm.company_id AND (pr.id::text = prm.product OR pr.name ILIKE '%' || prm.product || '%')
+    WHERE pr.company_id = prm.company_id AND (pr.id::text = prm.product OR pr.name ILIKE prm.product_like)
 )
 SELECT pw.name AS producer,
        pu.purchased_on,
@@ -259,15 +290,19 @@ ORDER BY pu.purchased_on, pu.created_at;
 
 \echo '== 6. Withdrawals of the producer (finance), with their ticket and stock movement'
 WITH prm AS (
-    SELECT :'company_id'::uuid AS company_id, :'producer'::text AS producer, :'product'::text AS product
+    SELECT :'company_id'::uuid AS company_id, trim(:'producer') AS producer,
+           CASE WHEN length(trim(:'producer')) >= 3
+                THEN '%' || replace(replace(replace(trim(:'producer'), '\', '\\'), '%', '\%'), '_', '\_') || '%' END AS producer_like, trim(:'product') AS product,
+           CASE WHEN length(trim(:'product')) >= 3
+                THEN '%' || replace(replace(replace(trim(:'product'), '\', '\\'), '%', '\%'), '_', '\_') || '%' END AS product_like
 ),
 who AS (
     SELECT p.id FROM party.partners p, prm
-    WHERE p.company_id = prm.company_id AND (p.id::text = prm.producer OR p.name ILIKE '%' || prm.producer || '%')
+    WHERE p.company_id = prm.company_id AND (p.id::text = prm.producer OR p.name ILIKE prm.producer_like)
 ),
 prod AS (
     SELECT pr.id FROM inventory.products pr, prm
-    WHERE pr.company_id = prm.company_id AND (pr.id::text = prm.product OR pr.name ILIKE '%' || prm.product || '%')
+    WHERE pr.company_id = prm.company_id AND (pr.id::text = prm.product OR pr.name ILIKE prm.product_like)
 )
 SELECT pw.name AS producer,
        wd.withdrawn_on,
@@ -289,15 +324,19 @@ ORDER BY wd.withdrawn_on, wd.created_at;
 
 \echo '== 7. Contracts with the producer for the product (finance)'
 WITH prm AS (
-    SELECT :'company_id'::uuid AS company_id, :'producer'::text AS producer, :'product'::text AS product
+    SELECT :'company_id'::uuid AS company_id, trim(:'producer') AS producer,
+           CASE WHEN length(trim(:'producer')) >= 3
+                THEN '%' || replace(replace(replace(trim(:'producer'), '\', '\\'), '%', '\%'), '_', '\_') || '%' END AS producer_like, trim(:'product') AS product,
+           CASE WHEN length(trim(:'product')) >= 3
+                THEN '%' || replace(replace(replace(trim(:'product'), '\', '\\'), '%', '\%'), '_', '\_') || '%' END AS product_like
 ),
 who AS (
     SELECT p.id FROM party.partners p, prm
-    WHERE p.company_id = prm.company_id AND (p.id::text = prm.producer OR p.name ILIKE '%' || prm.producer || '%')
+    WHERE p.company_id = prm.company_id AND (p.id::text = prm.producer OR p.name ILIKE prm.producer_like)
 ),
 prod AS (
     SELECT pr.id FROM inventory.products pr, prm
-    WHERE pr.company_id = prm.company_id AND (pr.id::text = prm.product OR pr.name ILIKE '%' || prm.product || '%')
+    WHERE pr.company_id = prm.company_id AND (pr.id::text = prm.product OR pr.name ILIKE prm.product_like)
 )
 SELECT pw.name AS producer,
        coalesce(c.number, '') AS contract,
