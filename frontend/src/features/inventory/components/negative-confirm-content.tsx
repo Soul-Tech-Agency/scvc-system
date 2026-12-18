@@ -7,7 +7,6 @@ import {
   COMPANY_NEGATIVE_TEXTS,
   companyNegativeTitle,
   grainHarvestWhere,
-  grainKgAndSacks,
   grainQuantity,
 } from "../lib/company-negative";
 import { COMPANY_STOCK_LABEL } from "../lib/labels";
@@ -45,11 +44,12 @@ export function companyWarningText(current: number): string {
 }
 
 export function companyAfterText(resulting: number): string {
-  return `Depois deste lançamento: ${grainKgAndSacks(resulting)}.`;
+  return `Depois deste lançamento: ${grainQuantity(resulting)}.`;
 }
 
 export function companyNegativeAvailableText(current: number): string {
-  return `${COMPANY_NEGATIVE_TEXTS.availableNone} Saldo atual: ${grainKgAndSacks(current)}.`;
+  if (current === 0) return COMPANY_NEGATIVE_TEXTS.availableNone;
+  return `${COMPANY_NEGATIVE_TEXTS.availableNone} Saldo atual: ${grainQuantity(current)}.`;
 }
 
 export type CompanyConfirmInput = {

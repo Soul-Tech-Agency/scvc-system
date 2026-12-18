@@ -106,7 +106,7 @@ export const NEGATIVE_BALANCE_TEXTS = {
   hiddenQuantity: "negativo:",
   zeroDisabled: "Não vale com saldos negativos.",
   notice:
-    "Algum saldo está abaixo de zero. Para cobrir o de um parceiro, registre a entrada do produto para ele, a venda da empresa para ele ou uma transferência de outro parceiro. Para cobrir o do estoque da companhia, registre uma entrada ou um ajuste de «Aumentar o saldo»; no fechamento da safra, ele vira sobra técnica.",
+    "Algum saldo está abaixo de zero. Para cobrir o de um parceiro, registre a entrada do produto para ele, a venda da empresa para ele ou uma transferência de outro parceiro. Para cobrir o do estoque da companhia, registre uma entrada ou um ajuste de «Aumentar o saldo».",
   noticeAction: "Ver saldos negativos",
   emptyTitle: "Nenhum saldo negativo",
   emptyText: "Nenhum saldo está negativo agora.",

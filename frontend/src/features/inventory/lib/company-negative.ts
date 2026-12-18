@@ -10,15 +10,11 @@ export const COMPANY_NEGATIVE_TEXTS = {
   closesAsSurplus:
     "O saldo negativo vira sobra técnica quando a safra for fechada; ou cubra antes com uma entrada.",
   coverLater: "Cubra depois com uma entrada ou um ajuste de «Aumentar o saldo».",
-  availableNone: "Disponível: nenhum.",
+  availableNone: "Disponível: 0 sc.",
 } as const;
 
 export function grainQuantity(grams: number): string {
   return `${formatQuantity(grams, "sc")} (${formatQuantity(grams, "kg")})`;
-}
-
-export function grainKgAndSacks(grams: number): string {
-  return `${formatQuantity(grams, "kg")} (${formatQuantity(grams, "sc")})`;
 }
 
 export function companyNegativeTitle(current: number | null | undefined): string {

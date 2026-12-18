@@ -876,7 +876,7 @@ function MovementForm() {
         {showAvailable ? (
           <span className="flex flex-wrap items-center justify-between gap-2">
             <span className="tabular-nums">
-              {companyGrain && stock.available !== null && stock.available < 0
+              {companyGrain && stock.available !== null && stock.available <= 0
                 ? companyNegativeAvailableText(stock.available)
                 : `Disponível: ${availableText}`}
             </span>

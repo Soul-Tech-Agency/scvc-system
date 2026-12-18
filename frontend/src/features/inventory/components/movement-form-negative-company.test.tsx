@@ -32,7 +32,7 @@ const PRODUCT_STEP = "Produto e quantidade";
 const COMPANY_HARVEST =
   "O estoque da companhia não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo.";
 const COMPANY_WITHOUT_HARVEST =
-  "O estoque da companhia não tem essa quantidade sem safra. Se lançar assim, o saldo dele fica negativo.";
+  "O estoque da companhia não tem essa quantidade no saldo sem safra. Se lançar assim, o saldo dele fica negativo.";
 const COMPANY_SHORT = "Saldo insuficiente no estoque da companhia.";
 const QUESTION_HARVEST =
   "Lançar assim? O saldo negativo vira sobra técnica quando a safra for fechada; ou cubra antes com uma entrada.";
@@ -123,7 +123,7 @@ describe("MovementFormPage — the company's own grain stock may go negative wit
 
     await decrease("10000");
     expect(await screen.findByText("O estoque da companhia vai ficar negativo.")).toBeInTheDocument();
-    const after = await screen.findByText("Depois deste lançamento: −2.000 kg (−33,33 sc).");
+    const after = await screen.findByText("Depois deste lançamento: −33,33 sc (−2.000 kg).");
     expect(after.closest('[aria-live="polite"]')).toBe(
       screen.getByText("O estoque da companhia vai ficar negativo.").closest('[aria-live="polite"]'),
     );
@@ -162,7 +162,7 @@ describe("MovementFormPage — the company's own grain stock may go negative wit
     expect(success).toHaveBeenCalledWith("Ajuste registrado.");
   });
 
-  it("says 'mais negativo' and 'Disponível: nenhum' when the balance is already below zero, and Voltar keeps the form (AC-9)", async () => {
+  it("says 'mais negativo' and 'Disponível: 0 sc' when the balance is already below zero, and Voltar keeps the form (AC-9)", async () => {
     serveCompany(-24_414_130);
     const sent = refuse("negative_balance_unconfirmed", COMPANY_HARVEST, {
       owner_id: null,
@@ -174,11 +174,11 @@ describe("MovementFormPage — the company's own grain stock may go negative wit
 
     await decrease("1000");
     expect(
-      screen.getByText("Disponível: nenhum. Saldo atual: −24.414,13 kg (−406,90 sc)."),
+      screen.getByText("Disponível: 0 sc. Saldo atual: −406,90 sc (−24.414,13 kg)."),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Usar tudo" })).toBeDisabled();
     expect(await screen.findByText("O estoque da companhia vai ficar mais negativo.")).toBeInTheDocument();
-    expect(await screen.findByText("Depois deste lançamento: −25.414,13 kg (−423,57 sc).")).toBeInTheDocument();
+    expect(await screen.findByText("Depois deste lançamento: −423,57 sc (−25.414,13 kg).")).toBeInTheDocument();
 
     await sendDecrease();
     const confirm = await screen.findByRole("alertdialog", {
@@ -208,7 +208,7 @@ describe("MovementFormPage — the company's own grain stock may go negative wit
     renderPage(<MovementFormPage />, { searchParams: "?tipo=exit&produto=p1&safra=sem-safra" });
 
     await stepHeading(PRODUCT_STEP);
-    await screen.findByText("Disponível: 0 kg");
+    await screen.findByText("Disponível: 0 sc.");
     expect(screen.getByRole("button", { name: "Usar tudo" })).toBeDisabled();
     await userEvent.type(quantityBox(), "1000");
     expect(await screen.findByText("O estoque da companhia vai ficar negativo.")).toBeInTheDocument();
