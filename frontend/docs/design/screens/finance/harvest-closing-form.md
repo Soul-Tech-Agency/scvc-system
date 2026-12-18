@@ -102,7 +102,9 @@ A farm, or a cerealista with no refused load, has no table in "Sobra técnica":
 
 Phone (360 px): one column at 44 px. The tickets become blocks: the checkbox and "Ticket 1201" on the first line (the label is one 44 px target), "12/04/2026 08:12 · Agro Comércio" below, the quantity on the right of a third line ("250,00 sc · 15.000 kg"); the three sums as labelled pairs; "Preço da sobra" full width with the addon "por saca"; "Resultado total" as the largest figure; the bar at the bottom has "Cancelar" and "Fechar safra" side by side. The figures of the product are those of the position's phone layout.
 
-## The company's negative balance (#145, S2, AC-17 and AC-18; texts PROPOSED, N27 to N35)
+## The company's negative balance (#145, S2, AC-17 and AC-18; texts N27 to N35: PENDING RULE CHANGE)
+
+**ON HOLD (user, 2026-12-18).** The rule changed: the closing no longer turns the company's negative balance into sobra técnica by itself; the owner chooses, per line, "sobra técnica" or "cobrir com entrada". Everything below this heading, and the following paragraph (the negative joins the sobra, no checkbox, the owner cannot leave it out), describe the old rule: do not build them. This section is redesigned after the product owner writes the new rule.
 
 A negative own-stock balance of a grain product in the harvest (made by a confirmed manual movement, `inventory/negative-balance.md`, section 7) is **sobra técnica recorded early**: it joins the sobra, is valued at the same price, enters "Resultado total", and the adjustment brings the balance to 0. The owner cannot leave it out (it has no checkbox: it is not a load). The API's proposal already carries it; the screen reads the product's `company_stock` below zero (the figure kept in the preview) and does not need another field, **except** for the sobra's own quantity, which the API sends as `surplus_quantity` (question Q3: confirm that `surplus_quantity` already includes the negative).
 
