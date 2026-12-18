@@ -170,6 +170,23 @@ describe("The company's negative grain balance (#145)", () => {
     expect(await seriousAxeViolations(document.body)).toEqual([]);
   });
 
+  it("closes a negative-only sobra with the keyboard: focus goes into the dialog and back on Escape", async () => {
+    const user = userEvent.setup();
+    servePreview(() => aPreview({ products: [aPreviewProduct({ tickets: [], company_stock: NEGATIVE })] }));
+    serveClosings(() => []);
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    const trigger = await screen.findByRole("button", { name: "Fechar safra" });
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    const dialog = await screen.findByRole("alertdialog", { name: "Fechar a safra Soja 2025/26?" });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(trigger).toHaveFocus();
+  });
+
   it("asks for the price of a sobra made only of the negative", async () => {
     const user = userEvent.setup();
     servePreview(() =>
