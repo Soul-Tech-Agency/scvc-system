@@ -1478,3 +1478,41 @@ async fn after_a_reopening_only_a_negative_left_since_makes_a_new_sobra() {
     assert_eq!(events.len(), 2);
     assert_eq!(events[1].surplus[0].quantity, sacks(10));
 }
+
+#[tokio::test]
+async fn a_negative_company_balance_sobra_needs_a_price_above_zero() {
+    let example = example();
+    let kit = &example.kit;
+    kit.tickets.clear_refused();
+    company_balance(kit, kit.soybean.id, NEGATIVE_406_90);
+
+    assert_eq!(
+        invalid_field(close(kit, &example.owner, priced(kit, 0)).await),
+        "products.0.surplus_price_per_sack"
+    );
+    assert_eq!(
+        invalid_field(close(kit, &example.owner, Vec::new()).await),
+        "products"
+    );
+    assert!(kit.store.state().harvest_closings.is_empty());
+    assert!(closed_events(kit).is_empty());
+}
+
+#[tokio::test]
+async fn without_a_lousa_the_preview_of_a_negative_company_balance_has_no_price_and_no_value() {
+    let kit = Kit::new();
+    bought(&kit, sacks(10), 11_600);
+    company_balance(&kit, kit.soybean.id, NEGATIVE_406_90);
+    let owner_id = Uuid::now_v7();
+    kit.members.set(kit.company_id, owner_id, OWNER_NAME);
+    let owner = Actor::user(None, owner_id, kit.company_id, true, BTreeSet::new());
+
+    let view = preview(&kit, &owner).await.unwrap();
+
+    let product = &view.products[0];
+    assert_eq!(product.board_price, None);
+    assert_eq!(product.product.surplus.quantity, 24_414_000);
+    assert_eq!(product.product.surplus.price_per_sack, None);
+    assert_eq!(product.product.surplus.value, 0);
+    assert!(kit.store.events().is_empty());
+}
