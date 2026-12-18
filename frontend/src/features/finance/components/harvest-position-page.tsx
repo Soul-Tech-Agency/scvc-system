@@ -76,7 +76,7 @@ export const HARVEST_POSITION_TEXTS = {
   negativeHidden: "negativo: ",
   negativeCoverage:
     "O estoque da companhia está negativo: saiu mais grão do que o estoque tinha. A conta acima já desconta isso e, no fechamento da safra, ele vira sobra técnica.",
-  negativeOwners: "O estoque da companhia está negativo: «Da casa» já desconta esse grão, e ele não entra em «Devendo».",
+  negativeOwners: "O estoque da companhia está negativo: «Da casa» já desconta esse grão.",
 };
 
 export type FiguresMode = "live" | "preview" | "kept";
@@ -472,7 +472,7 @@ export function HarvestProductFigures({
           </Table>
           <CoverageStatus product={product} />
         </div>
-        {product.company_stock < 0 ? (
+        {product.company_stock < 0 && mode !== "kept" ? (
           <p className="text-sm text-muted-foreground">{HARVEST_POSITION_TEXTS.negativeCoverage}</p>
         ) : null}
       </div>

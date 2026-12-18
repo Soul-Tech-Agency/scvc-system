@@ -220,7 +220,7 @@ describe("HarvestClosingPage", () => {
     renderPage(<HarvestClosingPage id={CLOSING_ID} />, { membership: restrictedTo("finance_report:read") });
     expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Mais ações do fechamento" })).not.toBeInTheDocument();
-    expect(await screen.findByText(/Registre-as à mão: um ajuste de estoque/)).toBeInTheDocument();
+    expect(await screen.findByText(/Registre-os à mão: um ajuste de estoque/)).toBeInTheDocument();
   });
 
   it("shows a missing closing and refuses without the permission (AC-17)", async () => {

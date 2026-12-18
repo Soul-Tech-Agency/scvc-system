@@ -298,11 +298,16 @@ function SurplusSection({
         <>
           <div className="flex flex-col gap-1">
             <p>{HARVEST_CLOSING_FORM_TEXTS.surplusExplanation}</p>
-            {harvestStart && hasLoads ? (
+            {hasLoads && (harvestStart || negative) ? (
               <p className="text-sm text-muted-foreground">
-                {`Entram só cargas de saída do estoque da companhia, pesadas desde ${formatCalendarDate(harvestStart)} e recusadas por falta de saldo. Retiradas de produtores e de sócios, pesagens avulsas e tickets recusados por outro motivo não entram.${
-                  negative ? ` ${HARVEST_CLOSING_FORM_TEXTS.negativeAlways}` : ""
-                }`}
+                {[
+                  ...(harvestStart
+                    ? [
+                        `Entram só cargas de saída do estoque da companhia, pesadas desde ${formatCalendarDate(harvestStart)} e recusadas por falta de saldo. Retiradas de produtores e de sócios, pesagens avulsas e tickets recusados por outro motivo não entram.`,
+                      ]
+                    : []),
+                  ...(negative ? [HARVEST_CLOSING_FORM_TEXTS.negativeAlways] : []),
+                ].join(" ")}
               </p>
             ) : null}
           </div>

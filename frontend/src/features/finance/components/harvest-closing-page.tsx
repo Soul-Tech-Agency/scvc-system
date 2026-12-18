@@ -75,7 +75,8 @@ export const HARVEST_CLOSING_TEXTS = {
   noSurplus: "Sem sobra técnica nesta safra.",
   coveredSurplus: "Sem sobra técnica: o estoque da companhia já cobria as cargas.",
   carriedHelp: "Vem de um fechamento reaberto.",
-  lastLine: "Cargas recusadas depois do fechamento não entram aqui. Registre-as à mão: um ajuste de estoque e, depois, o relançamento do ticket.",
+  lastLine:
+    "Cargas recusadas e saldo negativo do estoque da companhia depois do fechamento não entram aqui. Registre-os à mão: um ajuste de estoque e, depois, o relançamento do ticket.",
   lastLineOwner:
     "Cargas recusadas e saldo negativo do estoque da companhia depois do fechamento não entram aqui. Registre-os à mão (um ajuste de estoque e, depois, o relançamento do ticket) ou, se for o dono, reabra a safra e feche de novo.",
   history: "Fechamentos desta safra",

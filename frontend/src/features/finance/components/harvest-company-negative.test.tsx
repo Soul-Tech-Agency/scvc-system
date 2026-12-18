@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { seriousAxeViolations } from "@/test/axe";
 import { aHarvest } from "@/test/factories";
 import { resetNavigation } from "@/test/navigation";
+import { restrictedTo } from "@/test/render";
 
 import { POSITION_HARVEST_ID, POSITION_PRODUCT_ID, aHarvestPosition, aProductPosition, serveHarvestPosition } from "../test/employee-payments";
 import {
@@ -84,7 +85,7 @@ describe("The company's negative grain balance (#145)", () => {
     );
     expect(within(table).queryByText(/Devendo/)).not.toBeInTheDocument();
     expect(
-      screen.getByText("O estoque da companhia está negativo: «Da casa» já desconta esse grão, e ele não entra em «Devendo»."),
+      screen.getByText("O estoque da companhia está negativo: «Da casa» já desconta esse grão."),
     ).toBeInTheDocument();
 
     const coverage = screen.getByRole("table", { name: "Cobertura das vendas de Soja" });
@@ -222,5 +223,40 @@ describe("The company's negative grain balance (#145)", () => {
       ),
     ).toBeInTheDocument();
     expect(await seriousAxeViolations(document.body)).toEqual([]);
+  });
+
+  it("shows N35 with loads and a negative balance even without the harvest's start date", async () => {
+    servePreview(() => aPreview({ harvest_starts_on: null, products: [aPreviewProduct({ company_stock: NEGATIVE })] }));
+    serveClosings(() => []);
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    expect(await screen.findByText("O saldo negativo do estoque da companhia entra sempre na sobra.")).toBeInTheDocument();
+    expect(screen.queryByText(/Entram só cargas de saída/)).not.toBeInTheDocument();
+  });
+
+  it("does not draw N25 on a recorded closing, where the negative already became sobra", async () => {
+    serveClosing(() =>
+      aClosing({
+        products: [aClosingProduct({ tickets: [], company_stock: NEGATIVE, surplus_quantity: -NEGATIVE, surplus_value: 4_882_826 })],
+      }),
+    );
+    serveClosings(() => [aClosing()]);
+    renderPage(<HarvestClosingPage id={CLOSING_ID} />);
+
+    await screen.findByText(/Desta sobra, .* cobriram o saldo negativo do estoque da companhia\./);
+    expect(screen.queryByText(/saiu mais grão do que o estoque tinha/)).not.toBeInTheDocument();
+  });
+
+  it("gives a non-owner the last line without reopening (N34)", async () => {
+    serveClosing(() => aClosing());
+    serveClosings(() => [aClosing()]);
+    renderPage(<HarvestClosingPage id={CLOSING_ID} />, { membership: restrictedTo("finance_report:read") });
+
+    expect(
+      await screen.findByText(
+        "Cargas recusadas e saldo negativo do estoque da companhia depois do fechamento não entram aqui. Registre-os à mão: um ajuste de estoque e, depois, o relançamento do ticket.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/ou, se for o dono, reabra a safra/)).not.toBeInTheDocument();
   });
 });
