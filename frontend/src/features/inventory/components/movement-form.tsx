@@ -95,7 +95,14 @@ import {
   useStockContext,
 } from "./movement-form-data";
 import { MOVEMENT_KIND_ICONS } from "./movement-kind-badge";
-import { negativeConfirmContent, negativeWarningText } from "./negative-confirm-content";
+import {
+  companyAfterText,
+  companyConfirmContent,
+  companyNegativeAvailableText,
+  companyWarningText,
+  negativeConfirmContent,
+  negativeWarningText,
+} from "./negative-confirm-content";
 import { RadioField } from "@/components/shared/radio-field";
 import { LINK_CLASS } from "@/components/shared/text-link";
 
@@ -554,6 +561,14 @@ function MovementForm() {
     stock.available !== null &&
     quantity !== null &&
     quantity > stock.available;
+  const companyGrain = grain && ownerId === null;
+  const companyConfirmable =
+    companyGrain && (correction || kind === "exit" || (kind === "adjustment" && direction === "decrease"));
+  const companyGoesNegative =
+    companyConfirmable &&
+    stock.available !== null &&
+    quantity !== null &&
+    quantity > stock.available;
 
   useEffect(() => {
     const category = product?.category ?? null;
@@ -708,16 +723,38 @@ function MovementForm() {
 
   const confirmContentFor = (refusal: unknown, valid: MovementFormValues) => {
     const balance = errorBalanceOf(refusal);
-    if (!confirmable || balance === null) return null;
+    const company = balance ? balance.owner_id === null : companyConfirmable;
+    if (!company && (!confirmable || balance === null)) return null;
     const harvestName =
-      stock.harvests?.find((each) => each.id === balance.harvest_id)?.name ??
-      balanceIn(stock.balances, balance.harvest_id ?? null)?.harvest_name ??
-      null;
+      (balance
+        ? (stock.harvests?.find((each) => each.id === balance.harvest_id)?.name ??
+          balanceIn(stock.balances, balance.harvest_id ?? null)?.harvest_name)
+        : null) ?? null;
     const destinationKnown = destinationBalances.data?.data;
     const destinationQuantity = destinationKnown
       ? (balanceIn(destinationKnown, harvestIdOf(valid.destinationHarvest))?.quantity ?? 0)
       : null;
     const destinationHarvestId = harvestIdOf(valid.destinationHarvest);
+    const destinationName =
+      destinationOwnerId === null
+        ? COMPANY_STOCK_LABEL
+        : (destinationNameInBalances ?? destinationPartner.data?.name ?? "o parceiro de destino");
+    const destinationResulting =
+      destinationQuantity !== null && balance?.current != null
+        ? destinationQuantity + valid.quantity
+        : null;
+    if (company) {
+      return companyConfirmContent({
+        refusal,
+        balance,
+        productName: product?.name ?? null,
+        grain,
+        harvestName,
+        unit: balance ? PRODUCT_UNIT_SYMBOLS[balance.unit] : shownUnit,
+        destination: correction ? { name: destinationName, resulting: destinationResulting } : null,
+      });
+    }
+    if (balance === null) return null;
     const destinationHarvest = !grain
       ? null
       : destinationHarvestId === null
@@ -728,19 +765,7 @@ function MovementForm() {
             "de destino"
           }`;
     const destination = correction
-      ? {
-          name:
-            destinationOwnerId === null
-              ? COMPANY_STOCK_LABEL
-              : (destinationNameInBalances ??
-                destinationPartner.data?.name ??
-                "o parceiro de destino"),
-          harvest: destinationHarvest,
-          resulting:
-            destinationQuantity !== null && balance.current != null
-              ? destinationQuantity + valid.quantity
-              : null,
-        }
+      ? { name: destinationName, harvest: destinationHarvest, resulting: destinationResulting }
       : null;
     return negativeConfirmContent({
       balance,
@@ -826,12 +851,17 @@ function MovementForm() {
         ) : null}
         {showAvailable ? (
           <span className="flex flex-wrap items-center justify-between gap-2">
-            <span className="tabular-nums">{`Disponível: ${availableText}`}</span>
-            {stock.available !== null && stock.available > 0 ? (
+            <span className="tabular-nums">
+              {companyGrain && stock.available !== null && stock.available < 0
+                ? companyNegativeAvailableText(stock.available)
+                : `Disponível: ${availableText}`}
+            </span>
+            {stock.available !== null && (stock.available > 0 || companyGrain) ? (
               <Button
                 type="button"
                 variant="link"
                 className="h-auto p-0 max-md:min-h-11"
+                disabled={stock.available <= 0}
                 onClick={() =>
                   form.setValue("quantity", stock.available, {
                     shouldDirty: true,
@@ -851,7 +881,18 @@ function MovementForm() {
               {negativeWarningText(ownerName)}
             </span>
           ) : null}
+          {showAvailable && companyGoesNegative && stock.available !== null ? (
+            <span className="flex items-center gap-1.5">
+              <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-warning" />
+              {companyWarningText(stock.available)}
+            </span>
+          ) : null}
         </span>
+        {showAvailable && companyGoesNegative && stock.available !== null && quantity !== null ? (
+          <span className="tabular-nums text-muted-foreground">
+            {companyAfterText(stock.available - quantity)}
+          </span>
+        ) : null}
         {estimate !== null && stock.originBalance?.average_cost != null ? (
           <span aria-live="polite" className="tabular-nums">
             {`Custo estimado: ${formatMoney(estimate)} (custo médio de ${formatMoney(stock.originBalance.average_cost)} por ${unitSymbol})`}

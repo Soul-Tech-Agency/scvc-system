@@ -26,7 +26,7 @@ vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
 const NOTICE =
-  "Algum parceiro tirou mais do que tinha no estoque. Para cobrir, registre a entrada do produto para ele, a venda da empresa para ele ou uma transferência de outro parceiro.";
+  "Algum saldo está abaixo de zero. Para cobrir o de um parceiro, registre a entrada do produto para ele, a venda da empresa para ele ou uma transferência de outro parceiro. Para cobrir o do estoque da companhia, registre uma entrada ou um ajuste de «Aumentar o saldo»; no fechamento da safra, ele vira sobra técnica.";
 
 const ureiaJoao = aStockBalance({
   product_id: "u1",
@@ -84,6 +84,34 @@ describe("StockBalancesPage: negative balances (AC-18 to AC-21)", () => {
 
     expect(within(rows[3]).queryByText("Saldo negativo")).toBeNull();
     expect(within(rows[3]).queryByText("negativo:")).toBeNull();
+  });
+
+  it("shows the company's own grain stock below zero like a partner's, with only Registrar movimento (#145, N21, Q2)", async () => {
+    const companySoja = aStockBalance({
+      harvest_name: "Milho safrinha 2026",
+      product_name: "Milho",
+      quantity: -24_414_130,
+      negative: true,
+    });
+    serveBalances(() => [companySoja]);
+    renderPage(<StockBalancesPage />);
+
+    const table = await screen.findByRole("table", { name: "Saldos de estoque" });
+    const row = within(table).getAllByRole("row")[1];
+    expect(row).toHaveTextContent("Estoque da companhia");
+    expect(row).toHaveTextContent("−24.414,13 kg");
+    expect(row).toHaveTextContent("−406,90 sc");
+    expect(within(row).getByText("Saldo negativo")).toBeInTheDocument();
+    expect(within(row).getAllByText("negativo:").length).toBeGreaterThan(0);
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Ações de Milho, Estoque da companhia, Milho safrinha 2026" }),
+    );
+    expect(screen.getByRole("menuitem", { name: "Registrar movimento" })).toHaveAttribute(
+      "href",
+      expect.stringContaining("dono=companhia"),
+    );
+    expect(screen.queryByRole("menuitem", { name: "Registrar transferência" })).toBeNull();
   });
 
   it("shows the notice with the company-wide count, whatever filter is on, and no dismiss", async () => {
@@ -191,7 +219,7 @@ describe("StockBalancesPage: negative balances (AC-18 to AC-21)", () => {
     renderPage(<StockBalancesPage />, { searchParams: "?negativo=sim", onUrlUpdate });
 
     expect(await screen.findByText("Nenhum saldo negativo")).toBeInTheDocument();
-    expect(screen.getByText("Nenhum parceiro está com saldo negativo agora.")).toBeInTheDocument();
+    expect(screen.getByText("Nenhum saldo está negativo agora.")).toBeInTheDocument();
     expect(screen.queryByText(NOTICE)).toBeNull();
 
     const clear = screen.getAllByRole("button", { name: "Limpar filtros" }).at(-1);
