@@ -84,7 +84,7 @@ export function draftSavedText(savedAt: string): string {
 }
 
 export function draftOmittedText(labels: readonly string[]): string {
-  return `Por segurança, não guardamos: ${labels.join(", ")}. Preencha de novo.`;
+  return `Por segurança, não guardamos: ${[...new Set(labels)].join(", ")}. Preencha de novo.`;
 }
 
 export const DRAFT_OMITTED_FILES = "Por segurança, não guardamos os arquivos. Escolha de novo.";
@@ -125,12 +125,17 @@ export type StepDefinition<TFieldValues extends FieldValues> = {
 };
 
 export type StepFormReview<TFieldValues extends FieldValues> = {
+  before?: (values: TFieldValues) => ReactNode;
   consequence?: (values: TFieldValues) => ReactNode;
 };
 
 export type StepFormAnother = {
   label: string;
   pendingLabel?: string;
+  announcement: string | (() => string);
+};
+
+export type StepFormRestart = {
   announcement: string | (() => string);
 };
 
@@ -153,6 +158,7 @@ export type StepFormProps<
   review?: StepFormReview<TFieldValues>;
   apiErrors?: ApiErrorOptions<TFieldValues>;
   another?: StepFormAnother;
+  restartOnSave?: StepFormRestart;
   hasPreset?: boolean;
   submitDisabled?: boolean;
   submitDescribedBy?: string;
@@ -333,6 +339,7 @@ function StepFormSteps<
   review,
   apiErrors,
   another,
+  restartOnSave,
   hasPreset = false,
   submitDisabled,
   submitDescribedBy,
@@ -722,7 +729,8 @@ function StepFormSteps<
     if (outcome === "saved") {
       if (key) removeDraft(key);
       written.current = false;
-      if (!withAnother || !another) {
+      const again = withAnother ? (another ?? null) : (restartOnSave ?? null);
+      if (!again) {
         closed.current = true;
         setSaved(true);
         return;
@@ -730,11 +738,11 @@ function StepFormSteps<
       setVisited(new Set());
       setIncomplete(new Set());
       setFurthest(0);
-      const openAt = await firstIncomplete(list);
+      const openAt = withAnother ? await firstIncomplete(list) : 0;
       setFurthest(openAt);
       setOpening(openAt);
       goTo(openAt, list, {
-        status: `${typeof another.announcement === "function" ? another.announcement() : another.announcement} ${stepPositionText(openAt, list.length)}.`,
+        status: `${typeof again.announcement === "function" ? again.announcement() : again.announcement} ${stepPositionText(openAt, list.length)}.`,
       });
       return;
     }
@@ -941,21 +949,24 @@ function StepFormSteps<
               {page.kind === "step" ? (
                 page.step.render({ goToStep })
               ) : (
-                <StepReview
-                  groups={pages.flatMap((item, position) =>
-                    item.kind === "step" && item.step.review
-                      ? [
-                          {
-                            id: item.id,
-                            name: item.name,
-                            content: item.step.review(values),
-                            onEdit: () => goTo(position, pages, { editing: item.id }),
-                          },
-                        ]
-                      : [],
-                  )}
-                  consequence={review?.consequence?.(values)}
-                />
+                <>
+                  {review?.before?.(values)}
+                  <StepReview
+                    groups={pages.flatMap((item, position) =>
+                      item.kind === "step" && item.step.review
+                        ? [
+                            {
+                              id: item.id,
+                              name: item.name,
+                              content: item.step.review(values),
+                              onEdit: () => goTo(position, pages, { editing: item.id }),
+                            },
+                          ]
+                        : [],
+                    )}
+                    consequence={review?.consequence?.(values)}
+                  />
+                </>
               )}
               {showAnother ? anotherButton("outline", "w-full md:hidden") : null}
             </section>

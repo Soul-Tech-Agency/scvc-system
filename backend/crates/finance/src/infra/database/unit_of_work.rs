@@ -27,7 +27,7 @@ use super::withholding_tax_repository::lock_tax;
 use super::{INBOX, conflict, corrupt, write_error};
 use crate::application::repositories::traits::unit_of_work::{
     Changes, MonthlyWithholdingChange, RecalculatedTax, SALARY_MONTH_CHANGED, SalaryMonthGuard,
-    SettingsChange, Stored, UnitOfWork,
+    SettingsChange, Stored, TITLE_HAS_OFFSET_HISTORY, UnitOfWork,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
     settled_event, settled_payables,
@@ -581,6 +581,13 @@ async fn purge_title(
     )
     .await?;
     super::shareholder_repository::purge_title_marks(conn, title, audited_marks).await?;
+    if super::settlement_repository::has_offset_history(conn, title.company_id(), title.id())
+        .await?
+    {
+        return Err(RepositoryError::Conflict(
+            TITLE_HAS_OFFSET_HISTORY.to_string(),
+        ));
+    }
     // installments_title_company_fkey (composite, NO ACTION) can fire before the legacy CASCADE
     // trigger: delete the installments explicitly, never rely on the RI trigger order. A title
     // with a live settlement is refused below and the whole unit of work rolls back.
@@ -666,11 +673,12 @@ async fn write_offset(
             sqlx::query(
                 "INSERT INTO finance.offsets
                    (id, company_id, contract_id, sale_id, amount, settled_on, created_at,
-                    deleted_at, allocation_id)
+                    deleted_at, allocation_id, purpose, reason, created_by)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
                          (SELECT a.id FROM finance.sale_allocations a
                           WHERE a.sale_id = $4 AND a.contract_id = $3 AND a.company_id = $2
-                            AND a.ended_at IS NULL))",
+                            AND a.ended_at IS NULL),
+                         $9, $10, $11)",
             )
             .bind(offset.id())
             .bind(offset.company_id())
@@ -680,18 +688,24 @@ async fn write_offset(
             .bind(offset.settled_on())
             .bind(offset.created_at())
             .bind(offset.deleted_at())
+            .bind(offset.purpose().as_str())
+            .bind(offset.reason())
+            .bind(offset.created_by())
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;
         }
         Stored::Changed(offset) => {
             let updated = sqlx::query(
-                "UPDATE finance.offsets SET deleted_at = $3
+                "UPDATE finance.offsets
+                 SET deleted_at = $3, reversed_by = $4, reversal_reason = $5
                  WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL",
             )
             .bind(offset.id())
             .bind(offset.company_id())
             .bind(offset.deleted_at())
+            .bind(offset.reversed_by())
+            .bind(offset.reversal_reason())
             .execute(&mut *conn)
             .await?;
             expect_one(updated.rows_affected(), "offsets")?;
@@ -1661,8 +1675,9 @@ async fn write_sale(conn: &mut PgConnection, change: &Stored<Sale>) -> Result<()
                 "INSERT INTO finance.sales
                    (id, company_id, movement_id, movement_kind, ticket_id, buyer_id, product_id,
                     quantity, sold_on, occurred_at, harvest_id, price_per_sack, contract_id, status,
-                    version, created_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
+                    version, created_at, grain_debt_action_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
+                         $17)",
             )
             .bind(sale.id())
             .bind(sale.company_id())
@@ -1680,6 +1695,7 @@ async fn write_sale(conn: &mut PgConnection, change: &Stored<Sale>) -> Result<()
             .bind(sale.status().as_str())
             .bind(sale.version())
             .bind(sale.created_at())
+            .bind(sale.grain_debt_action_id())
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;

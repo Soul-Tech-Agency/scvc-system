@@ -9,6 +9,7 @@ A transfer inside one company says why the stock changes owner or harvest, so `f
 | `Purchase` | Compra | a partner → the company's own stock, in the same harvest; only from `finance` (see Purchases in `docs/tickets-and-purchases.md`) | the company buys that grain from the partner |
 | `Sale` | Venda | the company's own stock → a partner, in the same harvest | the company sells that grain to the partner |
 | `Correction` | Correção | any owner and harvest → another owner, another harvest, or both | neither: it fixes stock recorded under the wrong owner or harvest |
+| `DebtWaived` | Dívida de grão não cobrada | the company's own stock → a partner, in the same harvest; only with origin `GrainDebtAction` (the waive of a grain debt, ADR 0046 D3.4); `POST /movements` refuses it ("Use a tela Dívidas de grão para esta operação.") | nothing: no sale and no title |
 
 A purpose whose lines don't match its row is `DomainError::Invalid` with field `transfer_purpose`. Inside one company, a transfer's two lines always differ in owner, harvest, or both.
 
@@ -46,6 +47,7 @@ A `Transfer` whose destination line is in another company moves stock from the a
 
 | Code | Status | Message | When |
 |---|---|---|---|
+| `grain_debt_charge_reversal_unavailable` | 422 | Estornar a cobrança ainda não está disponível. | `reverse` of a grain-debt charge (a `Sale` with origin `GrainDebtAction`), before any write, until R2's "Estornado" (ADR 0046 R5.7 option (B); see Grain debts in `docs/stock-balances.md`) |
 | `movement_not_reversible` | 422 | Este movimento não pode ser estornado. / Este movimento já foi estornado. / Um estorno não pode ser estornado. | `reverse` of a movement that isn't reversible (`error.reason` `not_reversible`), already was (`already_reversed`), or is a reversal (`is_reversal`) |
 | `harvest_closing_in_force` | 422 | A safra {safra} está fechada. Reabra o fechamento da safra antes de estornar este movimento. | a manual reversal touching a harvest with a closing in force (`error.harvest_id`) |
 | `companies_not_same_owner` | 422 | A companhia de destino não é do mesmo dono. Entre donos diferentes, o grão vai como venda. | a transfer to a company of another owner |

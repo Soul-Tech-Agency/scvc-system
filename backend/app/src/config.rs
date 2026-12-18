@@ -114,6 +114,7 @@ pub struct Config {
     pub trusted_proxy_hops: usize,
     pub cloudflare_ranges: Vec<IpRange>,
     pub auth: auth::Settings,
+    pub not_charged_preview_key: finance::NotChargedPreviewKey,
     pub notification: notification::Settings,
     pub awaiting_alert_mode: weighing::AwaitingAlertMode,
     pub messaging: Messaging,
@@ -149,6 +150,7 @@ impl Config {
         let client_ip_header = client_ip_header(&lookup)?;
         let awaiting_alert_mode = awaiting_alert_mode(&lookup)?;
         let cameras_enabled = cameras_enabled(&lookup)?;
+        let code_secret_bytes = code_secret_bytes(&lookup)?;
         Ok(Self {
             assistant: assistant(&lookup, environment)?,
             database_url: required(&lookup, "DATABASE_URL")?,
@@ -160,9 +162,10 @@ impl Config {
             trusted_proxy_hops: trusted_proxy_hops(&lookup, environment)?,
             cloudflare_ranges: cloudflare_ranges(&lookup, environment, client_ip_header)?,
             auth: auth::Settings {
-                code_secret: code_secret(&lookup)?,
+                code_secret: code_secret(&code_secret_bytes)?,
                 log_codes: environment == Environment::Development,
             },
+            not_charged_preview_key: not_charged_preview_key(&code_secret_bytes)?,
             notification: notification::Settings {
                 app_name: required(&lookup, "APP_NAME")?,
                 app_url: app_url(&lookup, environment, awaiting_alert_mode)?,
@@ -363,17 +366,36 @@ fn environment(lookup: &impl Fn(&str) -> Option<String>) -> Result<Environment, 
     }
 }
 
-fn code_secret(lookup: &impl Fn(&str) -> Option<String>) -> Result<auth::CodeSecret, ConfigError> {
-    let rejected = || {
-        invalid(
-            "AUTH_CODE_SECRET",
-            "expected base64 of at least 32 random bytes, such as the output of `openssl rand -base64 48`",
-        )
-    };
-    let bytes = BASE64
+fn code_secret_rejected() -> ConfigError {
+    invalid(
+        "AUTH_CODE_SECRET",
+        "expected base64 of at least 32 random bytes, such as the output of `openssl rand -base64 48`",
+    )
+}
+
+fn code_secret_bytes(lookup: &impl Fn(&str) -> Option<String>) -> Result<Vec<u8>, ConfigError> {
+    BASE64
         .decode(required(lookup, "AUTH_CODE_SECRET")?)
-        .map_err(|_| rejected())?;
-    auth::CodeSecret::new(&bytes).map_err(|_| rejected())
+        .map_err(|_| code_secret_rejected())
+}
+
+fn code_secret(bytes: &[u8]) -> Result<auth::CodeSecret, ConfigError> {
+    auth::CodeSecret::new(bytes).map_err(|_| code_secret_rejected())
+}
+
+const NOT_CHARGED_PREVIEW_LABEL: &[u8] = b"not-charged-preview";
+
+fn sub_key(secret: &[u8], label: &[u8]) -> Option<[u8; 32]> {
+    let mut key = [0u8; 32];
+    hkdf::Hkdf::<sha2::Sha256>::new(None, secret)
+        .expand(label, &mut key)
+        .ok()?;
+    Some(key)
+}
+
+fn not_charged_preview_key(bytes: &[u8]) -> Result<finance::NotChargedPreviewKey, ConfigError> {
+    let key = sub_key(bytes, NOT_CHARGED_PREVIEW_LABEL).ok_or_else(code_secret_rejected)?;
+    finance::NotChargedPreviewKey::new(&key).map_err(|_| code_secret_rejected())
 }
 
 fn messaging(
@@ -1952,6 +1974,28 @@ mod tests {
 
         assert!(error.to_string().contains("AUTH_CODE_SECRET"));
         assert!(!error.to_string().contains("secret-value"));
+    }
+
+    #[test]
+    fn a_sub_key_is_hkdf_sha256_of_the_secret() {
+        let key = sub_key(&[0x0b; 22], b"").unwrap();
+
+        assert_eq!(
+            key.iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>(),
+            "8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d"
+        );
+    }
+
+    #[test]
+    fn the_not_charged_preview_key_is_a_sub_key_of_the_code_secret_never_the_secret_itself() {
+        let secret = [7u8; 48];
+        let key = sub_key(&secret, NOT_CHARGED_PREVIEW_LABEL).unwrap();
+
+        assert_ne!(key[..], secret[..32]);
+        assert_ne!(key, sub_key(&secret, b"other-label").unwrap());
+        assert_eq!(key, sub_key(&secret, NOT_CHARGED_PREVIEW_LABEL).unwrap());
     }
 
     #[test]

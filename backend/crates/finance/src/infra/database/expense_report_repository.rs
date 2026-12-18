@@ -12,11 +12,20 @@ use crate::application::repositories::traits::expense_report_repository::{
 const SETTLEMENTS: &str = "SELECT t.category_id,
             (t.origin = 'employee_payment' OR c.is_payroll) AS payroll,
             t.partner_id,
-            SUM(s.amount + s.interest - s.discount)::bigint,
-            COALESCE(SUM(s.amount + s.interest - s.discount) FILTER (WHERE s.kind = 'offset'), 0)::bigint
+            COALESCE(SUM(s.amount + s.interest - s.discount) FILTER (WHERE
+              o.purpose IS DISTINCT FROM 'creditor_forgave'
+              AND o.purpose IS DISTINCT FROM 'not_charged'
+              AND o.purpose IS DISTINCT FROM 'intercompany_not_charged'), 0)::bigint,
+            COALESCE(SUM(s.amount + s.interest - s.discount) FILTER (WHERE s.kind = 'offset'
+              AND o.purpose IS DISTINCT FROM 'creditor_forgave'
+              AND o.purpose IS DISTINCT FROM 'not_charged'
+              AND o.purpose IS DISTINCT FROM 'intercompany_not_charged'), 0)::bigint,
+            COALESCE(SUM(s.amount + s.interest - s.discount)
+              FILTER (WHERE o.purpose = 'creditor_forgave' AND o.deleted_at IS NULL), 0)::bigint
      FROM finance.settlements s
      JOIN finance.titles t ON t.id = s.title_id
      JOIN finance.categories c ON c.id = t.category_id
+     LEFT JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
      WHERE s.company_id = $1 AND s.settled_on BETWEEN $2 AND $3 AND s.deleted_at IS NULL
        AND t.company_id = $1 AND t.deleted_at IS NULL AND t.kind = 'payable'
        AND c.kind = 'expense'
@@ -61,19 +70,20 @@ impl ExpenseReportRepository for PgExpenseReportRepository {
         range: ExpenseRange,
         with_due: bool,
     ) -> Result<Vec<ExpenseLine>, RepositoryError> {
-        let mut lines: BTreeMap<Key, (i64, i64, i64)> = BTreeMap::new();
+        let mut lines: BTreeMap<Key, (i64, i64, i64, i64)> = BTreeMap::new();
         // `partner_id` is optional once #73 is merged: such a title goes to "Sem favorecido".
-        let settled: Vec<(Uuid, bool, Option<Uuid>, i64, i64)> = sqlx::query_as(SETTLEMENTS)
+        let settled: Vec<(Uuid, bool, Option<Uuid>, i64, i64, i64)> = sqlx::query_as(SETTLEMENTS)
             .persistent(false)
             .bind(company_id)
             .bind(range.from)
             .bind(range.to)
             .fetch_all(&self.pool)
             .await?;
-        for (category_id, payroll, payee_id, paid, offset_paid) in settled {
+        for (category_id, payroll, payee_id, paid, offset_paid, forgiven) in settled {
             let entry = lines.entry((category_id, payroll, payee_id)).or_default();
             entry.0 += paid;
             entry.1 += offset_paid;
+            entry.3 += forgiven;
         }
         let manual: Vec<(Uuid, bool, i64)> = sqlx::query_as(TRANSACTIONS)
             .persistent(false)
@@ -100,13 +110,16 @@ impl ExpenseReportRepository for PgExpenseReportRepository {
         Ok(lines
             .into_iter()
             .map(
-                |((category_id, payroll, payee_id), (paid, offset_paid, due))| ExpenseLine {
-                    category_id,
-                    payroll,
-                    payee_id,
-                    paid,
-                    offset_paid,
-                    due,
+                |((category_id, payroll, payee_id), (paid, offset_paid, due, forgiven))| {
+                    ExpenseLine {
+                        category_id,
+                        payroll,
+                        payee_id,
+                        paid,
+                        offset_paid,
+                        due,
+                        forgiven,
+                    }
                 },
             )
             .collect())

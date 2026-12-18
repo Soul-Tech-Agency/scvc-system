@@ -5,6 +5,7 @@ import {
   CircleSlash,
   Hourglass,
   Link2Off,
+  PenLine,
   PencilLine,
   Truck,
   Undo2,
@@ -14,8 +15,9 @@ import {
 
 import { StatusBadge, type StatusBadgeVariant } from "@/components/shared/status-badge";
 
+import { isManualTicket } from "../lib/manual-ticket";
 import type { Direction, StockStatus, Ticket } from "../api/tickets";
-import { DIRECTION_LABELS, NOT_LINKED, STOCK_STATUS_LABELS } from "../lib/labels";
+import { DIRECTION_LABELS, MANUAL_MARK, MANUAL_MARK_TITLE, NOT_LINKED, STOCK_STATUS_LABELS } from "../lib/labels";
 import { RedoMarks, ScaleChangeBadge } from "./scale-change-parts";
 import { ScaleRemovalMarks } from "./scale-removal-parts";
 
@@ -44,24 +46,38 @@ export function SituationBadge({ status }: { status: StockStatus }) {
   return <StatusBadge variant={look.variant} icon={look.icon} label={STOCK_STATUS_LABELS[status]} />;
 }
 
-export function TicketMarks({ ticket }: { ticket: Pick<Ticket, "corrected" | "third_party"> }) {
+export function ManualBadge() {
+  return <StatusBadge variant="outline" icon={PenLine} label={MANUAL_MARK} title={MANUAL_MARK_TITLE} />;
+}
+
+export function TicketMarks({
+  ticket,
+  manual = false,
+}: {
+  ticket: Pick<Ticket, "corrected" | "third_party" | "origin" | "manual">;
+  manual?: boolean;
+}) {
   return (
     <>
+      {manual ? <ManualBadge /> : null}
       {ticket.corrected ? <StatusBadge variant="outline" icon={PencilLine} label="Corrigido" /> : null}
-      {ticket.third_party ? <StatusBadge variant="outline" icon={Truck} label="Avulsa" /> : null}
+      {ticket.third_party && !isManualTicket(ticket) ? <StatusBadge variant="outline" icon={Truck} label="Avulsa" /> : null}
     </>
   );
 }
 
 export function SituationWithMarks({
   ticket,
+  manual = false,
 }: {
-  ticket: Pick<Ticket, "stock_status" | "corrected" | "third_party" | "corrections"> & Partial<Pick<Ticket, "scale_removal">>;
+  manual?: boolean;
+  ticket: Pick<Ticket, "stock_status" | "corrected" | "third_party" | "corrections" | "origin" | "manual"> &
+    Partial<Pick<Ticket, "scale_removal">>;
 }) {
   return (
     <span className="flex flex-wrap items-center gap-1.5">
       <SituationBadge status={ticket.stock_status} />
-      <TicketMarks ticket={ticket} />
+      <TicketMarks ticket={ticket} manual={manual} />
       <ScaleRemovalMarks removal={ticket.scale_removal ?? null} short />
       <ScaleChangeBadge ticket={ticket} />
       <RedoMarks ticket={ticket} />

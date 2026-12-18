@@ -1,5 +1,5 @@
 import { CalendarClock, Lock } from "lucide-react";
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 
 import { Money } from "@/components/shared/formatted-values";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
@@ -59,8 +59,18 @@ export function NoPermissionLine({ text, variant = "screen" }: { text: string; v
   );
 }
 
-export function ChangeLine({ current, base, name }: { current: number; base: number; name: string }) {
-  return <p className="text-sm text-muted-foreground">{changeSentence(current, base, name)}</p>;
+export function ChangeLine({
+  current,
+  base,
+  name,
+  noneWord,
+}: {
+  current: number;
+  base: number;
+  name: string;
+  noneWord?: string;
+}) {
+  return <p className="text-sm text-muted-foreground">{changeSentence(current, base, name, noneWord)}</p>;
 }
 
 function CategoryBars({ lines, total }: { lines: BarLine[]; total: number }) {
@@ -151,11 +161,13 @@ export function ExpenseSummary({
   periodName,
   names,
   variant = "screen",
+  after,
 }: {
   report: ExpenseReport;
   periodName: string;
   names: ComparisonNames;
   variant?: SummaryVariant;
+  after?: ReactNode;
 }) {
   const isPrint = variant === "print";
   const labelId = useId();
@@ -195,6 +207,7 @@ export function ExpenseSummary({
         )}
       </section>
       <OutsideExpenses report={report} previousName={isPrint ? compactRangeLabel(report.previous) : names.previous} />
+      {after}
       {isPrint ? <p className="text-sm text-muted-foreground">{PAID_EXPLANATION}</p> : null}
     </section>
   );

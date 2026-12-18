@@ -7,8 +7,8 @@ use shared_kernel::UseCaseError;
 use tokio::sync::Notify;
 
 use crate::application::gateways::nfe_gateway::{
-    CancelReply, CancelRequest, NfeDocument, NfeGateway, QueryReply, SefazReply, SignedNfe,
-    gateway_error,
+    CancelReply, CancelRequest, CancellationStatus, NfeDocument, NfeGateway, QueryReply,
+    RegisteredCancellation, SefazReply, SignedNfe, gateway_error,
 };
 use crate::enterprise::value_objects::access_key::{AccessKey, check_digit};
 use crate::enterprise::value_objects::invoice::IssueStatus;
@@ -47,6 +47,17 @@ pub fn authorized() -> SefazReply {
     reply(IssueStatus::Authorized, "100", Some("141260000000001"))
 }
 
+#[allow(dead_code)]
+pub fn registered_cancellation() -> CancellationStatus {
+    CancellationStatus::Registered(RegisteredCancellation {
+        code: "101".to_string(),
+        message: "Cancelamento de NF-e homologado".to_string(),
+        protocol: "135260000000077".to_string(),
+        registered_at: Utc::now(),
+        event_xml: "<procEventoNFe>consultado</procEventoNFe>".to_string(),
+    })
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Call {
     Validate,
@@ -54,6 +65,7 @@ pub enum Call {
     Transmit,
     Query,
     Cancel { reason: String },
+    CancellationStatus { protocol: String },
     Danfe,
 }
 
@@ -88,7 +100,8 @@ pub struct FakeNfeGateway {
     transmissions: Mutex<VecDeque<Result<SefazReply, String>>>,
     queries: Mutex<VecDeque<QueryReply>>,
     cancellation: Option<CancelReply>,
-    cancellations: Mutex<VecDeque<CancelReply>>,
+    cancellations: Mutex<VecDeque<Result<CancelReply, String>>>,
+    cancellation_statuses: Mutex<VecDeque<Result<CancellationStatus, String>>>,
     danfe_fails: bool,
     held_transmission: Mutex<Option<Arc<Hold>>>,
     held_cancellation: Mutex<Option<Arc<Hold>>>,
@@ -162,7 +175,31 @@ impl FakeNfeGateway {
     }
 
     pub fn canceling_in_turn(self, reply: CancelReply) -> Self {
-        self.cancellations.lock().unwrap().push_back(reply);
+        self.cancellations.lock().unwrap().push_back(Ok(reply));
+        self
+    }
+
+    pub fn failing_cancellation(self) -> Self {
+        self.cancellations
+            .lock()
+            .unwrap()
+            .push_back(Err("o tempo de espera da SEFAZ acabou".to_string()));
+        self
+    }
+
+    pub fn answering_cancellation_status(self, status: CancellationStatus) -> Self {
+        self.cancellation_statuses
+            .lock()
+            .unwrap()
+            .push_back(Ok(status));
+        self
+    }
+
+    pub fn failing_cancellation_status(self) -> Self {
+        self.cancellation_statuses
+            .lock()
+            .unwrap()
+            .push_back(Err("SEFAZ fora do ar".to_string()));
         self
     }
 
@@ -270,16 +307,37 @@ impl NfeGateway for FakeNfeGateway {
         if let Some(hold) = held {
             hold.keep().await;
         }
-        Ok(queued
-            .or_else(|| self.cancellation.clone())
-            .unwrap_or_else(|| CancelReply {
-                accepted: true,
-                code: "135".to_string(),
-                message: "Evento registrado e vinculado a NF-e".to_string(),
-                protocol: Some("135260000000009".to_string()),
-                answered_at: Utc::now(),
-                event_xml: Some("<procEventoNFe/>".to_string()),
-            }))
+        match queued {
+            Some(Ok(reply)) => return Ok(reply),
+            Some(Err(message)) => return Err(gateway_error(message)),
+            None => {}
+        }
+        Ok(self.cancellation.clone().unwrap_or_else(|| CancelReply {
+            accepted: true,
+            code: "135".to_string(),
+            message: "Evento registrado e vinculado a NF-e".to_string(),
+            protocol: Some("135260000000009".to_string()),
+            answered_at: Utc::now(),
+            event_xml: Some("<procEventoNFe/>".to_string()),
+        }))
+    }
+
+    async fn cancellation_status(
+        &self,
+        _certificate: &CertificateSecret,
+        _environment: NfeEnvironment,
+        _access_key: &AccessKey,
+        protocol: &str,
+    ) -> Result<CancellationStatus, UseCaseError> {
+        self.pause().await;
+        self.record(Call::CancellationStatus {
+            protocol: protocol.to_string(),
+        });
+        match self.cancellation_statuses.lock().unwrap().pop_front() {
+            Some(Ok(status)) => Ok(status),
+            Some(Err(message)) => Err(gateway_error(message)),
+            None => Ok(CancellationStatus::NotCanceled),
+        }
     }
 
     async fn danfe(&self, _authorized_xml: &str) -> Result<Vec<u8>, UseCaseError> {

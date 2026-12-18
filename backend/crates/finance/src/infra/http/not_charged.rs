@@ -1,0 +1,408 @@
+use std::sync::Arc;
+
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use chrono::NaiveDate;
+use serde::{Deserialize, Serialize};
+use shared_kernel::Actor;
+use shared_kernel::http::{ApiJson, ApiPath, ErrorBody};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use super::common::Finance;
+use super::title::TitleDetailData;
+use crate::application::usecases::not_charged::preview::{
+    ClosedInstallment, NotChargedPreview, PreviewNotChargedUseCase,
+};
+use crate::application::usecases::not_charged::register::{
+    RegisterNotChargedRequest, RegisterNotChargedUseCase,
+};
+use crate::application::usecases::not_charged::reverse::{
+    ReverseOffsetRequest, ReverseOffsetUseCase,
+};
+use crate::application::usecases::not_charged::token::PreviewKey;
+use crate::application::usecases::not_charged::{NotChargedInput, require_owner};
+
+pub struct NotChargedHttp {
+    pub finance: Finance,
+    pub key: PreviewKey,
+}
+
+type NotChargedState = State<Arc<NotChargedHttp>>;
+
+/// One title, one request: no list, no batch, no channel (`deny_unknown_fields`).
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NotChargedBody {
+    /// Cents, above 0 and at most what is open
+    #[schema(example = 120_000, minimum = 1)]
+    amount: i64,
+    /// Today (Brasília) or earlier, not before the title's issue date
+    #[schema(example = "2026-12-14")]
+    settled_on: NaiveDate,
+    /// Trimmed (Unicode spaces too); 10 to 200 characters; no control character
+    #[schema(
+        example = "Combinado com o dono: este serviço não será cobrado.",
+        min_length = 10,
+        max_length = 200
+    )]
+    reason: String,
+    /// The title's version the screen read
+    #[schema(example = 7)]
+    version: i64,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RegisterNotChargedBody {
+    #[schema(example = 120_000, minimum = 1)]
+    amount: i64,
+    #[schema(example = "2026-12-14")]
+    settled_on: NaiveDate,
+    #[schema(
+        example = "Combinado com o dono: este serviço não será cobrado.",
+        min_length = 10,
+        max_length = 200
+    )]
+    reason: String,
+    #[schema(example = 7)]
+    version: i64,
+    /// The token of the preview just shown
+    preview_token: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReverseOffsetBody {
+    /// The reason of the reversal, 10 to 200 characters
+    #[schema(
+        example = "Lançado na conta errada.",
+        min_length = 10,
+        max_length = 200
+    )]
+    reason: String,
+    /// The title's version
+    #[schema(example = 8)]
+    version: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct NotChargedPreviewTitleData {
+    id: Uuid,
+    #[schema(example = "receivable")]
+    kind: String,
+    #[schema(example = "manual")]
+    origin: String,
+    description: String,
+    #[schema(required = true)]
+    partner_name: Option<String>,
+    issued_on: NaiveDate,
+    amount: i64,
+    open_amount: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct NotChargedInstallmentData {
+    number: i16,
+    due_on: NaiveDate,
+    open_amount: i64,
+    closes: i64,
+}
+
+impl From<&ClosedInstallment> for NotChargedInstallmentData {
+    fn from(closed: &ClosedInstallment) -> Self {
+        Self {
+            number: closed.number,
+            due_on: closed.due_on,
+            open_amount: closed.open_amount,
+            closes: closed.closes,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct NotChargedCommissionData {
+    /// Always false until slice N1d: a title with a live commission is refused
+    present: bool,
+    commissions: Vec<serde_json::Value>,
+    #[schema(required = true)]
+    payable: Option<serde_json::Value>,
+    #[schema(required = true)]
+    broker_debit_proposed: Option<i64>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct NotChargedPreviewData {
+    title: NotChargedPreviewTitleData,
+    #[schema(example = "not_charged")]
+    purpose: String,
+    amount: i64,
+    open_after: i64,
+    installments: Vec<NotChargedInstallmentData>,
+    settled_on: NaiveDate,
+    reason: String,
+    commission: NotChargedCommissionData,
+    /// 15 minutes; `null` on an assistant connection
+    #[schema(required = true)]
+    preview_token: Option<String>,
+}
+
+impl From<NotChargedPreview> for NotChargedPreviewData {
+    fn from(preview: NotChargedPreview) -> Self {
+        Self {
+            title: NotChargedPreviewTitleData {
+                id: preview.title.id(),
+                kind: preview.title.kind().as_str().to_string(),
+                origin: preview.title.origin().kind().as_str().to_string(),
+                description: preview.title.description().to_string(),
+                partner_name: preview.partner_name,
+                issued_on: preview.issued_on,
+                amount: preview.title.amount(),
+                open_amount: preview.title.open_amount(),
+            },
+            purpose: preview.purpose.as_str().to_string(),
+            amount: preview.amount,
+            open_after: preview.open_after,
+            installments: preview
+                .installments
+                .iter()
+                .map(NotChargedInstallmentData::from)
+                .collect(),
+            settled_on: preview.settled_on,
+            reason: preview.reason,
+            commission: NotChargedCommissionData {
+                present: false,
+                commissions: Vec::new(),
+                payable: None,
+                broker_debit_proposed: None,
+            },
+            preview_token: preview.preview_token,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct NotChargedPreviewBody {
+    data: NotChargedPreviewData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct NotChargedTitleBody {
+    data: TitleDetailData,
+}
+
+#[utoipa::path(
+    post,
+    path = "/titles/{id}/not-charged/preview",
+    operation_id = "finance_title_not_charged_preview",
+    tag = "finance",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The title's id")),
+    request_body = NotChargedBody,
+    responses(
+        (status = 200, description = "Writes nothing. The title, the amount not charged, what stays open, the installments it closes (oldest due date first), the reason as it will be stored, and the `preview_token` to send on the register (`null` on an assistant connection)", body = NotChargedPreviewBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Not an owner of the active company, or an integration key (`forbidden`); checked before the body is validated", body = ErrorBody),
+        (status = 404, description = "No such title in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The title changed since `version` (`conflict`)", body = ErrorBody),
+        (status = 422, description = "`invalid` on `reason`, `settled_on` (after today, or before the title's issue date) or `amount`; `not_charged_origin_excluded` (an employee's pay, a month's withheld tax or a payroll title); `offset_title_intercompany`; `not_charged_commission_pending` (a title with a live broker's commission); `settlement_exceeds_installment` (above what is open)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn preview(
+    State(state): NotChargedState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    request: Result<ApiJson<NotChargedBody>, Response>,
+) -> Response {
+    if let Err(error) = require_owner(&actor) {
+        return error.into_response();
+    }
+    let request = match request {
+        Ok(ApiJson(request)) => request,
+        Err(rejection) => return rejection,
+    };
+    let finance = &state.finance;
+    match PreviewNotChargedUseCase::new(
+        finance.repositories.clone(),
+        finance.ports.clone(),
+        state.key.clone(),
+    )
+    .handle(
+        &actor,
+        NotChargedInput {
+            title_id: id,
+            amount: request.amount,
+            settled_on: request.settled_on,
+            reason: request.reason,
+            version: request.version,
+        },
+    )
+    .await
+    {
+        Ok(response) => Json(NotChargedPreviewBody {
+            data: response.data.into(),
+        })
+        .into_response(),
+        Err(error) => error.into_response(),
+    }
+}
+
+#[utoipa::path(
+    post,
+    path = "/titles/{id}/not-charged",
+    operation_id = "finance_title_not_charged_register",
+    tag = "finance",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The title's id")),
+    request_body = RegisterNotChargedBody,
+    responses(
+        (status = 201, description = "One title, one request. One offset (`not_charged` on a receivable, `creditor_forgave` on a payable) and its settlements over the open installments, oldest due date first; no account and no transaction. The title as `finance_title_get` answers it", body = NotChargedTitleBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Not an owner of the active company, an integration key, or an assistant connection (`forbidden`); checked before the body is validated", body = ErrorBody),
+        (status = 404, description = "No such title in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The title changed since `version` or at the same time (`conflict`), or since the preview, or the body differs from it, or the token expired (`preview_stale`)", body = ErrorBody),
+        (status = 422, description = "As the preview", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn register(
+    State(state): NotChargedState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    request: Result<ApiJson<RegisterNotChargedBody>, Response>,
+) -> Response {
+    if let Err(error) = require_owner(&actor) {
+        return error.into_response();
+    }
+    let request = match request {
+        Ok(ApiJson(request)) => request,
+        Err(rejection) => return rejection,
+    };
+    let finance = &state.finance;
+    match RegisterNotChargedUseCase::new(
+        finance.repositories.clone(),
+        finance.ports.clone(),
+        state.key.clone(),
+    )
+    .handle(
+        &actor,
+        RegisterNotChargedRequest {
+            input: NotChargedInput {
+                title_id: id,
+                amount: request.amount,
+                settled_on: request.settled_on,
+                reason: request.reason,
+                version: request.version,
+            },
+            preview_token: request.preview_token,
+        },
+    )
+    .await
+    {
+        Ok(response) => (
+            StatusCode::CREATED,
+            Json(NotChargedTitleBody {
+                data: TitleDetailData::new(&response.data, &response.labels),
+            }),
+        )
+            .into_response(),
+        Err(error) => error.into_response(),
+    }
+}
+
+#[utoipa::path(
+    post,
+    path = "/offsets/{id}/reverse",
+    operation_id = "finance_offset_reverse",
+    tag = "finance",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The offset's id")),
+    request_body = ReverseOffsetBody,
+    responses(
+        (status = 200, description = "A \"Não cobrar\" (`not_charged` or `creditor_forgave`) reversed whole: its rows are kept, marked reversed with who and why, and the installments open again. The title as `finance_title_get` answers it", body = NotChargedTitleBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Not an owner of the active company, an integration key, or an assistant connection (`forbidden`); checked before the body is validated", body = ErrorBody),
+        (status = 404, description = "No such \"Não cobrar\" in the company, or it was already reversed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The title changed since `version` or at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "`invalid` on `reason` (10 to 200 characters, no control or invisible character); `offset_is_intercompany` (an `intercompany_not_charged` offset: reverse it through the pair between the companies)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn reverse(
+    State(state): NotChargedState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    request: Result<ApiJson<ReverseOffsetBody>, Response>,
+) -> Response {
+    if let Err(error) = require_owner(&actor) {
+        return error.into_response();
+    }
+    let request = match request {
+        Ok(ApiJson(request)) => request,
+        Err(rejection) => return rejection,
+    };
+    let finance = &state.finance;
+    match ReverseOffsetUseCase::new(finance.repositories.clone(), finance.ports.clone())
+        .handle(
+            &actor,
+            ReverseOffsetRequest {
+                id,
+                reason: request.reason,
+                version: request.version,
+            },
+        )
+        .await
+    {
+        Ok(response) => Json(NotChargedTitleBody {
+            data: TitleDetailData::new(&response.data, &response.labels),
+        })
+        .into_response(),
+        Err(error) => error.into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_body_with_a_channel_an_assistant_connection_or_a_list_is_refused() {
+        for extra in [
+            r#""channel":"session""#,
+            r#""assistant_connection_id":"0f000000-0000-4000-8000-000000000001""#,
+            r#""title_ids":["0f000000-0000-4000-8000-000000000001"]"#,
+            r#""reverse_commission":false"#,
+        ] {
+            let text = format!(
+                r#"{{"amount":1,"settled_on":"2026-12-14","reason":"Combinado com o dono.","version":1,{extra}}}"#
+            );
+            assert!(serde_json::from_str::<NotChargedBody>(&text).is_err());
+            let text = format!(
+                r#"{{"amount":1,"settled_on":"2026-12-14","reason":"Combinado com o dono.","version":1,"preview_token":"x",{extra}}}"#
+            );
+            assert!(serde_json::from_str::<RegisterNotChargedBody>(&text).is_err());
+        }
+        assert!(
+            serde_json::from_str::<ReverseOffsetBody>(
+                r#"{"reason":"Lançado por engano.","version":1,"channel":"session"}"#
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn a_batch_body_is_refused() {
+        assert!(
+            serde_json::from_str::<NotChargedBody>(
+                r#"[{"amount":1,"settled_on":"2026-12-14","reason":"Combinado com o dono.","version":1}]"#
+            )
+            .is_err()
+        );
+    }
+}

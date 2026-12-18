@@ -139,6 +139,8 @@ pub struct StatementView {
     pub statement: ServiceStatement,
     pub partner_id: Uuid,
     pub title: Option<Title>,
+    /// The receivable's live "Não cobrar" sum, for its status (#140 W-8 (a)).
+    pub title_not_charged: i64,
 }
 
 impl StatementView {
@@ -177,8 +179,12 @@ pub async fn views(
                 .iter()
                 .find(|contract| contract.id() == statement.service_contract_id())?
                 .partner_id();
+            let title = labels.title_of(statement.id()).cloned();
             Some(StatementView {
-                title: labels.title_of(statement.id()).cloned(),
+                title_not_charged: title
+                    .as_ref()
+                    .map_or(0, |title| labels.not_charged_share(title.id(), None)),
+                title,
                 partner_id,
                 statement,
             })

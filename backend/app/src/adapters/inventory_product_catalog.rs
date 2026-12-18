@@ -4,6 +4,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 const KILOGRAM: &str = "kilogram";
+const SEARCH_LIMIT: u32 = 200;
 
 pub struct InventoryProductCatalog {
     pool: PgPool,
@@ -34,6 +35,18 @@ impl weighing::ProductCatalog for InventoryProductCatalog {
                 unit: product.unit,
             })
             .collect())
+    }
+
+    async fn search_ids(
+        &self,
+        company_id: Uuid,
+        term: &str,
+        limit: u32,
+    ) -> Result<Vec<Uuid>, UseCaseError> {
+        Ok(
+            inventory::search_product_ids(&self.pool, company_id, term, limit.min(SEARCH_LIMIT))
+                .await?,
+        )
     }
 }
 
@@ -142,6 +155,33 @@ impl farming::ProductCatalog for InventoryProductCatalog {
 mod tests {
     use super::*;
     use crate::adapters::testing::product_of;
+
+    #[sqlx::test]
+    async fn weighing_searches_the_company_s_products_by_name(pool: PgPool) {
+        inventory::migrate(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let soybean = product_of(
+            &pool,
+            company_id,
+            "Soja",
+            "grain",
+            Some("soybean"),
+            "kilogram",
+        )
+        .await;
+        product_of(&pool, company_id, "Diesel", "other", None, "liter").await;
+        let catalog = InventoryProductCatalog::new(pool);
+
+        let found = weighing::ProductCatalog::search_ids(&catalog, company_id, "soja", 200)
+            .await
+            .unwrap();
+        let elsewhere = weighing::ProductCatalog::search_ids(&catalog, Uuid::now_v7(), "soja", 200)
+            .await
+            .unwrap();
+
+        assert_eq!(found, [soybean]);
+        assert!(elsewhere.is_empty());
+    }
 
     #[sqlx::test]
     async fn farming_gets_only_the_companys_products(pool: PgPool) {

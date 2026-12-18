@@ -321,11 +321,13 @@ pub async fn reverse_offset(
         .offset(actor.company_id(), offset_id)
         .await?
         .ok_or(UseCaseError::NotFound("settlement"))?;
-    let contract = repositories
-        .contracts
-        .find(actor.company_id(), offset.contract_id())
-        .await?;
-    changes.touched_contracts.extend(contract);
+    if let Some(contract_id) = offset.contract_id() {
+        let contract = repositories
+            .contracts
+            .find(actor.company_id(), contract_id)
+            .await?;
+        changes.touched_contracts.extend(contract);
+    }
     let mut titles = BTreeMap::new();
     reverse(repositories, actor, offset, &mut titles, changes).await?;
     Ok(titles.into_values().collect())
@@ -345,11 +347,11 @@ pub async fn undo_offsets(
     if offsets.is_empty() {
         return Ok(false);
     }
-    let contract_id = offsets[0].contract_id();
-    if !changes
-        .touched_contracts
-        .iter()
-        .any(|touched| touched.id() == contract_id)
+    if let Some(contract_id) = offsets[0].contract_id()
+        && !changes
+            .touched_contracts
+            .iter()
+            .any(|touched| touched.id() == contract_id)
     {
         let contract = repositories
             .contracts
@@ -1025,8 +1027,8 @@ mod tests {
         let removed = response.data;
 
         let offset = response.labels.offset(side.offset_id().unwrap()).unwrap();
-        assert_eq!(offset.contract_id(), contract.id());
-        assert_eq!(offset.sale_id(), sale.id());
+        assert_eq!(offset.contract_id(), Some(contract.id()));
+        assert_eq!(offset.sale_id(), Some(sale.id()));
         assert!(removed.is_removed());
         assert_eq!(removed.id(), side.id());
         assert_eq!(
@@ -1149,6 +1151,7 @@ mod tests {
                     number: None,
                     broker_id: None,
                     signed: None,
+                    complete: None,
                 },
             )
             .await

@@ -19,7 +19,7 @@ use crate::application::usecases::{conflict, unique};
 use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
-use crate::enterprise::entities::scale::Scale;
+use crate::enterprise::entities::scale::{Scale, ScaleKind};
 use crate::enterprise::entities::ticket::{
     Discount, Participant, ParticipantChange, Ticket, TicketChanges, TicketDraft, TicketProduct,
 };
@@ -636,6 +636,7 @@ impl RegisterTicketUseCase {
             .scales
             .find_by_id(company_id, import.scale_id())
             .await?
+            .filter(|scale| scale.kind() == ScaleKind::Scale)
             .ok_or(UseCaseError::NotFound("scale"))?;
         let setup = AlertSetup {
             mode: self.alert_mode,

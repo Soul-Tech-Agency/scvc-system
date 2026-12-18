@@ -15,6 +15,8 @@ pub enum TitleStatusFilter {
     Open,
     Overdue,
     Settled,
+    /// Closed only by "Não cobrar" (#140 W-8 (a)); `Settled` leaves these out.
+    NotCharged,
 }
 
 impl std::str::FromStr for TitleStatusFilter {
@@ -25,9 +27,11 @@ impl std::str::FromStr for TitleStatusFilter {
             "open" => Ok(TitleStatusFilter::Open),
             "overdue" => Ok(TitleStatusFilter::Overdue),
             "settled" => Ok(TitleStatusFilter::Settled),
+            "not_charged" => Ok(TitleStatusFilter::NotCharged),
             _ => Err(DomainError::Invalid {
                 field: "status",
-                message: "Situação inválida: use open, overdue ou settled.".to_string(),
+                message: "Situação inválida: use open, overdue, settled ou not_charged."
+                    .to_string(),
             }),
         }
     }
@@ -74,6 +78,8 @@ pub struct TitleFilter {
     pub payroll: Option<bool>,
     /// Searches the description, case-insensitively (bound as `$14`).
     pub q: Option<String>,
+    /// Only the titles with a live "Não cobrar" (#140 A2.6).
+    pub not_charged: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

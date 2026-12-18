@@ -68,6 +68,7 @@ export function anExpenseReport(overrides: Partial<ExpenseReportData> = {}): Exp
       none: { paid: 320_000, previous_paid: 0 },
       others: { count: 23, paid: 3_041_050, previous_paid: 3_143_050 },
     },
+    forgiven: null,
     ...overrides,
     categories,
     personnel,

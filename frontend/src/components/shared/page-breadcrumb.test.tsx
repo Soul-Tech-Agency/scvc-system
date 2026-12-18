@@ -60,4 +60,27 @@ describe("PageBreadcrumb", () => {
     expect(back).not.toHaveClass("whitespace-nowrap");
     expect(back?.querySelector("span")).toHaveClass("min-w-0", "wrap-anywhere");
   });
+
+  it("shows a step without a link as plain text and no phone link when no step has one", () => {
+    render(<PageBreadcrumb trail={[{ label: "Tickets" }]} current="Novo ticket manual" />);
+
+    const nav = screen.getByRole("navigation", { name: "Trilha de navegação" });
+    expect(nav).toHaveTextContent("Tickets/Novo ticket manual");
+    expect(screen.queryByRole("link", { name: "Tickets" })).not.toBeInTheDocument();
+    expect(document.querySelectorAll("a")).toHaveLength(0);
+  });
+
+  it("goes back on a phone to the last step that has a link", () => {
+    render(
+      <PageBreadcrumb
+        trail={[{ label: "Balança", href: "/balanca/tickets" }, { label: "Tickets" }]}
+        current="Novo ticket manual"
+      />,
+    );
+
+    const back = screen
+      .getAllByRole("link", { name: "Balança" })
+      .find((link) => link.classList.contains("sm:hidden"));
+    expect(back).toHaveAttribute("href", "/balanca/tickets");
+  });
 });

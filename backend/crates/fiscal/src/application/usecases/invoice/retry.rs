@@ -6,15 +6,17 @@ use uuid::Uuid;
 
 use super::invoice_json;
 use super::issuing::{
-    Fingerprinted, IssuingDeps, PrepareInput, PrepareMode, PreviewOperation, already_invoiced,
-    changed_action, prepare, preview_document, priced_sale, read_fingerprint, ready_profile,
-    sale_conflict, same_as_preview, sign_and_send_detached, today,
+    Fingerprinted, IssuingDeps, PrepareInput, PrepareMode, PreviewOperation, VehicleSource,
+    already_invoiced, changed_action, check_plates, note_vehicles, prepare, preview_document,
+    priced_sale, read_fingerprint, ready_profile, sale_conflict, same_as_preview,
+    sign_and_send_detached, today,
 };
 use crate::application::usecases::rule;
 use crate::enterprise::entities::invoice::Invoice;
 use crate::enterprise::value_objects::invoice::{InvoiceOperation, IssueStatus};
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
 use crate::enterprise::value_objects::text::ADDITIONAL_INFO;
+use crate::enterprise::value_objects::vehicle::NoteVehicle;
 
 pub struct RetryInvoiceRequest {
     pub id: Uuid,
@@ -35,6 +37,13 @@ pub(super) fn not_rejected() -> UseCaseError {
         "invoice_not_rejected",
         "Só uma nota rejeitada pela SEFAZ pode ser enviada de novo. Uma nota denegada mantém o número e não é reenviada.",
     )
+}
+
+pub(super) fn stored_vehicles(invoice: &Invoice) -> Vec<NoteVehicle> {
+    invoice
+        .issue()
+        .map(|issue| issue.vehicles.clone())
+        .unwrap_or_default()
 }
 
 pub(super) struct RejectedNote {
@@ -111,23 +120,26 @@ impl RetryInvoiceUseCase {
         let profile = ready_profile(deps, company_id, now).await?;
         let sale = priced_sale(deps, company_id, sale_id).await?;
         already_invoiced(deps, company_id, sale_id, Some(invoice.id())).await?;
-        let mut prepared = prepare(
+        let prepared = prepare(
             deps,
             actor,
             PrepareInput {
                 mode: PrepareMode::Issue,
                 profile,
                 sale,
+                series,
                 number,
                 environment,
                 additional_info: additional_info.clone(),
-                stored_rule: None,
+                stored_version: None,
+                vehicles: VehicleSource::Stored(stored_vehicles(&invoice)),
                 now,
             },
         )
         .await?;
-        prepared.document.series = series;
+        check_plates(&prepared.document.transport.vehicles)?;
         deps.gateway.validate(&prepared.document).await?;
+        note_vehicles(&prepared.document.transport.vehicles)?;
         same_as_preview(
             expected.as_deref(),
             Fingerprinted {
@@ -142,7 +154,19 @@ impl RetryInvoiceUseCase {
 
         let previous = invoice.status();
         let before = invoice_json(&invoice);
-        invoice.retry(prepared.rule.id(), today(now), now, additional_info)?;
+        let version_id = prepared
+            .rule
+            .version()
+            .map(|version| version.id())
+            .ok_or(UseCaseError::NotFound("tax_rule_version"))?;
+        invoice.retry(
+            prepared.rule.id(),
+            version_id,
+            prepared.rule.revision(),
+            today(now),
+            now,
+            additional_info,
+        )?;
         let action = changed_action(actor, "fiscal.invoice.retry", before, &invoice);
         deps.invoices
             .save(&invoice, previous, &[], &action)
@@ -227,6 +251,7 @@ mod tests {
                     sale_id: world.sale_id,
                     additional_info: None,
                     document_sha256: None,
+                    vehicles: Vec::new(),
                 },
             )
             .await
@@ -387,6 +412,7 @@ mod tests {
                     sale_id: world.sale_id,
                     additional_info: None,
                     document_sha256: None,
+                    vehicles: Vec::new(),
                 },
             )
             .await;
@@ -561,6 +587,7 @@ mod tests {
                     sale_id: world.sale_id,
                     additional_info: Some("Pedido 123".to_string()),
                     document_sha256: None,
+                    vehicles: Vec::new(),
                 },
             )
             .await

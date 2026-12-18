@@ -20,6 +20,9 @@ use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::discount_values::{
     DiscountPercentage, DiscountWeight, MeasuredValue,
 };
+use crate::enterprise::value_objects::manual_ticket::{
+    ManualTicketData, SourceDocument, TicketOrigin,
+};
 use crate::enterprise::value_objects::negative_balance::NegativeBalance;
 use crate::enterprise::value_objects::participant_link::ParticipantLink;
 use crate::enterprise::value_objects::plate::Plate;
@@ -490,6 +493,7 @@ pub struct TicketRecord {
     pub third_party: bool,
     pub sent_fingerprint: String,
     pub last_sent_fingerprint: Option<String>,
+    pub origin: TicketOrigin,
     pub corrections: Vec<TicketCorrection>,
     pub stock: TicketStock,
     pub scale_removals: Vec<ScaleRemoval>,
@@ -541,6 +545,7 @@ pub struct Ticket {
     third_party: bool,
     sent_fingerprint: String,
     last_sent_fingerprint: Option<String>,
+    origin: TicketOrigin,
     corrections: Vec<TicketCorrection>,
     stock: TicketStock,
     scale_removals: Vec<ScaleRemoval>,
@@ -686,6 +691,7 @@ impl Ticket {
             third_party: draft.third_party,
             sent_fingerprint: draft.sent_fingerprint,
             last_sent_fingerprint: None,
+            origin: TicketOrigin::Scale,
             corrections: Vec::new(),
             stock: TicketStock::skipped(),
             scale_removals: Vec::new(),
@@ -725,6 +731,7 @@ impl Ticket {
             third_party: record.third_party,
             sent_fingerprint: record.sent_fingerprint,
             last_sent_fingerprint: record.last_sent_fingerprint,
+            origin: record.origin,
             corrections: record.corrections,
             stock: record.stock,
             scale_removals: record.scale_removals,
@@ -734,6 +741,25 @@ impl Ticket {
             deleted_at: record.deleted_at,
             version: record.version,
         })
+    }
+
+    pub fn new_manual(draft: TicketDraft, manual: ManualTicketData) -> Result<Self, DomainError> {
+        let mut ticket = Self::new(TicketDraft {
+            external_id: manual.code(),
+            scale_code: manual.code(),
+            third_party: false,
+            ..draft
+        })?;
+        ticket.origin = TicketOrigin::Manual(Box::new(manual));
+        Ok(ticket)
+    }
+
+    pub fn origin(&self) -> &TicketOrigin {
+        &self.origin
+    }
+
+    pub fn manual(&self) -> Option<&ManualTicketData> {
+        self.origin.manual()
     }
 
     pub fn id(&self) -> Uuid {
@@ -1591,6 +1617,15 @@ impl Ticket {
         self.send_to_stock(links)
     }
 
+    pub fn admit_in_harvest(
+        &mut self,
+        harvest_id: Option<Uuid>,
+        links: &TicketLinks,
+    ) -> Option<StockRequest> {
+        self.stock.harvest_id = harvest_id;
+        self.send_to_stock(links)
+    }
+
     pub fn request_stock(&mut self, links: &TicketLinks) -> Option<StockRequest> {
         if self.stock.status != StockStatus::AwaitingLinks
             || self.is_removed()
@@ -1762,6 +1797,48 @@ impl Ticket {
         self.amend(
             Amendment::User(user_id, reason.as_str()),
             changes,
+            IN_STOCK_CORRECTION,
+        )?
+        .ok_or_else(|| {
+            rule(
+                "ticket_unchanged",
+                "A correção não altera nenhum campo do ticket.",
+            )
+        })
+    }
+
+    pub fn correct_manual(
+        &mut self,
+        user_id: Uuid,
+        reason: Reason,
+        changes: TicketChanges,
+        source_document: Option<Option<SourceDocument>>,
+    ) -> Result<bool, DomainError> {
+        if self.held_by_scale_removal() {
+            return Err(rule("ticket_removed_at_scale", REMOVED_AT_SCALE));
+        }
+        let mut edited = self.edit(changes)?;
+        if let (Some(document), TicketOrigin::Manual(manual)) =
+            (source_document, &mut edited.next.origin)
+            && manual.source_document != document
+        {
+            let text = |document: &Option<SourceDocument>| {
+                FieldValue::Text(
+                    document
+                        .as_ref()
+                        .map_or_else(String::new, |document| document.text().to_string()),
+                )
+            };
+            edited.changes.push(FieldChange::new(
+                "source_document",
+                text(&manual.source_document),
+                text(&document),
+            ));
+            manual.source_document = document;
+        }
+        self.apply_edit(
+            Amendment::User(user_id, reason.as_str()),
+            edited,
             IN_STOCK_CORRECTION,
         )?
         .ok_or_else(|| {
@@ -1971,11 +2048,21 @@ impl Ticket {
         changes: TicketChanges,
         in_stock: &str,
     ) -> Result<Option<bool>, DomainError> {
+        let edited = self.edit(changes)?;
+        self.apply_edit(amendment, edited, in_stock)
+    }
+
+    fn apply_edit(
+        &mut self,
+        amendment: Amendment<'_>,
+        edited: Edited,
+        in_stock: &str,
+    ) -> Result<Option<bool>, DomainError> {
         let Edited {
             mut next,
             changes,
             moves,
-        } = self.edit(changes)?;
+        } = edited;
         if changes.is_empty() {
             return Ok(None);
         }
@@ -2088,6 +2175,34 @@ mod tests {
     use std::str::FromStr;
 
     use super::*;
+
+    #[test]
+    fn a_manual_ticket_is_numbered_m_n_never_third_party_and_keeps_its_manual_data() {
+        use crate::enterprise::value_objects::manual_ticket::ManualReason;
+
+        let manual = ManualTicketData {
+            number: 12,
+            reason: ManualReason::PaperTicket,
+            source_document: None,
+            created_by_user_id: Uuid::now_v7(),
+            via_assistant: false,
+        };
+        let ticket = Ticket::new_manual(
+            TicketDraft {
+                third_party: true,
+                ..draft()
+            },
+            manual.clone(),
+        )
+        .unwrap();
+
+        assert_eq!(ticket.scale_code(), "M-12");
+        assert_eq!(ticket.external_id(), "M-12");
+        assert!(!ticket.third_party());
+        assert_eq!(ticket.origin().as_str(), "manual");
+        assert_eq!(ticket.manual(), Some(&manual));
+        assert_eq!(Ticket::new(draft()).unwrap().origin(), &TicketOrigin::Scale);
+    }
 
     fn product() -> TicketProduct {
         TicketProduct::new(Some("SOJA"), Uuid::now_v7()).unwrap()

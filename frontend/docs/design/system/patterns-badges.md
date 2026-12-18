@@ -75,6 +75,8 @@ The two marks of a ticket are `outline` neutral badges that sit beside the situa
 
 The mark **Vencida** (`destructive`, `CalendarX2`) sits beside the situation when a parcela that is not settled has a due date before today (Brasília time). It never replaces the situation, the same way "Corrigido" never replaces a ticket's. The API gives it as `overdue` (on the conta and on each parcela). A conta whose operation was undone but which kept a baixa (`origin_status` is `reverted`) carries the badge **Desfeita** (`secondary`, `Undo2`) beside its situation in the lists of contas, as the operations do.
 
+**Não cobrado** (#140, `patterns-not-charged.md` section 5): (W-8 (a), decided) a conta closed only by "Não cobrar" shows the situation **Não cobrado** (`secondary`, `CircleSlash`) in place of Paga or Recebida; in every other case the **selo** "Não cobrado: {R$}" (a payable: "Perdoado pelo credor: {R$}"; `secondary`, `CircleSlash`) sits beside the situation, and the line of a reversed one carries **Estornado** (`secondary`, `Undo2`). It is not a baixa and never uses `success`.
+
 A baixa of kind `offset` (barter) carries **Compensado na troca** (`secondary`, `ArrowLeftRight`) in place of the account's name. A sale contract's troca shows **Faltam {x} sc** (`warning`, `Clock`) while sacas of it are not offset, and **Troca quitada** (`success`, `CheckCircle2`) when none is left (`screens/finance/contract-barter.md`).
 
 *Situation of a purchase, a sale, or a withdrawal* (`CommercialStatus`). The word of "pending" and "priced" follows the record, because what is missing is different in each:

@@ -22,7 +22,7 @@ configure({ asyncUtilTimeout: 5_000 });
 
 type Profile = ReturnType<typeof aFiscalProfile>;
 
-function serveProfile(initial: Profile | null, { issued = 0 }: { issued?: number } = {}) {
+function serveProfile(initial: Profile | null) {
   let current = initial;
   const record: Served & { certificates: FormData[] } = { ...served(), certificates: [] };
   server.use(
@@ -30,9 +30,6 @@ function serveProfile(initial: Profile | null, { issued = 0 }: { issued?: number
       current
         ? response(200).json({ data: current })
         : response(404).json(errorBody("not_found", "Registro não encontrado.")),
-    ),
-    http.get("/invoices", ({ response }) =>
-      response(200).json({ data: [], meta: { page: 1, per_page: 1, total: issued } }),
     ),
     http.patch("/fiscal-profile", async ({ request, response }) => {
       const body = await request.json();
@@ -78,8 +75,7 @@ describe("ProfilePage", () => {
     expect(screen.getByText("Vem do cadastro da companhia.")).toBeInTheDocument();
     expect(screen.getAllByText("Salve os dados do emitente primeiro.")).toHaveLength(2);
     expect(screen.queryByRole("button", { name: "Enviar certificado" })).toBeNull();
-    expect(screen.getByRole("textbox", { name: "Série" })).toHaveValue("1");
-    expect(screen.getByRole("textbox", { name: "Próximo número" })).toHaveValue("1");
+    expect(screen.getByRole("textbox", { name: "Série" })).toHaveValue("");
   });
 
   it("validates the issuer data before the first save", async () => {
@@ -131,8 +127,6 @@ describe("ProfilePage", () => {
         city: "Sorocaba",
         city_code: "3552205",
       },
-      series: 1,
-      next_number: 1,
     });
   });
 
@@ -147,7 +141,7 @@ describe("ProfilePage", () => {
     expect(screen.getByText("BOA SAFRA LTDA:11222333000181")).toBeInTheDocument();
     expect(screen.getByText("30/06/2027")).toBeInTheDocument();
     expect(screen.getByText("Válido")).toBeInTheDocument();
-    expect(screen.getByText("Homologação")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Ambiente das notas" })).getByText("Homologação")).toBeInTheDocument();
     const save = screen.getByRole("button", { name: "Salvar" });
     expect(save).toHaveAttribute("aria-disabled", "true");
 
@@ -161,37 +155,44 @@ describe("ProfilePage", () => {
     expect(screen.getByRole("button", { name: "Salvar" })).toHaveFocus();
   });
 
-  it("locks the next number after the first issued note", async () => {
-    serveProfile(aFiscalProfile(), { issued: 3 });
+  it("shows the next number as plain text after the first note of each environment", async () => {
+    serveProfile(aFiscalProfile({ next_number_locked: true }));
     ownerPage();
 
-    expect(await screen.findByText("Controlado pelo sistema a cada nota emitida.")).toBeInTheDocument();
-    expect(screen.queryByRole("textbox", { name: "Próximo número" })).toBeNull();
+    const homologation = await screen.findByRole("group", { name: "Homologação" });
+    expect(homologation).toHaveTextContent("Próximo número: 13");
+    expect(within(homologation).queryByRole("textbox")).toBeNull();
+    const production = screen.getByRole("group", { name: "Produção" });
+    expect(within(production).getByRole("textbox", { name: "Número da última nota emitida nesta série" })).toHaveValue("");
   });
 
-  it("shows next_number_locked under the field and locks it", async () => {
-    serveProfile(aFiscalProfile());
+  it("shows next_number_locked under the field of the environment that changed and locks it", async () => {
+    const { set } = serveProfile(aFiscalProfile());
     server.use(
-      http.patch("/fiscal-profile", ({ response }) =>
-        response(422).json(
-          errorBody(
-            "next_number_locked",
-            "O próximo número é controlado pelo sistema depois da primeira nota emitida.",
-          ),
-        ),
-      ),
+      http.patch("/fiscal-profile", ({ response }) => {
+        set(aFiscalProfile({ next_number: 15, next_number_locked: true }));
+        return response(422).json(
+          errorBody("next_number_locked", "O próximo número é controlado pelo sistema depois da primeira nota emitida."),
+        );
+      }),
     );
     ownerPage();
 
-    const field = await screen.findByRole("textbox", { name: "Próximo número" });
+    const homologation = await screen.findByRole("group", { name: "Homologação" });
+    const field = within(homologation).getByRole("textbox", { name: "Número da última nota emitida nesta série" });
     await userEvent.clear(field);
     await userEvent.type(field, "40");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
 
     expect(
-      await screen.findByText("O próximo número é controlado pelo sistema depois da primeira nota emitida."),
+      await within(homologation).findByText(
+        "O próximo número é controlado pelo sistema depois da primeira nota emitida.",
+      ),
     ).toBeInTheDocument();
-    expect(screen.getByText("Controlado pelo sistema a cada nota emitida.")).toBeInTheDocument();
+    expect(await within(homologation).findByText("Próximo número: 15")).toBeInTheDocument();
+    expect(within(homologation).queryByRole("textbox")).toBeNull();
+    const production = screen.getByRole("group", { name: "Produção" });
+    expect(within(production).queryByText(/controlado pelo sistema/)).toBeNull();
   });
 
   it("puts a 422 invalid of the address under its field", async () => {
@@ -274,7 +275,7 @@ describe("ProfilePage", () => {
 
   it("moves to production after the typed confirmation", async () => {
     const success = vi.spyOn(notify, "success");
-    const { set } = serveProfile(aFiscalProfile());
+    const { set } = serveProfile(aFiscalProfile({ next_production_number: 1235 }));
     let sent: unknown = null;
     server.use(
       http.post("/fiscal-profile/environment", async ({ request, response }) => {
@@ -287,6 +288,7 @@ describe("ProfilePage", () => {
 
     await userEvent.click(await screen.findByRole("button", { name: "Passar para produção" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Passar a emitir notas com valor fiscal?" });
+    expect(dialog).toHaveTextContent("A próxima nota em produção será a nº 1.235.");
     const confirm = within(dialog).getByRole("button", { name: "Passar para produção" });
     expect(confirm).toBeDisabled();
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Para confirmar, digite PRODUÇÃO" }), " producao ");
@@ -301,7 +303,7 @@ describe("ProfilePage", () => {
   });
 
   it("keeps the confirmation open with fiscal_profile_incomplete", async () => {
-    serveProfile(aFiscalProfile());
+    serveProfile(aFiscalProfile({ next_production_number: 1 }));
     server.use(
       http.post("/fiscal-profile/environment", ({ response }) =>
         response(422).json(

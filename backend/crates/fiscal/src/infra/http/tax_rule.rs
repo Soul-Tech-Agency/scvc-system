@@ -3,10 +3,10 @@ use std::collections::HashMap;
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
-use shared_kernel::{Actor, PageMeta, UseCaseError};
+use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -16,7 +16,11 @@ use crate::application::usecases::tax_rule::list::ListTaxRulesRequest;
 use crate::application::usecases::tax_rule::register::RegisterTaxRuleRequest;
 use crate::application::usecases::tax_rule::remove::RemoveTaxRuleRequest;
 use crate::application::usecases::tax_rule::update::UpdateTaxRuleRequest;
-use crate::enterprise::entities::tax_rule::TaxRule;
+use crate::application::usecases::tax_rule::versions::{
+    ListVersionsRequest, RegisterVersionRequest, RemoveVersionRequest, TaxRuleHistoryRequest,
+    UpdateVersionRequest, VersionInput, VersionPatch,
+};
+use crate::enterprise::entities::tax_rule::{TaxRule, TaxRuleVersion};
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct RegisterTaxRuleBody {
@@ -36,6 +40,8 @@ pub struct RegisterTaxRuleBody {
     #[schema(value_type = Object)]
     taxes: serde_json::Value,
     additional_info: Option<String>,
+    #[schema(example = "2027-01-01")]
+    valid_from: Option<NaiveDate>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -70,6 +76,29 @@ pub struct TaxRuleData {
     destination: String,
     #[schema(required = true, example = "10059010")]
     ncm: Option<String>,
+    #[schema(required = true)]
+    nature: Option<String>,
+    #[schema(required = true, example = "5101")]
+    cfop: Option<String>,
+    #[schema(required = true, value_type = Option<Object>)]
+    taxes: Option<serde_json::Value>,
+    #[schema(required = true)]
+    additional_info: Option<String>,
+    #[schema(required = true)]
+    current_version: Option<TaxRuleVersionData>,
+    #[schema(required = true, example = "2027-01-01")]
+    next_change_on: Option<NaiveDate>,
+    created_at: DateTime<Utc>,
+    #[schema(required = true)]
+    deleted_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TaxRuleVersionData {
+    id: Uuid,
+    rule_id: Uuid,
+    #[schema(required = true, example = "2027-01-01")]
+    valid_from: Option<NaiveDate>,
     nature: String,
     #[schema(example = "5101")]
     cfop: String,
@@ -78,8 +107,21 @@ pub struct TaxRuleData {
     #[schema(required = true)]
     additional_info: Option<String>,
     created_at: DateTime<Utc>,
-    #[schema(required = true)]
-    deleted_at: Option<DateTime<Utc>>,
+}
+
+impl TaxRuleVersionData {
+    fn new(version: &TaxRuleVersion) -> Self {
+        Self {
+            id: version.id(),
+            rule_id: version.rule_id(),
+            valid_from: version.valid_from(),
+            nature: version.nature().to_string(),
+            cfop: version.cfop().as_str().to_string(),
+            taxes: version.taxes().clone(),
+            additional_info: version.additional_info().map(str::to_string),
+            created_at: version.created_at(),
+        }
+    }
 }
 
 impl TaxRuleData {
@@ -96,10 +138,16 @@ impl TaxRuleData {
                 .ncm
                 .as_ref()
                 .map(|ncm| ncm.as_str().to_string()),
-            nature: rule.nature().to_string(),
-            cfop: rule.cfop().as_str().to_string(),
-            taxes: rule.taxes().clone(),
-            additional_info: rule.additional_info().map(str::to_string),
+            nature: rule.version().map(|version| version.nature().to_string()),
+            cfop: rule
+                .version()
+                .map(|version| version.cfop().as_str().to_string()),
+            taxes: rule.version().map(|version| version.taxes().clone()),
+            additional_info: rule
+                .version()
+                .and_then(|version| version.additional_info().map(str::to_string)),
+            current_version: rule.version().map(TaxRuleVersionData::new),
+            next_change_on: rule.next_change_on(),
             created_at: rule.created_at(),
             deleted_at: rule.deleted_at(),
         }
@@ -141,7 +189,7 @@ pub struct TaxRuleListQuery {
     security(("session" = []), ("integration_key" = [])),
     request_body(
         content = RegisterTaxRuleBody,
-        description = "One rule per scope (`operation`, `profile_id`, `destination`, and `ncm`, `null` for every product). `taxes` is the accountant's data, kept as given (a JSON object): its fields are still being defined with the accountant"
+        description = "One rule per scope (`operation`, `profile_id`, `destination`, and `ncm`, `null` for every product). `taxes` is the accountant's data, kept as given (a JSON object): its fields are still being defined with the accountant. The content becomes the rule's first version; `valid_from` (optional, today or later in Brasília) is when it starts, empty for \"desde sempre\""
     ),
     responses(
         (status = 201, description = "The rule", body = TaxRuleBody),
@@ -173,6 +221,7 @@ pub async fn register(
                 cfop: body.cfop,
                 taxes: body.taxes,
                 additional_info: body.additional_info,
+                valid_from: body.valid_from,
             },
         )
         .await?;
@@ -268,15 +317,15 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The rule's id")),
     request_body(
         content = UpdateTaxRuleBody,
-        description = "Only the fields that change; `ncm: null` makes it a rule for every product and `additional_info: null` clears the text. The rule keeps its id; notes already issued keep what they carried. Any other field answers 400"
+        description = "Only the fields that change; `ncm: null` makes it a rule for every product and `additional_info: null` clears the text. `name` and the scope change the rule; `nature`, `cfop`, `taxes` and `additional_info` change the version in force today, which must not have been used by a note. The rule keeps its id; notes already issued keep what they carried. Any other field answers 400"
     ),
     responses(
         (status = 200, description = "The rule with the changes", body = TaxRuleBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `tax_rule:update` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such rule or profile in the company, or it was removed (`not_found`)", body = ErrorBody),
-        (status = 409, description = "Another rule has this name (`tax_rule_name_in_use`) or this scope (`tax_rule_scope_in_use`), or it was changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 404, description = "No such rule or profile in the company, or it was removed, or the version in force was removed meanwhile (`not_found`)", body = ErrorBody),
+        (status = 409, description = "Another rule has this name (`tax_rule_name_in_use`) or this scope (`tax_rule_scope_in_use`), the version in force today was used by a note (`tax_rule_version_in_use`), or it was changed at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "Invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -338,5 +387,294 @@ pub async fn remove(
         .await?;
     Ok(Json(TaxRuleBody {
         data: TaxRuleData::new(&response.data, &HashMap::new()),
+    }))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RegisterTaxRuleVersionBody {
+    #[schema(example = "2027-01-01")]
+    valid_from: NaiveDate,
+    #[schema(example = "Venda de produção do estabelecimento")]
+    nature: String,
+    #[schema(example = "5101")]
+    cfop: String,
+    #[schema(value_type = Object)]
+    taxes: serde_json::Value,
+    additional_info: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateTaxRuleVersionBody {
+    #[serde(default, deserialize_with = "double_option")]
+    #[schema(nullable = true, value_type = Option<NaiveDate>)]
+    valid_from: Option<Option<NaiveDate>>,
+    nature: Option<String>,
+    cfop: Option<String>,
+    #[schema(value_type = Option<Object>)]
+    taxes: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "double_option")]
+    #[schema(nullable = true)]
+    additional_info: Option<Option<String>>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TaxRuleVersionBody {
+    data: TaxRuleVersionData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TaxRuleVersionListBody {
+    data: Vec<TaxRuleVersionData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TaxRuleChangeData {
+    #[schema(example = "fiscal.tax_rule.version_register")]
+    action: String,
+    #[schema(required = true, example = "Maria Souza")]
+    actor_name: Option<String>,
+    by_assistant: bool,
+    #[schema(required = true, value_type = Option<Object>)]
+    before: Option<serde_json::Value>,
+    #[schema(required = true, value_type = Option<Object>)]
+    after: Option<serde_json::Value>,
+    at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TaxRuleHistoryBody {
+    data: Vec<TaxRuleChangeData>,
+    meta: PageMeta,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct TaxRuleHistoryQuery {
+    #[param(minimum = 1, example = 1)]
+    page: Option<u32>,
+    #[param(minimum = 1, maximum = 100, example = 20)]
+    per_page: Option<u32>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/tax-rules/{id}/versions",
+    operation_id = "fiscal_tax_rule_version_list",
+    tag = "fiscal",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The rule's id")),
+    responses(
+        (status = 200, description = "The rule's versions not removed, by `valid_from` (\"desde sempre\" first)", body = TaxRuleVersionListBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `tax_rule:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such rule in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn versions(
+    State(usecases): FiscalState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<TaxRuleVersionListBody>, UseCaseError> {
+    let response = usecases
+        .list_tax_rule_versions
+        .handle(&actor, ListVersionsRequest { rule_id: id })
+        .await?;
+    Ok(Json(TaxRuleVersionListBody {
+        data: response.data.iter().map(TaxRuleVersionData::new).collect(),
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/tax-rules/{id}/versions",
+    operation_id = "fiscal_tax_rule_version_register",
+    tag = "fiscal",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The rule's id")),
+    request_body(
+        content = RegisterTaxRuleVersionBody,
+        description = "\"Nova vigência\": the whole content of a new version, from `valid_from` (required, today or later in Brasília, not the date of another version of the rule). Any other field answers 400"
+    ),
+    responses(
+        (status = 201, description = "The new version", body = TaxRuleVersionBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `tax_rule:create` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such rule in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The rule already has a version from this date (`tax_rule_version_date_in_use`), or it was changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn register_version(
+    State(usecases): FiscalState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<RegisterTaxRuleVersionBody>,
+) -> Result<(StatusCode, Json<TaxRuleVersionBody>), UseCaseError> {
+    let response = usecases
+        .register_tax_rule_version
+        .handle(
+            &actor,
+            RegisterVersionRequest {
+                rule_id: id,
+                version: VersionInput {
+                    valid_from: Some(body.valid_from),
+                    nature: body.nature,
+                    cfop: body.cfop,
+                    taxes: body.taxes,
+                    additional_info: body.additional_info,
+                },
+            },
+        )
+        .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(TaxRuleVersionBody {
+            data: TaxRuleVersionData::new(&response.data),
+        }),
+    ))
+}
+
+#[utoipa::path(
+    patch,
+    path = "/tax-rules/{id}/versions/{version_id}",
+    operation_id = "fiscal_tax_rule_version_update",
+    tag = "fiscal",
+    security(("session" = []), ("integration_key" = [])),
+    params(
+        ("id" = Uuid, Path, description = "The rule's id"),
+        ("version_id" = Uuid, Path, description = "The version's id"),
+    ),
+    request_body(
+        content = UpdateTaxRuleVersionBody,
+        description = "Only the fields that change, of a version no note has used. A dated version keeps a date of today or later and never becomes \"desde sempre\": `valid_from: null` on it answers 422 `invalid` on `valid_from`. Only the rule's first version, copied without a date, stays without one. Any other field answers 400"
+    ),
+    responses(
+        (status = 200, description = "The version with the changes", body = TaxRuleVersionBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `tax_rule:update` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such rule or version in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "A note used this version (`tax_rule_version_in_use`), another version has this date (`tax_rule_version_date_in_use`), or it was changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`), including `valid_from: null` on a dated version", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn update_version(
+    State(usecases): FiscalState,
+    actor: Actor,
+    ApiPath((id, version_id)): ApiPath<(Uuid, Uuid)>,
+    ApiJson(body): ApiJson<UpdateTaxRuleVersionBody>,
+) -> Result<Json<TaxRuleVersionBody>, UseCaseError> {
+    let response = usecases
+        .update_tax_rule_version
+        .handle(
+            &actor,
+            UpdateVersionRequest {
+                rule_id: id,
+                version_id,
+                patch: VersionPatch {
+                    valid_from: body.valid_from,
+                    nature: body.nature,
+                    cfop: body.cfop,
+                    taxes: body.taxes,
+                    additional_info: body.additional_info,
+                },
+            },
+        )
+        .await?;
+    Ok(Json(TaxRuleVersionBody {
+        data: TaxRuleVersionData::new(&response.data),
+    }))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/tax-rules/{id}/versions/{version_id}",
+    operation_id = "fiscal_tax_rule_version_remove",
+    tag = "fiscal",
+    security(("session" = []), ("integration_key" = [])),
+    params(
+        ("id" = Uuid, Path, description = "The rule's id"),
+        ("version_id" = Uuid, Path, description = "The version's id"),
+    ),
+    responses(
+        (status = 204, description = "The version was removed"),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `tax_rule:delete` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such rule or version in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "A note used this version (`tax_rule_version_in_use`), or it was changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "It is the rule's only version (`tax_rule_last_version`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn remove_version(
+    State(usecases): FiscalState,
+    actor: Actor,
+    ApiPath((id, version_id)): ApiPath<(Uuid, Uuid)>,
+) -> Result<StatusCode, UseCaseError> {
+    usecases
+        .remove_tax_rule_version
+        .handle(
+            &actor,
+            RemoveVersionRequest {
+                rule_id: id,
+                version_id,
+            },
+        )
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    get,
+    path = "/tax-rules/{id}/history",
+    operation_id = "fiscal_tax_rule_history",
+    tag = "fiscal",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The rule's id"), TaxRuleHistoryQuery),
+    responses(
+        (status = 200, description = "The rule's changes and its versions', newest first: the action, who made it (`actor_name`, `null` for an integration key or the system), whether through the assistant, and the rule or version before and after", body = TaxRuleHistoryBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `tax_rule:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such rule in the company, removed ones included (`not_found`)", body = ErrorBody),
+        (status = 422, description = "Invalid page (`invalid`, with `field`; at most 100 per page)", body = ErrorBody),
+        (status = 502, description = "The audit could not be read (`gateway_error`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn history(
+    State(usecases): FiscalState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiQuery(query): ApiQuery<TaxRuleHistoryQuery>,
+) -> Result<Json<TaxRuleHistoryBody>, UseCaseError> {
+    let page = PageRequest::new(query.page, query.per_page)?;
+    let response = usecases
+        .tax_rule_history
+        .handle(&actor, TaxRuleHistoryRequest { rule_id: id, page })
+        .await?;
+    Ok(Json(TaxRuleHistoryBody {
+        meta: PageMeta::new(&page, response.data.total),
+        data: response
+            .data
+            .items
+            .into_iter()
+            .map(|change| TaxRuleChangeData {
+                action: change.action,
+                actor_name: change.actor_name,
+                by_assistant: change.by_assistant,
+                before: change.before,
+                after: change.after,
+                at: change.at,
+            })
+            .collect(),
     }))
 }

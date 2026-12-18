@@ -241,6 +241,19 @@ describe("ContractPage", () => {
     expect(screen.getByText("As compras deste contrato aparecem aqui.")).toBeInTheDocument();
   });
 
+  it("shows the purge refusal of a receivable with a Não cobrado in the dialog", async () => {
+    const message = "Esta conta tem compensações no histórico e não pode ser excluída definitivamente.";
+    serveSaleContract();
+    server.use(
+      http.delete("/fixations/{id}", ({ response }) => response(422).json(errorBody("title_has_offset_history", message))),
+    );
+    renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Remover a fixação de 12/03/2026" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
+  });
+
   it("removes a fixation and explains one a sale uses", async () => {
     const success = vi.spyOn(notify, "success");
     serveSaleContract();

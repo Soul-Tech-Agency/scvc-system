@@ -34,10 +34,10 @@ A company whose categories already exist gets a system category added later (suc
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | owner or `category:create` | see Category |
-| get / list | owner or `category:read` | ordered by `kind, name, id`; filter: `kind` |
-| update | owner or `category:update` | only the name |
+| get / list | owner or `category:read` | ordered by `kind, name, id`; filter: `kind`. `get` adds `forgiven_payables` `{ count, amount }`: the category's live payables with a live `creditor_forgave` amount above 0 and the sum of those amounts (`{0,0}` when none), `null` unless the actor is an owner (ADR 0042 amendment #140 A16.7); the list doesn't carry it |
+| update | owner or `category:update` | the name; `is_payroll` (owner only, expense categories). The answer (`CategoryUpdateData`) adds `warnings` (always present, `[]` when none): `forgiven_category_made_payroll` `{ code, count, amount, message }` when `is_payroll` goes from off to on while the category holds forgiven payables (`count` > 0, read after the change), with the message "Esta categoria tem {n} contas com R$ X perdoados pelo credor, e contas de folha de pagamento não podem ser perdoadas. A mudança é permitida, mas o valor perdoado vai aparecer marcado no relatório de gastos." ("1 conta" in the singular, X in reais, pt-BR format). Never refused because of it; the audit is unchanged (#140 A16.7) |
 | remove | owner or `category:delete` | not a system category (`system_category`), and only while no title or transaction not removed uses it (`category_in_use`) |
-| report | owner or `finance_report:read` | `CategoryReportUseCase`, `GET /finance/reports/categories?from=&to=`: for each category, `due` (its titles' installments due in the period) and `done` (what was settled in the period on its titles, `amount + interest - discount`, plus its manual transactions in the period) |
+| report | owner or `finance_report:read` | `CategoryReportUseCase`, `GET /finance/reports/categories?from=&to=`: for each category, `due` (its titles' installments due in the period) and `done` (what was settled in the period on its titles, `amount + interest - discount`, plus its manual transactions in the period; never a "Não cobrar"), and `not_charged` ("Não cobrado": the live `not_charged`, `creditor_forgave` and `intercompany_not_charged` settled in the period on its titles, #140) |
 
 ## Errors
 

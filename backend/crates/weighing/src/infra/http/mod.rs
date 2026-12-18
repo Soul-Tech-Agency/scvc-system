@@ -1,4 +1,5 @@
 mod discount_alias;
+mod manual_ticket;
 mod participant_alias;
 mod product_alias;
 mod scale;
@@ -14,6 +15,7 @@ use sqlx::PgPool;
 use utoipa::openapi::{Ref, RefOr};
 use utoipa::{Modify, OpenApi};
 
+use crate::application::ports::closed_harvests::ClosedHarvests;
 use crate::application::ports::harvest_catalog::HarvestCatalog;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
@@ -41,6 +43,7 @@ use crate::application::usecases::scale::remove::RemoveScaleUseCase;
 use crate::application::usecases::scale::set_auto_reversal::SetScaleAutoReversalUseCase;
 use crate::application::usecases::scale::update::UpdateScaleUseCase;
 use crate::application::usecases::scale_program::get::GetScaleProgramUseCase;
+use crate::application::usecases::ticket::check_duplicates::CheckManualDuplicatesUseCase;
 use crate::application::usecases::ticket::decide_scale_change::{
     DecideScaleChangeUseCase, ScaleChangeDecision,
 };
@@ -50,6 +53,7 @@ use crate::application::usecases::ticket::list::ListTicketsUseCase;
 use crate::application::usecases::ticket::purge::PurgeTicketUseCase;
 use crate::application::usecases::ticket::redo::RejectScaleRedoUseCase;
 use crate::application::usecases::ticket::register::RegisterTicketUseCase;
+use crate::application::usecases::ticket::register_manual::RegisterManualTicketUseCase;
 use crate::application::usecases::ticket::remove::RemoveTicketUseCase;
 use crate::application::usecases::ticket::report_presence::ReportScalePresenceUseCase;
 use crate::application::usecases::ticket::repost::RepostTicketUseCase;
@@ -112,6 +116,7 @@ where
     T::deserialize(deserializer).map(Some)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn router(
     pool: PgPool,
     partners: Arc<dyn PartnerDirectory>,
@@ -120,6 +125,7 @@ pub fn router(
     memberships: Arc<dyn MembershipDirectory>,
     alert_mode: AwaitingAlertMode,
     scale_program: Arc<dyn ScaleProgramSource>,
+    closed_harvests: Arc<dyn ClosedHarvests>,
 ) -> Router {
     let sources = ticket_sources(
         &pool,
@@ -127,6 +133,7 @@ pub fn router(
         products.clone(),
         harvests,
         memberships.clone(),
+        closed_harvests,
     );
     let scales: Arc<dyn ScaleRepository> = Arc::new(PgScaleRepository::new(pool.clone()));
     let tickets: Arc<dyn TicketRepository> = Arc::new(PgTicketRepository::new(pool.clone()));
@@ -272,6 +279,39 @@ pub fn router(
         .with_state(Arc::new(usecases))
 }
 
+/// The manual tickets' routes (ADR 0049): `POST /manual-tickets` and
+/// `POST /manual-tickets/duplicate-check`, on their own router because they
+/// need the `ClosedHarvests` port.
+pub fn manual_ticket_router(
+    pool: PgPool,
+    partners: Arc<dyn PartnerDirectory>,
+    products: Arc<dyn ProductCatalog>,
+    harvests: Arc<dyn HarvestCatalog>,
+    memberships: Arc<dyn MembershipDirectory>,
+    closed_harvests: Arc<dyn ClosedHarvests>,
+) -> Router {
+    let sources = ticket_sources(
+        &pool,
+        partners,
+        products,
+        harvests,
+        memberships,
+        closed_harvests,
+    );
+    let tickets: Arc<dyn TicketRepository> = Arc::new(PgTicketRepository::new(pool));
+    let usecases = manual_ticket::ManualTicketUseCases {
+        register: RegisterManualTicketUseCase::new(tickets.clone(), sources),
+        check_duplicates: CheckManualDuplicatesUseCase::new(tickets),
+    };
+    Router::new()
+        .route("/manual-tickets", post(manual_ticket::register))
+        .route(
+            "/manual-tickets/duplicate-check",
+            post(manual_ticket::check_duplicates),
+        )
+        .with_state(Arc::new(usecases))
+}
+
 #[derive(OpenApi)]
 #[openapi(
     paths(
@@ -308,8 +348,19 @@ pub fn router(
         discount_alias::list,
         discount_alias::get,
         discount_alias::update,
+        manual_ticket::register,
+        manual_ticket::check_duplicates,
     ),
     components(schemas(
+        manual_ticket::ManualPartnersBody,
+        manual_ticket::RegisterManualTicketBody,
+        manual_ticket::DuplicateCheckBody,
+        manual_ticket::DuplicateMatchData,
+        manual_ticket::DuplicateCheckData,
+        manual_ticket::DuplicateCheckBodyData,
+        ticket::TicketOriginData,
+        ticket::ManualReasonData,
+        ticket::TicketManualData,
         shared_kernel::value_objects::PartnerType,
         scale::RegisterScaleBody,
         scale::UpdateScaleBody,
@@ -456,7 +507,22 @@ mod tests {
                 Arc::new(FakeScaleProgramSource::answering(
                     ScaleProgramManifest::NotConfigured,
                 )),
-            ),
+                Arc::new(
+                    crate::application::ports::fakes::closed_harvests::FakeClosedHarvests::default(
+                    ),
+                ),
+            )
+            .merge(manual_ticket_router(
+                pool.clone(),
+                Arc::new(world.partners()),
+                Arc::new(world.products()),
+                Arc::new(world.harvests()),
+                Arc::new(world.memberships()),
+                Arc::new(
+                    crate::application::ports::fakes::closed_harvests::FakeClosedHarvests::default(
+                    ),
+                ),
+            )),
             user_id: Uuid::now_v7(),
             world,
         }
@@ -479,6 +545,10 @@ mod tests {
                 Arc::new(FakeScaleProgramSource::answering(
                     ScaleProgramManifest::NotConfigured,
                 )),
+                Arc::new(
+                    crate::application::ports::fakes::closed_harvests::FakeClosedHarvests::default(
+                    ),
+                ),
             ),
             user_id: Uuid::now_v7(),
             world,
@@ -687,6 +757,9 @@ mod tests {
             Arc::new(world.memberships()),
             AwaitingAlertMode::Hourly,
             source,
+            Arc::new(
+                crate::application::ports::fakes::closed_harvests::FakeClosedHarvests::default(),
+            ),
         );
         let mut request = Request::builder()
             .method(Method::GET)
@@ -1738,7 +1811,7 @@ mod tests {
                 assert!(operation["responses"]["500"].is_object(), "{method} {path}");
             }
         }
-        assert_eq!(ids.len(), 33);
+        assert_eq!(ids.len(), 35);
     }
 
     #[test]
@@ -1752,6 +1825,8 @@ mod tests {
             (
                 "TicketData",
                 &[
+                    "scale_id",
+                    "manual",
                     "scale_name",
                     "tractor_plate",
                     "product",
@@ -2773,6 +2848,7 @@ mod tests {
                     assert!(documented("422"), "{method} {path} lacks 422");
                 }
                 let changes_a_record = method != "get"
+                    && path != "/manual-tickets/duplicate-check"
                     && !(method == "post" && (path == "/tickets" || path == "/scales"));
                 if changes_a_record {
                     assert!(documented("409"), "{method} {path} lacks 409");
@@ -3411,5 +3487,370 @@ mod tests {
             body["error"]["message"],
             "Este ticket mudou muitas vezes na balança hoje. Tente novamente mais tarde."
         );
+    }
+
+    fn manual_body(api: &Api) -> Value {
+        json!({
+            "direction": "inbound",
+            "product_id": api.world.soybean,
+            "partners": { "producer": api.world.marco, "driver": api.world.joao },
+            "gross_weight_kg": 45000,
+            "tare_weight_kg": 15000,
+            "second_weighing_at": "2026-10-13T14:55:00-03:00",
+            "tractor_plate": "abc-1d23",
+            "trailer_plates": ["DEF2G34"],
+            "reason": "other",
+            "reason_text": "Balança da filial em manutenção",
+            "source_document": "000123"
+        })
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_manual_ticket_answers_its_origin_and_manual_data_and_the_list_drops_the_reason_text(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let (_, scale_ticket) = api.send(&scale["id"], api.ticket()).await;
+        let creator = As::Member(&["manual_ticket:create"]);
+
+        let (status, created) = api
+            .call(
+                creator,
+                Method::POST,
+                "/manual-tickets",
+                Some(manual_body(&api)),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let data = &created["data"];
+        assert_eq!(data["origin"], "manual");
+        assert_eq!(data["scale_code"], "M-1");
+        assert_eq!(data["external_id"], "M-1");
+        for field in [
+            "scale_id",
+            "scale_name",
+            "scale_responsible_user_id",
+            "scale_responsible_name",
+        ] {
+            assert!(data[field].is_null(), "{field}");
+        }
+        assert!(data["product"]["external_id"].is_null());
+        assert!(data["product"]["name"].is_null());
+        assert_eq!(data["product"]["product_name"], "Soja");
+        assert!(data["participants"][0]["external_id"].is_null());
+        assert_eq!(
+            data["participants"][0]["partner_name"],
+            "Marco Antonio da Silva"
+        );
+        assert_eq!(
+            data["manual"],
+            json!({
+                "number": 1,
+                "reason": "other",
+                "source_document": "000123",
+                "reason_text": "Balança da filial em manutenção",
+                "created_by_user_id": api.user_id,
+                "created_by_name": null,
+                "via_assistant": false,
+            })
+        );
+        assert_eq!(data["stock_status"], "requested");
+
+        let id = data["id"].as_str().unwrap();
+        let (_, shown) = api
+            .call(
+                As::Member(&["ticket:read"]),
+                Method::GET,
+                &format!("/tickets/{id}"),
+                None,
+            )
+            .await;
+        assert_eq!(shown["data"]["manual"], data["manual"]);
+
+        let (status, list) = api
+            .call(
+                As::Member(&["ticket:read"]),
+                Method::GET,
+                "/tickets?origin=manual",
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{list}");
+        assert_eq!(list["meta"]["total"], 1);
+        assert_eq!(
+            list["data"][0]["manual"],
+            json!({ "number": 1, "reason": "other", "source_document": "000123" })
+        );
+
+        let scale_id = scale_ticket["data"]["id"].as_str().unwrap();
+        let (_, old) = api
+            .owner(Method::GET, &format!("/tickets/{scale_id}"), None)
+            .await;
+        assert_eq!(old["data"]["origin"], "scale");
+        assert!(old["data"]["manual"].is_null());
+        assert_eq!(old["data"]["scale_id"], scale["id"]);
+        assert_eq!(old["data"]["scale_name"], "Balança da matriz");
+        assert_eq!(old["data"]["product"]["external_id"], "3");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn only_people_with_the_permission_create_or_check_and_unknown_roles_are_refused(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        for who in [
+            As::Member(&["ticket:create", "ticket:read"]),
+            As::Key(&["ticket:create", "manual_ticket:create"]),
+        ] {
+            let (status, _) = api
+                .call(
+                    who,
+                    Method::POST,
+                    "/manual-tickets",
+                    Some(manual_body(&api)),
+                )
+                .await;
+            assert_eq!(status, StatusCode::FORBIDDEN);
+        }
+        let (status, _) = api
+            .call(
+                As::Key(&["manual_ticket:create"]),
+                Method::POST,
+                "/manual-tickets/duplicate-check",
+                Some(json!({ "direction": "inbound", "second_weighing_at": "2026-10-13T14:55:00-03:00", "tractor_plate": "ABC1D23" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let mut body = manual_body(&api);
+        body["partners"]["broker"] = json!(api.world.joao);
+        let (status, _) = api
+            .call(As::Owner, Method::POST, "/manual-tickets", Some(body))
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let mut heavy = manual_body(&api);
+        heavy["gross_weight_kg"] = json!(60000);
+        let (status, refused) = api
+            .call(
+                As::Owner,
+                Method::POST,
+                "/manual-tickets",
+                Some(heavy.clone()),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refused["error"]["code"], "weight_confirmation_required");
+        heavy["weight_confirmed"] = json!(true);
+        let (status, _) = api
+            .call(As::Owner, Method::POST, "/manual-tickets", Some(heavy))
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_duplicate_check_answers_matches_only_to_a_ticket_reader_and_never_a_plate(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        api.send(&scale["id"], api.ticket()).await;
+        let body = json!({
+            "tractor_plate": "abc1d23",
+            "direction": "inbound",
+            "second_weighing_at": "2026-10-13T20:00:00-03:00"
+        });
+
+        let (status, reader) = api
+            .call(
+                As::Member(&["manual_ticket:create", "ticket:read"]),
+                Method::POST,
+                "/manual-tickets/duplicate-check",
+                Some(body.clone()),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{reader}");
+        assert_eq!(reader["data"]["count"], 1);
+        assert_eq!(reader["data"]["matches"][0]["code"], "48213");
+        assert_eq!(reader["data"]["matches"][0]["origin"], "scale");
+        assert!(!reader.to_string().contains("ABC1D23"));
+
+        let (_, clerk) = api
+            .call(
+                As::Member(&["manual_ticket:create"]),
+                Method::POST,
+                "/manual-tickets/duplicate-check",
+                Some(body),
+            )
+            .await;
+        assert_eq!(clerk, json!({ "data": { "count": 1 } }));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_alias_routes_never_reach_a_manual_alias(pool: PgPool) {
+        let api = api(&pool).await;
+        let (_, created) = api
+            .call(
+                As::Owner,
+                Method::POST,
+                "/manual-tickets",
+                Some(manual_body(&api)),
+            )
+            .await;
+        let product = created["data"]["product"]["alias_id"].as_str().unwrap();
+        let producer = created["data"]["participants"][0]["alias_id"]
+            .as_str()
+            .unwrap();
+
+        for (uri, patch) in [
+            (
+                format!("/product-aliases/{product}"),
+                json!({ "product_id": api.world.soybean }),
+            ),
+            (
+                format!("/participant-aliases/{producer}"),
+                json!({ "partner_id": api.world.marco }),
+            ),
+        ] {
+            let (status, _) = api.owner(Method::GET, &uri, None).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
+            let (status, body) = api.owner(Method::PATCH, &uri, Some(patch)).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{uri} {body}");
+        }
+        let (_, list) = api.owner(Method::GET, "/participant-aliases", None).await;
+        assert_eq!(list["meta"]["total"], 0);
+        let (_, scales) = api.owner(Method::GET, "/scales", None).await;
+        assert_eq!(scales["meta"]["total"], 0);
+    }
+
+    async fn manual_ticket_id(api: &Api) -> String {
+        let (status, created) = api
+            .call(
+                As::Owner,
+                Method::POST,
+                "/manual-tickets",
+                Some(manual_body(api)),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        created["data"]["id"].as_str().unwrap().to_string()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_manual_ticket_is_corrected_over_http_with_registry_ids(pool: PgPool) {
+        let api = api(&pool).await;
+        let id = manual_ticket_id(&api).await;
+        let uri = format!("/tickets/{id}");
+
+        let (status, body) = api
+            .call(
+                As::Member(&["ticket:update"]),
+                Method::PATCH,
+                &uri,
+                Some(json!({
+                    "reason": "Motorista e documento errados",
+                    "partners": { "driver": null, "carrier": api.world.joao },
+                    "source_document": "NF 99",
+                    "tractor_plate": "XYZ9A87"
+                })),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let data = &body["data"];
+        assert_eq!(data["origin"], "manual");
+        assert_eq!(data["manual"]["source_document"], "NF 99");
+        assert_eq!(data["manual"]["number"], 1);
+        assert_eq!(data["scale_code"], "M-1");
+        assert!(data["scale_id"].is_null());
+        let roles: Vec<&str> = data["participants"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|participant| participant["partner_type"].as_str().unwrap())
+            .collect();
+        assert!(roles.contains(&"carrier") && !roles.contains(&"driver"));
+        let (status, cleared) = api
+            .owner(
+                Method::PATCH,
+                &uri,
+                Some(json!({ "reason": "Sem documento", "source_document": null })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{cleared}");
+        assert!(cleared["data"]["manual"]["source_document"].is_null());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_manual_correction_answers_the_weight_confirmation_and_refuses_scale_fields(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let id = manual_ticket_id(&api).await;
+        let uri = format!("/tickets/{id}");
+
+        let (status, refused) = api
+            .owner(
+                Method::PATCH,
+                &uri,
+                Some(json!({ "reason": "Peso errado", "gross_weight_kg": 70000 })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        assert_eq!(refused["error"]["code"], "weight_confirmation_required");
+        assert_eq!(refused["error"]["field"], "gross_weight_kg");
+
+        for (field, value) in [
+            ("scale_code", json!("123")),
+            ("third_party", json!(true)),
+            ("gross_weight_kg", json!(100001)),
+        ] {
+            let mut patch = json!({ "reason": "Tentativa", "weight_confirmed": true });
+            patch[field] = value;
+            let (status, body) = api.owner(Method::PATCH, &uri, Some(patch)).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{field} {body}");
+            assert_eq!(body["error"]["code"], "invalid", "{field}");
+            assert_eq!(body["error"]["field"], field);
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_manual_fields_are_refused_on_a_scale_ticket_and_by_another_company(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let (_, created) = api.send(&scale["id"], api.ticket()).await;
+        let scale_uri = format!("/tickets/{}", created["data"]["id"].as_str().unwrap());
+        let manual_id = manual_ticket_id(&api).await;
+
+        for (field, value) in [
+            ("product_id", json!(api.world.soybean)),
+            ("partners", json!({ "driver": null })),
+            ("own_stock", json!(true)),
+            ("source_document", json!("1")),
+            ("weight_confirmed", json!(true)),
+        ] {
+            let mut patch = json!({ "reason": "Tentativa" });
+            patch[field] = value;
+            let (status, body) = api.owner(Method::PATCH, &scale_uri, Some(patch)).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{field} {body}");
+            assert_eq!(body["error"]["field"], field);
+        }
+        let (status, _) = api
+            .call(
+                As::Stranger,
+                Method::PATCH,
+                &format!("/tickets/{manual_id}"),
+                Some(json!({ "reason": "Invasão", "tractor_plate": null })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, _) = api
+            .call(
+                As::Member(&["manual_ticket:create", "ticket:read"]),
+                Method::PATCH,
+                &format!("/tickets/{manual_id}"),
+                Some(json!({ "reason": "Sem permissão", "tractor_plate": null })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
     }
 }

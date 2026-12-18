@@ -10,6 +10,7 @@ use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
 use crate::enterprise::value_objects::sealed_secret::CertificateSecret;
 use crate::enterprise::value_objects::state_registration::StateRegistration;
 use crate::enterprise::value_objects::tax_regime::TaxRegime;
+use crate::enterprise::value_objects::vehicle::{VehicleRole, VehicleUf};
 
 pub const SERVICE: &str = "sefaz";
 
@@ -66,10 +67,17 @@ pub struct NfeCarrier {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NfeVehicle {
+    pub role: VehicleRole,
+    pub plate: String,
+    pub uf: Option<VehicleUf>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NfeTransport {
     pub mode: FreightMode,
     pub carrier: Option<NfeCarrier>,
-    pub plates: Vec<String>,
+    pub vehicles: Vec<NfeVehicle>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -128,6 +136,21 @@ pub struct CancelReply {
     pub event_xml: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegisteredCancellation {
+    pub code: String,
+    pub message: String,
+    pub protocol: String,
+    pub registered_at: DateTime<Utc>,
+    pub event_xml: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CancellationStatus {
+    Registered(RegisteredCancellation),
+    NotCanceled,
+}
+
 pub struct CancelRequest<'a> {
     pub issuer_document: &'a Document,
     pub access_key: &'a AccessKey,
@@ -167,6 +190,14 @@ pub trait NfeGateway: Send + Sync {
         environment: NfeEnvironment,
         request: CancelRequest<'_>,
     ) -> Result<CancelReply, UseCaseError>;
+
+    async fn cancellation_status(
+        &self,
+        certificate: &CertificateSecret,
+        environment: NfeEnvironment,
+        access_key: &AccessKey,
+        protocol: &str,
+    ) -> Result<CancellationStatus, UseCaseError>;
 
     async fn danfe(&self, authorized_xml: &str) -> Result<Vec<u8>, UseCaseError>;
 }

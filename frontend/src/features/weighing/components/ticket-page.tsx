@@ -16,6 +16,7 @@ import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { formatDateTime } from "@/lib/formatters";
 
+import { isManualTicket, manualOf } from "../lib/manual-ticket";
 import type { StockStatus, Ticket } from "../api/tickets";
 import {
   EX_MEMBER,
@@ -42,6 +43,7 @@ import {
   WeightsSection,
 } from "./ticket-sections";
 import { TicketStatusBlock } from "./ticket-status-block";
+import { ManualTicketSection, manualCreatedLine } from "./manual-ticket-section";
 import { correctionsOf, sourceOf } from "../api/scale-changes";
 import { isHeldAtScale } from "../api/scale-removals";
 import { DECIDE_FIRST, KEEP_FIRST, scaleBadgeLook } from "../lib/scale-removal";
@@ -69,7 +71,7 @@ function useMoreActions(ticket: Ticket, open: (dialog: TicketDialog) => void): M
   const inStock = isInStock(ticket.stock_status) ? UNDO_FIRST : null;
   const held = isHeldAtScale(ticket) ? KEEP_FIRST : null;
   return [
-    ...(canUpdate
+    ...(canUpdate && !isManualTicket(ticket)
       ? [
           {
             kind: "action" as const,
@@ -151,6 +153,20 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
   const [reasonOpen, setReasonOpen] = useState(false);
   const title = ticketTitle(ticket);
   const held = isHeldAtScale(ticket);
+  const isManual = isManualTicket(ticket);
+  const manual = manualOf(ticket);
+  const description = isManual ? (
+    <>
+      {manual ? <span className="block">{manualCreatedLine(ticket, manual)}</span> : null}
+      {ticket.corrected ? (
+        <span className="block">
+          <CorrectedLine ticket={ticket} />
+        </span>
+      ) : null}
+    </>
+  ) : ticket.corrected ? (
+    <CorrectedLine ticket={ticket} />
+  ) : undefined;
 
   const remember = () => {
     opener.current = document.activeElement;
@@ -196,12 +212,12 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
           <>
             <DirectionBadge direction={ticket.direction} />
             <SituationBadge status={ticket.stock_status} />
-            <TicketMarks ticket={ticket} />
+            <TicketMarks ticket={ticket} manual={isManual} />
             <ScaleRemovalMarks removal={ticket.scale_removal} />
             <ScaleChangeBadge ticket={ticket} />
           </>
         }
-        description={ticket.corrected ? <CorrectedLine ticket={ticket} /> : undefined}
+        description={description}
         actions={
           <div className="flex w-full items-center gap-2 sm:w-auto">
             {canCorrect && held ? (
@@ -240,6 +256,7 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
           onRefresh,
         }}
       />
+      {isManual && manual ? <ManualTicketSection ticket={ticket} manual={manual} /> : null}
       <TicketFacts ticket={ticket} />
       <TransportSection ticket={ticket} onLink={link} />
       <WeightsSection ticket={ticket} />

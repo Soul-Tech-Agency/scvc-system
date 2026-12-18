@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::{TicketLabels, TicketSources};
 use crate::application::repositories::traits::ticket_repository::{
-    PartnerFilter, RedoView, TicketFilter, TicketRepository, TicketSearch,
+    OriginFilter, PartnerFilter, RedoView, TicketFilter, TicketRepository, TicketSearch,
 };
 use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::value_objects::direction::Direction;
@@ -39,6 +39,7 @@ pub struct ListTicketsRequest {
     pub scale_review: Option<String>,
     pub scale_kept: Option<bool>,
     pub scale_redo_target: Option<bool>,
+    pub origin: Option<String>,
 }
 
 pub struct ListTicketsResponse {
@@ -104,8 +105,22 @@ fn filter(request: ListTicketsRequest) -> Result<TicketFilter, DomainError> {
             .transpose()?,
         scale_kept: request.scale_kept,
         scale_redo_target: request.scale_redo_target,
+        origin: request.origin.as_deref().map(origin).transpose()?,
     })
 }
+
+fn origin(value: &str) -> Result<OriginFilter, DomainError> {
+    match value {
+        "scale" => Ok(OriginFilter::Scale),
+        "manual" => Ok(OriginFilter::Manual),
+        _ => Err(DomainError::Invalid {
+            field: "origin",
+            message: "Origem inválida. Use scale (balança) ou manual.".to_string(),
+        }),
+    }
+}
+
+pub const MANUAL_SEARCH_LIMIT: u32 = 200;
 
 impl ListTicketsUseCase {
     pub fn new(ticket_repository: Arc<dyn TicketRepository>, sources: TicketSources) -> Self {
@@ -122,7 +137,9 @@ impl ListTicketsUseCase {
     ) -> Result<ListTicketsResponse, UseCaseError> {
         actor.require("ticket:read")?;
         let page = PageRequest::new(request.page, request.per_page)?;
-        let filter = filter(request)?;
+        let mut filter = filter(request)?;
+        self.search_registries(actor.company_id(), &mut filter)
+            .await?;
 
         let tickets = self
             .ticket_repository
@@ -145,6 +162,30 @@ impl ListTicketsUseCase {
             meta: PageMeta::new(&page, tickets.total),
             redos,
         })
+    }
+
+    async fn search_registries(
+        &self,
+        company_id: Uuid,
+        filter: &mut TicketFilter,
+    ) -> Result<(), UseCaseError> {
+        let Some(search) = filter.search.as_mut() else {
+            return Ok(());
+        };
+        if self.sources.scales.manual(company_id).await?.is_none() {
+            return Ok(());
+        }
+        search.partner_ids = self
+            .sources
+            .partners
+            .search_ids(company_id, &search.text, MANUAL_SEARCH_LIMIT)
+            .await?;
+        search.product_ids = self
+            .sources
+            .products
+            .search_ids(company_id, &search.text, MANUAL_SEARCH_LIMIT)
+            .await?;
+        Ok(())
     }
 }
 

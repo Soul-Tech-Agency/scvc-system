@@ -178,7 +178,13 @@ mod expense_report_tests;
 #[cfg(test)]
 mod fiscal_note_title_tests;
 #[cfg(test)]
+mod grain_debt_tests;
+#[cfg(test)]
 mod intercompany_migration_tests;
+#[cfg(test)]
+mod not_charged_tests;
+#[cfg(test)]
+mod offset_purpose_migration_tests;
 #[cfg(test)]
 mod partner_contract_tests;
 #[cfg(test)]
@@ -189,6 +195,8 @@ mod qa_salary_amount_tests;
 mod salary_amount_tests;
 #[cfg(test)]
 mod salary_month_tests;
+#[cfg(test)]
+mod sale_allocation_read_tests;
 #[cfg(test)]
 mod sale_allocation_tests;
 #[cfg(test)]
@@ -224,7 +232,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 7] = [
+    const LATEST: [(&str, &str, &str); 12] = [
         (
             "20261202100000",
             include_str!(
@@ -277,6 +285,41 @@ pub(crate) mod testing {
             "20261211100000",
             include_str!("../../../migrations/20261211100000_add_shareholder_position.up.sql"),
             include_str!("../../../migrations/20261211100000_add_shareholder_position.down.sql"),
+        ),
+        (
+            "20261211120000",
+            include_str!("../../../migrations/20261211120000_add_offsets_sale_company_fkey.up.sql"),
+            include_str!(
+                "../../../migrations/20261211120000_add_offsets_sale_company_fkey.down.sql"
+            ),
+        ),
+        (
+            "20261211120100",
+            include_str!(
+                "../../../migrations/20261211120100_validate_offsets_sale_company_fkey.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20261211120100_validate_offsets_sale_company_fkey.down.sql"
+            ),
+        ),
+        (
+            "20261215100000",
+            include_str!("../../../migrations/20261215100000_generalize_offsets.up.sql"),
+            include_str!("../../../migrations/20261215100000_generalize_offsets.down.sql"),
+        ),
+        (
+            "20261215100100",
+            include_str!("../../../migrations/20261215100100_validate_offsets.up.sql"),
+            include_str!("../../../migrations/20261215100100_validate_offsets.down.sql"),
+        ),
+        (
+            "20261215100200",
+            include_str!(
+                "../../../migrations/20261215100200_add_offsets_not_charged_reason.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20261215100200_add_offsets_not_charged_reason.down.sql"
+            ),
         ),
     ];
 

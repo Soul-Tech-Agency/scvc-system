@@ -1655,7 +1655,7 @@ mod purge_and_defaults {
     use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
     use crate::infra::database::company_data_repository::PgCompanyDataRepository;
 
-    const TABLES: [&str; 34] = [
+    const TABLES: [&str; 35] = [
         "brokerages",
         "commissions",
         "withholding_taxes",
@@ -1680,6 +1680,7 @@ mod purge_and_defaults {
         "purchase_items",
         "sales",
         "sale_items",
+        "sale_allocations",
         "withdrawals",
         "withdrawal_charges",
         "input_purchases",
@@ -6703,6 +6704,7 @@ async fn a_planting_on_payables_and_outs_is_stored_filtered_and_read_as_its_expe
                 mismatch: None,
                 payroll: None,
                 q: None,
+                not_charged: None,
             },
         )
         .await
@@ -6958,6 +6960,7 @@ async fn planting_expenses_count_a_title_once_at_its_total_and_skip_removed_clea
                 mismatch: None,
                 payroll: None,
                 q: None,
+                not_charged: None,
             },
         )
         .await
@@ -8017,7 +8020,7 @@ mod barter {
             barter.contract.id(),
             delivered.id()
         )));
-        assert!(!row.ends_with(';'));
+        assert!(row.ends_with(";Compensação na troca;;;;"));
         let settlements = file("financeiro/baixas.csv");
         let rows: Vec<&str> = settlements
             .lines()
@@ -8267,6 +8270,7 @@ mod contracts_totals {
             number: None,
             broker_id: None,
             signed: None,
+            complete: None,
         }
     }
 

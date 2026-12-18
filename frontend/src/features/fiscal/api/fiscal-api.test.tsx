@@ -13,7 +13,7 @@ import { server } from "@/test/msw/server";
 import { createTestQueryClient, restrictedTo } from "@/test/render";
 
 import { aFiscalProfile, aProductTax, aPurchase, aSale, aTaxRule, cooperative } from "../test/factories";
-import { useFiscalProfile, useIssuedInvoiceTotal, useSetCertificate, useSetEnvironment, useUpdateFiscalProfile } from "./fiscal-profile";
+import { useFiscalProfile, useSetCertificate, useSetEnvironment, useUpdateFiscalProfile } from "./fiscal-profile";
 import {
   attachFormData,
   useAttachInvoice,
@@ -52,22 +52,6 @@ describe("fiscal profile hooks", () => {
 
     await waitFor(() => expect(query.result.current.isError).toBe(true));
     expect(query.result.current.error).toMatchObject({ status: 404 });
-  });
-
-  it("reads the total of issued notes with one row", async () => {
-    let asked = null as URLSearchParams | null;
-    server.use(
-      http.get("/invoices", ({ request, response }) => {
-        asked = new URL(request.url).searchParams;
-        return response(200).json({ data: [], meta: { page: 1, per_page: 1, total: 7 } });
-      }),
-    );
-    const { wrapper } = setup();
-    const query = renderHook(() => useIssuedInvoiceTotal(), { wrapper });
-
-    await waitFor(() => expect(query.result.current.data).toBe(7));
-    expect(asked?.get("direction")).toBe("issued");
-    expect(asked?.get("per_page")).toBe("1");
   });
 
   it("puts the saved profile in the shell's cache", async () => {
@@ -245,8 +229,8 @@ describe("tax profile and rule hooks", () => {
         operation: "sale",
         profile_id: rule.profile_id,
         destination: "in_state",
-        nature: rule.nature,
-        cfop: rule.cfop,
+        nature: rule.nature ?? "",
+        cfop: rule.cfop ?? "",
         taxes: {},
       }),
     );

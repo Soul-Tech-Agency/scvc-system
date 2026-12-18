@@ -24,6 +24,7 @@ use crate::application::usecases::settlement::update::{
     UpdateSettlementRequest, UpdateSettlementUseCase,
 };
 use crate::enterprise::entities::settlement::Settlement;
+use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct RegisterSettlementBody {
@@ -98,6 +99,16 @@ pub struct SettlementData {
     account_name: Option<String>,
     #[schema(required = true)]
     offset: Option<SettlementOffsetData>,
+    /// Kind `offset`: its offset's id, `null` otherwise
+    #[schema(required = true)]
+    offset_id: Option<Uuid>,
+    /// Kind `offset`: its offset's purpose (`barter`, `encontro`, `not_charged`, `creditor_forgave`,
+    /// `intercompany_not_charged`), `null` otherwise
+    #[schema(required = true, example = "not_charged")]
+    offset_purpose: Option<String>,
+    /// A "Não cobrar" (`not_charged`, `creditor_forgave`, `intercompany_not_charged`): the screen's
+    /// "Baixas" lists only the others (#140)
+    not_charged: bool,
     /// Kind `intercompany` only (ADR 0025): `account_id` is `null`, the money left another company's account
     #[schema(required = true)]
     intercompany: Option<SettlementIntercompanyData>,
@@ -130,10 +141,28 @@ impl SettlementData {
             offset: settlement
                 .offset_id()
                 .and_then(|id| labels.offset(id))
-                .map(|offset| SettlementOffsetData {
-                    id: offset.id(),
-                    contract_id: offset.contract_id(),
-                    sale_id: offset.sale_id(),
+                .and_then(|offset| {
+                    Some(SettlementOffsetData {
+                        id: offset.id(),
+                        contract_id: offset.contract_id()?,
+                        sale_id: offset.sale_id()?,
+                    })
+                }),
+            offset_id: settlement.offset_id(),
+            offset_purpose: settlement
+                .offset_id()
+                .and_then(|id| labels.offset(id))
+                .map(|offset| offset.purpose().as_str().to_string()),
+            not_charged: settlement
+                .offset_id()
+                .and_then(|id| labels.offset(id))
+                .is_some_and(|offset| {
+                    matches!(
+                        offset.purpose(),
+                        OffsetPurpose::NotCharged
+                            | OffsetPurpose::CreditorForgave
+                            | OffsetPurpose::IntercompanyNotCharged
+                    )
                 }),
             intercompany: settlement
                 .intercompany_payment_id()

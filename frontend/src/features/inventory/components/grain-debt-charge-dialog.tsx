@@ -1,0 +1,666 @@
+"use client";
+
+import { zodResolver } from "@hookform/resolvers/zod";
+import { CircleAlert, Info, TriangleAlert } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useForm, useWatch, type UseFormReturn } from "react-hook-form";
+
+import { CANCEL_LABEL } from "@/components/shared/confirm-dialog";
+import { DateInput } from "@/components/shared/date-input";
+import { Form } from "@/components/shared/form";
+import { FormField } from "@/components/shared/form-field";
+import { Quantity } from "@/components/shared/formatted-values";
+import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
+import { MoneyInput } from "@/components/shared/money-input";
+import { PendingButton } from "@/components/shared/pending-button";
+import { QuantityInput } from "@/components/shared/quantity-input";
+import { SubmitButton } from "@/components/shared/submit-button";
+import { TextLink } from "@/components/shared/text-link";
+import { stepAnnouncement, type DialogStep } from "@/components/shared/two-step-dialog";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { useCan } from "@/lib/account/active-company-context";
+import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { formatCalendarDate, formatMoney } from "@/lib/formatters";
+import { notify } from "@/lib/notify";
+import { todayInBrasilia } from "@/lib/period";
+import { formatQuantity } from "@/lib/units";
+import { useReturnFocus } from "@/lib/use-return-focus";
+import { useThrottledValue } from "@/lib/use-throttled-value";
+import { isCalendarDate } from "@/lib/validators";
+import { valueOf } from "@/lib/grain-value";
+
+import {
+  useBoardPriceAt,
+  useChargeGrainDebt,
+  useRefreshGrainDebts,
+  type GrainDebt,
+  type GrainDebtAction,
+} from "../api/grain-debts";
+import { debtLine, harvestName, partnerName, sacks } from "../lib/grain-debts";
+import { balanceQuery } from "../lib/stock-params";
+import {
+  chargeFormSchema,
+  type ChargeFormInput,
+  type ChargeFormValues,
+} from "../schemas/grain-debt-charge-schema";
+
+export const CHARGE_TEXTS = {
+  quantity: "Quantidade a cobrar",
+  chargeAll: "Cobrar tudo",
+  price: "Preço por saca",
+  per: "por saca",
+  useBoard: "Usar a lousa",
+  noBoard: "Sem lousa para hoje.",
+  due: "Vencimento",
+  dueHelper: "Hoje, se você não mudar. No máximo daqui a 1 ano.",
+  review: "Conferir",
+  confirmTitle: "Confira antes de cobrar",
+  noReversal: "Por enquanto esta cobrança não pode ser estornada. Confira quantidade e preço.",
+  back: "Voltar",
+  submit: "Cobrar",
+  pending: "Cobrando…",
+  belowBoardOwner: "Preço abaixo da lousa de hoje. Fica registrado com os dois preços.",
+  belowBoardOwnerOnly:
+    "Preço abaixo da lousa de hoje, ou sem lousa cadastrada: só o dono da companhia pode cobrar assim.",
+  changed: "Esta dívida mudou desde que você abriu. Atualize e tente de novo.",
+  refresh: "Atualizar",
+  resolved: "Esta dívida já foi resolvida.",
+  seeCompanyBalance: "Ver o saldo da companhia",
+  registerMovement: "Registrar movimento",
+};
+
+export function chargeTitle(debt: GrainDebt): string {
+  return `Cobrar a dívida de ${partnerName(debt.owner_name)}`;
+}
+
+export function boardLine(cents: number): string {
+  return `Lousa de hoje: ${formatMoney(cents)} por saca.`;
+}
+
+export function chargePreviewLines(
+  debt: GrainDebt,
+  quantity: number | null,
+  price: number | null,
+  dueOn: string | null,
+): string[] {
+  if (quantity === null || price === null || quantity <= 0 || price <= 0 || quantity > debt.open_quantity) {
+    return [];
+  }
+  const owner = partnerName(debt.owner_name);
+  const due = dueOn ? `, vencendo em ${formatCalendarDate(dueOn)}` : "";
+  const rest = debt.open_quantity - quantity;
+  return [
+    `Será vendido do estoque da companhia para ${owner}: ${sacks(quantity)} × ${formatMoney(price)} = ${formatMoney(valueOf(quantity, price))} a receber${due}.`,
+    rest > 0 ? `${owner} continua devendo ${sacks(rest)}.` : `A dívida de ${owner} fica quitada.`,
+  ];
+}
+
+export function insufficientStockText(debt: GrainDebt, quantity: number): string {
+  return `O estoque da companhia não tem ${sacks(quantity)} de ${debt.product_name} em ${harvestName(debt)} para cobrir esta dívida. Registre as entradas que faltam ou compre o grão antes de cobrar.`;
+}
+
+export function chargedToast(action: Pick<GrainDebtAction, "quantity" | "price_per_sack">, price: number): string {
+  return `Dívida cobrada. Conta a receber de ${formatMoney(valueOf(action.quantity, action.price_per_sack ?? price))} criada.`;
+}
+
+type Blocking =
+  | { kind: "message"; message: string }
+  | { kind: "changed" }
+  | { kind: "insufficient"; quantity: number }
+  | { kind: "below"; reference: number | null };
+
+type FieldError = { name: keyof ChargeFormInput; message: string; type: string };
+
+const FIELD_OF: Readonly<Record<string, keyof ChargeFormInput>> = {
+  quantity: "quantity",
+  price_per_sack: "price",
+  due_on: "due_on",
+};
+
+const REREAD_CODES = new Set([
+  "shareholder_debt_in_account",
+  "residue_debt_grain_only",
+  "grain_debt_charge_not_grain",
+]);
+
+function stopOuterSubmit(event: FormEvent) {
+  event.stopPropagation();
+}
+
+function numberOf(value: unknown): number | null {
+  return typeof value === "number" ? value : null;
+}
+
+function referenceOf(details: Record<string, unknown>): number | null {
+  const value = details.reference_price_per_sack;
+  return typeof value === "number" ? value : null;
+}
+
+function BlockingAlert({
+  blocking,
+  debt,
+  onRefresh,
+}: {
+  blocking: Blocking;
+  debt: GrainDebt;
+  onRefresh: () => void;
+}) {
+  const canSeeBalances = useCan("stock_balance:read");
+  const canRegister = useCan("movement:create");
+  if (blocking.kind === "changed") {
+    return (
+      <Alert variant="destructive" role="alert">
+        <CircleAlert aria-hidden="true" />
+        <AlertDescription className="flex flex-col items-start gap-3">
+          <p>{CHARGE_TEXTS.changed}</p>
+          <Button type="button" variant="outline" className="text-foreground max-sm:h-11" onClick={onRefresh}>
+            {CHARGE_TEXTS.refresh}
+          </Button>
+        </AlertDescription>
+      </Alert>
+    );
+  }
+  if (blocking.kind === "insufficient") {
+    const companyBalance = `/estoque/saldos?${balanceQuery({
+      product_id: debt.product_id,
+      owner_id: null,
+      harvest_id: debt.harvest_id,
+      category: debt.category,
+    })}`;
+    return (
+      <Alert variant="destructive" role="alert">
+        <CircleAlert aria-hidden="true" />
+        <AlertDescription className="flex flex-col items-start gap-2">
+          <p>{insufficientStockText(debt, blocking.quantity)}</p>
+          {canSeeBalances ? <TextLink href={companyBalance}>{CHARGE_TEXTS.seeCompanyBalance}</TextLink> : null}
+          {canRegister ? (
+            <TextLink href="/estoque/movimentos/novo">{CHARGE_TEXTS.registerMovement}</TextLink>
+          ) : null}
+        </AlertDescription>
+      </Alert>
+    );
+  }
+  if (blocking.kind === "below") {
+    return (
+      <Alert variant="destructive" role="alert">
+        <CircleAlert aria-hidden="true" />
+        <AlertDescription>
+          <p>{CHARGE_TEXTS.belowBoardOwnerOnly}</p>
+          {blocking.reference !== null ? (
+            <p>{`A lousa de hoje é ${formatMoney(blocking.reference)} por saca.`}</p>
+          ) : null}
+        </AlertDescription>
+      </Alert>
+    );
+  }
+  return (
+    <Alert variant="destructive" role="alert">
+      <CircleAlert aria-hidden="true" />
+      <AlertDescription>{blocking.message}</AlertDescription>
+    </Alert>
+  );
+}
+
+function BoardHint({
+  loading,
+  price,
+  onUse,
+}: {
+  loading: boolean;
+  price: number | null;
+  onUse: (price: number) => void;
+}) {
+  if (loading) return <span aria-hidden="true" className="inline-block h-5 w-56 animate-pulse rounded-md bg-muted" />;
+  if (price === null) return <span>{CHARGE_TEXTS.noBoard}</span>;
+  return (
+    <span className="flex flex-wrap items-center gap-x-3">
+      <span>{boardLine(price)}</span>
+      <Button
+        type="button"
+        variant="link"
+        size="sm"
+        className="h-auto p-0 max-md:min-h-11"
+        onClick={() => onUse(price)}
+      >
+        {CHARGE_TEXTS.useBoard}
+      </Button>
+    </span>
+  );
+}
+
+function PreviewText({ lines }: { lines: readonly string[] }) {
+  const polite = useThrottledValue(lines.join(" "), 600);
+  return (
+    <>
+      {lines.length > 0 ? (
+        <div className="flex flex-col gap-1 text-sm">
+          {lines.map((line) => (
+            <p key={line}>{line}</p>
+          ))}
+        </div>
+      ) : null}
+      <p role="status" className="sr-only">
+        {polite}
+      </p>
+    </>
+  );
+}
+
+function ChargeForm({
+  form,
+  debt,
+  today,
+  boardAt,
+  fieldError,
+  onReview,
+  onCancel,
+}: {
+  form: UseFormReturn<ChargeFormInput, unknown, ChargeFormValues>;
+  debt: GrainDebt;
+  today: string;
+  boardAt: string;
+  fieldError: FieldError | null;
+  onReview: (values: ChargeFormValues) => void;
+  onCancel: () => void;
+}) {
+  const canReadBoard = useCan("board_price:read");
+  const board = useBoardPriceAt(debt.product_id, boardAt, { enabled: canReadBoard });
+  const boardPrice = canReadBoard ? (board.data?.price_per_sack ?? null) : null;
+  const values = useWatch({ control: form.control });
+  const quantity = numberOf(values.quantity);
+  const price = numberOf(values.price);
+  const due = values.due_on && isCalendarDate(values.due_on) && values.due_on >= today ? values.due_on : null;
+  const lines = chargePreviewLines(debt, quantity, price, due);
+  const below = boardPrice !== null && price !== null && price > 0 && price < boardPrice;
+
+  const initialError = useRef(fieldError);
+
+  useEffect(() => {
+    const error = initialError.current;
+    if (error) {
+      form.setError(error.name, { type: error.type, message: error.message }, { shouldFocus: true });
+    } else {
+      form.setFocus("price");
+    }
+  }, [form]);
+
+  return (
+    <Form form={form} onSubmit={onReview} warnOnLeave={false} className="gap-4">
+      <FormField
+        control={form.control}
+        name="quantity"
+        label={CHARGE_TEXTS.quantity}
+        description={
+          <span className="tabular-nums">
+            {quantity !== null && quantity > 0 ? `${formatQuantity(quantity, "kg")}. ` : ""}
+            {`No máximo ${sacks(debt.open_quantity)}.`}
+          </span>
+        }
+        note={
+          <Button
+            type="button"
+            variant="link"
+            size="sm"
+            className="h-auto p-0 max-md:min-h-11"
+            onClick={() =>
+              form.setValue("quantity", debt.open_quantity, { shouldValidate: form.formState.isSubmitted })
+            }
+          >
+            {CHARGE_TEXTS.chargeAll}
+          </Button>
+        }
+        render={({ field, controlProps }) => (
+          <QuantityInput
+            {...controlProps}
+            ref={field.ref}
+            name={field.name}
+            value={field.value}
+            onChange={field.onChange}
+            onBlur={field.onBlur}
+            unit="sc"
+          />
+        )}
+      />
+      <FormField
+        control={form.control}
+        name="price"
+        label={CHARGE_TEXTS.price}
+        description={
+          <BoardHint
+            loading={canReadBoard && board.isPending}
+            price={boardPrice}
+            onUse={(next) => form.setValue("price", next, { shouldValidate: form.formState.isSubmitted })}
+          />
+        }
+        render={({ field, controlProps }) => (
+          <MoneyInput
+            {...controlProps}
+            ref={field.ref}
+            name={field.name}
+            value={field.value}
+            onChange={field.onChange}
+            onBlur={field.onBlur}
+            suffix={CHARGE_TEXTS.per}
+          />
+        )}
+      />
+      <FormField
+        control={form.control}
+        name="due_on"
+        label={CHARGE_TEXTS.due}
+        description={CHARGE_TEXTS.dueHelper}
+        render={({ field, controlProps }) => (
+          <DateInput
+            {...controlProps}
+            ref={field.ref}
+            name={field.name}
+            value={field.value}
+            onChange={field.onChange}
+            onBlur={field.onBlur}
+            className="sm:max-w-60"
+          />
+        )}
+      />
+      <PreviewText lines={lines} />
+      {below ? (
+        <Alert variant="info">
+          <Info aria-hidden="true" />
+          <AlertDescription>{CHARGE_TEXTS.belowBoardOwner}</AlertDescription>
+        </Alert>
+      ) : null}
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onCancel} className="max-sm:h-11">
+          {CANCEL_LABEL}
+        </Button>
+        <SubmitButton pendingLabel={CHARGE_TEXTS.review} className="max-sm:h-11">
+          {CHARGE_TEXTS.review}
+        </SubmitButton>
+      </DialogFooter>
+    </Form>
+  );
+}
+
+function ChargeReview({
+  debt,
+  values,
+  blocking,
+  pending,
+  onBack,
+  onCancel,
+  onConfirm,
+  onRefresh,
+}: {
+  debt: GrainDebt;
+  values: ChargeFormValues;
+  blocking: Blocking | null;
+  pending: boolean;
+  onBack: () => void;
+  onCancel: () => void;
+  onConfirm: () => void;
+  onRefresh: () => void;
+}) {
+  const back = useRef<HTMLButtonElement>(null);
+  const lines = chargePreviewLines(debt, values.quantity, values.price_per_sack, values.due_on);
+
+  useEffect(() => {
+    back.current?.focus();
+  }, []);
+
+  return (
+    <div className="flex flex-col gap-4">
+      {blocking ? <BlockingAlert blocking={blocking} debt={debt} onRefresh={onRefresh} /> : null}
+      <LabeledValueList>
+        <LabeledValue
+          label={CHARGE_TEXTS.quantity}
+          value={<Quantity value={values.quantity} unit="sc" also="kg" layout="inline" />}
+        />
+        <LabeledValue
+          label={CHARGE_TEXTS.price}
+          value={<span className="tabular-nums">{`${formatMoney(values.price_per_sack)} ${CHARGE_TEXTS.per}`}</span>}
+        />
+        <LabeledValue label={CHARGE_TEXTS.due} value={formatCalendarDate(values.due_on)} />
+      </LabeledValueList>
+      <div className="flex flex-col gap-1 text-sm">
+        {lines.map((line) => (
+          <p key={line}>{line}</p>
+        ))}
+      </div>
+      <Alert variant="warning">
+        <TriangleAlert aria-hidden="true" />
+        <AlertDescription>{CHARGE_TEXTS.noReversal}</AlertDescription>
+      </Alert>
+      <DialogFooter>
+        <Button ref={back} type="button" variant="ghost" disabled={pending} onClick={onBack} className="max-sm:h-11">
+          {CHARGE_TEXTS.back}
+        </Button>
+        <Button type="button" variant="outline" disabled={pending} onClick={onCancel} className="max-sm:h-11">
+          {CANCEL_LABEL}
+        </Button>
+        <PendingButton
+          type="button"
+          pending={pending}
+          pendingLabel={CHARGE_TEXTS.pending}
+          disabled={blocking?.kind === "changed"}
+          onClick={onConfirm}
+          className="max-sm:h-11"
+        >
+          {CHARGE_TEXTS.submit}
+        </PendingButton>
+      </DialogFooter>
+    </div>
+  );
+}
+
+function ChargeFlow({
+  debt,
+  charge,
+  onCharged,
+  onClose,
+  onStepChange,
+}: {
+  debt: GrainDebt;
+  charge: ReturnType<typeof useChargeGrainDebt>;
+  onCharged: (action: GrainDebtAction) => void;
+  onClose: () => void;
+  onStepChange: (step: DialogStep) => void;
+}) {
+  const refresh = useRefreshGrainDebts();
+  const [today] = useState(() => todayInBrasilia());
+  const [boardAt] = useState(() => new Date().toISOString());
+  const schema = useMemo(() => chargeFormSchema({ open: debt.open_quantity, today }), [debt.open_quantity, today]);
+  const form = useForm<ChargeFormInput, unknown, ChargeFormValues>({
+    resolver: zodResolver(schema),
+    mode: "onTouched",
+    defaultValues: { quantity: debt.open_quantity, price: null, due_on: today },
+  });
+  const [step, setStep] = useState<DialogStep>(1);
+  const [reviewed, setReviewed] = useState<ChargeFormValues | null>(null);
+  const [blocking, setBlocking] = useState<Blocking | null>(null);
+  const [fieldError, setFieldError] = useState<FieldError | null>(null);
+
+  const go = (next: DialogStep) => {
+    setStep(next);
+    onStepChange(next);
+  };
+
+  const confirm = async (values: ChargeFormValues) => {
+    setBlocking(null);
+    try {
+      const action = await charge.mutateAsync({
+        owner_id: debt.owner_id,
+        product_id: debt.product_id,
+        harvest_id: debt.harvest_id,
+        quantity: values.quantity,
+        price_per_sack: values.price_per_sack,
+        expected_open_quantity: debt.open_quantity,
+        due_on: values.due_on,
+        confirmed: true,
+      });
+      notify.success(chargedToast(action, values.price_per_sack));
+      onCharged(action);
+    } catch (error) {
+      if (!isApiError(error)) {
+        setBlocking({ kind: "message", message: errorMessage(error) });
+        return;
+      }
+      const field = error.field ? FIELD_OF[error.field] : undefined;
+      if (error.code === "grain_debt_charge_value_too_small") {
+        setFieldError({ name: "price", message: error.message, type: error.code });
+        go(1);
+        return;
+      }
+      if (error.code === "grain_debt_exceeded" || (error.code === "invalid" && field)) {
+        setFieldError({ name: field ?? "quantity", message: error.message, type: error.code });
+        go(1);
+        return;
+      }
+      if (error.code === "grain_debt_not_found") {
+        notify.info(CHARGE_TEXTS.resolved);
+        void refresh();
+        onClose();
+        return;
+      }
+      if (error.code === "grain_debt_changed") {
+        setBlocking({ kind: "changed" });
+        return;
+      }
+      if (error.code === "insufficient_stock") {
+        setBlocking({ kind: "insufficient", quantity: values.quantity });
+        return;
+      }
+      if (error.code === "charge_below_board_price_owner_only") {
+        setBlocking({ kind: "below", reference: referenceOf(error.details) });
+        return;
+      }
+      if (REREAD_CODES.has(error.code)) void refresh();
+      setBlocking({ kind: "message", message: error.message });
+    }
+  };
+
+  if (step === 2 && reviewed) {
+    return (
+      <ChargeReview
+        debt={debt}
+        values={reviewed}
+        blocking={blocking}
+        pending={charge.isPending}
+        onBack={() => {
+          setBlocking(null);
+          go(1);
+        }}
+        onCancel={onClose}
+        onConfirm={() => void confirm(reviewed)}
+        onRefresh={() => {
+          void refresh();
+          onClose();
+        }}
+      />
+    );
+  }
+
+  return (
+    <ChargeForm
+      form={form}
+      debt={debt}
+      today={today}
+      boardAt={boardAt}
+      fieldError={fieldError}
+      onReview={(values) => {
+        setFieldError(null);
+        setReviewed(values);
+        setBlocking(null);
+        go(2);
+      }}
+      onCancel={onClose}
+    />
+  );
+}
+
+export type GrainDebtChargeDialogProps = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  debt: GrainDebt | null;
+  onCharged?: (action: GrainDebtAction, debt: GrainDebt) => void;
+  onCloseAutoFocus?: (event: Event) => void;
+};
+
+export function GrainDebtChargeDialog({
+  open,
+  onOpenChange,
+  debt,
+  onCharged,
+  onCloseAutoFocus,
+}: GrainDebtChargeDialogProps) {
+  const returnFocus = useReturnFocus(onCloseAutoFocus);
+  const charge = useChargeGrainDebt();
+  const [opening, setOpening] = useState(0);
+  const [wasOpen, setWasOpen] = useState(open);
+  const [step, setStep] = useState<DialogStep>(1);
+  const [announced, setAnnounced] = useState("");
+
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setOpening((count) => count + 1);
+      setStep(1);
+      setAnnounced("");
+    }
+  }
+
+  const changeOpen = (next: boolean) => {
+    if (charge.isPending && !next) return;
+    onOpenChange(next);
+  };
+
+  return (
+    <Dialog open={open && debt !== null} onOpenChange={changeOpen}>
+      <DialogContent
+        className="sm:max-w-md"
+        onOpenAutoFocus={returnFocus.onOpenAutoFocus}
+        onCloseAutoFocus={returnFocus.onCloseAutoFocus}
+        onEscapeKeyDown={(event) => {
+          if (charge.isPending) event.preventDefault();
+        }}
+        onInteractOutside={(event) => {
+          if (charge.isPending) event.preventDefault();
+        }}
+        onSubmit={stopOuterSubmit}
+      >
+        {debt ? (
+          <>
+            <DialogHeader>
+              <DialogTitle>{step === 1 ? chargeTitle(debt) : CHARGE_TEXTS.confirmTitle}</DialogTitle>
+              <DialogDescription className="wrap-anywhere">{debtLine(debt)}</DialogDescription>
+            </DialogHeader>
+            <p aria-live="polite" className="sr-only">
+              {announced}
+            </p>
+            <ChargeFlow
+              key={`${debt.owner_id}-${debt.product_id}-${debt.harvest_id ?? ""}-${opening}`}
+              debt={debt}
+              charge={charge}
+              onStepChange={(next) => {
+                setStep(next);
+                setAnnounced(stepAnnouncement(next));
+              }}
+              onCharged={(action) => {
+                onOpenChange(false);
+                onCharged?.(action, debt);
+              }}
+              onClose={() => onOpenChange(false)}
+            />
+          </>
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  );
+}

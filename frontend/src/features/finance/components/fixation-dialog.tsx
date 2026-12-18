@@ -30,12 +30,12 @@ import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
 import { useReturnFocus } from "@/lib/use-return-focus";
 import { isCalendarDate } from "@/lib/validators";
+import { smallerOf, valueOf } from "@/lib/grain-value";
 
 import type { Contract } from "../api/contracts";
 import { useRegisterFixation } from "../api/fixations";
 import { contractKeys } from "../api/keys";
 import { contractWithPartner, fixationDue, fixationDueText, termsOf } from "../lib/contracts";
-import { smallerOf, valueOf } from "../lib/grain-value";
 import { usePoliteText } from "../lib/use-polite-text";
 import { QUANTITY_UNITS } from "../schemas/contract-schema";
 import { fixationFormSchema, type FixationFormInput, type FixationFormValues } from "../schemas/fixation-schema";

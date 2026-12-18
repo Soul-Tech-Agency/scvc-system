@@ -10,6 +10,7 @@ import { useCan } from "@/lib/account/active-company-context";
 import { formatDateTime } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 
+import { isManualTicket } from "../lib/manual-ticket";
 import type { StockStatus, Ticket } from "../api/tickets";
 import { STOCK_STATUS_LABELS, correctionHref } from "../lib/labels";
 import {
@@ -96,7 +97,11 @@ function namedOrCode(name: string | null, code: string | null): string {
   return name === null ? `código ${code ?? ""}`.trim() : name;
 }
 
+export const MANUAL_SKIPPED_TEXT =
+  "O peso final é 0 kg, então não há o que lançar. Se os pesos estão errados, corrija o ticket.";
+
 function SkippedText({ ticket }: { ticket: Ticket }) {
+  if (isManualTicket(ticket)) return <p>{MANUAL_SKIPPED_TEXT}</p>;
   if (ticket.third_party) {
     return <p>É uma pesagem avulsa: o caminhão é de terceiros. Não mexe no estoque e não gera cobrança.</p>;
   }
@@ -324,6 +329,13 @@ function RejectedContent({ ticket, actions }: { ticket: Ticket; actions: StatusA
     fix = (
       <Button type="button" className={BUTTON} onClick={() => actions.onLink(participantCode(ticket, producer))}>
         Trocar o produtor vinculado
+      </Button>
+    );
+  } else if (cause.fix === "manual" && canRepost) {
+    fixIsLink = true;
+    fix = (
+      <Button asChild className={BUTTON}>
+        <Link href={correctionHref(ticket.id)}>Corrigir ticket</Link>
       </Button>
     );
   } else if (cause.fix === "correct" && canRepost) {

@@ -15,6 +15,7 @@ export const TICKET_FIELD_LABELS: Readonly<Record<string, string>> = {
   "participants.grain_merchant": "Cerealista",
   discounts: "Descontos",
   third_party: "Pesagem avulsa",
+  source_document: "Nº do documento de origem",
 };
 
 export type TicketFieldWord = { text: string; known: boolean };

@@ -5,8 +5,10 @@ use shared_kernel::RepositoryError;
 use shared_kernel::events::{ActionPerformed, EventEnvelope};
 use uuid::Uuid;
 
+use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
+
 use crate::application::repositories::traits::fiscal_profile_repository::{
-    CertificateExpiry, FiscalProfileRepository,
+    CertificateExpiry, CounterLocks, FiscalProfileRepository,
 };
 use crate::enterprise::entities::fiscal_profile::FiscalProfile;
 
@@ -16,6 +18,7 @@ pub struct FakeFiscalProfileRepository {
     actions: Mutex<Vec<ActionPerformed>>,
     events: Mutex<Vec<EventEnvelope>>,
     failing_warnings: Mutex<Vec<Uuid>>,
+    locks: Mutex<CounterLocks>,
 }
 
 impl FakeFiscalProfileRepository {
@@ -40,7 +43,7 @@ impl FakeFiscalProfileRepository {
             .cloned()
     }
 
-    pub fn advance(&self, company_id: Uuid, expected: i64) -> bool {
+    pub fn advance(&self, company_id: Uuid, environment: NfeEnvironment, expected: i64) -> bool {
         let mut profiles = self.profiles.lock().unwrap();
         let Some(profile) = profiles
             .iter_mut()
@@ -48,7 +51,8 @@ impl FakeFiscalProfileRepository {
         else {
             return false;
         };
-        profile.next_number() == expected && profile.issued_number().is_ok()
+        profile.next_number_for(environment) == Some(expected)
+            && profile.issued_number(environment).is_ok()
     }
 
     pub fn actions(&self) -> Vec<ActionPerformed> {
@@ -62,6 +66,10 @@ impl FakeFiscalProfileRepository {
 
 #[async_trait]
 impl FiscalProfileRepository for FakeFiscalProfileRepository {
+    async fn counter_locks(&self, _company_id: Uuid) -> Result<CounterLocks, RepositoryError> {
+        Ok(*self.locks.lock().unwrap())
+    }
+
     async fn find(&self, company_id: Uuid) -> Result<Option<FiscalProfile>, RepositoryError> {
         Ok(self.stored(company_id))
     }

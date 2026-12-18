@@ -1,5 +1,7 @@
 use serde_json::json;
-use shared_kernel::events::{ActionPerformed, BalanceChange, InboxEntry, MovementRegistered};
+use shared_kernel::events::{
+    ActionPerformed, BalanceChange, InboxEntry, MovementRegistered, ORIGIN_GRAIN_DEBT,
+};
 use shared_kernel::value_objects::{MovementKind, TransferPurpose};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
@@ -10,7 +12,7 @@ use crate::application::usecases::brokerage::{
     self, Book, books_json, brokers, settle_books, write_books,
 };
 use crate::application::usecases::commercial::{
-    sale_title, title_of, undo_sale, undo_title, withdrawal_title,
+    sale_title, sale_title_due_on, title_of, undo_sale, undo_title, withdrawal_title,
 };
 use crate::application::usecases::input_purchase::input_purchase_json;
 use crate::application::usecases::purchase::purchase_json;
@@ -19,7 +21,7 @@ use crate::application::usecases::shortfall_charge::{WaiverDelta, level_contract
 use crate::application::usecases::withdrawal::partner_contract_link::link_action;
 use crate::application::usecases::withdrawal::withdrawal_json;
 use crate::application::usecases::{
-    Ports, Repositories, product_name, require_system, system_category, withholding,
+    Ports, Repositories, product_name, require_system, rule, system_category, withholding,
 };
 use crate::enterprise::entities::sale::{Sale, SaleDraft};
 use crate::enterprise::entities::service_contract::ServiceContract;
@@ -38,6 +40,57 @@ const ACTION_SALE: &str = "finance.sale.apply_movement";
 const ACTION_WITHDRAWAL: &str = "finance.withdrawal.apply_movement";
 const ACTION_PURCHASE: &str = "finance.purchase.apply_movement";
 const ACTION_INPUT_PURCHASE: &str = "finance.input_purchase.apply_movement";
+
+/// ADR 0046 R2.7: a typed price is taken only from a grain-debt action (its action id and its
+/// origin `grain_debt`); otherwise it is ignored and logged as a broken contract. A grain-debt
+/// action without a price above 0 is a broken contract too, refused so nothing is written.
+fn grain_debt_charge(movement: &MovementRegistered) -> Result<Option<(Uuid, i64)>, UseCaseError> {
+    match (
+        movement.grain_debt_action_id,
+        movement.origin.as_deref() == Some(ORIGIN_GRAIN_DEBT),
+        movement.price_per_sack,
+    ) {
+        (Some(action_id), true, Some(price)) if price > 0 => Ok(Some((action_id, price))),
+        (Some(_), true, _) => {
+            tracing::warn!(
+                movement_id = %movement.movement_id,
+                "grain-debt charge refused: the movement carries no price_per_sack above 0"
+            );
+            Err(rule(
+                "grain_debt_charge_price_missing",
+                "A cobrança da dívida de grão chegou sem um preço por saca maior que zero.",
+            ))
+        }
+        (_, _, Some(_)) => {
+            tracing::warn!(
+                movement_id = %movement.movement_id,
+                "price_per_sack ignored: the movement is not a grain-debt action"
+            );
+            Ok(None)
+        }
+        _ => Ok(None),
+    }
+}
+
+fn charge_value_at_least_one_cent(
+    movement: &MovementRegistered,
+    sale: &Sale,
+) -> Result<(), UseCaseError> {
+    if sale.value().is_some_and(|value| value >= 1) {
+        return Ok(());
+    }
+    tracing::warn!(
+        movement_id = %movement.movement_id,
+        "grain-debt charge refused: its value is below 1 cent"
+    );
+    Err(rule(
+        "grain_debt_charge_value_too_small",
+        "O valor da cobrança da dívida de grão fica abaixo de R$ 0,01.",
+    ))
+}
+
+const CHARGE_REVERSAL_UNAVAILABLE: &str =
+    "O estorno de cobrança fica disponível com o estorno de contas («Estornado»).";
 
 pub struct ApplyMovementRequest {
     pub movement: MovementRegistered,
@@ -322,7 +375,21 @@ impl ApplyMovementUseCase {
             occurred_at: movement.occurred_at,
             harvest_id: received.harvest_id,
         })?;
-        let entry = self
+        let mut title = None;
+        if let Some((action_id, price)) = grain_debt_charge(movement)? {
+            sale.price_typed(price, None)?;
+            charge_value_at_least_one_cent(movement, &sale)?;
+            sale.mark_grain_debt_charge(action_id);
+            let category =
+                system_category(&self.repositories, actor, SystemCategory::GrainSale).await?;
+            let name = product_name(&self.ports, actor.company_id(), movement.product_id).await?;
+            title = sale_title_due_on(
+                &sale,
+                movement.due_on.unwrap_or(sale.sold_on()),
+                name.as_deref(),
+                category.id(),
+            )?;
+        } else if let Some(entry) = self
             .repositories
             .board_prices
             .in_effect_at(
@@ -330,9 +397,8 @@ impl ApplyMovementUseCase {
                 movement.product_id,
                 movement.occurred_at,
             )
-            .await?;
-        let mut title = None;
-        if let Some(entry) = entry {
+            .await?
+        {
             let settings = self.repositories.settings.get(actor.company_id()).await?;
             sale.price_at_board(
                 entry.id(),
@@ -349,6 +415,7 @@ impl ApplyMovementUseCase {
                 .after(json!({
                     "sale": sale_json(&sale),
                     "title_id": title.as_ref().map(|title| title.id()),
+                    "grain_debt_action_id": sale.grain_debt_action_id(),
                 }))
                 .subject_ids(sale.buyer_id()),
         );
@@ -432,6 +499,16 @@ impl ApplyMovementUseCase {
         {
             if stored.is_undone() {
                 return Ok(MovementOutcome::Ignored);
+            }
+            if stored.grain_debt_action_id().is_some() {
+                tracing::error!(
+                    sale_id = %stored.id(),
+                    "a grain-debt charge's reversal waits for the account reversal (ADR 0046 R5.5)"
+                );
+                return Err(rule(
+                    "grain_debt_charge_reversal_unavailable",
+                    CHARGE_REVERSAL_UNAVAILABLE,
+                ));
             }
             let sale = undo_sale(&self.repositories, actor, stored.clone(), changes).await?;
             let books = self
@@ -536,6 +613,12 @@ impl ApplyMovementUseCase {
             .await?
         {
             return Ok(outcome);
+        }
+        if matches!(
+            movement.reverses_transfer_purpose,
+            Some(TransferPurpose::DebtWaived | TransferPurpose::Correction)
+        ) {
+            return Ok(MovementOutcome::Ignored);
         }
         if reverses_an_exit_or_a_sale(own) {
             return Err(UseCaseError::NotFound("sale"));
@@ -1890,6 +1973,317 @@ mod tests {
         assert_eq!(sale.items()[0].price_per_sack(), Some(13_000));
         assert_eq!(sale.status(), CommercialStatus::Priced);
         assert_eq!(kit.store.live_titles()[0].amount(), 130_000);
+    }
+
+    fn charge(kit: &Kit, price: Option<i64>, due_on: Option<&str>) -> MovementRegistered {
+        MovementRegistered {
+            origin: Some(ORIGIN_GRAIN_DEBT.to_string()),
+            grain_debt_action_id: Some(Uuid::now_v7()),
+            price_per_sack: price,
+            due_on: due_on.map(date),
+            ..movement(
+                kit,
+                MovementKind::Transfer,
+                Some(TransferPurpose::Sale),
+                vec![
+                    change(kit, None, -sacks(10)),
+                    change(kit, Some(kit.producer), sacks(10)),
+                ],
+            )
+        }
+    }
+
+    #[test]
+    fn the_grain_debt_origin_is_the_stored_text() {
+        assert_eq!(ORIGIN_GRAIN_DEBT, "grain_debt");
+    }
+
+    #[tokio::test]
+    async fn a_grain_debt_charge_is_priced_at_its_typed_price_with_no_markup() {
+        let kit = Kit::new();
+        kit.board_price(kit.soybean.id, "2026-03-10T11:00:00Z", 12_000);
+        let movement = charge(&kit, Some(9_000), None);
+        let action_id = movement.grain_debt_action_id;
+
+        apply(&kit, movement).await.unwrap();
+
+        let sale = kit.store.state().sales[0].clone();
+        assert_eq!(sale.items()[0].price_per_sack(), Some(9_000));
+        assert_eq!(sale.status(), CommercialStatus::Priced);
+        assert_eq!(sale.grain_debt_action_id(), action_id);
+        let title = &kit.store.live_titles()[0];
+        assert_eq!(title.amount(), 90_000);
+        assert_eq!(title.installments()[0].due_on(), date("2026-03-10"));
+        assert_eq!(title.origin(), TitleOrigin::Sale(sale.id()));
+    }
+
+    #[tokio::test]
+    async fn a_grain_debt_charge_is_due_on_the_date_it_carries() {
+        let kit = Kit::new();
+
+        apply(&kit, charge(&kit, Some(9_000), Some("2026-04-30")))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            kit.store.live_titles()[0].installments()[0].due_on(),
+            date("2026-04-30")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_charge_needs_a_lousa_never() {
+        let kit = Kit::new();
+
+        apply(&kit, charge(&kit, Some(9_000), None)).await.unwrap();
+
+        assert_eq!(kit.store.live_titles().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_typed_price_without_the_action_or_the_origin_is_ignored_for_the_lousa() {
+        let kit = Kit::new();
+        kit.board_price(kit.soybean.id, "2026-03-10T11:00:00Z", 12_000);
+        for movement in [
+            MovementRegistered {
+                grain_debt_action_id: None,
+                ..charge(&kit, Some(1), None)
+            },
+            MovementRegistered {
+                origin: None,
+                ..charge(&kit, Some(1), None)
+            },
+            MovementRegistered {
+                origin: Some("ticket_residue".to_string()),
+                ..charge(&kit, Some(1), None)
+            },
+        ] {
+            apply(&kit, movement).await.unwrap();
+        }
+
+        let state = kit.store.state();
+        assert_eq!(state.sales.len(), 3);
+        for sale in &state.sales {
+            assert_eq!(sale.items()[0].price_per_sack(), Some(13_000));
+            assert_eq!(sale.grain_debt_action_id(), None);
+        }
+    }
+
+    #[tokio::test]
+    async fn the_reversal_of_a_charge_is_refused_and_its_receivable_is_kept() {
+        let kit = Kit::new();
+        let movement = charge(&kit, Some(9_000), None);
+        apply(&kit, movement.clone()).await.unwrap();
+        let commits = kit.store.commits();
+
+        let result = apply(&kit, reversal_of(&movement)).await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
+                code: "grain_debt_charge_reversal_unavailable",
+                ..
+            }))
+        ));
+        assert_eq!(kit.store.commits(), commits);
+        assert_eq!(kit.store.live_titles().len(), 1);
+        assert_eq!(
+            kit.store.state().sales[0].status(),
+            CommercialStatus::Priced
+        );
+    }
+
+    #[tokio::test]
+    async fn the_reversal_of_a_waiver_or_an_offset_is_applied_once_and_writes_nothing() {
+        let kit = Kit::new();
+        for purpose in [TransferPurpose::DebtWaived, TransferPurpose::Correction] {
+            let original = movement(
+                &kit,
+                MovementKind::Transfer,
+                Some(purpose),
+                vec![
+                    change(&kit, None, -sacks(10)),
+                    change(&kit, Some(kit.producer), sacks(10)),
+                ],
+            );
+            let reversal = MovementRegistered {
+                reverses_transfer_purpose: Some(purpose),
+                ..reversal_of(&original)
+            };
+
+            assert_eq!(
+                apply(&kit, original).await.unwrap(),
+                MovementOutcome::Ignored
+            );
+            assert_eq!(
+                apply(&kit, reversal).await.unwrap(),
+                MovementOutcome::Ignored
+            );
+        }
+
+        assert!(kit.store.state().sales.is_empty());
+        assert!(kit.store.live_titles().is_empty());
+        assert!(kit.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_charges_title_is_never_removed_or_purged_through_the_title_routes() {
+        use crate::application::usecases::title::purge::{PurgeTitleRequest, PurgeTitleUseCase};
+        use crate::application::usecases::title::remove::{RemoveTitleRequest, RemoveTitleUseCase};
+
+        let kit = Kit::new();
+        apply(&kit, charge(&kit, Some(9_000), None)).await.unwrap();
+        let title = kit.store.live_titles()[0].clone();
+
+        let removed = RemoveTitleUseCase::new(kit.repositories.clone())
+            .handle(&kit.owner(), RemoveTitleRequest { id: title.id() })
+            .await;
+        let purged = PurgeTitleUseCase::new(kit.repositories.clone())
+            .handle(&kit.owner(), PurgeTitleRequest { id: title.id() })
+            .await;
+
+        for result in [removed.map(|_| ()), purged.map(|_| ())] {
+            assert!(matches!(
+                result,
+                Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
+                    code: "title_generated",
+                    ..
+                }))
+            ));
+        }
+        assert_eq!(kit.store.live_titles().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_charge_records_its_action_and_the_buyer_on_the_sale_action() {
+        let kit = Kit::new();
+        let movement = charge(&kit, Some(9_000), None);
+        let action_id = movement.grain_debt_action_id.unwrap();
+
+        apply(&kit, movement).await.unwrap();
+
+        let action = kit.store.actions().pop().unwrap();
+        assert_eq!(action.entity, "sale");
+        assert_eq!(
+            action.after.unwrap()["grain_debt_action_id"],
+            json!(action_id)
+        );
+        assert_eq!(action.subject_ids, vec![kit.producer]);
+    }
+
+    #[tokio::test]
+    async fn a_charge_with_a_price_that_is_not_positive_writes_nothing() {
+        for price in [0, -1] {
+            let kit = Kit::new();
+
+            let result = apply(&kit, charge(&kit, Some(price), None)).await;
+
+            assert!(matches!(result, Err(UseCaseError::Domain(_))));
+            assert!(kit.store.state().sales.is_empty());
+            assert!(kit.store.live_titles().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_charge_without_a_typed_price_is_refused_and_writes_nothing() {
+        let kit = Kit::new();
+        kit.board_price(kit.soybean.id, "2026-03-10T11:00:00Z", 12_000);
+
+        let result = apply(&kit, charge(&kit, None, None)).await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
+                code: "grain_debt_charge_price_missing",
+                ..
+            }))
+        ));
+        assert_eq!(kit.store.commits(), 0);
+        assert!(kit.store.state().sales.is_empty());
+        assert!(kit.store.live_titles().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_charge_worth_less_than_a_cent_is_refused_and_writes_nothing() {
+        let kit = Kit::new();
+        let movement = MovementRegistered {
+            changes: vec![change(&kit, None, -1), change(&kit, Some(kit.producer), 1)],
+            ..charge(&kit, Some(1), None)
+        };
+
+        let result = apply(&kit, movement).await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
+                code: "grain_debt_charge_value_too_small",
+                ..
+            }))
+        ));
+        assert_eq!(kit.store.commits(), 0);
+        assert!(kit.store.state().sales.is_empty());
+        assert!(kit.store.live_titles().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_charge_delivered_twice_creates_one_sale_and_one_receivable() {
+        let kit = Kit::new();
+        let movement = charge(&kit, Some(9_000), None);
+
+        apply(&kit, movement.clone()).await.unwrap();
+        let second = apply(&kit, movement).await;
+
+        assert!(second.is_ok());
+        assert_eq!(kit.store.state().sales.len(), 1);
+        assert_eq!(kit.store.live_titles().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_reversal_event_without_the_new_field_still_refuses_a_charge_by_its_sale() {
+        let kit = Kit::new();
+        let movement = charge(&kit, Some(9_000), None);
+        apply(&kit, movement.clone()).await.unwrap();
+        let reversal = MovementRegistered {
+            reverses_transfer_purpose: None,
+            grain_debt_action_id: None,
+            origin: None,
+            ..reversal_of(&movement)
+        };
+
+        let result = apply(&kit, reversal).await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
+                code: "grain_debt_charge_reversal_unavailable",
+                ..
+            }))
+        ));
+        assert_eq!(kit.store.live_titles().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_reversal_of_an_ordinary_sale_still_cancels_it_and_removes_its_receivable() {
+        let kit = Kit::new();
+        kit.board_price(kit.soybean.id, "2026-03-10T11:00:00Z", 12_000);
+        let sale = movement(
+            &kit,
+            MovementKind::Transfer,
+            Some(TransferPurpose::Sale),
+            vec![
+                change(&kit, None, -sacks(10)),
+                change(&kit, Some(kit.producer), sacks(10)),
+            ],
+        );
+        apply(&kit, sale.clone()).await.unwrap();
+
+        apply(&kit, reversal_of(&sale)).await.unwrap();
+
+        assert!(kit.store.live_titles().is_empty());
+        assert_eq!(
+            kit.store.state().sales[0].status(),
+            CommercialStatus::Canceled
+        );
     }
 
     #[tokio::test]

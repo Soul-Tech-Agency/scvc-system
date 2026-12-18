@@ -1,6 +1,8 @@
 import type { operations } from "@/lib/api/schema";
 import { SCALE_REVIEW_SUMMARY_KEY } from "@/lib/records/scale-review-summary";
 
+import type { DuplicateCheckBody } from "../lib/manual-ticket";
+
 export type ScaleListParams = NonNullable<operations["weighing_scale_list"]["parameters"]["query"]>;
 export type TicketListParams = NonNullable<operations["weighing_ticket_list"]["parameters"]["query"]>;
 export type ParticipantAliasListParams = NonNullable<
@@ -39,6 +41,11 @@ export const ticketKeys = {
   count: (status: string) => [...ticketKeys.counts(), status] as const,
   details: () => [...ticketKeys.all, "detail"] as const,
   detail: (id: string) => [...ticketKeys.details(), id] as const,
+};
+
+export const manualTicketKeys = {
+  all: [...ROOT, "manual-tickets"] as const,
+  duplicates: (body: DuplicateCheckBody) => [...manualTicketKeys.all, "duplicates", body] as const,
 };
 
 export const scaleReviewKeys = {

@@ -25,6 +25,7 @@ use crate::enterprise::entities::offset::{Offset, OffsetRecord};
 use crate::enterprise::entities::sale::{Sale, SaleAllocations, SaleDraft};
 use crate::enterprise::value_objects::allocation::{AllocationChange, AllocationLine};
 use crate::enterprise::value_objects::contract_kind::ContractKind;
+use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
 
@@ -1044,12 +1045,17 @@ async fn a_new_offset_points_at_the_active_allocation_of_its_contract_only(pool:
         Offset::restore(OffsetRecord {
             id: Uuid::now_v7(),
             company_id: pg.kit.company_id,
-            contract_id,
-            sale_id: sale.id(),
+            purpose: OffsetPurpose::Barter,
+            contract_id: Some(contract_id),
+            sale_id: Some(sale.id()),
             amount: 100,
             settled_on: date("2026-03-20"),
             created_at: moment("2026-03-20T15:00:00Z"),
             deleted_at: None,
+            reason: None,
+            created_by: None,
+            reversed_by: None,
+            reversal_reason: None,
         })
         .unwrap()
     };

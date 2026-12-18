@@ -11,7 +11,8 @@ Each scale identifies participants, products, and discounts by its own code (`ex
 5. Linking or unlinking takes effect immediately in every search and filter, for past and future tickets (for the stock, see `docs/stock.md`). Linking never changes a ticket: it keeps the names as they came (only a correction changes a ticket; see `docs/corrections.md`).
 6. Discount aliases have nothing to link to. They exist so that every discount kind the scale uses is known to the system, and so that discounts can be totaled by kind.
 7. `normalized_name` exists only for searching, so that "marco antonio" finds "MARCO ANTÔNIO": lowercase, accents removed (Unicode NFD, dropping combining marks), punctuation removed, spaces trimmed and collapsed. An alias list's search also matches the code (`external_id`), normalized the same way, so a code the scale sent without a name is found by typing it ("prd087" finds "PRD-087").
-8. `weighing` stores only the `partner_id` and the `product_id`, and never reads `party`'s or `inventory`'s tables. It checks them through its ports (see `docs/integration.md`); the frontend gets names and lists from `party`'s and `inventory`'s APIs.
+8. A manual ticket (#132) has no scale codes: its product and participants are chosen from the company's registries and stored as aliases of the company's hidden manual scale, created already linked and without a name (ADR 0049; see `docs/manual-tickets.md`). The alias routes never list or reach them (`find_scale_alias`). Its discounts (slice S2) come from a list of discount kinds of the company for manual tickets, each of which may be marked moisture with the same effect as a `DiscountAlias` marked `moisture`.
+9. `weighing` stores only the `partner_id` and the `product_id`, and never reads `party`'s or `inventory`'s tables. It checks them through its ports (see `docs/integration.md`); the frontend gets names and lists from `party`'s and `inventory`'s APIs.
 
 ## Entities
 

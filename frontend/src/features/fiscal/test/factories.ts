@@ -30,6 +30,9 @@ export function aFiscalProfile(overrides: Partial<ProfileData> = {}): ProfileDat
     environment: "homologation",
     series: 1,
     next_number: 13,
+    next_production_number: null,
+    next_number_locked: false,
+    next_production_number_locked: false,
     certificate: { owner: "BOA SAFRA LTDA:11222333000181", expires_at: "2027-06-30T23:59:59Z" },
     updated_at: "2026-10-10T12:00:00Z",
     ...overrides,
@@ -77,6 +80,8 @@ export function aTaxRule(overrides: Partial<TaxRuleData> = {}): TaxRuleData {
     cfop: "5101",
     taxes: {},
     additional_info: null,
+    current_version: null,
+    next_change_on: null,
     created_at: "2026-10-02T12:00:00Z",
     deleted_at: null,
     ...overrides,
@@ -194,6 +199,8 @@ export function aSale(overrides: Partial<SaleData> = {}): SaleData {
     ticket_scale_code: null,
     unpriced_quantity: 0,
     value: 2_925_000,
+    allocations: [],
+    unallocated_quantity: 0,
     ...overrides,
   };
 }

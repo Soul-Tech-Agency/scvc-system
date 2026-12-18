@@ -102,7 +102,7 @@ export function ReviewReasons({
 }: {
   removal: { reasons: readonly string[]; links?: readonly TicketLink[] };
   stockRejection: string | null;
-  scaleId: string;
+  scaleId: string | null;
 }) {
   const owner = useIsOwner();
   const links = removal.links ?? [];
@@ -118,7 +118,7 @@ export function ReviewReasons({
               <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
               <span>
                 {text}
-                {code === "auto_off" && owner && merchant ? (
+                {code === "auto_off" && owner && merchant && scaleId !== null ? (
                   <>
                     {" "}
                     <TextLink href={scaleHref(scaleId)}>Ligar em Balanças</TextLink>

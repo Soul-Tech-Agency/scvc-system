@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use chrono::{DateTime, NaiveDate, Utc};
 use chrono_tz::America::Sao_Paulo;
 use shared_kernel::RepositoryError;
+use shared_kernel::text::normalize_for_search;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -96,6 +97,73 @@ pub async fn find_entry_harvest_at(
             .find(|harvest| harvest.contains(date))
             .map(|harvest| harvest.id()),
     ))
+}
+
+pub async fn find_harvests_on(
+    pool: &PgPool,
+    company_id: Uuid,
+    product_id: Uuid,
+    on: NaiveDate,
+) -> Result<Vec<HarvestSummary>, RepositoryError> {
+    let rows: Vec<(Uuid, String, String, Option<String>, NaiveDate, NaiveDate)> = sqlx::query_as(
+        "SELECT h.id, h.name, h.crop, h.season, h.starts_on, h.ends_on
+         FROM inventory.products p
+         JOIN inventory.harvests h ON h.company_id = p.company_id AND h.crop = p.subcategory
+         WHERE p.company_id = $1 AND p.id = $2 AND p.category = 'grain'
+           AND h.deleted_at IS NULL AND h.starts_on <= $3 AND h.ends_on >= $3
+         ORDER BY h.starts_on DESC, h.id DESC",
+    )
+    .bind(company_id)
+    .bind(product_id)
+    .bind(on)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(
+            |(id, name, crop, season, starts_on, ends_on)| HarvestSummary {
+                id,
+                name,
+                crop,
+                season,
+                starts_on,
+                ends_on,
+            },
+        )
+        .collect())
+}
+
+pub async fn search_product_ids(
+    pool: &PgPool,
+    company_id: Uuid,
+    term: &str,
+    limit: u32,
+) -> Result<Vec<Uuid>, RepositoryError> {
+    let term = normalize_for_search(term);
+    if term.is_empty() || limit == 0 {
+        return Ok(Vec::new());
+    }
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM inventory.products
+         WHERE company_id = $1 AND normalized_name LIKE $2 ESCAPE '\\'
+         ORDER BY normalized_name, id
+         LIMIT $3",
+    )
+    .bind(company_id)
+    .bind(contains_pattern(&term))
+    .bind(i64::from(limit))
+    .fetch_all(pool)
+    .await?;
+    Ok(ids)
+}
+
+fn contains_pattern(term: &str) -> String {
+    let escaped = term
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_");
+    format!("%{escaped}%")
 }
 
 pub async fn find_balances(
@@ -228,4 +296,256 @@ fn grain_balance_summaries(
             },
         )
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::repositories::traits::harvest_repository::HarvestRepository;
+    use crate::application::repositories::traits::product_repository::ProductRepository;
+    use crate::application::usecases::fixtures::{date, diesel, harvest, soybean};
+    use crate::enterprise::entities::product::Product;
+    use crate::enterprise::value_objects::crop::Crop;
+    use crate::enterprise::value_objects::harvest_season::HarvestSeason;
+    use crate::enterprise::value_objects::product::category::ProductCategory;
+    use crate::enterprise::value_objects::product::measurement_unit::MeasurementUnit;
+    use crate::infra::database::harvest_repository::PgHarvestRepository;
+    use crate::infra::database::product_repository::PgProductRepository;
+    use crate::infra::database::testing::{action, migrate};
+
+    fn named(company_id: Uuid, name: &str) -> Product {
+        Product::new(
+            company_id,
+            name,
+            ProductCategory::Grain(Crop::Soybean),
+            MeasurementUnit::Kilogram,
+        )
+        .unwrap()
+    }
+
+    async fn register_products(pool: &PgPool, products: &[&Product]) {
+        let repository = PgProductRepository::new(pool.clone());
+        for product in products {
+            repository
+                .register(product, &action(product.id()))
+                .await
+                .unwrap();
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_harvests_on_lists_the_products_crop_harvests_containing_the_date_latest_first(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let product = soybean(company_id);
+        register_products(&pool, &[&product]).await;
+        let repository = PgHarvestRepository::new(pool.clone());
+        let summer = harvest(
+            company_id,
+            "Soja 2025/26",
+            Crop::Soybean,
+            "2025-09-01",
+            "2026-04-30",
+        );
+        let mut second = harvest(
+            company_id,
+            "Soja safrinha 2026",
+            Crop::Soybean,
+            "2026-01-15",
+            "2026-07-31",
+        );
+        second.change_season(Some(HarvestSeason::Second));
+        let mut removed = harvest(
+            company_id,
+            "Soja removida",
+            Crop::Soybean,
+            "2026-01-01",
+            "2026-03-31",
+        );
+        removed.change_season(Some(HarvestSeason::Third));
+        let before = harvest(
+            company_id,
+            "Soja 2024/25",
+            Crop::Soybean,
+            "2024-09-01",
+            "2025-04-30",
+        );
+        let corn = harvest(
+            company_id,
+            "Milho 2026",
+            Crop::Corn,
+            "2026-01-01",
+            "2026-07-31",
+        );
+        let foreign = harvest(
+            Uuid::now_v7(),
+            "Soja outra",
+            Crop::Soybean,
+            "2025-09-01",
+            "2026-04-30",
+        );
+        for item in [&summer, &second, &removed, &before, &corn, &foreign] {
+            repository.register(item, &action(item.id())).await.unwrap();
+        }
+        removed.remove();
+        repository
+            .save(&removed, &action(removed.id()))
+            .await
+            .unwrap();
+
+        let found = find_harvests_on(&pool, company_id, product.id(), date("2026-02-10"))
+            .await
+            .unwrap();
+        let on_the_last_day = find_harvests_on(&pool, company_id, product.id(), date("2026-04-30"))
+            .await
+            .unwrap();
+        let elsewhere = find_harvests_on(&pool, Uuid::now_v7(), product.id(), date("2026-02-10"))
+            .await
+            .unwrap();
+
+        let ids: Vec<Uuid> = found.iter().map(|h| h.id).collect();
+        assert_eq!(ids, [second.id(), summer.id()]);
+        assert_eq!(found[0].season.as_deref(), Some("second"));
+        assert_eq!(on_the_last_day.len(), 2);
+        assert!(elsewhere.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_harvests_on_finds_nothing_for_a_product_outside_grain_or_a_date_without_harvest(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let grain = soybean(company_id);
+        let fuel = diesel(company_id);
+        register_products(&pool, &[&grain, &fuel]).await;
+        let summer = harvest(
+            company_id,
+            "Soja 2025/26",
+            Crop::Soybean,
+            "2025-09-01",
+            "2026-04-30",
+        );
+        PgHarvestRepository::new(pool.clone())
+            .register(&summer, &action(summer.id()))
+            .await
+            .unwrap();
+
+        let fuel_found = find_harvests_on(&pool, company_id, fuel.id(), date("2026-02-10"))
+            .await
+            .unwrap();
+        let outside = find_harvests_on(&pool, company_id, grain.id(), date("2026-05-01"))
+            .await
+            .unwrap();
+        let unknown = find_harvests_on(&pool, company_id, Uuid::now_v7(), date("2026-02-10"))
+            .await
+            .unwrap();
+
+        assert!(fuel_found.is_empty());
+        assert!(outside.is_empty());
+        assert!(unknown.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn search_product_ids_finds_a_name_part_removed_ones_included(pool: PgPool) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let live = named(company_id, "Soja Convencional");
+        let mut gone = named(company_id, "Soja Transgênica");
+        let other = diesel(company_id);
+        register_products(&pool, &[&live, &gone, &other]).await;
+        gone.remove();
+        PgProductRepository::new(pool.clone())
+            .save(&gone, &action(gone.id()))
+            .await
+            .unwrap();
+
+        let found = search_product_ids(&pool, company_id, "SOJA", 200)
+            .await
+            .unwrap();
+
+        assert_eq!(found, [live.id(), gone.id()]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn search_product_ids_answers_nothing_for_a_document_phone_or_punctuation_only_term(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let product = named(company_id, "Soja 2025");
+        register_products(&pool, &[&product]).await;
+
+        for term in [
+            "529.982.247-25",
+            "52998224725",
+            "(14) 96666-6666",
+            "",
+            "   ",
+            " .-/ ",
+            "%",
+            "_",
+            "\\",
+        ] {
+            let found = search_product_ids(&pool, company_id, term, 200)
+                .await
+                .unwrap();
+            assert!(found.is_empty(), "{term:?}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn search_product_ids_never_treats_percent_or_underscore_as_wildcards(pool: PgPool) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let product = named(company_id, "Soja");
+        register_products(&pool, &[&product]).await;
+
+        for term in ["s_ja", "s%a", "so_a", "a%s"] {
+            let found = search_product_ids(&pool, company_id, term, 200)
+                .await
+                .unwrap();
+            assert!(found.is_empty(), "{term}");
+        }
+        assert_eq!(contains_pattern("a%b_c\\d"), "%a\\%b\\_c\\\\d%");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn search_product_ids_never_returns_another_companys_product(pool: PgPool) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let foreign = named(Uuid::now_v7(), "Soja");
+        register_products(&pool, &[&foreign]).await;
+
+        let found = search_product_ids(&pool, company_id, "soja", 200)
+            .await
+            .unwrap();
+
+        assert!(found.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn search_product_ids_keeps_the_first_by_normalized_name_then_id_at_the_limit(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let last = named(company_id, "Soja Branca");
+        let first = named(company_id, "Soja Amarela");
+        let second = named(company_id, "SOJA AMARELA");
+        register_products(&pool, &[&last, &second, &first]).await;
+        let (low, high) = if first.id() < second.id() {
+            (first.id(), second.id())
+        } else {
+            (second.id(), first.id())
+        };
+
+        let found = search_product_ids(&pool, company_id, "soja", 2)
+            .await
+            .unwrap();
+
+        assert_eq!(found, [low, high]);
+    }
 }

@@ -16,6 +16,7 @@ A user corrects a ticket the scale sent wrong (a weight, a time, a plate, the pr
   - any other `Skipped` or `AwaitingLinks` ticket goes through `register`'s check again: `Skipped`, `Requested` (publishing `TicketStockRequested` in the same transaction), or `AwaitingLinks`. So unmarking `third_party` sends the ticket to the stock like a new one;
   - any other `Rejected` or `Reverted` ticket keeps its status, and the user sends it to the stock with `repost`.
 - So a posted ticket is fixed with `revert`, then `update` once it is `Reverted`, then `repost`; `finance` undoes what the old movement created and follows the new one.
+- **A manual ticket** (#132, built) is corrected under the same rules, except that its product and participants are chosen from the company's registries, `third_party` cannot be marked, and its gross weight has the 60 t / 100 t limits: see Correcting in `docs/manual-tickets.md`.
 - One `ActionPerformed` (`weighing.ticket.update`), with the whole ticket before and after (the fields above, with its product, participants, discounts, and corrections), the participants' names, the plates, and the corrections' reasons in `personal_fields` (`/participants/0/name`, `/tractor_plate`, `/trailer_plates/0`, `/corrections/0/reason`...), and the partners linked to its participants' aliases, before and after, in `subject_ids` (see `docs/integration.md`).
 
 ## TicketCorrection

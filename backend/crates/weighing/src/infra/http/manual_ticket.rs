@@ -1,0 +1,246 @@
+use std::sync::Arc;
+
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use shared_kernel::http::{ApiJson, ErrorBody};
+use shared_kernel::value_objects::PartnerType;
+use shared_kernel::{Actor, UseCaseError};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use super::ticket::{TicketBody, TicketOriginData};
+use crate::application::usecases::ticket::check_duplicates::{
+    CheckManualDuplicatesRequest, CheckManualDuplicatesUseCase,
+};
+use crate::application::usecases::ticket::register_manual::{
+    RegisterManualTicketRequest, RegisterManualTicketUseCase,
+};
+
+pub struct ManualTicketUseCases {
+    pub register: RegisterManualTicketUseCase,
+    pub check_duplicates: CheckManualDuplicatesUseCase,
+}
+
+type ManualTicketState = State<Arc<ManualTicketUseCases>>;
+
+#[derive(Debug, Default, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ManualPartnersBody {
+    #[serde(default)]
+    producer: Option<Uuid>,
+    #[serde(default)]
+    customer: Option<Uuid>,
+    #[serde(default)]
+    carrier: Option<Uuid>,
+    #[serde(default)]
+    driver: Option<Uuid>,
+    #[serde(default)]
+    grain_merchant: Option<Uuid>,
+}
+
+impl ManualPartnersBody {
+    fn chosen(self) -> Vec<(PartnerType, Uuid)> {
+        [
+            (PartnerType::Producer, self.producer),
+            (PartnerType::Customer, self.customer),
+            (PartnerType::Carrier, self.carrier),
+            (PartnerType::Driver, self.driver),
+            (PartnerType::GrainMerchant, self.grain_merchant),
+        ]
+        .into_iter()
+        .filter_map(|(partner_type, id)| id.map(|id| (partner_type, id)))
+        .collect()
+    }
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RegisterManualTicketBody {
+    #[schema(example = "inbound")]
+    direction: String,
+    product_id: Uuid,
+    #[serde(default)]
+    partners: Option<ManualPartnersBody>,
+    #[serde(default)]
+    own_stock: Option<bool>,
+    #[schema(example = 45_000)]
+    gross_weight_kg: i32,
+    #[schema(example = 15_000)]
+    tare_weight_kg: i32,
+    #[serde(default)]
+    #[schema(example = "2026-12-15T13:50:00-03:00")]
+    first_weighing_at: Option<DateTime<Utc>>,
+    #[schema(example = "2026-12-15T14:20:00-03:00")]
+    second_weighing_at: DateTime<Utc>,
+    #[serde(default)]
+    #[schema(example = "ABC1D23")]
+    tractor_plate: Option<String>,
+    #[serde(default)]
+    trailer_plates: Option<Vec<String>>,
+    #[serde(default)]
+    harvest_id: Option<Uuid>,
+    #[serde(default)]
+    #[schema(example = "paper_ticket")]
+    reason: Option<String>,
+    #[serde(default)]
+    #[schema(example = "Balança da filial em manutenção")]
+    reason_text: Option<String>,
+    #[serde(default)]
+    #[schema(example = "000123")]
+    source_document: Option<String>,
+    #[serde(default)]
+    weight_confirmed: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DuplicateCheckBody {
+    #[serde(default)]
+    #[schema(example = "ABC1D23")]
+    tractor_plate: Option<String>,
+    #[schema(example = "inbound")]
+    direction: String,
+    #[schema(example = "2026-12-15T14:20:00-03:00")]
+    second_weighing_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DuplicateMatchData {
+    id: Uuid,
+    #[schema(example = "48213")]
+    code: String,
+    origin: TicketOriginData,
+    second_weighing_at: DateTime<Utc>,
+}
+
+/// `matches` is present only when the caller can also read tickets (owner
+/// or `ticket:read`).
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DuplicateCheckData {
+    #[schema(example = 1)]
+    count: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    matches: Option<Vec<DuplicateMatchData>>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DuplicateCheckBodyData {
+    data: DuplicateCheckData,
+}
+
+#[utoipa::path(
+    post,
+    path = "/manual-tickets",
+    operation_id = "weighing_manual_ticket_register",
+    tag = "weighing",
+    security(("session" = [])),
+    request_body(
+        content = RegisterManualTicketBody,
+        description = "A ticket typed by a person, with no scale. The product and partners come from the company's registries. The producer is `partners.producer` or `own_stock: true`, never both and never neither; `broker`, `employee`, and `supplier` are not roles here (400). `first_weighing_at` absent is the second weighing's. `reason`: `scale_down`, `other_scale`, `paper_ticket`, or `other`; `reason_text` only with `other`, 10 to 200 characters, one line. `source_document` is optional, up to 60 characters, with at least one letter or digit. At most 5 trailer plates. From 60.000 kg of gross weight, `weight_confirmed: true` is required; above 100.000 kg it is refused"
+    ),
+    responses(
+        (status = 201, description = "The manual ticket, numbered `M-{n}` in `scale_code` and `external_id`, with `origin: manual` and its `manual` data; it went to the stock (`requested`) or never goes (`skipped`, final weight 0)", body = TicketBody),
+        (status = 400, description = "Malformed request or unknown field (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `manual_ticket:create`, or not a person (an integration key, even with `ticket:create`) (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such product, partner, or harvest in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "A write at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`: a weight, a time after now, the reason or its text, the document, a plate, more than 5 trailer plates, `partners.producer`); the gross weight from 60.000 kg without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`); a product not measured in kilograms (`product_not_in_kilograms`); a date in a harvest with a closing in force (`manual_ticket_harvest_closed`, with `harvest_id`). Nothing is written", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn register(
+    State(usecases): ManualTicketState,
+    actor: Actor,
+    ApiJson(body): ApiJson<RegisterManualTicketBody>,
+) -> Result<(StatusCode, Json<TicketBody>), UseCaseError> {
+    let response = usecases
+        .register
+        .handle(
+            &actor,
+            RegisterManualTicketRequest {
+                direction: body.direction,
+                product_id: body.product_id,
+                partners: body.partners.unwrap_or_default().chosen(),
+                own_stock: body.own_stock.unwrap_or(false),
+                gross_weight_kg: body.gross_weight_kg,
+                tare_weight_kg: body.tare_weight_kg,
+                first_weighing_at: body.first_weighing_at,
+                second_weighing_at: body.second_weighing_at,
+                tractor_plate: body.tractor_plate,
+                trailer_plates: body.trailer_plates.unwrap_or_default(),
+                harvest_id: body.harvest_id,
+                reason: body.reason,
+                reason_text: body.reason_text,
+                source_document: body.source_document,
+                weight_confirmed: body.weight_confirmed.unwrap_or(false),
+            },
+        )
+        .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(TicketBody::new(&response.data, &response.labels, &actor)),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/manual-tickets/duplicate-check",
+    operation_id = "weighing_manual_ticket_duplicate_check",
+    tag = "weighing",
+    security(("session" = [])),
+    request_body(
+        content = DuplicateCheckBody,
+        description = "The tractor plate, direction, and second weighing of a manual ticket about to be saved. Writes nothing"
+    ),
+    responses(
+        (status = 200, description = "How many tickets not removed (scale or manual) have that tractor plate and direction with a second weighing on the same day in Brasília time (`count`, 0 without a plate), and, only for a caller who can read tickets, the first 5 by second weighing (`matches`). The answer never carries a plate or a name", body = DuplicateCheckBodyData),
+        (status = 400, description = "Malformed request or unknown field (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `manual_ticket:create`, or not a person (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "Invalid plate or direction (`invalid`, with `field`; the message never repeats the value)", body = ErrorBody),
+        (status = 429, description = "More than 60 checks a minute by the user (`too_many_requests`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn check_duplicates(
+    State(usecases): ManualTicketState,
+    actor: Actor,
+    ApiJson(body): ApiJson<DuplicateCheckBody>,
+) -> Result<Json<DuplicateCheckBodyData>, UseCaseError> {
+    let response = usecases
+        .check_duplicates
+        .handle(
+            &actor,
+            CheckManualDuplicatesRequest {
+                tractor_plate: body.tractor_plate,
+                direction: body.direction,
+                second_weighing_at: body.second_weighing_at,
+            },
+        )
+        .await?;
+    Ok(Json(DuplicateCheckBodyData {
+        data: DuplicateCheckData {
+            count: response.data.count,
+            matches: response.data.matches.map(|matches| {
+                matches
+                    .into_iter()
+                    .map(|found| DuplicateMatchData {
+                        id: found.id,
+                        code: found.code,
+                        origin: if found.manual {
+                            TicketOriginData::Manual
+                        } else {
+                            TicketOriginData::Scale
+                        },
+                        second_weighing_at: found.second_weighing_at,
+                    })
+                    .collect()
+            }),
+        },
+    }))
+}

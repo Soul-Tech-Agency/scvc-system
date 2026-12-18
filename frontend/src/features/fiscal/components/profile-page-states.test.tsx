@@ -177,7 +177,7 @@ describe("ProfilePage environment section", () => {
 
 describe("ProductionDialog", () => {
   it("closes on Cancelar without calling the API and asks again from scratch", async () => {
-    serveProfile(aFiscalProfile());
+    serveProfile(aFiscalProfile({ next_production_number: 1 }));
     let called = false;
     server.use(
       http.post("/fiscal-profile/environment", ({ response }) => {
@@ -206,7 +206,7 @@ describe("ProductionDialog", () => {
   });
 
   it("closes on Escape with no question", async () => {
-    serveProfile(aFiscalProfile());
+    serveProfile(aFiscalProfile({ next_production_number: 1 }));
     renderPage(<ProfilePage />);
 
     await userEvent.click(await screen.findByRole("button", { name: "Passar para produção" }));
@@ -217,7 +217,7 @@ describe("ProductionDialog", () => {
   });
 
   it("does not accept a word that only looks like the one asked", async () => {
-    serveProfile(aFiscalProfile());
+    serveProfile(aFiscalProfile({ next_production_number: 1 }));
     renderPage(<ProfilePage />);
 
     await userEvent.click(await screen.findByRole("button", { name: "Passar para produção" }));
@@ -236,7 +236,7 @@ describe("ProductionDialog", () => {
 
   it("confirms with Enter, shows Alterando… while it runs, and sends the environment", async () => {
     const success = vi.spyOn(notify, "success");
-    const { set } = serveProfile(aFiscalProfile());
+    const { set } = serveProfile(aFiscalProfile({ next_production_number: 1 }));
     const hold = gate();
     let sent: unknown = null;
     server.use(
@@ -268,7 +268,7 @@ describe("ProductionDialog", () => {
 
   it("keeps the dialog open with a toast when another error comes back", async () => {
     const error = vi.spyOn(notify, "error");
-    serveProfile(aFiscalProfile());
+    serveProfile(aFiscalProfile({ next_production_number: 1 }));
     server.use(
       http.post("/fiscal-profile/environment", ({ response }) =>
         response(502).json(errorBody("gateway_error", "Não foi possível ler os dados da companhia.")),
@@ -288,10 +288,10 @@ describe("ProductionDialog", () => {
   });
 
   it("reads the profile again after fiscal_profile_incomplete and shows the new situation", async () => {
-    const { set } = serveProfile(aFiscalProfile());
+    const { set } = serveProfile(aFiscalProfile({ next_production_number: 1 }));
     server.use(
       http.post("/fiscal-profile/environment", ({ response }) => {
-        set(aFiscalProfile({ certificate: null }));
+        set(aFiscalProfile({ certificate: null, next_production_number: 1 }));
         return response(422).json(
           errorBody(
             "fiscal_profile_incomplete",
@@ -388,25 +388,28 @@ describe("IssuerForm states", () => {
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Razão social" })).toBeEnabled());
   });
 
-  it("validates the series and the next number with the API's ranges", async () => {
+  it("validates the series and the last numbers with the approved ranges", async () => {
     serveProfile(aFiscalProfile());
     renderPage(<ProfilePage />);
 
     const series = await screen.findByRole("textbox", { name: "Série" });
     await userEvent.clear(series);
-    await userEvent.type(series, "1000");
-    const next = screen.getByRole("textbox", { name: "Próximo número" });
-    await userEvent.clear(next);
-    await userEvent.type(next, "1000000000");
+    await userEvent.type(series, "890");
+    const production = within(screen.getByRole("group", { name: "Produção" })).getByRole("textbox", {
+      name: "Número da última nota emitida nesta série",
+    });
+    await userEvent.type(production, "999999999");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
 
-    expect(await screen.findByText("Informe a série, um número inteiro de 1 a 999.")).toBeInTheDocument();
-    expect(screen.getByText("Informe o próximo número, um número inteiro de 1 a 999999999.")).toBeInTheDocument();
+    expect(await screen.findByText("Informe uma série de 0 a 889.")).toBeInTheDocument();
+    expect(series).toHaveFocus();
+    expect(production).toHaveAccessibleDescription(expect.stringContaining("Informe um número de 0 a 999.999.998."));
+    expect(production).toHaveAttribute("aria-invalid", "true");
 
     await userEvent.clear(series);
-    await userEvent.type(series, "0");
-    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
-    expect(await screen.findByText("Informe a série, um número inteiro de 1 a 999.")).toBeInTheDocument();
+    await userEvent.type(series, "889");
+    await userEvent.tab();
+    expect(screen.queryByText("Informe uma série de 0 a 889.")).toBeNull();
   });
 
   it("shows the saved values with their masks and the address in its fields", async () => {
@@ -432,26 +435,33 @@ describe("IssuerForm states", () => {
     expect(screen.getByRole("textbox", { name: "Nome fantasia (opcional)" })).toHaveAttribute("maxlength", "60");
   });
 
-  it("explains the series and the next number", async () => {
+  it("shows the series with no hint and each last number with the next note", async () => {
     serveProfile(aFiscalProfile());
     renderPage(<ProfilePage />);
 
-    expect(await screen.findByRole("textbox", { name: "Série" })).toHaveAccessibleDescription("Quase sempre é 1.");
-    expect(screen.getByRole("textbox", { name: "Próximo número" })).toHaveAccessibleDescription(
-      "Se a companhia já emitiu notas em outro sistema, informe o número seguinte ao da última.",
-    );
+    const series = await screen.findByRole("textbox", { name: "Série" });
+    expect(series).toHaveValue("1");
+    expect(series).not.toHaveAttribute("aria-required");
+    expect(screen.queryByText("Quase sempre é 1.")).toBeNull();
+    const homologation = within(screen.getByRole("group", { name: "Homologação" })).getByRole("textbox", {
+      name: "Número da última nota emitida nesta série",
+    });
+    expect(homologation).toHaveValue("12");
+    expect(homologation).toHaveAccessibleDescription("A próxima nota será a nº 13.");
   });
 
-  it("does not send the next number after the first note was issued", async () => {
-    const { record } = serveProfile(aFiscalProfile(), { issued: 2 });
+  it("does not send a number after the first note of its environment", async () => {
+    const { record } = serveProfile(aFiscalProfile({ next_number_locked: true, next_production_number: 50 }));
     renderPage(<ProfilePage />);
 
-    await screen.findByText("Controlado pelo sistema a cada nota emitida.");
+    await screen.findByText("Próximo número: 13");
     await userEvent.type(screen.getByRole("textbox", { name: "Rua" }), " 2");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
 
     await waitFor(() => expect(record.bodies).toHaveLength(1));
-    expect(lastBody(record)).not.toHaveProperty("next_number");
+    expect(lastBody(record)).not.toHaveProperty("last_homologation_number");
+    expect(lastBody(record)).not.toHaveProperty("last_production_number");
+    expect(lastBody(record)).not.toHaveProperty("series");
   });
 
   it("sends the trade name only when it was typed on the first save", async () => {

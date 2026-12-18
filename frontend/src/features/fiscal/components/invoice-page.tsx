@@ -20,7 +20,7 @@ import { DownloadButton } from "@/components/shared/download-button";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { INVOICE_STATUS_BADGES } from "@/components/shared/invoice-badges";
-import { useInvoiceRefusalFix } from "@/components/shared/invoice-refusal-fix";
+import { RefusalMessage, useInvoiceRefusalFix } from "@/components/shared/invoice-refusal-fix";
 import { NotFoundState } from "@/components/shared/not-found-state";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
@@ -443,7 +443,7 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
   const refusedCancel = status === "authorized" ? refusedCancellation(invoice) : null;
 
   const refusalAlert = refusal ? (
-    <ErrorNotice message={refusal.message} className="text-left">
+    <ErrorNotice message={<RefusalMessage code={refusal.code} message={refusal.message} />} className="text-left">
       {refusal.code === "invoice_not_rejected" ? (
         <AlertButton onClick={refresh}>{REFRESH_LABEL}</AlertButton>
       ) : (

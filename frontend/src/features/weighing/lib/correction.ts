@@ -2,6 +2,7 @@ import { formatCalendarDate, formatCount, formatDateTime } from "@/lib/formatter
 import { formatQuantity, kgDecimalToGrams } from "@/lib/units";
 import { isCalendarDate } from "@/lib/validators";
 
+import { isManualTicket, manualOf, type ManualPartners } from "./manual-ticket";
 import type { Ticket, TicketParticipant, TicketProduct, UpdateTicketBody } from "../api/tickets";
 import {
   brasiliaInstant,
@@ -13,7 +14,8 @@ import {
   type CorrectionInput,
 } from "../schemas/correction-schema";
 import type { CodeChoice } from "./code-choice";
-import { DIRECTION_LABELS, NOT_LINKED, OWN_STOCK_LABEL } from "./labels";
+import { DIRECTION_LABELS, NOT_LINKED, OWN_STOCK_LABEL, REMOVED_PARTNER } from "./labels";
+import { MANUAL_OWN_STOCK } from "./manual-limits";
 import { TICKET_FIELD_LABELS } from "./ticket-fields";
 import { decimalWithComma, isGrainTicket, participantOf } from "./ticket-view";
 
@@ -51,9 +53,52 @@ export function participantChoice(participant: TicketParticipant | null): CodeCh
   };
 }
 
+export { MANUAL_OWN_STOCK };
+
+export function manualProductChoice(product: TicketProduct | null): CodeChoice | null {
+  if (!product || product.product_id === null) return null;
+  return {
+    id: product.product_id,
+    name: product.product_name,
+    code: null,
+    link: null,
+    grain: product.product_category === "grain",
+  };
+}
+
+export function manualParticipantChoice(participant: TicketParticipant | null): CodeChoice | null {
+  if (!participant) return null;
+  if (participant.own_stock) return { id: MANUAL_OWN_STOCK, name: OWN_STOCK_LABEL, code: null, link: null, grain: false };
+  if (participant.partner_id === null) return null;
+  return { id: participant.partner_id, name: participant.partner_name ?? REMOVED_PARTNER, code: null, link: null, grain: false };
+}
+
 export function correctionDefaults(ticket: Ticket): CorrectionInput {
   const first = brasiliaParts(ticket.first_weighing_at);
   const second = brasiliaParts(ticket.second_weighing_at);
+  if (isManualTicket(ticket)) {
+    return {
+      ...scaleDefaults(ticket, first, second),
+      product: manualProductChoice(ticket.product),
+      producer: manualParticipantChoice(participantOf(ticket, "producer")),
+      customer: manualParticipantChoice(participantOf(ticket, "customer")),
+      carrier: manualParticipantChoice(participantOf(ticket, "carrier")),
+      driver: manualParticipantChoice(participantOf(ticket, "driver")),
+      grain_merchant: manualParticipantChoice(participantOf(ticket, "grain_merchant")),
+      discounts: [],
+      third_party: false,
+      manual: true,
+      source_document: manualOf(ticket)?.source_document ?? "",
+    };
+  }
+  return scaleDefaults(ticket, first, second);
+}
+
+function scaleDefaults(
+  ticket: Ticket,
+  first: { date: string; time: string },
+  second: { date: string; time: string },
+): CorrectionInput {
   return {
     scale_code: ticket.scale_code,
     direction: ticket.direction,
@@ -85,6 +130,8 @@ export function correctionDefaults(ticket: Ticket): CorrectionInput {
     })),
     third_party: ticket.third_party,
     reason: "",
+    manual: false,
+    source_document: "",
   };
 }
 
@@ -172,12 +219,46 @@ export type CorrectionDiff = {
   lines: string[];
 };
 
+function manualDiff(ticket: Ticket, input: CorrectionInput, locked: boolean, body: Omit<UpdateTicketBody, "reason">, lines: string[]) {
+  const product = manualProductChoice(ticket.product);
+  if (!locked && input.product && input.product.id !== (product?.id ?? null)) {
+    body.product_id = input.product.id;
+    lines.push(line("product", choiceSummary(product), choiceSummary(input.product)));
+  }
+  const partners: ManualPartners = {};
+  for (const role of ROLE_FIELDS) {
+    if (locked && (role === "producer" || role === "customer")) continue;
+    const before = manualParticipantChoice(participantOf(ticket, role));
+    const after = input[role];
+    if ((after?.id ?? null) === (before?.id ?? null)) continue;
+    if (role === "producer") {
+      if (!after) continue;
+      if (after.id === MANUAL_OWN_STOCK) body.own_stock = true;
+      else {
+        partners.producer = after.id;
+        body.own_stock = false;
+      }
+    } else {
+      partners[role] = after?.id ?? null;
+    }
+    lines.push(line(`participants.${role}`, choiceSummary(before), choiceSummary(after)));
+  }
+  if (Object.keys(partners).length > 0) body.partners = partners;
+  const document = input.source_document.trim();
+  const original = manualOf(ticket)?.source_document ?? "";
+  if (document !== original) {
+    body.source_document = document === "" ? null : document;
+    lines.push(line("source_document", original || EMPTY_TEXT, document || EMPTY_TEXT));
+  }
+}
+
 export function correctionDiff(ticket: Ticket, input: CorrectionInput, locked: boolean): CorrectionDiff {
   const body: Omit<UpdateTicketBody, "reason"> = {};
   const lines: string[] = [];
+  const manual = isManualTicket(ticket);
 
   const code = input.scale_code.trim();
-  if (code !== "" && code !== ticket.scale_code) {
+  if (!manual && code !== "" && code !== ticket.scale_code) {
     body.scale_code = code;
     lines.push(line("scale_code", ticket.scale_code, code));
   }
@@ -218,6 +299,10 @@ export function correctionDiff(ticket: Ticket, input: CorrectionInput, locked: b
         trailers.length > 0 ? trailers.join(", ") : EMPTY_TEXT,
       ),
     );
+  }
+  if (manual) {
+    manualDiff(ticket, input, locked, body, lines);
+    return { body, lines };
   }
   const product = productChoice(ticket.product);
   if (!locked && (input.product?.id ?? null) !== (product?.id ?? null)) {

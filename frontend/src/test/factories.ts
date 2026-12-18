@@ -272,6 +272,7 @@ export function anIssue(overrides: Partial<IssueData> = {}): IssueData {
     tax_rule_id: "01960000-0000-7000-8000-0000000000a9",
     tax_rule_name: "Venda de milho a produtor rural",
     cancellation: null,
+    cancellation_pending_since: null,
     answers: [
       {
         step: "authorization",

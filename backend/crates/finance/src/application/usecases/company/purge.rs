@@ -102,6 +102,10 @@ impl PurgeCompanyFinanceUseCase {
         });
         if let Some(fields) = after.as_object_mut() {
             fields.insert(
+                "sale_allocations".to_string(),
+                json!(counts.sale_allocations),
+            );
+            fields.insert(
                 "shareholder_reference_prices".to_string(),
                 json!(counts.shareholder_reference_prices),
             );

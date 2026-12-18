@@ -77,6 +77,7 @@ impl CompanyDataRepository for FakeStore {
             .lock()
             .unwrap()
             .retain(|scale| scale.company_id() != company_id);
+        self.manual_counters.lock().unwrap().remove(&company_id);
         self.record(action, &[]);
         Ok(true)
     }

@@ -2,11 +2,12 @@ use async_trait::async_trait;
 use shared_kernel::UseCaseError;
 use uuid::Uuid;
 
-use crate::application::ports::ticket_directory::{TicketDirectory, TicketInfo};
+use crate::application::ports::ticket_directory::{TicketDirectory, TicketInfo, TicketVehicles};
 
 #[derive(Default)]
 pub struct FakeTicketDirectory {
     tickets: Vec<(Uuid, TicketInfo)>,
+    vehicles: Vec<(Uuid, Uuid, TicketVehicles)>,
 }
 
 impl FakeTicketDirectory {
@@ -20,6 +21,33 @@ impl FakeTicketDirectory {
         ));
         self
     }
+
+    pub fn with_vehicles(
+        mut self,
+        company_id: Uuid,
+        id: Uuid,
+        tractor: Option<&str>,
+        trailers: &[&str],
+    ) -> Self {
+        let vehicles = TicketVehicles {
+            tractor_plate: tractor.map(str::to_string),
+            trailer_plates: trailers.iter().map(|plate| plate.to_string()).collect(),
+        };
+        self.tickets.push((
+            company_id,
+            TicketInfo {
+                id,
+                plates: vehicles
+                    .tractor_plate
+                    .iter()
+                    .chain(&vehicles.trailer_plates)
+                    .cloned()
+                    .collect(),
+            },
+        ));
+        self.vehicles.push((company_id, id, vehicles));
+        self
+    }
 }
 
 #[async_trait]
@@ -31,5 +59,25 @@ impl TicketDirectory for FakeTicketDirectory {
             .filter(|(company, ticket)| *company == company_id && ids.contains(&ticket.id))
             .map(|(_, ticket)| ticket.clone())
             .collect())
+    }
+
+    async fn vehicles(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<TicketVehicles>, UseCaseError> {
+        if let Some((_, _, vehicles)) = self
+            .vehicles
+            .iter()
+            .find(|(company, ticket, _)| *company == company_id && *ticket == id)
+        {
+            return Ok(Some(vehicles.clone()));
+        }
+        Ok(self
+            .find(company_id, &[id])
+            .await?
+            .into_iter()
+            .next()
+            .map(|ticket| TicketVehicles::from_plates(ticket.plates)))
     }
 }

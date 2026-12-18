@@ -45,6 +45,7 @@ flate2 = { version = "1", default-features = false, features = ["rust_backend"] 
 futures-util = "0.3"
 getrandom = "0.4"
 hex = "0.4"
+hkdf = "0.13"
 hmac = "0.13"
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["http1", "server", "server-graceful", "service", "tokio"] }

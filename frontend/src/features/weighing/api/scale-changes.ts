@@ -197,12 +197,12 @@ export function redoTargetParams(scaleId: string, search: string): TicketListPar
   return { scale_id: scaleId, search, scale_redo_target: true, per_page: REDO_TARGETS_PAGE };
 }
 
-export function useRedoTargets(scaleId: string, search: string, enabled: boolean) {
-  const params = redoTargetParams(scaleId, search);
+export function useRedoTargets(scaleId: string | null, search: string, enabled: boolean) {
+  const params = redoTargetParams(scaleId ?? "", search);
   return useQuery({
     queryKey: ticketKeys.list(params),
     queryFn: ({ signal }) => fetchTickets(params, signal),
-    enabled: enabled && search.trim().length > 0,
+    enabled: enabled && scaleId !== null && search.trim().length > 0,
     placeholderData: keepPreviousData,
   });
 }

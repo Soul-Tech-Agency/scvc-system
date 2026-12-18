@@ -275,17 +275,22 @@ describe("IssueInvoiceDialog", () => {
     expect(within(alert).queryByRole("link")).not.toBeInTheDocument();
   });
 
-  it("explains the pending tax data with no link", async () => {
+  it("lists each pending item on its own line with one link to the profile", async () => {
+    const lines = [
+      "Falta preencher a série da nota fiscal. Preencha no Perfil fiscal.",
+      "Falta preencher o número da última nota emitida em produção. Preencha no Perfil fiscal.",
+    ];
     environment("production");
-    answerIssue(422, errorBody("nfe_data_pending", "Os impostos da regra fiscal ainda não foram definidos."));
+    answerIssue(422, errorBody("nfe_data_pending", lines.join("\n")));
     renderInCompany(<Host />);
 
     const dialog = await open();
     await userEvent.click(within(dialog).getByRole("button", { name: "Emitir nota" }));
 
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "Enquanto os impostos não forem definidos com o contador, nenhuma nota pode ser emitida.",
-    );
+    const alert = await within(dialog).findByRole("alert");
+    expect(within(alert).getAllByRole("listitem").map((item) => item.textContent)).toEqual(lines);
+    expect(within(alert).getAllByRole("link", { name: "Abrir o perfil fiscal" })).toHaveLength(1);
+    expect(alert).not.toHaveTextContent("contador");
   });
 
   it("closes to read the sale again when it is not priced anymore", async () => {

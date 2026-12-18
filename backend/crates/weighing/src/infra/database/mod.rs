@@ -12,6 +12,9 @@ pub mod discount_alias_repository;
 pub mod export;
 pub mod field_changes;
 #[cfg(test)]
+mod manual_ticket_tests;
+mod manual_tickets;
+#[cfg(test)]
 mod migration_tests;
 pub mod participant_alias_repository;
 #[cfg(test)]
@@ -75,6 +78,9 @@ pub(crate) mod testing {
         DueRemoval, PresenceVerdict, Recorded, RedoView, RedoWrite, ReversalCap, ScaleEvent,
         ScaleReviewSummary, StockAnswer, TicketAliases, TicketFilter, TicketKey, TicketRepository,
     };
+    use crate::application::repositories::traits::ticket_repository::{
+        AdmitManual, Duplicates, ManualChoices,
+    };
     use crate::application::usecases::fixtures::{World, integration};
     use crate::application::usecases::ticket::TicketSources;
     use crate::application::usecases::ticket::register::{
@@ -83,6 +89,8 @@ pub(crate) mod testing {
     use crate::enterprise::entities::scale_redo::{RedoCandidate, ScaleRedo};
     use crate::enterprise::entities::scale_removal::ScaleRemoval;
     use crate::enterprise::entities::ticket::Ticket;
+    use crate::enterprise::value_objects::direction::Direction;
+    use crate::enterprise::value_objects::plate::Plate;
     use crate::infra::database::scale_repository::PgScaleRepository;
     use crate::infra::database::ticket_repository::PgTicketRepository;
 
@@ -158,6 +166,10 @@ pub(crate) mod testing {
                 Arc::new(self.world.products()),
                 Arc::new(self.world.harvests()),
                 Arc::new(self.world.memberships()),
+                Arc::new(
+                    crate::application::ports::fakes::closed_harvests::FakeClosedHarvests::default(
+                    ),
+                ),
             )
         }
 
@@ -289,6 +301,34 @@ pub(crate) mod testing {
         ) -> Result<Ticket, RepositoryError> {
             self.rival_writes_first().await;
             self.inner.resend(candidates, apply).await
+        }
+
+        async fn register_manual(
+            &self,
+            choices: &ManualChoices,
+            admit: &AdmitManual<'_>,
+        ) -> Result<Ticket, RepositoryError> {
+            self.rival_writes_first().await;
+            self.inner.register_manual(choices, admit).await
+        }
+
+        async fn manual_aliases(
+            &self,
+            choices: &ManualChoices,
+        ) -> Result<TicketAliases, RepositoryError> {
+            self.inner.manual_aliases(choices).await
+        }
+
+        async fn duplicates(
+            &self,
+            company_id: Uuid,
+            direction: Direction,
+            plate: &Plate,
+            day: NaiveDate,
+        ) -> Result<Duplicates, RepositoryError> {
+            self.inner
+                .duplicates(company_id, direction, plate, day)
+                .await
         }
 
         async fn begin_alert_dispatch(
