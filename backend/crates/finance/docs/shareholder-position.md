@@ -59,9 +59,9 @@ All computed at the request, from one read-only `REPEATABLE READ` read of `finan
 
 | Code | Status | Message | When |
 |---|---|---|---|
-| `not_a_shareholder` | 422 | Só um sócio cadastrado nas configurações tem conta corrente. | price `set`, mark `register`: the partner is not a current sócio |
+| `not_a_shareholder` | 422 | Só sócios cadastrados nas configurações têm conta corrente. | price `set`, mark `register`: the partner is not a current sócio |
 | `product_not_grain` | 422 | O preço de referência é só para produtos da categoria Grão. (proposed) | price `set` |
-| `shareholder_bill_not_payable` | 422 | Só uma conta a pagar pode ser marcada como paga em nome do sócio. (proposed) | mark `register`: a receivable, or a payable of origin `monthly_withholding` or `intercompany_payable` |
+| `shareholder_bill_not_payable` | 422 | Só contas a pagar podem ser marcadas como pagas em nome do sócio. | mark `register`: a receivable, or a payable of origin `monthly_withholding` or `intercompany_payable` |
 | `shareholder_bill_salary` | 422 | Salários não entram no acerto do sócio. | mark `register`: origin `employee_payment` |
 | `shareholder_bill_own_payable` | 422 | Esta conta é a pagar ao próprio sócio: ela já entra na posição. (proposed) | mark `register` |
 | `shareholder_bill_unpaid` | 422 | Esta conta ainda não foi paga. (proposed) | mark `register` |
