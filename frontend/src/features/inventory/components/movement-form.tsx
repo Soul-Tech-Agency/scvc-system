@@ -95,6 +95,8 @@ import {
   useStockContext,
 } from "./movement-form-data";
 import { MOVEMENT_KIND_ICONS } from "./movement-kind-badge";
+import { companyDestinationSubject } from "../lib/company-negative";
+import { useThrottled } from "../lib/use-throttled";
 import {
   companyAfterText,
   companyConfirmContent,
@@ -200,6 +202,7 @@ const TRANSFER_EXPLAIN: Partial<Record<TransferType, string>> = {
 
 const DIRECTION_TEXT = { increase: "Aumentar o saldo", decrease: "Diminuir o saldo" } as const;
 
+const WARNING_THROTTLE_MS = 1_000;
 const NO_OTHER_COMPANY = "Você não tem outra companhia do mesmo dono.";
 const COST_HELP =
   "O valor de toda a quantidade, não o preço de uma unidade. Pode ser R$ 0,00 no saldo inicial.";
@@ -569,6 +572,12 @@ function MovementForm() {
     stock.available !== null &&
     quantity !== null &&
     quantity > stock.available;
+  const companyAfter = useThrottled(
+    companyGoesNegative && stock.available !== null && quantity !== null
+      ? companyAfterText(stock.available - quantity)
+      : null,
+    WARNING_THROTTLE_MS,
+  );
 
   useEffect(() => {
     const category = product?.category ?? null;
@@ -751,7 +760,22 @@ function MovementForm() {
         grain,
         harvestName,
         unit: balance ? PRODUCT_UNIT_SYMBOLS[balance.unit] : shownUnit,
-        destination: correction ? { name: destinationName, resulting: destinationResulting } : null,
+        destination: correction
+          ? {
+              name:
+                grain && destinationOwnerId === null
+                  ? companyDestinationSubject(
+                      destinationHarvestId,
+                      destinationHarvestId === null
+                        ? null
+                        : (stock.harvests?.find((each) => each.id === destinationHarvestId)?.name ??
+                            balanceIn(destinationKnown, destinationHarvestId)?.harvest_name ??
+                            null),
+                    )
+                  : destinationName,
+              resulting: destinationResulting,
+            }
+          : null,
       });
     }
     if (balance === null) return null;
@@ -882,17 +906,17 @@ function MovementForm() {
             </span>
           ) : null}
           {showAvailable && companyGoesNegative && stock.available !== null ? (
-            <span className="flex items-center gap-1.5">
-              <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-warning" />
-              {companyWarningText(stock.available)}
+            <span className="flex flex-col gap-0.5">
+              <span className="flex items-center gap-1.5">
+                <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-warning" />
+                {companyWarningText(stock.available)}
+              </span>
+              {companyAfter ? (
+                <span className="tabular-nums text-muted-foreground">{companyAfter}</span>
+              ) : null}
             </span>
           ) : null}
         </span>
-        {showAvailable && companyGoesNegative && stock.available !== null && quantity !== null ? (
-          <span className="tabular-nums text-muted-foreground">
-            {companyAfterText(stock.available - quantity)}
-          </span>
-        ) : null}
         {estimate !== null && stock.originBalance?.average_cost != null ? (
           <span aria-live="polite" className="tabular-nums">
             {`Custo estimado: ${formatMoney(estimate)} (custo médio de ${formatMoney(stock.originBalance.average_cost)} por ${unitSymbol})`}

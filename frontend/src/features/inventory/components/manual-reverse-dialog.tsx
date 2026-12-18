@@ -40,13 +40,13 @@ import { useReturnFocus } from "@/lib/use-return-focus";
 import { cn } from "@/lib/utils";
 
 import { useReverseManualMovement } from "../api/movements";
+import { companyNegativeTitle } from "../lib/company-negative";
 import { errorBalanceOf, type ErrorBalance } from "../lib/error-balance";
 import { harvestText, NOT_FOR_GRAIN_TEXT, ownerText } from "../lib/labels";
 import {
   MANUAL_REVERSE_TEXTS as TEXTS,
   closingHarvestId,
   companyNegativeConfirmText,
-  companyNegativeTitle,
   companyStockNumbers,
   isCompanyNegative,
   isIncreaseAdjustment,
@@ -323,7 +323,7 @@ export function ManualReverseDialog({
         setNegative(
           isCompanyNegative(balance, line)
             ? {
-                title: companyNegativeTitle(balance),
+                title: companyNegativeTitle(balance?.current),
                 text: companyNegativeConfirmText(error, balance, line),
                 reason,
               }

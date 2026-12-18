@@ -3,6 +3,13 @@ import { isApiError } from "@/lib/api/api-error";
 import { formatQuantity, type QuantityUnit } from "@/lib/units";
 
 import type { ErrorBalance } from "../lib/error-balance";
+import {
+  COMPANY_NEGATIVE_TEXTS,
+  companyNegativeTitle,
+  grainHarvestWhere,
+  grainKgAndSacks,
+  grainQuantity,
+} from "../lib/company-negative";
 import { COMPANY_STOCK_LABEL } from "../lib/labels";
 
 export const CONFIRM_QUESTION = "Lançar assim?";
@@ -33,25 +40,6 @@ function balanceWhere({ productName, grain, balance, harvestName }: NegativeConf
   return harvestName ? `${product}, safra ${harvestName}` : `${product}, nesta safra`;
 }
 
-export const COMPANY_NEGATIVE_TEXTS = {
-  warning: "O estoque da companhia vai ficar negativo.",
-  warningMore: "O estoque da companhia vai ficar mais negativo.",
-  title: "O estoque da companhia vai ficar negativo",
-  titleMore: "O estoque da companhia vai ficar mais negativo",
-  questionHarvest:
-    "Lançar assim? O saldo negativo vira sobra técnica quando a safra for fechada; ou cubra antes com uma entrada.",
-  questionWithoutHarvest: "Lançar assim? Cubra depois com uma entrada ou um ajuste de «Aumentar o saldo».",
-  availableNone: "Disponível: nenhum.",
-} as const;
-
-export function grainKgAndSacks(grams: number): string {
-  return `${formatQuantity(grams, "kg")} (${formatQuantity(grams, "sc")})`;
-}
-
-export function grainSacksAndKg(grams: number): string {
-  return `${formatQuantity(grams, "sc")} (${formatQuantity(grams, "kg")})`;
-}
-
 export function companyWarningText(current: number): string {
   return current < 0 ? COMPANY_NEGATIVE_TEXTS.warningMore : COMPANY_NEGATIVE_TEXTS.warning;
 }
@@ -78,8 +66,7 @@ export function companyConfirmContent(input: CompanyConfirmInput): NegativeBalan
   const { refusal, balance, productName, grain, harvestName, unit, destination } = input;
   const current = balance?.current ?? null;
   const resulting = balance?.resulting ?? null;
-  const title =
-    current !== null && current < 0 ? COMPANY_NEGATIVE_TEXTS.titleMore : COMPANY_NEGATIVE_TEXTS.title;
+  const title = companyNegativeTitle(current);
   if (balance === null || current === null || resulting === null) {
     const message = isApiError(refusal) ? refusal.message : "";
     return {
@@ -92,16 +79,10 @@ export function companyConfirmContent(input: CompanyConfirmInput): NegativeBalan
       ),
     };
   }
-  const amount = (value: number) => (grain ? grainSacksAndKg(value) : formatQuantity(value, unit));
+  const amount = (value: number) => (grain ? grainQuantity(value) : formatQuantity(value, unit));
   const withoutHarvest = balance.harvest_id === null || balance.harvest_id === undefined;
   const product = productName ?? "este produto";
-  const where = !grain
-    ? product
-    : withoutHarvest
-      ? `${product}, sem safra`
-      : harvestName
-        ? `${product}, safra ${harvestName}`
-        : `${product}, nesta safra`;
+  const where = grain ? `${product}, ${grainHarvestWhere(balance.harvest_id, harvestName)}` : product;
   return {
     title,
     description: (
@@ -115,9 +96,11 @@ export function companyConfirmContent(input: CompanyConfirmInput): NegativeBalan
           </span>
         ) : null}
         <span className="mt-2 block">
-          {grain && !withoutHarvest
-            ? COMPANY_NEGATIVE_TEXTS.questionHarvest
-            : COMPANY_NEGATIVE_TEXTS.questionWithoutHarvest}
+          {`${CONFIRM_QUESTION} ${
+            grain && !withoutHarvest
+              ? COMPANY_NEGATIVE_TEXTS.closesAsSurplus
+              : COMPANY_NEGATIVE_TEXTS.coverLater
+          }`}
         </span>
       </>
     ),

@@ -152,4 +152,58 @@ describe("MovementPage, estorno of an increase that takes the company's grain be
       expect(success).toHaveBeenCalledWith("Ajuste estornado. O estoque da companhia ficou negativo."),
     );
   });
+
+  it("keeps insufficient_stock in the dialog for a product that is not grain, with no confirmation (AC-5)", async () => {
+    const dieselIncrease = aMovement({
+      ...companyIncrease,
+      lines: [
+        aMovementLine({
+          owner_id: null,
+          owner_name: null,
+          product_name: "Diesel S10",
+          category: "fuel",
+          subcategory: "diesel_s10",
+          unit: "liter",
+          harvest_id: null,
+          harvest_name: null,
+          quantity: 10_000_000,
+        }),
+      ],
+    });
+    server.use(
+      http.get("/movements/{id}", ({ response }) => response(200).json({ data: dieselIncrease })),
+      http.post("/movements/{id}/reverse", () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: "insufficient_stock",
+              field: "lines.0.quantity",
+              message: "Saldo insuficiente no estoque da companhia.",
+              balance: {
+                index: 0,
+                line: 0,
+                product_id: "p",
+                owner_id: null,
+                harvest_id: null,
+                unit: "liter",
+                current: 4_000_000,
+                resulting: -6_000_000,
+              },
+            },
+          },
+          { status: 422 },
+        ),
+      ),
+    );
+    renderPage(<MovementPage id="m3" />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Estornar" }));
+    const dialog = await screen.findByRole("dialog", { name: "Estornar o ajuste de Diesel S10?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
+
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent("Saldo insuficiente no estoque da companhia.");
+    expect(screen.queryByRole("button", { name: "Estornar assim" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: /O estoque da companhia vai ficar/ })).toBeNull();
+  });
 });

@@ -14,6 +14,7 @@ import { restrictedTo } from "@/test/render";
 import { renderPage } from "../test/helpers";
 import {
   continueStep,
+  dieselBalance,
   freezeClock,
   joao,
   quantityBox,
@@ -122,7 +123,15 @@ describe("MovementFormPage — the company's own grain stock may go negative wit
 
     await decrease("10000");
     expect(await screen.findByText("O estoque da companhia vai ficar negativo.")).toBeInTheDocument();
-    expect(screen.getByText("Depois deste lançamento: −2.000 kg (−33,33 sc).")).toBeInTheDocument();
+    const after = await screen.findByText("Depois deste lançamento: −2.000 kg (−33,33 sc).");
+    expect(after.closest('[aria-live="polite"]')).toBe(
+      screen.getByText("O estoque da companhia vai ficar negativo.").closest('[aria-live="polite"]'),
+    );
+    expect(after.closest('[aria-live="polite"]')).not.toBeNull();
+    expect(quantityBox()).toHaveAccessibleDescription(
+      expect.stringContaining("O estoque da companhia vai ficar negativo."),
+    );
+    expect(quantityBox()).toHaveAccessibleDescription(expect.stringContaining("Depois deste lançamento:"));
     expect(quantityBox()).not.toHaveAttribute("aria-invalid", "true");
 
     await sendDecrease();
@@ -169,7 +178,7 @@ describe("MovementFormPage — the company's own grain stock may go negative wit
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Usar tudo" })).toBeDisabled();
     expect(await screen.findByText("O estoque da companhia vai ficar mais negativo.")).toBeInTheDocument();
-    expect(screen.getByText("Depois deste lançamento: −25.414,13 kg (−423,57 sc).")).toBeInTheDocument();
+    expect(await screen.findByText("Depois deste lançamento: −25.414,13 kg (−423,57 sc).")).toBeInTheDocument();
 
     await sendDecrease();
     const confirm = await screen.findByRole("alertdialog", {
@@ -250,6 +259,116 @@ describe("MovementFormPage — the company's own grain stock may go negative wit
       within(confirm).getByText("Maria Souza fica com 83,33 sc (5.000 kg)."),
     ).toBeInTheDocument();
     expect(within(confirm).getByText(QUESTION_HARVEST)).toBeInTheDocument();
+  });
+
+  it("names the company's destination harvest on an own-to-own correction (N8)", async () => {
+    serveCompany(2_000_000);
+    refuse("negative_balance_unconfirmed", COMPANY_HARVEST, {
+      owner_id: null,
+      harvest_id: "h1",
+      current: 2_000_000,
+      resulting: -3_000_000,
+    });
+    renderPage(<MovementFormPage />, { searchParams: "?tipo=transfer&produto=p1&safra=h1" });
+
+    await userEvent.click(await screen.findByRole("radio", { name: "Correção de dono ou safra" }));
+    await continueStep(PRODUCT_STEP);
+    await screen.findByText(/^Disponível:/);
+    await userEvent.type(quantityBox(), "5000");
+    await continueStep("Para onde");
+    const para = screen.getByRole("group", { name: "Para" });
+    await waitFor(() =>
+      expect(within(para).getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2026/27"),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Registrar transferência" }));
+
+    const confirm = await screen.findByRole("alertdialog", {
+      name: "O estoque da companhia vai ficar negativo",
+    });
+    expect(
+      within(confirm).getByText("Estoque da companhia, safra Soja 2026/27, fica com 83,33 sc (5.000 kg)."),
+    ).toBeInTheDocument();
+  });
+
+  it("says sem safra for the company's destination without harvest on an own-to-own correction (N8)", async () => {
+    serveCompany(2_000_000);
+    refuse("negative_balance_unconfirmed", COMPANY_HARVEST, {
+      owner_id: null,
+      harvest_id: "h1",
+      current: 2_000_000,
+      resulting: -3_000_000,
+    });
+    renderPage(<MovementFormPage />, { searchParams: "?tipo=transfer&produto=p1&safra=h1" });
+
+    await userEvent.click(await screen.findByRole("radio", { name: "Correção de dono ou safra" }));
+    await continueStep(PRODUCT_STEP);
+    await screen.findByText(/^Disponível:/);
+    await userEvent.type(quantityBox(), "5000");
+    await continueStep("Para onde");
+    const again = screen.getByRole("group", { name: "Para" });
+    await waitFor(() =>
+      expect(within(again).getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2026/27"),
+    );
+    await userEvent.click(within(again).getByRole("combobox", { name: "Safra" }));
+    await userEvent.click(await screen.findByRole("option", { name: /Sem safra/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Registrar transferência" }));
+
+    const withoutHarvest = await screen.findByRole("alertdialog", {
+      name: "O estoque da companhia vai ficar negativo",
+    });
+    expect(
+      within(withoutHarvest).getByText("Estoque da companhia, sem safra, fica com 83,33 sc (5.000 kg)."),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps insufficient_stock under Quantidade for a Venda of the company's grain, with no warning and no dialog (AC-6)", async () => {
+    serveCompany(2_000_000);
+    const sent = refuse("insufficient_stock", COMPANY_SHORT, {
+      owner_id: null,
+      harvest_id: "h1",
+      current: 2_000_000,
+      resulting: -8_000_000,
+    });
+    renderPage(<MovementFormPage />, { searchParams: "?tipo=transfer&produto=p1&safra=h1" });
+
+    await userEvent.click(await screen.findByRole("radio", { name: "Venda" }));
+    await continueStep(PRODUCT_STEP);
+    await screen.findByText(/^Disponível:/);
+    await userEvent.type(quantityBox(), "10000");
+    expect(screen.queryByText(/vai ficar negativo/)).not.toBeInTheDocument();
+    await continueStep("Para onde");
+    const para = screen.getByRole("group", { name: "Para" });
+    await userEvent.click(within(para).getByRole("combobox", { name: "Dono" }));
+    await userEvent.click(await screen.findByRole("option", { name: /João da Silva/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Registrar transferência" }));
+
+    expect(await screen.findByText(new RegExp(COMPANY_SHORT))).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(sent).toHaveLength(1);
+  });
+
+  it("keeps insufficient_stock under Quantidade for a company exit of a product that is not grain (AC-5)", async () => {
+    serveMovementForm({
+      partners: [joao, maria],
+      balances: (query) => (query.get("company_stock") === "true" ? [dieselBalance] : []),
+    });
+    const sent = refuse("insufficient_stock", COMPANY_SHORT, {
+      owner_id: null,
+      harvest_id: null,
+      current: 3_000_000,
+      resulting: -2_000_000,
+    });
+    renderPage(<MovementFormPage />, { searchParams: "?tipo=exit&produto=d1" });
+
+    await stepHeading(PRODUCT_STEP);
+    await screen.findByText(/^Disponível:/);
+    await userEvent.type(quantityBox(), "5000");
+    expect(screen.queryByText(/vai ficar negativo/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Registrar saída" }));
+
+    expect(await screen.findByText(new RegExp(COMPANY_SHORT))).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(sent).toHaveLength(1);
   });
 
   it("without stock_balance:read shows the API's message with no numbers and still confirms (AC-12, N11)", async () => {

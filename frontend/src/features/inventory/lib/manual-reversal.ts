@@ -9,6 +9,7 @@ import type {
 import { formatQuantity, productUnitSymbol, type QuantityUnit } from "@/lib/units";
 
 import type { ErrorBalance } from "./error-balance";
+import { COMPANY_NEGATIVE_TEXTS, grainHarvestWhere, grainQuantity } from "./company-negative";
 import { COMPANY_STOCK_LABEL, REMOVED_PARTNER_LABEL } from "./labels";
 
 export const MANUAL_REVERSE_TEXTS = {
@@ -30,9 +31,6 @@ export const MANUAL_REVERSE_TEXTS = {
   confirmNegative: "Estornar assim",
   negativeTitle: "O saldo do produtor vai ficar negativo",
   negativeQuestion: "Estornar assim? Depois, faça uma transferência para ele.",
-  companyNegativeTitle: "O estoque da companhia vai ficar negativo",
-  companyNegativeTitleMore: "O estoque da companhia vai ficar mais negativo",
-  companyNegativeQuestion: "Estornar assim? Cubra depois com uma entrada ou um ajuste de «Aumentar o saldo».",
   companyNegativeShortQuestion: "Estornar assim?",
   companyNegativeAfter: "O estoque da companhia ficou negativo.",
   companyStockLacks: "O estoque já não tem a quantidade que este ajuste adicionou.",
@@ -106,10 +104,6 @@ function unitOf(line: MovementLine | null, fallback: QuantityUnit): QuantityUnit
   return productUnitSymbol(line?.unit) ?? fallback;
 }
 
-function grainQuantity(grams: number): string {
-  return `${formatQuantity(grams, "sc")} (${formatQuantity(grams, "kg")})`;
-}
-
 function quantityText(value: number, line: MovementLine | null, unit: QuantityUnit): string {
   return grainUnit(line) ? grainQuantity(value) : formatQuantity(value, unit);
 }
@@ -138,13 +132,6 @@ export function isCompanyNegative(balance: ErrorBalance | null, line: MovementLi
   return balance ? balance.owner_id === null : line?.owner_id === null;
 }
 
-export function companyNegativeTitle(balance: ErrorBalance | null): string {
-  const current = balance?.current ?? null;
-  return current !== null && current < 0
-    ? MANUAL_REVERSE_TEXTS.companyNegativeTitleMore
-    : MANUAL_REVERSE_TEXTS.companyNegativeTitle;
-}
-
 export function companyNegativeConfirmText(
   refusal: unknown,
   balance: ErrorBalance | null,
@@ -159,12 +146,9 @@ export function companyNegativeConfirmText(
   const product = line?.product_name ?? "este produto";
   const unit = unitOf(line, "un");
   const where = grainUnit(line)
-    ? line?.harvest_id
-      ? `${product}, safra ${line.harvest_name ?? ""}`.trimEnd()
-      : `${product}, sem safra`
+    ? `${product}, ${grainHarvestWhere(line?.harvest_id, line?.harvest_name ?? null)}`
     : product;
-  const amount = (value: number) => (grainUnit(line) ? grainQuantity(value) : formatQuantity(value, unit));
-  return `${COMPANY_STOCK_LABEL} em ${where}: hoje ${amount(current)}; depois do estorno, ${amount(resulting)}. ${MANUAL_REVERSE_TEXTS.companyNegativeQuestion}`;
+  return `${COMPANY_STOCK_LABEL} em ${where}: hoje ${quantityText(current, line, unit)}; depois do estorno, ${quantityText(resulting, line, unit)}. ${MANUAL_REVERSE_TEXTS.companyNegativeShortQuestion} ${COMPANY_NEGATIVE_TEXTS.coverLater}`;
 }
 
 export function companyStockNumbers(balance: ErrorBalance | null, line: MovementLine | null): string | null {
