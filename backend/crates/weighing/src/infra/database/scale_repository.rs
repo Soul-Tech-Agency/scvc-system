@@ -92,7 +92,7 @@ pub(crate) async fn ensure_manual(
     sqlx::query(
         "INSERT INTO weighing.scales (id, company_id, name, responsible_user_id, created_at, kind)
          VALUES ($1, $2, '', $3, $4, 'manual')
-         ON CONFLICT (company_id) WHERE kind = 'manual' DO NOTHING",
+         ON CONFLICT DO NOTHING",
     )
     .bind(candidate.id())
     .bind(company_id)
