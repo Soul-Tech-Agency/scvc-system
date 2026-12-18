@@ -1128,7 +1128,7 @@ mod tests {
                 assert_eq!(code, "negative_balance_unconfirmed");
                 assert_eq!(
                     message,
-                    "O estoque da companhia não tem essa quantidade sem safra. Se lançar assim, o saldo dele fica negativo."
+                    "O estoque da companhia não tem essa quantidade no saldo sem safra. Se lançar assim, o saldo dele fica negativo."
                 );
                 assert_eq!(shortfall.owner_id, None);
                 assert_eq!((shortfall.current, shortfall.resulting), (400, -600));

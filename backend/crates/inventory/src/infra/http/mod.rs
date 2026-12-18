@@ -524,7 +524,7 @@ mod tests {
         assert_eq!(body["error"]["code"], "negative_balance_unconfirmed");
         assert_eq!(
             body["error"]["message"],
-            "O estoque da companhia não tem essa quantidade sem safra. Se lançar assim, o saldo dele fica negativo."
+            "O estoque da companhia não tem essa quantidade no saldo sem safra. Se lançar assim, o saldo dele fica negativo."
         );
         assert!(body["error"]["balance"]["owner_id"].is_null(), "{body}");
         assert_eq!(body["error"]["balance"]["current"], 0);

@@ -154,7 +154,7 @@ fn may_confirm(actor: &Actor, kind: MovementKind, takes_from_company: bool) -> b
 }
 
 const COMPANY_NEGATIVE_IN_HARVEST: &str = "O estoque da companhia não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo.";
-const COMPANY_NEGATIVE_WITHOUT_HARVEST: &str = "O estoque da companhia não tem essa quantidade sem safra. Se lançar assim, o saldo dele fica negativo.";
+const COMPANY_NEGATIVE_WITHOUT_HARVEST: &str = "O estoque da companhia não tem essa quantidade no saldo sem safra. Se lançar assim, o saldo dele fica negativo.";
 
 pub const MAX_BATCH: usize = 50;
 const CONTENTION: &str = "contention";
