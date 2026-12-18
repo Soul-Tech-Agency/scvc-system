@@ -30,7 +30,7 @@ The company as the issuer of notes. One per company.
 
 - Homologation and production number independently at SEFAZ: the profile keeps one next number per environment of its series, and an issue takes the number of the environment the note is built for. Nothing is voided for the numbers used by tests.
 - An issued note's number is unique per company, environment, series, and number.
-- Each counter is set by the owner until the first note of its environment; then `next_number_locked` applies to that counter. The switch to production shows the production next number before confirming.
+- Each counter is set by the owner until the first note of its environment on the current series; then `next_number_locked` applies to that counter. A series change empties both counters and unlocks them (see Changing the series). The switch to production shows the production next number before confirming.
 - The schema change (a counter per environment; the issued notes' unique number per environment, replacing the current unique index) goes to the Architect and the DBA; replacing the index needs the user's explicit approval (`backend/docs/production-data.md`).
 
 ## Series and last number start empty
@@ -44,10 +44,26 @@ The company as the issuer of notes. One per company.
 | Input errors | 422 `invalid` on the field, nothing saved: `series` not a whole number or outside 0 to 889, "Informe uma série de 0 a 889." (replaces "Informe a série, um número inteiro de 1 a 999."); a last number not a whole number or outside 0 to 999,999,998, "Informe um número de 0 a 999.999.998." The limit is checked on the value sent at save, never on a note already numbered |
 | Reserved series | 890 to 899 (NF-e avulsa) and 900 to 999 (the old SCAN contingency) are reserved by SEFAZ: the company's system never issues on them, in any mode, contingency included. The database's `CHECK` on `series` (today 1 to 999) is widened to take 0 and never narrowed to 889, so no stored value is refused. A stored series of 890 to 999 is open (Q-28 (nfe), `docs/pending.md` item 7): proposal, kept as stored; the issue, its preview, and the switch to production refused with `series_reserved`; the owner's next save needs 0 to 889 |
 | Production switch | refused while the production counter is empty (see Homologation first) |
-| Who | the owner only (Q-21 (nfe) (a)); each counter until the first note of its environment, then `next_number_locked` |
+| Who | the owner only (Q-21 (nfe) (a)); each counter until the first note of its environment on the current series, then `next_number_locked`; a series change unlocks both (see Changing the series) |
 | Refusal | an issue, or its preview, whose profile has no series, or no counter for the environment the note is built for, is refused with `nfe_data_pending`, one sentence per missing item (see Errors in `docs/issuing.md`); no number is taken. A counter of the other environment left empty doesn't block. A retry keeps its note's own series and number and is not refused for this |
 | Existing profiles | a release never blanks, recomputes, or changes a stored series or counter (`backend/docs/production-data.md`): profiles saved before this rule keep their series and `next_number` as stored, even the 1 filled by default. The production counter added by Numbering per environment is a new value: it starts empty on every profile, since no production note exists yet (AC-22's check) |
 | Audit and export | an empty series or counter is `null` in the audit's before and after (`fiscal.profile.update`) and an empty cell in `perfil_fiscal.csv` |
+
+## Changing the series
+
+> Decided, not built (user, 2026-12-18, C2 (a); `docs/product/features/nfe-number-voiding.md` AC-34 to AC-42 at the repository root). A counter belongs to its series: a new series never keeps the old one's counters (rejected: keeping the counter). Texts marked proposed are not approved.
+
+| Rule | |
+|---|---|
+| Clearing | a profile save whose `series` differs from the stored one empties the counters of **both** environments in the same transaction, locked or not; a last number sent in that save for an environment sets its counter (plus 1, as The input above). A save without `series`, or with the stored one, clears nothing. Applies to any series change, an exhausted series included |
+| Lock | each counter is editable again after a series change, until the first note of its environment on the new series; then `next_number_locked` again. The profile's answer carries `next_number_locked` and `next_production_number_locked` accordingly. Without a series change, a last number sent for a locked counter still answers `next_number_locked` |
+| Empty after a change | the issue and its preview of that environment are refused with `nfe_data_pending` (see Refusal above); the switch to production with `production_number_missing` while the production counter is empty |
+| Notes already numbered | keep their own series and number: a retry, the processing check, and a cancellation never take a number of the new series. An issue never combines the new series with a number of the old series' counter: a series change committed between the issue's read of the profile and its numbering makes the numbering fail and the issue read again |
+| Exhausted | a counter at 1,000,000,000 (999,999,999 issued) refuses its environment's issue with `series_exhausted` (see Errors in `docs/issuing.md`); the profile screen shows, for that environment, "A série chegou ao último número. Mude a série para continuar emitindo." (proposed) in place of the next number |
+| In production (open, Q-30 (nfe)) | proposal: a series change of a profile in `Production` must carry the production last number, otherwise 422 `invalid` on `last_production_number`, "Ao mudar a série, informe o número da última nota emitida nesta série em produção." (proposed); in `Homologation` nothing is required. Not built until the user answers |
+| Below a number used (open, Q-31 (nfe)) | proposal: a last number below an issued note this system holds in that environment and series (any status) is refused, 422 `invalid` on the field, "Este sistema já tem a nota nº {n} nesta série em {produção / homologação}. Informe um número igual ou maior." (proposed, {n} the highest). Not built until the user answers |
+| Screen | typing a series different from the stored one turns both counters into empty, editable last-number fields and shows "Ao mudar a série, informe o número da última nota emitida na nova série em cada ambiente. Os números da série {antiga} deixam de valer." (proposed); typing the stored series back restores them |
+| Production data | no release clears a stored counter: only the owner's save does. Series and counters are already nullable (ADR 0050 N1), so this needs no migration that drops or narrows anything; a stored mark for the lock's restart, if the Architect needs one, is an additive column filled so every profile keeps today's lock state |
 
 ## Value objects
 
@@ -83,7 +99,7 @@ The company as the issuer of notes. One per company.
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| profile get / update | owner only (`get` also `fiscal_profile:read`: decided, not built, #142) | `update` changes everything but `environment`, `next_number` after the first issued note, and the certificate. The series and counters start empty and the counter is set from the last number issued (Series and last number start empty; decided, not built). No permission lets anyone else change the profile, the accountant included: he sees it and asks the owner (user, 2026-12-17, Q-21 (nfe) (a)). Decided, not built (#142): the installments' payment means joins the profile, starting empty (Q-23 (nfe) (a)) |
+| profile get / update | owner only (`get` also `fiscal_profile:read`: decided, not built, #142) | `update` changes everything but `environment`, a counter after the first note of its environment on the current series, and the certificate; a series change empties both counters (Changing the series; decided, not built). The series and counters start empty and the counter is set from the last number issued (Series and last number start empty; decided, not built). No permission lets anyone else change the profile, the accountant included: he sees it and asks the owner (user, 2026-12-17, Q-21 (nfe) (a)). Decided, not built (#142): the installments' payment means joins the profile, starting empty (Q-23 (nfe) (a)) |
 | profile set certificate | owner only | see Certificate |
 | profile set environment | owner only | see Homologation first |
 | alert_expiring_certificates | `System` only | `AlertExpiringCertificatesUseCase`, run daily by `app`; see Certificate expiry warning |
@@ -98,8 +114,8 @@ The company as the issuer of notes. One per company.
 | Code | Status | Message | When |
 |---|---|---|---|
 | `fiscal_profile_incomplete` | 422 | Para emitir notas, complete o perfil fiscal e envie um certificado digital válido. | issue, retry, or cancel without a profile or a valid certificate; production without a valid certificate |
-| `next_number_locked` | 422 | O próximo número é controlado pelo sistema depois da primeira nota emitida. | profile `update` changing `next_number` after the first issued note |
-| `production_number_missing` (name for the Architect) | 422 | Falta preencher o número da última nota emitida em produção. Preencha no Perfil fiscal antes de passar para produção. (proposed, not approved) | set environment to `Production` while the production counter is empty (decided, not built, Q-27 (nfe)) |
+| `next_number_locked` | 422 | O próximo número é controlado pelo sistema depois da primeira nota emitida. | profile `update` changing a counter after the first note of its environment on the current series, without changing the series |
+| `production_number_missing` (name for the Architect) | 422 | Falta preencher o número da última nota emitida em produção. Preencha no Perfil fiscal antes de passar para produção. (approved by the user, 2026-12-18) | set environment to `Production` while the production counter is empty (decided, not built, Q-27 (nfe)) |
 | `series_reserved` (name for the Architect) | 422 | A série {série} é reservada pela SEFAZ e não pode ser usada por este sistema. Mude a série no Perfil fiscal. (proposed, not approved) | proposal, pending Q-28 (nfe): issue, its preview, or the switch to production with a stored series of 890 to 999 |
 
 ## Tables
