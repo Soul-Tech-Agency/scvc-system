@@ -189,7 +189,7 @@ Production: build/first-round = main 3c31c945 (PR #14 merged 2026-12-14: scale B
 |---|---|---|---|---|
 | #140 N1-M + NF-e C1/C2 (backend, screens, spec) | — | integrated: PR #27, main 99d7379e ([log](log/2026-12-19-int-1219-n1m-nfe-c2.md)); user: AC-35 A/B, AC-41 wording, AC-38 texts | — | deploy is the user's |
 | #129 S1-A finance: migrations D4, OFX parser, upload | backend-dev | fixed 5aa476a7; CR + DBA APPROVED (nit NFC after hidden-char strip, and cargo fuzz run → S1-B); Security APPROVED; backend-qa APPROVED (3114 pass) → S1-A APPROVED 5aa476a7 | agent/ofx129 | backend-qa, Code Reviewer, DBA, QA [Security] (external input) |
-| #129 S1-B finance: reconcile, reconciliation read, match/undo, D6.2 | backend-dev | implemented ac74e02e; backend-qa, CR, Security running; Architect on contract questions | agent/s1b129 | backend-qa + CR; then S1-C1 |
+| #129 S1-B finance: reconcile, reconciliation read, match/undo, D6.2 | backend-dev | implemented ac74e02e; Security APPROVED (L1 read gate on match/undo/upload/balance → fix round; I-a per-row company in invalidate_matches → S2-A; I-b upload 500 after commit → QA); backend-qa, CR, Architect running | agent/s1b129 | backend-qa + CR; then S1-C1 |
 | ADR 0045 Revision 6 (D5.1, R6.2 libs, R6.3 offset, R6.4 entities/F7) | Architect | merged PR #26, main dec9140c | — | — |
 | #129 S1-K kernel period_lock, events, refused list | backend-dev (Integration) | APPROVED 37de1998 (incl. `account_name` on AccountPeriodReopened) | agent/s1k129 | S1 integration |
 | #145 company negative grain | — | held: S1 releases only with the closing (S2/S5), which waits on Q-8..Q-14 (negco) | agent/s1-negco, s2-negco, fe-negco-*, mcp-negco | user answers |
@@ -198,3 +198,8 @@ Production: build/first-round = main 3c31c945 (PR #14 merged 2026-12-14: scale B
 | #129 S1-N reopen notice (notification) | backend-dev | APPROVED c76fb1c9 (texts proposed, WhatsApp template needs Meta approval) | agent/s1n129 | S1 integration |
 | Docs PR #25 (docs-close, arch-alloc) | Maestro | merged 2026-12-19, main 5febc585 | — | — |
 | #129 period-close screens fix round (finance frontend) | frontend-dev | CR re-check APPROVED 5443d1b0 + frontend-qa APPROVED 5443d1b0 (m6 waits Q4; m7 needs shared @tanstack/react-virtual) | agent/fe-close | S1 integration with backend; shared: @tanstack/react-virtual, sidebar "Fechamento", schema.ts swap after S1-I |
+
+Security carry-overs for #129 (QA [Security], 2026-12-19):
+- I1-a, owner-only grant and key refusal for `bank_statement:`: already on agent/s1k129 (37de1998).
+- I1-b, S1-I: mount statements_router behind COMPANY_KINDS with the route body limit; the upload goes in `timeout::is_file_upload` and `upload_limit`; a real OwnerCount adapter.
+- I2, S1-C1/S1-E: every delete of account_period_closes calls `authorize_purge` in the same transaction; the retention job uses the D3 bypass and audits with no memo.
