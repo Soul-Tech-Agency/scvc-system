@@ -28,6 +28,7 @@ pub enum Template {
     CompanyPurgedNotice,
     PaymentAccountChanged,
     WithholdingTaxPaymentChanged,
+    AccountPeriodReopened,
 }
 
 impl Template {
@@ -51,6 +52,7 @@ impl Template {
         Template::CompanyPurgedNotice,
         Template::PaymentAccountChanged,
         Template::WithholdingTaxPaymentChanged,
+        Template::AccountPeriodReopened,
     ];
 
     pub fn as_str(&self) -> &'static str {
@@ -74,6 +76,7 @@ impl Template {
             Template::CompanyPurgedNotice => "company_purged_notice",
             Template::PaymentAccountChanged => "payment_account_changed",
             Template::WithholdingTaxPaymentChanged => "withholding_tax_payment_changed",
+            Template::AccountPeriodReopened => "account_period_reopened",
         }
     }
 
@@ -146,6 +149,7 @@ mod tests {
                 "company_purged_notice",
                 "payment_account_changed",
                 "withholding_tax_payment_changed",
+                "account_period_reopened",
             ]
         );
     }

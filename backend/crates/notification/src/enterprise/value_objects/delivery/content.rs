@@ -123,6 +123,13 @@ pub enum Content {
         previous_due_day_adjustment: Option<String>,
         due_day_adjustment: Option<String>,
     },
+    AccountPeriodReopened {
+        account_name: Option<String>,
+        reopened_by_name: String,
+        months: Vec<NaiveDate>,
+        company_months: Vec<NaiveDate>,
+        reason: Personal,
+    },
 }
 
 const REMOVED_PAYEE: &str = "um parceiro removido";
@@ -170,6 +177,7 @@ impl Content {
             Content::CompanyPurgedNotice { .. } => Template::CompanyPurgedNotice,
             Content::PaymentAccountChanged { .. } => Template::PaymentAccountChanged,
             Content::WithholdingTaxPaymentChanged { .. } => Template::WithholdingTaxPaymentChanged,
+            Content::AccountPeriodReopened { .. } => Template::AccountPeriodReopened,
         }
     }
 
@@ -476,6 +484,23 @@ impl Content {
                     ),
                 )
             }
+            (
+                Content::AccountPeriodReopened {
+                    account_name,
+                    reopened_by_name,
+                    months,
+                    company_months,
+                    reason,
+                },
+                _,
+            ) => account_period_reopened(
+                account_name.as_deref(),
+                reopened_by_name,
+                months,
+                company_months,
+                reason,
+                app_name,
+            )?,
         };
 
         Ok(Text {
@@ -507,8 +532,13 @@ fn tickets_awaiting_stock(
 
 const SUMMARY_PRODUCTS_SHOWN: usize = 5;
 const SCALE_TEXT_MAX_CHARS: usize = 80;
+const REASON_MAX_CHARS: usize = 200;
 
 fn scale_text(value: &str) -> String {
+    cleaned_text(value, SCALE_TEXT_MAX_CHARS)
+}
+
+fn cleaned_text(value: &str, max_chars: usize) -> String {
     let without_format: String = value
         .chars()
         .filter(|character| {
@@ -523,11 +553,68 @@ fn scale_text(value: &str) -> String {
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
         .join(" ");
-    if cleaned.chars().count() > SCALE_TEXT_MAX_CHARS {
-        let kept: String = cleaned.chars().take(SCALE_TEXT_MAX_CHARS - 1).collect();
+    if cleaned.chars().count() > max_chars {
+        let kept: String = cleaned.chars().take(max_chars - 1).collect();
         format!("{}…", kept.trim_end())
     } else {
         cleaned
+    }
+}
+
+fn account_period_reopened(
+    account_name: Option<&str>,
+    reopened_by_name: &str,
+    months: &[NaiveDate],
+    company_months: &[NaiveDate],
+    reason: &Personal,
+    app_name: &str,
+) -> Result<(String, String), DomainError> {
+    let months = month_list(months);
+    let Some(first_month) = months.first() else {
+        return Err(invalid("months", "Informe os meses reabertos."));
+    };
+    let (subject, account) = match account_name.map(scale_text) {
+        Some(name) if !name.is_empty() => (
+            format!("Conta {name} reaberta em {first_month}"),
+            format!("a conta {name}"),
+        ),
+        _ => (
+            format!("Conta reaberta em {first_month}"),
+            "uma conta".to_string(),
+        ),
+    };
+    let company_months = month_list(company_months);
+    let company_sentence = match company_months.as_slice() {
+        [] => String::new(),
+        [month] => format!(" Com isso, o mês {month} também foi reaberto no financeiro."),
+        many => format!(
+            " Com isso, os meses {} também foram reabertos no financeiro.",
+            joined(many)
+        ),
+    };
+    let body = format!(
+        "{reopened_by_name} reabriu {account} em {}.{company_sentence} Motivo: «{}». Se você não reconhece essa reabertura, confira no {app_name}.",
+        joined(&months),
+        cleaned_text(reason.as_str(), REASON_MAX_CHARS)
+    );
+    Ok((subject, body))
+}
+
+fn month_list(months: &[NaiveDate]) -> Vec<String> {
+    let mut sorted = months.to_vec();
+    sorted.sort_unstable();
+    sorted.dedup();
+    sorted
+        .iter()
+        .map(|month| month.format("%m/%Y").to_string())
+        .collect()
+}
+
+fn joined(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [only] => only.clone(),
+        [rest @ .., last] => format!("{} e {last}", rest.join(", ")),
     }
 }
 
@@ -1789,5 +1876,122 @@ mod tests {
 
         assert!(!format!("{text:?}").contains("123456"));
         assert!(!format!("{:?}", Content::LoginCode(code())).contains("123456"));
+    }
+
+    fn month(year: i32, month: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(year, month, 1).unwrap()
+    }
+
+    fn reopened(
+        account_name: Option<&str>,
+        months: Vec<NaiveDate>,
+        company_months: Vec<NaiveDate>,
+    ) -> Content {
+        Content::AccountPeriodReopened {
+            account_name: account_name.map(String::from),
+            reopened_by_name: "Ana".to_string(),
+            months,
+            company_months,
+            reason: Personal::new("Nota de energia lançada na conta errada"),
+        }
+    }
+
+    #[test]
+    fn renders_the_account_reopen_notice_with_who_the_account_the_month_and_the_reason() {
+        let content = reopened(Some("Caixa"), vec![month(2026, 10)], Vec::new());
+
+        assert_eq!(
+            email(&content),
+            (
+                "Conta Caixa reaberta em 10/2026".to_string(),
+                "Ana reabriu a conta Caixa em 10/2026. Motivo: «Nota de energia lançada na conta errada». Se você não reconhece essa reabertura, confira no Safra.".to_string()
+            )
+        );
+        assert_eq!(whatsapp_text(&content), email(&content).1);
+    }
+
+    #[test]
+    fn the_reopen_notice_lists_every_account_month_in_order_and_the_company_months() {
+        let content = reopened(
+            Some("Caixa"),
+            vec![
+                month(2026, 12),
+                month(2026, 10),
+                month(2026, 11),
+                month(2026, 10),
+            ],
+            vec![month(2026, 11), month(2026, 10)],
+        );
+
+        let (subject, body) = email(&content);
+
+        assert_eq!(subject, "Conta Caixa reaberta em 10/2026");
+        assert!(
+            body.starts_with("Ana reabriu a conta Caixa em 10/2026, 11/2026 e 12/2026. Com isso, os meses 10/2026 e 11/2026 também foram reabertos no financeiro. Motivo:"),
+            "{body}"
+        );
+    }
+
+    #[test]
+    fn the_reopen_notice_names_one_company_month_in_the_singular() {
+        let body = whatsapp_text(&reopened(
+            Some("Caixa"),
+            vec![month(2026, 10)],
+            vec![month(2026, 10)],
+        ));
+
+        assert!(
+            body.contains(
+                "em 10/2026. Com isso, o mês 10/2026 também foi reaberto no financeiro. Motivo:"
+            ),
+            "{body}"
+        );
+    }
+
+    #[test]
+    fn the_reopen_notice_without_an_account_name_says_an_account() {
+        let (subject, body) = email(&reopened(None, vec![month(2026, 10)], Vec::new()));
+
+        assert_eq!(subject, "Conta reaberta em 10/2026");
+        assert!(
+            body.starts_with("Ana reabriu uma conta em 10/2026."),
+            "{body}"
+        );
+    }
+
+    #[test]
+    fn the_reopen_reason_loses_control_and_format_characters() {
+        let content = Content::AccountPeriodReopened {
+            account_name: Some("Caixa\u{202e}".to_string()),
+            reopened_by_name: "Ana".to_string(),
+            months: vec![month(2026, 10)],
+            company_months: Vec::new(),
+            reason: Personal::new("Nota\nlançada\u{202e} \t errada\u{0007}"),
+        };
+
+        let body = whatsapp_text(&content);
+
+        assert!(body.contains("a conta Caixa em"), "{body}");
+        assert!(body.contains("Motivo: «Nota lançada errada»."), "{body}");
+    }
+
+    #[test]
+    fn rejects_a_reopen_notice_without_months() {
+        let result = reopened(Some("Caixa"), Vec::new(), Vec::new()).render(Channel::Email, APP);
+
+        assert!(matches!(
+            result,
+            Err(DomainError::Invalid {
+                field: "months",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn the_debug_of_the_reopen_notice_does_not_show_the_reason() {
+        let content = reopened(Some("Caixa"), vec![month(2026, 10)], Vec::new());
+
+        assert!(!format!("{content:?}").contains("energia"));
     }
 }
