@@ -196,3 +196,5 @@ Production: build/first-round = main 3c31c945 (PR #14 merged 2026-12-14: scale B
 | Housekeeping | — | 383 worktrees under scvc-system.wt; remove the integrated ones (`agent rm`) | — | DevOps, after this wave |
 | #129 S1-N reopen notice (notification) | backend-dev | implemented d80e6021 (migration widens deliveries_template_check); texts proposed | agent/s1n129 | backend-qa + CR running |
 | Docs PR #25 (docs-close, arch-alloc) | Maestro | merged 2026-12-19, main 5febc585 | — | — |
+| NF-e C1/C2 screens (fiscal frontend) | frontend-dev | QA verified, reviewed: frontend-qa + CR APPROVED 4df6a6d6 (role=status warning, Zod when, tests) | agent/fe-nfe-c2 | integration batch; user: warning wording (a) AC-41 or (b) "O contador da série {antiga} não passa para a nova." |
+| NF-e profile spec (designer) | ux-ui-designer | done e993998b (series-change warning, AC-38 text; proposed) | agent/ux-nfe-c2 | with the integration |
