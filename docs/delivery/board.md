@@ -189,7 +189,7 @@ Production: build/first-round = main 3c31c945 (PR #14 merged 2026-12-14: scale B
 |---|---|---|---|---|
 | #140 N1-M + NF-e C1/C2 (backend, screens, spec) | — | integrated: PR #27, main 99d7379e ([log](log/2026-12-19-int-1219-n1m-nfe-c2.md)); user: AC-35 A/B, AC-41 wording, AC-38 texts | — | deploy is the user's |
 | #129 S1-A finance: migrations D4, OFX parser, upload | backend-dev | fixed 5aa476a7; CR + DBA APPROVED (nit NFC after hidden-char strip, and cargo fuzz run → S1-B); Security APPROVED; backend-qa APPROVED (3114 pass) → S1-A APPROVED 5aa476a7 | agent/ofx129 | backend-qa, Code Reviewer, DBA, QA [Security] (external input) |
-| #129 S1-B finance: reconcile, reconciliation read, match/undo, D6.2 | backend-dev | in progress (from S1-A 5aa476a7; carries CR m5, NFC nit, Security I1/I2) | agent/s1b129 | backend-qa + CR; then S1-C1 |
+| #129 S1-B finance: reconcile, reconciliation read, match/undo, D6.2 | backend-dev | implemented ac74e02e; backend-qa, CR, Security running; Architect on contract questions | agent/s1b129 | backend-qa + CR; then S1-C1 |
 | ADR 0045 Revision 6 (D5.1, R6.2 libs, R6.3 offset, R6.4 entities/F7) | Architect | merged PR #26, main dec9140c | — | — |
 | #129 S1-K kernel period_lock, events, refused list | backend-dev (Integration) | APPROVED 37de1998 (incl. `account_name` on AccountPeriodReopened) | agent/s1k129 | S1 integration |
 | #145 company negative grain | — | held: S1 releases only with the closing (S2/S5), which waits on Q-8..Q-14 (negco) | agent/s1-negco, s2-negco, fe-negco-*, mcp-negco | user answers |
