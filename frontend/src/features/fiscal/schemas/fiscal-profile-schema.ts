@@ -37,7 +37,7 @@ function optionalWholeNumber(message: string, max: number, kept: number | null =
 }
 
 export function seriesChanged(series: number | null | undefined, storedSeries: number | null): boolean {
-  return series != null && series !== storedSeries;
+  return storedSeries !== null && series != null && series !== storedSeries;
 }
 
 export function issuerSchema(

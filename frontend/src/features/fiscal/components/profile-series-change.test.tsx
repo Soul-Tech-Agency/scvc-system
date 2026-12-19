@@ -183,11 +183,47 @@ describe("Perfil fiscal, changing the series", () => {
     expect(lastBody(record)).toEqual({ series: 2, last_homologation_number: 999_999_998 });
   });
 
-  it("shows no warning when the stored series is empty", async () => {
-    serveProfile(aFiscalProfile({ series: null, next_number: null }));
+  it("keeps the counters and shows no warning when the series is set for the first time", async () => {
+    const success = vi.spyOn(notify, "success");
+    const { record } = serveProfile(aFiscalProfile({ series: null, next_number: 13, next_production_number: null }));
     renderPage(<ProfilePage />);
 
     await userEvent.type(await screen.findByRole("textbox", { name: "Série" }), "1");
     expect(screen.queryByText(/Ao mudar a série/)).toBeNull();
+    expect(lastNumberField("Homologação")).toHaveValue("12");
+    expect(lastNumberField("Produção")).toHaveValue("");
+
+    await userEvent.type(lastNumberField("Produção"), "40");
+    await userEvent.clear(lastNumberField("Homologação"));
+    await userEvent.type(lastNumberField("Homologação"), "20");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Alterações salvas."));
+    expect(lastBody(record)).toEqual({ series: 1, last_homologation_number: 20, last_production_number: 40 });
+  });
+
+  it("keeps the stored counters and shows no warning when the owner empties the series", async () => {
+    const success = vi.spyOn(notify, "success");
+    const { record } = serveProfile(LOCKED);
+    renderPage(<ProfilePage />);
+
+    await userEvent.clear(await screen.findByRole("textbox", { name: "Série" }));
+    expect(screen.queryByText(/Ao mudar a série/)).toBeNull();
+    expect(group("Homologação")).toHaveTextContent("Próximo número: 13");
+    expect(group("Produção")).toHaveTextContent("Próximo número: 41");
+
+    await userEvent.type(screen.getByRole("textbox", { name: "Rua" }), " 2");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Alterações salvas."));
+    expect(lastBody(record)).toEqual({ address: expect.objectContaining({ street: "Rua das Flores 2" }) });
+  });
+
+  it("does not unlock or empty the counters when the series is set for the first time", async () => {
+    serveProfile(aFiscalProfile({ series: null, next_number: 13, next_number_locked: true }));
+    renderPage(<ProfilePage />);
+
+    await userEvent.type(await screen.findByRole("textbox", { name: "Série" }), "1");
+    expect(group("Homologação")).toHaveTextContent("Próximo número: 13");
+    expect(within(group("Homologação")).queryByRole("textbox")).toBeNull();
   });
 });

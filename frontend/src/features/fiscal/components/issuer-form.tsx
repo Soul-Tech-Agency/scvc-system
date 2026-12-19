@@ -192,9 +192,14 @@ function LastNumberField({
     <FieldSet className="gap-2">
       <FieldLegend variant="label">{NUMBERING_TEXTS[environment]}</FieldLegend>
       {locked && next !== null ? (
-        <p className="tabular-nums">
-          {next >= EXHAUSTED_NEXT_NUMBER ? NUMBERING_TEXTS.seriesExhausted : nextNumberText(next)}
-        </p>
+        next >= EXHAUSTED_NEXT_NUMBER ? (
+          <p className="flex items-start gap-2">
+            <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
+            <span>{NUMBERING_TEXTS.seriesExhausted}</span>
+          </p>
+        ) : (
+          <p className="tabular-nums">{nextNumberText(next)}</p>
+        )
       ) : (
         <FormField
           control={control}
