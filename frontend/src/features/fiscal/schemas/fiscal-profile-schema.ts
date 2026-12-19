@@ -36,6 +36,10 @@ function optionalWholeNumber(message: string, max: number, kept: number | null =
   });
 }
 
+export function seriesChanged(series: number | null | undefined, storedSeries: number | null): boolean {
+  return series != null && series !== storedSeries;
+}
+
 export function issuerSchema(
   kind: IssuerDocumentKind,
   storedSeries: number | null = null,
@@ -68,6 +72,14 @@ export function issuerSchema(
     series: optionalWholeNumber(ISSUER_MESSAGES.series, SERIES_MAX, storedSeries),
     last_homologation_number: optionalWholeNumber(ISSUER_MESSAGES.lastNumber, LAST_NUMBER_MAX, storedLastHomologation),
     last_production_number: optionalWholeNumber(ISSUER_MESSAGES.lastNumber, LAST_NUMBER_MAX, storedLastProduction),
+  }).superRefine((values, context) => {
+    if (!seriesChanged(values.series, storedSeries)) return;
+    for (const key of ["last_homologation_number", "last_production_number"] as const) {
+      const value = values[key];
+      if (value !== null && value > LAST_NUMBER_MAX) {
+        context.addIssue({ code: "custom", message: ISSUER_MESSAGES.lastNumber, path: [key] });
+      }
+    }
   });
 }
 
