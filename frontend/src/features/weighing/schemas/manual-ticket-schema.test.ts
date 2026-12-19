@@ -1,0 +1,169 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  OWN_STOCK,
+  duplicateCheckBody,
+  keptForAnother,
+  manualTicketBody,
+  manualTicketDefaults,
+  manualTicketIssues,
+  needsWeightConfirmation,
+  reasonTextIssue,
+  singleLine,
+  type ManualTicketInput,
+} from "./manual-ticket-schema";
+
+const NOW = Date.parse("2026-12-15T15:00:00Z");
+
+function filled(overrides: Partial<ManualTicketInput> = {}): ManualTicketInput {
+  return {
+    ...manualTicketDefaults("2026-12-15"),
+    direction: "inbound",
+    product_id: "p1",
+    producer: "pj",
+    gross_weight_kg: 32_500,
+    tare_weight_kg: 14_500,
+    second_time: "09:12",
+    reason: "paper_ticket",
+    ...overrides,
+  };
+}
+
+function messages(values: ManualTicketInput): string[] {
+  return manualTicketIssues(values, NOW).map((issue) => `${issue.path}: ${issue.message}`);
+}
+
+describe("manualTicketIssues", () => {
+  it("limits the source document to 60 characters", () => {
+    expect(messages(filled({ source_document: "a".repeat(60) }))).toEqual([]);
+    expect(messages(filled({ source_document: "a".repeat(61) }))).toEqual([
+      "source_document: Use no máximo 60 caracteres.",
+    ]);
+  });
+
+  it("accepts a complete ticket", () => {
+    expect(messages(filled())).toEqual([]);
+  });
+
+  it("asks for every required question", () => {
+    expect(messages(manualTicketDefaults("2026-12-15"))).toEqual([
+      "direction: Escolha o sentido.",
+      "product_id: Escolha o produto.",
+      "producer: Escolha o produtor ou o estoque da companhia.",
+      "gross_weight_kg: Informe o peso bruto.",
+      "tare_weight_kg: Informe a tara.",
+      "second_time: Informe a data e a hora da 2ª pesagem.",
+      "reason: Escolha o motivo.",
+    ]);
+  });
+
+  it("applies the weight limits", () => {
+    expect(messages(filled({ gross_weight_kg: 100_001 }))).toEqual([
+      "gross_weight_kg: O peso bruto não pode passar de 100.000 kg.",
+    ]);
+    expect(messages(filled({ gross_weight_kg: 100 }))).toEqual([
+      "gross_weight_kg: O peso bruto não pode ser menor que a tara.",
+    ]);
+    expect(messages(filled({ tare_weight_kg: 0 }))).toEqual(["tare_weight_kg: A tara deve ser maior que zero."]);
+  });
+
+  it("refuses a future weighing, a lone half of the 1ª, and a 2ª before the 1ª", () => {
+    expect(messages(filled({ second_time: "12:01" }))).toEqual([
+      "second_date: A data da pesagem não pode ser depois de agora.",
+    ]);
+    expect(messages(filled({ first_time: "08:00" }))).toEqual(["first_date: Informe a data e a hora juntas."]);
+    expect(messages(filled({ first_date: "2026-12-15", first_time: "10:00" }))).toEqual([
+      "second_date: A 2ª pesagem não pode ser antes da 1ª.",
+    ]);
+  });
+
+  it("checks the text of Outro", () => {
+    expect(reasonTextIssue("  ")).toBe("Explique o motivo.");
+    expect(reasonTextIssue("curto")).toBe("Use pelo menos 10 caracteres.");
+    expect(reasonTextIssue("a".repeat(201))).toBe("Use no máximo 200 caracteres.");
+    expect(reasonTextIssue("balança\u0007 quebrada")).toBe(
+      "O motivo não pode ter quebra de linha nem caracteres de controle.",
+    );
+    expect(reasonTextIssue("  balança quebrada  ")).toBeNull();
+    expect(singleLine("linha um\nlinha dois")).toBe("linha um linha dois");
+  });
+
+  it("refuses a sixth trailer plate and ignores blank slots", () => {
+    const five = ["A1", "A2", "A3", "A4", "A5"].map((value) => ({ value }));
+    expect(messages(filled({ trailer_plates: [...five, { value: "" }] }))).toEqual([]);
+    expect(messages(filled({ trailer_plates: [...five, { value: "A6" }] }))).toEqual([
+      "trailer_plates: Informe no máximo 5 placas da carreta.",
+    ]);
+  });
+
+  it("asks for confirmation from 60.000 kg up to the limit", () => {
+    expect(needsWeightConfirmation(59_999)).toBe(false);
+    expect(needsWeightConfirmation(60_000)).toBe(true);
+    expect(needsWeightConfirmation(100_001)).toBe(false);
+  });
+});
+
+describe("manualTicketBody", () => {
+  it("builds the ADR's body with optional parts left out", () => {
+    expect(
+      manualTicketBody(
+        filled({
+          reason: "other",
+          reason_text: "  balança sem energia ",
+          source_document: " 8841 ",
+          tractor_plate: "abc-1d23",
+          trailer_plates: [{ value: "def2g34" }, { value: "" }],
+          customer: "c1",
+          harvest_id: "h1",
+        }),
+        { weightConfirmed: true, withHarvest: true },
+      ),
+    ).toEqual({
+      direction: "inbound",
+      product_id: "p1",
+      partners: { producer: "pj", customer: "c1" },
+      own_stock: false,
+      harvest_id: "h1",
+      gross_weight_kg: 32_500,
+      tare_weight_kg: 14_500,
+      second_weighing_at: "2026-12-15T09:12:00-03:00",
+      tractor_plate: "ABC1D23",
+      trailer_plates: ["DEF2G34"],
+      reason: "other",
+      reason_text: "balança sem energia",
+      source_document: "8841",
+      weight_confirmed: true,
+    });
+  });
+
+  it("sends own stock without a producer and drops a harvest that is not shown", () => {
+    const body = manualTicketBody(filled({ producer: OWN_STOCK, harvest_id: "h1" }), {
+      weightConfirmed: false,
+      withHarvest: false,
+    });
+    expect(body).toMatchObject({ own_stock: true, partners: {}, harvest_id: null });
+  });
+
+  it("keeps direction, product, reason and day for another ticket", () => {
+    const next = keptForAnother(filled({ tractor_plate: "ABC1D23", second_date: "2026-12-14" }), "2026-12-15");
+    expect(next).toMatchObject({
+      direction: "inbound",
+      product_id: "p1",
+      reason: "paper_ticket",
+      second_date: "2026-12-14",
+      second_time: "",
+      producer: null,
+      tractor_plate: "",
+      gross_weight_kg: null,
+    });
+  });
+
+  it("checks duplicates only with a plate and a valid time", () => {
+    expect(duplicateCheckBody(filled())).toBeNull();
+    expect(duplicateCheckBody(filled({ tractor_plate: "abc1d23" }))).toEqual({
+      tractor_plate: "ABC1D23",
+      direction: "inbound",
+      second_weighing_at: "2026-12-15T09:12:00-03:00",
+    });
+  });
+});

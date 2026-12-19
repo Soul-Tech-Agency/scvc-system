@@ -95,7 +95,7 @@ fn plate(value: &Value) -> Result<Option<Plate>, DomainError> {
 fn value_from(field: &str, value: &Value) -> Result<FieldValue, DomainError> {
     let text = || value.as_str().ok_or_else(corrupt);
     Ok(match field {
-        "scale_code" => FieldValue::Text(text()?.to_string()),
+        "scale_code" | "source_document" => FieldValue::Text(text()?.to_string()),
         "tare_weight_kg" | "gross_weight_kg" => {
             FieldValue::Kilograms(text()?.parse::<i32>().map_err(|_| corrupt())?)
         }

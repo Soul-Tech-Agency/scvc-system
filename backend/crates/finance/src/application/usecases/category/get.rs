@@ -1,6 +1,7 @@
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use crate::application::repositories::traits::settlement_repository::ForgivenPayables;
 use crate::application::usecases::{Repositories, ensure_categories};
 use crate::enterprise::entities::category::Category;
 
@@ -10,6 +11,7 @@ pub struct GetCategoryRequest {
 
 pub struct GetCategoryResponse {
     pub data: Category,
+    pub forgiven_payables: Option<ForgivenPayables>,
 }
 
 pub struct GetCategoryUseCase {
@@ -36,7 +38,21 @@ impl GetCategoryUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("category"))?;
 
-        Ok(GetCategoryResponse { data: category })
+        let forgiven_payables = if actor.is_owner() {
+            Some(
+                self.repositories
+                    .settlements
+                    .forgiven_payables(actor.company_id(), category.id())
+                    .await?,
+            )
+        } else {
+            None
+        };
+
+        Ok(GetCategoryResponse {
+            data: category,
+            forgiven_payables,
+        })
     }
 }
 
@@ -75,5 +91,47 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("category:read"))
         ));
+    }
+
+    #[tokio::test]
+    async fn forgiven_payables_are_shown_to_owners_only() {
+        use crate::application::usecases::not_charged::origin_guard::testing::not_charge;
+        use crate::enterprise::value_objects::title_kind::TitleKind;
+
+        let kit = Kit::new();
+        let energy = kit.expense().id();
+        let usecase = GetCategoryUseCase::new(kit.repositories.clone());
+        let get = |actor| {
+            let usecase = &usecase;
+            async move {
+                usecase
+                    .handle(&actor, GetCategoryRequest { id: energy })
+                    .await
+                    .unwrap()
+                    .forgiven_payables
+            }
+        };
+        assert_eq!(
+            get(kit.owner()).await,
+            Some(ForgivenPayables {
+                count: 0,
+                amount: 0
+            })
+        );
+
+        let title = kit.manual_title(TitleKind::Payable, "2026-12-31", 1_000);
+        not_charge(&kit, &title, 700).await;
+
+        assert_eq!(
+            get(kit.owner()).await,
+            Some(ForgivenPayables {
+                count: 1,
+                amount: 700
+            })
+        );
+        assert_eq!(
+            get(kit.member(&["category:read", "title:read"])).await,
+            None
+        );
     }
 }

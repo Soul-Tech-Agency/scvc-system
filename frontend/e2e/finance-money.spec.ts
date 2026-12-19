@@ -177,6 +177,7 @@ test.describe("Contas a pagar and a receber: the lists", () => {
       "Editar",
       "Ver origem",
       "Ver histórico",
+      "Dívida perdoada pelo credor",
       "Remover" + "Vem de uma compra: desfaça a compra.",
     ]);
     await expect(page.getByRole("menuitem", { name: "Dar baixa em Compra de Soja em 14/10/2026" })).toBeVisible();

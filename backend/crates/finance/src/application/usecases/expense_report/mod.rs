@@ -34,6 +34,9 @@ pub struct ExpenseAmounts {
     pub previous_paid: i64,
     pub year_before_paid: i64,
     pub offset_paid: i64,
+    /// #140 A14: the "Perdoado pelo credor" figures, never in the others and ignored by
+    /// `is_zero`.
+    pub forgiven: ForgivenAmounts,
 }
 
 impl ExpenseAmounts {
@@ -43,11 +46,56 @@ impl ExpenseAmounts {
         self.previous_paid += other.previous_paid;
         self.year_before_paid += other.year_before_paid;
         self.offset_paid += other.offset_paid;
+        self.forgiven.add(&other.forgiven);
     }
 
     fn is_zero(&self) -> bool {
         self.paid == 0 && self.due == 0 && self.previous_paid == 0 && self.year_before_paid == 0
     }
+}
+
+/// #140 A14.4: cents of `creditor_forgave` in the period and its two comparisons.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ForgivenAmounts {
+    pub forgiven: i64,
+    pub previous_forgiven: i64,
+    pub year_before_forgiven: i64,
+}
+
+impl ForgivenAmounts {
+    fn add(&mut self, other: &Self) {
+        self.forgiven += other.forgiven;
+        self.previous_forgiven += other.previous_forgiven;
+        self.year_before_forgiven += other.year_before_forgiven;
+    }
+
+    fn is_zero(&self) -> bool {
+        self.forgiven == 0 && self.previous_forgiven == 0 && self.year_before_forgiven == 0
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForgivenCategory {
+    pub category_id: Uuid,
+    pub category_name: String,
+    pub removed: bool,
+    pub amounts: ForgivenAmounts,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ForgivenOutside {
+    pub grain_purchase: Option<ForgivenAmounts>,
+    pub withheld_taxes: Option<ForgivenAmounts>,
+}
+
+/// #140 A14.4: the "Perdoado pelo credor" block; `None` when every figure the actor may see is
+/// zero.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForgivenBlock {
+    pub total: ForgivenAmounts,
+    pub categories: Vec<ForgivenCategory>,
+    pub personnel: Option<ForgivenAmounts>,
+    pub outside: ForgivenOutside,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,6 +147,7 @@ pub struct ExpenseReportResponse {
     pub categories: Vec<ExpenseCategoryLine>,
     pub personnel: Option<ExpenseAmounts>,
     pub outside: OutsideLines,
+    pub forgiven: Option<ForgivenBlock>,
     pub suppliers: Option<Suppliers>,
 }
 
@@ -231,6 +280,8 @@ impl ExpenseReportUseCase {
             total.add(personnel);
         }
 
+        let forgiven = forgiven_block(&buckets, &categories, sees_personnel);
+
         let suppliers = if actor.has("title:read") {
             Some(
                 self.suppliers(company_id, &current, &previous, &categories)
@@ -246,6 +297,7 @@ impl ExpenseReportUseCase {
             categories: lines,
             personnel,
             outside,
+            forgiven,
             suppliers,
         })
     }
@@ -361,14 +413,26 @@ fn amounts(line: &ExpenseLine, basis: Basis) -> ExpenseAmounts {
             paid: line.paid,
             due: line.due,
             offset_paid: line.offset_paid,
+            forgiven: ForgivenAmounts {
+                forgiven: line.forgiven,
+                ..ForgivenAmounts::default()
+            },
             ..ExpenseAmounts::default()
         },
         Basis::Previous => ExpenseAmounts {
             previous_paid: line.paid,
+            forgiven: ForgivenAmounts {
+                previous_forgiven: line.forgiven,
+                ..ForgivenAmounts::default()
+            },
             ..ExpenseAmounts::default()
         },
         Basis::YearBefore => ExpenseAmounts {
             year_before_paid: line.paid,
+            forgiven: ForgivenAmounts {
+                year_before_forgiven: line.forgiven,
+                ..ForgivenAmounts::default()
+            },
             ..ExpenseAmounts::default()
         },
     }
@@ -376,4 +440,56 @@ fn amounts(line: &ExpenseLine, basis: Basis) -> ExpenseAmounts {
 
 fn visible(amounts: Option<&ExpenseAmounts>) -> Option<ExpenseAmounts> {
     amounts.filter(|amounts| !amounts.is_zero()).copied()
+}
+
+/// #140 A14.4: the same buckets as the report, read on their forgiven figures only.
+fn forgiven_block(
+    buckets: &BTreeMap<Bucket, ExpenseAmounts>,
+    categories: &HashMap<Uuid, Category>,
+    sees_personnel: bool,
+) -> Option<ForgivenBlock> {
+    let figure = |bucket: Bucket| buckets.get(&bucket).map(|amounts| amounts.forgiven);
+    let personnel = sees_personnel.then(|| figure(Bucket::Personnel).unwrap_or_default());
+    let outside = ForgivenOutside {
+        grain_purchase: figure(Bucket::GrainPurchase).filter(|amounts| !amounts.is_zero()),
+        withheld_taxes: figure(Bucket::WithheldTaxes).filter(|amounts| !amounts.is_zero()),
+    };
+    let mut lines: Vec<ForgivenCategory> = buckets
+        .iter()
+        .filter_map(|(bucket, amounts)| match bucket {
+            Bucket::Category(id) if !amounts.forgiven.is_zero() => {
+                categories.get(id).map(|category| ForgivenCategory {
+                    category_id: *id,
+                    category_name: category.name().to_string(),
+                    removed: category.is_removed(),
+                    amounts: amounts.forgiven,
+                })
+            }
+            _ => None,
+        })
+        .collect();
+    lines.sort_by(|a, b| {
+        b.amounts
+            .forgiven
+            .cmp(&a.amounts.forgiven)
+            .then_with(|| a.category_name.cmp(&b.category_name))
+            .then_with(|| a.category_id.cmp(&b.category_id))
+    });
+    let mut total = ForgivenAmounts::default();
+    for line in &lines {
+        total.add(&line.amounts);
+    }
+    if let Some(personnel) = &personnel {
+        total.add(personnel);
+    }
+    let empty = lines.is_empty()
+        && personnel.is_none_or(|amounts| amounts.is_zero())
+        && outside.grain_purchase.is_none()
+        && outside.withheld_taxes.is_none();
+    (!empty).then_some(ForgivenBlock {
+        total,
+        categories: lines,
+        personnel,
+        outside,
+    })
 }

@@ -24,6 +24,8 @@ pub struct GetTitleResponse {
     pub documents: Option<TitleDocumentsSummary>,
     pub settlement_documents: HashMap<Uuid, Option<SettlementBlock>>,
     pub shareholder_mark: Option<TitleShareholderMark>,
+    /// #140 A11.10: whether the caller may "Não cobrar" this title now.
+    pub can_not_charge: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,7 +69,10 @@ impl GetTitleUseCase {
             &self.repositories,
             &self.ports,
             actor.company_id(),
-            label_ids(std::iter::once(&title), &settlements),
+            super::with_not_charged_history(
+                label_ids(std::iter::once(&title), &settlements),
+                &title,
+            ),
         )
         .await?;
         let partner_payment_account = match title.partner_id() {
@@ -121,7 +126,15 @@ impl GetTitleUseCase {
             None
         };
 
+        let can_not_charge = crate::application::usecases::not_charged::can_not_charge(
+            &self.repositories,
+            actor,
+            &title,
+        )
+        .await?;
+
         Ok(GetTitleResponse {
+            can_not_charge,
             data: TitleView { title, settlements },
             labels,
             partner_payment_account,

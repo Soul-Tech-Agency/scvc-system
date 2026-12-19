@@ -157,8 +157,18 @@ impl UpdatePurchaseUseCase {
         }
         let installments = request.installments.as_deref().map(drafts);
         let unchanged = purchase == stored && installments.is_none();
-        if !unchanged && payable.as_ref().is_some_and(Title::has_settlements) {
-            return Err(title_has_settlements().into());
+        if !unchanged
+            && let Some(settled) = payable.as_ref().filter(|title| title.has_settlements())
+        {
+            return Err(
+                crate::application::usecases::not_charged::origin_guard::settled_refusal(
+                    &self.repositories,
+                    actor.company_id(),
+                    &[settled.id()],
+                    title_has_settlements(),
+                )
+                .await,
+            );
         }
         if !unchanged
             && stored.status() == CommercialStatus::Pending

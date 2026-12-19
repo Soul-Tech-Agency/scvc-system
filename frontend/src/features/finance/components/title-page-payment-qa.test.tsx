@@ -126,7 +126,7 @@ describe("TitlePage and TitleEditPage: a month's withheld tax", () => {
     server.use(
       http.patch("/titles/{id}", async ({ request, response }) => {
         bodies.push(await request.json());
-        return response(200).json({ data: monthly });
+        return response(200).json({ data: { ...monthly, warnings: [] } });
       }),
     );
     renderPage(<TitleEditPage id={TITLE_ID} kind="payable" />);

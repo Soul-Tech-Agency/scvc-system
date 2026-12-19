@@ -1,0 +1,401 @@
+# ADR 0049: Manual tickets (#132): storage model
+
+**Status:** Proposed, revision 4 (2026-12-15), revision 2 approved by the Database Architect and QA [Security], Software Architect with the Database Architect's view of the migration. Nothing built. Track **Full** (stock, money downstream, a migration on `weighing`'s core tables, a new permission).
+
+- **Revision 4 (2026-12-15):** the user answered Q-14 (manual): "10 caracteres no mínimo, 200 no máximo, igual ao 'Não cobrar'". The "Outro" text is 10 to 200 characters, under the "Não cobrar" reason rule of ADR 0042 D2.4 (trimmed, counted in characters, no control character, so no line break); the migration's `CHECK` is `<= 200`; Q-14 leaves the open questions and S1a's dependencies (D7.1, D13, tests 3 and 7).
+- **Revision 3 (2026-12-15, text only):** the approvals' remaining notes. The id searches are ordered before the limit, keep soft-removed partners and products, match the name only, escape `LIKE`, and answer `[]` for an empty term (DBA S1, Security N-1, N-2; D9, D14, test 29). An empty document key is 422 `invalid` (DBA S2; D7.1, test 8). D9 says how the list gets the scale's kind and names (DBA S3; test 23). `register` relies on the column's default (DBA nit; D3). The duplicate check is one query (DBA, D11).
+- **Revision 2 (2026-12-15):** the review of revision 1 (`dcacf9d7`) by the Database Architect and QA [Security], both "approved with changes", folded in: D3 is a rule, not a list, with every raw SQL on `weighing.scales` classified (DBA M1); the alias filter lives in the alias routes only (DBA M2); the kinds' lock and the FK race (DBA M3); a plain `CHECK` on `scales.kind`, length `CHECK`s on `manual_tickets`, the pre-deploy check, "not removed", the list filters, `PartnerPurged`, the manual scale's rehydration (DBA L1-L7); `manual_ticket:create` is owner-granted (Security M-1, the user's own words in Q-3); one `personal_fields` function for every record carrying a manual ticket, and the audit nests the manual data under `manual` (Security M-2); the duplicate check answers ids and codes only with `ticket:read` (L-1); the assistant's operation classes (L-3); `auth`'s own text per forbidden prefix (L-4); **no name on manual aliases**, search through the registries' ids (L-5); `reason_text` only in the ticket's detail (L-6); every `manual_tickets` query filtered by the ticket's company (I-3); at most 5 trailer plates (I-4); no plate, reason text or document in a log (I-6). The open questions are now numbered by the PO: Q-20 and Q-16 (manual); Q-14 (manual) is still open.
+- **Spec:** `docs/product/features/manual-ticket.md` (AC-1..AC-26, Slices, Checks against the modules, Contradiction 1). **User decisions:** Q-1..Q-13 (manual), 2026-12-15 (summarised in Context). **Screens:** `frontend/docs/design/screens/weighing/ticket-manual-form.md` and `ticket-manual.md` (branch `agent/ux-manual`); D7.3 and D11 settle the two contract points raised from them (the 60 t confirmation, and who finds the duplicate).
+- **Docs read:** `backend/CLAUDE.md`, `backend/docs/production-data.md`, `backend/docs/database.md`, `backend/docs/authorization.md`, `backend/app/docs/middleware.md` (rate limits), `backend/assistant-operations.txt`; `backend/crates/weighing/CLAUDE.md`, `docs/tickets.md`, `docs/linking.md`, `docs/stock.md`, `docs/integration.md`, `docs/corrections.md`, `docs/scale-removals.md`, `docs/scales-and-import.md`; `crates/weighing/migrations/*`; `infra/database/queries.rs`, `ticket_repository.rs`, `scale_repository.rs`, `company_data_repository.rs`, `ticket_alerts.rs`, `export/mod.rs`; `usecases/ticket/register.rs`, `update.rs`, `report_presence.rs`; B2/B3 on `agent/int-scale` and `agent/rel-scale` (migrations `20261213120000`, `20261214120000`, `20261215120000`; `redo.rs`, `scale_repository.rs` `auto_reversal_volumes` and `set_auto_reversal`, `ticket_repository.rs` cap lock, `notice_cap`, `presence_first_accepted_at`, `auto_reversals_between`, `awaiting_alerts`, `redo_candidates`), read with `git show`; `crates/auth/docs/integration-keys.md` (B11); `crates/party/docs/partners.md` (search); `crates/inventory/docs/products-and-harvests.md`, `tickets-and-purchases.md`, `integration.md`; `finance::find_harvests_with_closing_in_force`; ADR 0045 (period close, branch `agent/arch-close`).
+
+## Context
+
+### The user's decisions (2026-12-15)
+
+| Q | Decision |
+|---|---|
+| Q-1 | Gross and tare required; the 2nd weighing date and time required; the 1st optional, defaulting to the 2nd; no date in the future |
+| Q-2 | Automatic per-company number `M-{n}`, never reused, never equal to a scale code; plus an optional, searchable "Nº do documento de origem" |
+| Q-3 | (b) "Uma permissão nova, 'Criar ticket manual', que o dono dá a quem quiser; só pessoas, nunca a chave da balança" |
+| Q-4 | Required reason from a list ("Balança fora do ar", "Pesado em outra balança", "Ticket antigo em papel", "Outro" with a text); the attachment in a later slice. Q-14 (manual), answered the same day: the "Outro" text has "10 caracteres no mínimo, 200 no máximo, igual ao 'Não cobrar'" |
+| Q-5 | Same list as scale tickets, a "Manual" mark, an origin filter, origin in the export |
+| Q-6 | Company discount kinds for manual tickets, created by the user, each optionally marked moisture; kilograms typed, never computed. Who manages them is open (Q-16 (manual)) |
+| Q-7 | Slice 1 warns on save about the same tractor plate, direction and day; slice 4 adds the "Possível duplicado" mark |
+| Q-8 | Refused when it falls in a closed harvest (on correction and repost: open, Q-20 (manual)) |
+| Q-9 | 100 t gross cap; confirmation from 60 t inclusive; without the confirmation nothing is written |
+| Q-10 | No pesagem avulsa |
+| Q-11 | The assistant may create one only when the member has "Criar ticket manual" |
+| Q-12 | The refusal alert (#101) goes to the creator if still a member, else to the owners |
+| Q-13 | Never a redo pairing |
+
+### Facts from the code
+
+1. `weighing.tickets` has `scale_id UUID NOT NULL REFERENCES weighing.scales`, `external_id TEXT NOT NULL` (unique with `scale_id`, removed tickets included), `scale_code TEXT NOT NULL`, `sent_fingerprint TEXT NOT NULL`.
+2. The ticket's product, participants and discounts are child rows whose `alias_id` is `NOT NULL` and references the scale's aliases (`ticket_products.alias_id`, `ticket_participants.alias_id`, `ticket_discounts.alias_id`; the last one is in the primary key `(ticket_id, alias_id)`). Every alias has `scale_id NOT NULL REFERENCES weighing.scales ON DELETE CASCADE`.
+3. **Every reader resolves the product, the owner, the buyer, the carrier and moisture through the aliases**: `find_tickets` (carrier), `find_service_tickets` and `search_service_tickets` (owner, product, moisture values), `find_inbound_totals` (product, moisture), `find_refused_own_stock_exits` (product, own stock, customer), the ticket list filters `product_id` and `partner_id`, the search, the stock's completeness check and `TicketStockRequested`'s `product_id`, `owner_id`, `counterparty_id`, the audit's `subject_ids`, the export (`codigos_da_balanca.csv`), and the 2026-11-04 rollout `UPDATE`.
+4. **Every scale flow is keyed by a scale the caller names**: the import (`register` looks up `scales.find_by_id(company, scale_id)`), the presence report (same lookup), B2's daily cap and 30-day average (`WHERE t.scale_id = $1`), B2's auto-reversal settings (`PUT /scales/{id}/auto-reversal`), B3's redo candidates (`n.scale_id = o.scale_id`) and person's pairing (`target.scale_id() == old.scale_id()`, else `NotFound`), the alert jobs (grouped per scale, to its responsible), the future B4 external-ids route (per scale).
+5. `weighing.scales.responsible_user_id` is `NOT NULL`; scale names are trimmed and required, unique per company among scales not removed (`scales_company_name_key`, partial on `deleted_at IS NULL`).
+6. `party` already searches partners by `normalized_name` (`shared_kernel::text::normalize_for_search`), and `inventory` searches products by name (`crates/party/docs/partners.md`, `crates/inventory/docs/products-and-harvests.md`); neither exposes the search to other modules yet.
+
+## Options weighed
+
+| | A. A company "manual scale" whose aliases are created already linked | B. Direct registry links on the ticket, scale fields made optional | C. A separate `manual_tickets` aggregate (own tables, own stock state) |
+|---|---|---|---|
+| Production migration | additive only: one column on `scales`, two new tables; no existing column changes | `DROP NOT NULL` on `scale_id`, `external_id`, `scale_code`, `sent_fingerprint`, on the three `alias_id` columns, and a new primary key for `ticket_discounts` (its PK contains `alias_id`): **needs the user's approval** and a PK rebuild on a large table | additive |
+| Readers (fact 3) | **unchanged**: a manual ticket's aliases are linked, so every join resolves | every reader gets a second path (`COALESCE(alias.partner_id, ticket.partner_id)` or a `UNION`), now and in every future query | every reader gets a `UNION` with the second aggregate; stock, corrections, revert, repost, remove, purge, the jobs and the subscribers are duplicated |
+| What a forgotten spot does | **shows** something extra (the manual scale in a list): visible, caught by tests, no money effect | **silently drops** manual tickets from a drying total, a service contract statement, a sobra técnica or an NF-e: money wrong, unseen | same as B, worse |
+| Scale flows (fact 4) | out by construction: they look a scale up by id, and the lookup never returns the manual scale (D3) | out (no scale) | out |
+| Cost of the hiding | one rule in `ScaleRepository` plus the alias routes, the alert jobs and the export (D3) | none | none |
+| "The same structure" (spec) | literal: same aggregate, same usecases, same state machine | same aggregate, two shapes of child rows | two aggregates |
+
+**Decision: A.** The asymmetry decides it: in A a missed filter shows a stray "manual scale" somewhere; in B or C a missed path loses manual tickets from finance, fiscal or drying without anyone noticing. A also needs no narrowing migration, and it keeps one aggregate, one state machine and one set of usecases, which is what the user asked ("the same structure", "behave like a scale ticket afterwards").
+
+Rejected also: **D. Aliases with a nullable `scale_id`** (manual aliases belonging to no scale). Same reader benefit as A, but it narrows the three alias tables (`DROP NOT NULL`, and every unique key `(scale_id, ...)` stops guarding the `NULL` rows) and needs the user's approval; A gets the same with an additive row.
+
+## Decision
+
+### D1. The model
+
+1. **The manual scale.** `weighing.scales` gets `kind` (`scale` | `manual`, default `scale`). A company has at most one `manual` scale, created lazily, inside the transaction of its first manual ticket or first manual discount kind, with `INSERT ... ON CONFLICT (company_id) WHERE kind = 'manual' DO NOTHING` then `SELECT`. Its fields: `name` = `''` (the empty string: user scale names are required and trimmed, so no user scale can have it, and the existing `scales_company_name_key` never collides), `responsible_user_id` = the user whose action created it (the column is `NOT NULL`; the value is **never read** for a manual scale: no alert addresses it, D3), `deleted_at` always `NULL` (no route reaches it to remove or purge it). `ScaleRepository::manual` and `ensure_manual` rehydrate it as `Scale` with `ScaleKind::Manual` **without** the `ScaleName` validation (its name is `''` by design; `Scale::restore_manual` takes no name), so loading it never fails. The manual scale is an implementation device: it never appears in an API answer, a screen, the export's `balancas.csv`, a log line meant for people, or an audit record's text.
+2. **The manual ticket** is a `weighing.tickets` row on the manual scale:
+   - `external_id` = `scale_code` = `M-{n}` (D4). The existing unique `(scale_id, external_id)` is a second guard on the number.
+   - `sent_fingerprint` = the existing fingerprint function over the ticket as created (the column keeps its meaning, "the data as first registered"); `last_sent_fingerprint` stays `NULL`; neither is ever compared, since no resend reaches a manual ticket.
+   - `third_party` = `false`, always (Q-10).
+   - `first_weighing_at` = the typed one, or `second_weighing_at` when absent (Q-1).
+   - The stock row, corrections, version, `deleted_at`: as any ticket.
+3. **Its aliases are created already linked, and carry no name**, in the manual scale, by the manual create and the manual correction only (get or create, `INSERT ... ON CONFLICT` on the existing unique keys, then read). The upsert of a manual alias **never writes `name`** (`name` `NULL`, `normalized_name` `''`), and the ticket's child rows (`ticket_products.name`, `ticket_participants.name`) are written `NULL` for a manual ticket: no copy of a partner's name lands in `weighing` (LGPD minimisation, Security L-5). The screens show `product_name` and `partner_name`, which the responses already carry through the ports, so a renamed partner shows its current name; the search reaches manual tickets by name through the registries (D9).
+
+| Choice on the form | Alias in the manual scale |
+|---|---|
+| Product P | `product_aliases`: `external_id` = `P` (UUID text), `product_id` = `P`, `no_stock` = `false`, no name |
+| Partner X as role R | `participant_aliases`: `partner_type` = R, `external_id` = `X` (UUID text), `partner_id` = `X`, `own_stock` = `false`, no name |
+| "Estoque próprio" as producer | `participant_aliases`: `partner_type` = `producer`, `external_id` = `own_stock`, `partner_id` `NULL`, `own_stock` = `true`, no name |
+| Discount kind K (S2) | the kind **is** a `discount_aliases` row of the manual scale (D6), the one manual alias with a name (a company label, not personal data) |
+
+   A discount row of a manual ticket keeps `name` = the kind's name at the time, as a scale discount keeps the name it came with.
+4. **The manual data** lives in a 1:1 table `weighing.manual_tickets` (`backend/docs/database.md`: data of one kind of row goes in its own table): `number`, `reason`, `reason_text`, `source_document` and its search key, `created_by_user_id`, `via_assistant`. A ticket is manual exactly when its scale is the manual scale; the repository writes the `manual_tickets` row in the same transaction as the ticket, and a test guards the equivalence (D15). **Every query that reads `manual_tickets` reaches it through `weighing.tickets t` filtered by `t.company_id`** (`JOIN weighing.tickets t ON t.id = m.ticket_id AND t.company_id = $company`), never by `m.company_id` alone (Security I-3).
+5. **In the entity:** `Scale` gets `kind: ScaleKind { Scale, Manual }`. `Ticket` gets `origin: TicketOrigin`, `Scale` or `Manual(ManualTicketData { number, reason: ManualReason, source_document: Option<SourceDocument>, created_by_user_id, via_assistant })`, loaded by the repository with a `LEFT JOIN weighing.manual_tickets`. `ManualReason` is `ScaleDown`, `OtherScale`, `PaperTicket`, or `Other(text)`.
+
+### D2. Every alias-based read includes manual tickets, with no change
+
+Because the manual aliases are linked, each reader of fact 3 returns manual tickets exactly as it returns a linked scale ticket. **None of these queries changes**; D15 lists the tests that prove each one.
+
+| Reader | What a manual ticket gives |
+|---|---|
+| `find_tickets` (finance, fiscal) | `scale_code` = `M-{n}`, the carrier partner, the plates, the weights: the NF-e and freights work unchanged |
+| `find_service_tickets`, `search_service_tickets` (finance, #84) | `owner_id` (or `None` for own stock), `product_id`, `stock_status`, `stock_movement_id`, and `moisture_values` from the kinds marked moisture (S2) |
+| `find_inbound_totals` (drying) | counted in `final_kg`, and in `final_kg_with_moisture` when a kind marked moisture has kilograms above 0 (S2) |
+| `find_refused_own_stock_exits` (finance, sobra técnica) | an own-stock outbound manual ticket refused with `insufficient_stock` is part of the closing's sobra, and `RepostSurplusTicketsUseCase` reposts it |
+| Stock completeness, `TicketStockRequested` | always complete at creation: `Requested` (or `Skipped` for a final weight of 0), never `AwaitingLinks` (AC-2) |
+| `GET /tickets` filters `product_id`, `partner_id` (+ `partner_type`), `stock_status`, `corrected`, `negative_balance`, `direction`, period | work unchanged |
+| Audit `subject_ids` | the partners linked to the ticket's aliases: known at creation (AC-20) |
+| `request_stock` job, `repost_due`, `apply_stock_result`, the `inventory` answer subscribers | unchanged; a manual ticket is an ordinary ticket to them |
+
+`inventory`, `finance`, `fiscal`, `drying` and `data_export` change nothing in these reads (`data_export` reads `weighing::export_company`, D10).
+
+### D3. Keeping manual tickets out of every scale flow
+
+**The rule (DBA M1):** every `ScaleRepository` method **except `manual` and `ensure_manual`** filters `kind = 'scale'`, today's and any added later. Today that is `fetch`, `find_by_id`, `find_any`, `find_many`, `list` and its count, `name_taken`, `last_tickets`, `has_tickets`, `save`, `purge`, and B2's `auto_reversal_volumes` and `set_auto_reversal` (on `agent/rel-scale`). `register` has nothing to filter: its `INSERT` leaves `kind` out and takes the column's default `'scale'`, so a scale registered through the routes is always physical. So every path that takes a `scale_id` from outside answers 404 for the manual scale's id, through the code that already answers 404 for an unknown scale. Only the manual usecases call `manual` and `ensure_manual`.
+
+**Raw SQL on `weighing.scales` outside `ScaleRepository`**, each classified:
+
+| Where | Classification |
+|---|---|
+| `company_data_repository::count` (the `"scales": n` of the company-purge audit) | **gets the filter** (`AND kind = 'scale'`): the owner is told how many scales he purges, not a device |
+| `ticket_repository`, the cap lock `SELECT id FROM weighing.scales ... FOR UPDATE` (~1075 on `rel-scale`) and `notice_cap` `UPDATE ... auto_cap_notified_at` (~1112) | **gets the filter** (a manual scale id makes the lock find no row, which already answers `Conflict`): its `scale_id` comes from an episode, which only a physical scale's presence report or resend opens, so the filter changes nothing today and keeps a future caller safe |
+| `ticket_repository`, `presence_first_accepted_at` `UPDATE` (~785) | **safe without a filter**: reached only from `ReportScalePresenceUseCase` after `find_by_id`, which already refused the manual scale |
+| `ticket_repository::auto_reversals_between`, the daily summary's `JOIN weighing.scales s` (~2278) | **gets `AND s.kind = 'scale'`**: rows come from automatic episodes, which never exist for a manual ticket; the filter keeps the summary's recipient (the scale's responsible) from ever being the manual scale's nominal one |
+| `ticket_repository::awaiting_alerts` (hourly alert, ~2526) | **gets `AND s.kind = 'scale'`**: a manual ticket that ever reaches `AwaitingLinks` (its product or partner purged, then reposted) never alerts the manual scale's nominal responsible (AC-2) |
+| `ticket_alerts.rs:240`, the header of a held alert (`SELECT company_id, name, responsible_user_id ... WHERE id = $1`) | **safe without a filter**: held alert rows are written only in the import's path (`immediate` mode), which never runs for a manual ticket; a filter would turn a missing row into a `fetch_one` error |
+| The import's alias upserts (`... WHERE scale_id = $1 AND external_id = ...`) | **safe**: keyed by the import's `scale_id`, which `find_by_id` already checked |
+| Export `balancas.csv` (`FROM weighing.scales`) and the "has scales" `EXISTS` | `balancas.csv` **gets the filter**; the `EXISTS` stays unfiltered on purpose (a company with only manual tickets gets its `balanca/` files, D10) |
+
+A new raw query on `weighing.scales` either filters `kind = 'scale'` or says in the topic file why it is safe.
+
+**The aliases (DBA M2).** The kind filter goes in the **alias routes** only: the list and its count of `/participant-aliases`, `/product-aliases` and `/discount-aliases` join `weighing.scales s ... AND s.kind = 'scale'`, and their route usecases' get and update load the alias with a new `find_scale_alias` (the same query with the join), so a manual alias is not listed and its `GET` or `PATCH` is 404: it can never be relinked or marked from the scale screens. The repositories' `find_by_id` and `find_many`, which the ticket reads and the correction use, **stay unfiltered**: a ticket must read its own manual aliases. A **scale ticket's correction is already safe**: it refuses any alias whose `scale_id` differs from the ticket's (`NotFound`, the existing equality guard in `docs/corrections.md`), so it can never pick a manual alias; a manual ticket's correction takes registry ids, never alias ids (D12).
+
+**The flows, as a result:**
+
+| Flow | Answer |
+|---|---|
+| Import `POST /tickets` with the manual scale's id (even by an owner, who has `ticket:create`) | 404 `not_found`; `RegisterTicketUseCase` also checks `scale.kind() == Scale` (defence in depth) |
+| Presence report `PUT /scales/{id}/tickets/{external_id}/presence` | 404 `not_found` |
+| Scale CRUD, `last_ticket_at`, the scale program, B2's `PUT /scales/{id}/auto-reversal` | not listed; 404 |
+| Scale removals B1/B2/B3 (episodes, review, reasons, daily cap, 30-day average, auto-reversal summaries) | episodes open only through the presence report or the scale's resend, both refused; the cap and the average count per physical `scale_id`, so manual tickets never count |
+| Redo pairing (B3) | automatic candidates are `n.scale_id = o.scale_id`; the person's pairing refuses a target of another scale (404). **Added:** `scale_redo_target=true` excludes tickets of the manual scale (Q-13) |
+| B4 external-ids route (not built) | 404, through the same lookup |
+| Awaiting-link alerts | `immediate` is decided only in the import's path; `hourly` and the dispatch filter `kind` (table above) |
+
+### D4. The number and its concurrency
+
+- New table `weighing.manual_ticket_counters (company_id PK, last_number BIGINT NOT NULL CHECK (last_number > 0))`. The create takes the next number in its own transaction with `INSERT INTO weighing.manual_ticket_counters (company_id, last_number) VALUES ($1, 1) ON CONFLICT (company_id) DO UPDATE SET last_number = manual_ticket_counters.last_number + 1 RETURNING last_number`.
+- The upsert holds the company's counter row lock until commit: concurrent creates in one company number one after the other; other companies are not touched. A create that fails rolls the increment back, so no number is skipped by a failure; a committed number is never given again, also after its ticket is purged (the counter only grows): "never reused" (Q-2).
+- `manual_tickets` has unique `(company_id, number)`, and the ticket's `(scale_id, external_id)` is unique: two guards.
+- **Lock order** in the create transaction: (1) `ensure_manual` scale; (2) the counter; (3) the aliases, sorted by (table, `partner_type`, `external_id`); (4) the ticket and its rows. The manual correction takes (3) and (4) only, never the counter.
+- **Display:** `M-{n}`, no padding. "Never equal to a scale code": a scale code is free text the system cannot refuse; the prefix keeps them apart as long as no scale ticket has a code of the form `M-<digits>`. **Pre-deploy read-only check** (DBA L2), off-peak, with a timeout: `SET statement_timeout = '30s'; SELECT count(*) FROM weighing.tickets WHERE scale_code ~* '^M-[0-9]+$';` must be 0; if not, the Maestro tells the user before S1 ships. Even then, the list shows the "Manual" mark and the origin.
+
+### D5. The permission
+
+- New permission **`manual_ticket:create`** ("Criar ticket manual"), in `weighing::PERMISSIONS`; `resource:action` with the standard action `create`.
+- **Owner-granted (Security M-1, the user's decision Q-3 (b): "que o dono dá a quem quiser"):** added to `shared_kernel::value_objects::OWNER_GRANTED_PERMISSIONS`, so `party` refuses a non-owner who grants it to a member (`auth` also refuses owner-granted permissions on keys).
+- **People only, three locks:**
+  1. `KEY_FORBIDDEN_PERMISSION_PREFIXES` gains `"manual_ticket:"`. `auth` refuses it on a key's `register` and `update` with **its own text per prefix** (Security L-4): today's "Chaves de integração não acessam câmeras nem gravações." for `camera:` and `camera_recording:`, and **"Chaves de integração não criam ticket manual."** for `manual_ticket:`. That is a code change in `auth` (the prefix list becomes prefix → message) and a doc change in B11 (`crates/auth/docs/integration-keys.md`) and in `backend/docs/authorization.md`.
+  2. `RegisterManualTicketUseCase` starts with `actor.require("manual_ticket:create")?` and then requires a user (`actor.user_id()`, else `UseCaseError::Forbidden`), as `UpdateTicketUseCase` does: an integration key gets 403 even with `ticket:create` (AC-6), and `System` never creates one.
+  3. `ticket:create` keeps meaning the scale app's import and presence report; it never opens the manual create.
+- The owner has it. It is not in the assistant's `NEVER_GRANTED`: an assistant connection with full scope acts as the member, so it may create a manual ticket exactly when the member has the permission (Q-11), and `via_assistant` records it. Until the assistant's tool and its preview exist, the operation is **closed** to the assistant (D14).
+- Correct, revert, repost, remove: `ticket:update` / `ticket:delete` as for any ticket (AC-14, AC-15). Read: `ticket:read`.
+- The discount kinds' permissions wait for Q-16 (manual) (D6).
+
+### D6. Manual discount kinds (S2)
+
+- A kind is a **`discount_aliases` row of the manual scale**: `external_id` = the row's own id as text (stable, meaningless), `name` required (3 to 60 characters, trimmed, no control characters), `normalized_name` as today, `moisture` the existing mark. So `ticket_discounts.alias_id`, `find_inbound_totals` and `find_service_tickets`' moisture reading, and the export's discount rows work unchanged. No migration.
+- **Unique name per company**, compared by `normalized_name`: checked by the usecase while it holds the manual scale row with **`SELECT ... FOR NO KEY UPDATE`** (DBA M3; it serialises the kinds' writers without blocking the `FOR KEY SHARE` that the new alias rows' foreign key takes on `weighing.scales`), taken by every create, rename and delete of a kind; 409 `manual_discount_kind_name_in_use` "Já existe um tipo de desconto com este nome.". No new index.
+- **Usecases** (`ManualDiscountKind`): `list` / `get`; `register` (name, `moisture`); `update` (name, `moisture`); `remove` (hard delete, only when no ticket uses it). Users only. Changing `moisture` behaves as on a scale code today: it counts for every ticket with that kind, past ones included. Renaming changes the label for the future; tickets keep the name they were saved with.
+- **The delete race (DBA M3).** The usecase checks "no ticket uses it", then deletes; a manual create or correction may commit a discount with that kind in between. The database's `ticket_discounts_alias_id_fkey` then decides, and the repositories map its violation: on the **kind's delete** (a `ticket_discounts` row now references it) to 422 `manual_discount_kind_in_use` "Este tipo de desconto está em tickets e não pode ser apagado."; on a **manual create or correction** (the kind was deleted first) to 404 `not_found` on `discounts`.
+- **Routes:** `GET /manual-discount-kinds` (ordered by `normalized_name, id`; `search`, `moisture`), `GET /manual-discount-kinds/{id}`, `POST /manual-discount-kinds`, `PATCH /manual-discount-kinds/{id}`, `DELETE /manual-discount-kinds/{id}`. A kind of another company, or a scale's discount alias id, is 404.
+- **Permissions:** **open, Q-16 (manual)**. Reading the list is needed by whoever creates a manual ticket, so `list` and `get` take `manual_ticket:create` or `ticket:read`, whatever Q-16 decides for the writes. The writes wait for the answer (the PO's recommendation: the existing `discount_alias:update`).
+- **On a manual ticket:** `discounts` is a list of `{ kind_id, weight_kg, measured_value?, discount_percentage? }`, with today's rules of `Discount` (up to 3 decimals, never computed; sum not above the net weight; at most one per kind). **Only on an inbound ticket**: an outbound one with discounts is 422 `invalid` on `discounts` ("Ticket de saída não tem desconto.").
+- Audit: `weighing.manual_discount_kind.register`, `.update`, `.remove`, with the kind before and after; no personal fields or subjects.
+
+### D7. Creating a manual ticket (`RegisterManualTicketUseCase`, `POST /manual-tickets`)
+
+#### D7.1 Body (S1; `discounts` from S2)
+
+```json
+{
+  "direction": "inbound",
+  "product_id": "uuid",
+  "partners": { "producer": "uuid", "customer": "uuid", "carrier": "uuid", "driver": "uuid", "grain_merchant": "uuid" },
+  "own_stock": false,
+  "gross_weight_kg": 45000,
+  "tare_weight_kg": 15000,
+  "first_weighing_at": null,
+  "second_weighing_at": "2026-12-15T14:20:00-03:00",
+  "tractor_plate": "ABC1D23",
+  "trailer_plates": ["DEF2G34"],
+  "harvest_id": null,
+  "reason": "paper_ticket",
+  "reason_text": null,
+  "source_document": "000123",
+  "weight_confirmed": false,
+  "discounts": []
+}
+```
+
+- `partners`: every role optional except the producer, which is either `partners.producer` (a partner) or `own_stock: true` ("Estoque próprio"), never both and never neither (422 `invalid` on `partners.producer`: "Escolha o produtor ou o estoque próprio."). Roles `broker`, `employee`, `supplier` do not exist here (400, unknown field). Each partner must exist in the company (`PartnerDirectory::exists`, else 404 `not_found`).
+- `product_id`: required; must exist (`ProductCatalog`, 404 `not_found`) and be measured in kilograms (422 `product_not_in_kilograms`, with this usecase's own text "O ticket só aceita produto medido em quilos.", AC-3).
+- `harvest_id`: optional; a harvest of the company (`HarvestCatalog::exists`, 404). Allowed in both directions today, as `repost` allows; when #99 is built, an outbound ticket loses it as every outbound ticket does.
+- `reason`: `scale_down` ("Balança fora do ar"), `other_scale` ("Pesado em outra balança"), `paper_ticket` ("Ticket antigo em papel"), `other` ("Outro"). Absent: 422 `invalid` on `reason` "Escolha o motivo.". `reason_text` only with `other` and required with it, under the **"Não cobrar" reason rule** (ADR 0042 D2.4: required, trimmed, no control character) with the user's bounds (Q-14 (manual)): trimmed first, then counted in characters (Unicode scalar values, Rust `chars().count()`, the same count as Postgres `char_length`), from **`MANUAL_REASON_OTHER_MIN_CHARS = 10`** to **`MANUAL_REASON_OTHER_MAX_CHARS = 200`**; a control character (a line break included) is refused, as in "Não cobrar". 422 `invalid` on `reason_text`: "Explique o motivo." (absent or blank) / "Use pelo menos 10 caracteres." / "Use no máximo 200 caracteres." / "O motivo não pode ter quebra de linha nem caracteres de controle." With another reason, 422 `invalid` on `reason_text`. The two constants live in `weighing`'s enterprise layer and are used by the value object and its tests; the frontend's `MANUAL_REASON_OTHER_MIN` (and its maximum) mirror them, and the screen's field is single-line or drops line breaks (the screen spec shows a `Textarea`: the designer adjusts it).
+- `source_document`: optional; trimmed, at most 60 characters (422 `invalid`, "Use no máximo 60 caracteres.", on create and on a correction; user, 2026-12-16, Q-19 (manual); the migration's `<= 200` CHECK stays as a looser safety net), no control characters (422 `invalid`); blank is absent. Stored as typed, plus `source_document_key` (letters and digits only, lowercase, accents removed). The `SourceDocument` value object refuses a document whose key comes out empty (only punctuation or spaces, such as `"--/--"`): 422 `invalid` on `source_document`, "Informe o número do documento com letras ou números.". So the key is never empty, and the `CHECK` of D13 is only the safety net.
+- Plates: today's `Plate` (letters and digits, uppercase; blank absent). **At most 5 trailer plates** (Security I-4): a sixth is 422 `invalid` on `trailer_plates` ("Informe no máximo 5 placas da carreta."), on the create and the manual correction. A 422 on a plate never echoes the value in its message.
+
+#### D7.2 Checks, in this order (the first failure answers; nothing is written)
+
+1. Permission and user (D5).
+2. Shape and value objects: required fields, plates, reason, document, the producer rule, discounts' shape.
+3. Weights and times: `tare_weight_kg > 0`; `gross_weight_kg >= tare_weight_kg`; **`gross_weight_kg <= 100000`** (422 `invalid` on `gross_weight_kg` "O peso bruto não pode passar de 100.000 kg."); `second_weighing_at <= now` and `first_weighing_at <= now` (422 `invalid` on the field: "A data da pesagem não pode ser depois de agora."); first not after second; discounts not above the net weight.
+4. **The 60 t confirmation** (D7.3).
+5. The registries: product, partners, harvest (404 / 422 above).
+6. **Closed harvest** (D8): 422 `manual_ticket_harvest_closed`.
+7. Write (D7.4).
+
+#### D7.3 The 60 t confirmation (contract point 1)
+
+- Request field **`weight_confirmed: bool`**, optional, default `false`, on `POST /manual-tickets` and on `PATCH /tickets/{id}` of a manual ticket.
+- **Create:** when `gross_weight_kg >= 60000` (inclusive) and `weight_confirmed` is not `true`, the API answers **422 `weight_confirmation_required`**, `field` `gross_weight_kg`, message "Confirme o peso bruto: é de 60.000 kg ou mais." and writes nothing (Q-9). Below 60.000 kg the field is ignored. Above 100.000 kg it is `invalid` whatever the field says (check 3 comes first).
+- **Correct:** the same 422 only when `gross_weight_kg` is among the fields the correction changes and the new value is `>= 60000`; a correction that leaves the gross weight alone never needs it (the screens' Q-M6). The 100 t cap applies to a manual ticket's corrected gross weight too.
+- The code is generic on purpose (`weight_confirmation_required`): #117 will need the same confirmation (from 80 t) on the correction of scale tickets, and reuses the code and the field with its own threshold.
+- The constants `MANUAL_GROSS_CONFIRM_FROM_KG = 60000` and `MANUAL_GROSS_MAX_KG = 100000` live in the enterprise layer.
+- Not stored: the confirmation is a gate; the audit record of the create or correction holds the weight.
+
+#### D7.4 What is written, in one transaction
+
+The manual scale (if missing), the number, the aliases, `weighing.tickets` (D1.2), `ticket_products`, `ticket_participants`, `ticket_discounts`, `manual_tickets` (`created_by_user_id` = the user; `via_assistant` = the actor has an assistant connection), `ticket_stock` through `register`'s check: `Requested` with `TicketStockRequested` in the outbox (`kind`, `product_id`, `owner_id` (`None` for own stock), `counterparty_id` (the customer on an outbound ticket), `harvest_id`, `quantity_grams` = the final weight, `occurred_at` = `second_weighing_at`), or `Skipped` for a final weight of 0. One `ActionPerformed` `weighing.ticket.register_manual` (D13a). Answer: 201 with the ticket (D9).
+
+**Logs (Security I-6):** the create, the duplicate check and the correction never log a plate, `reason_text`, `source_document` or a name; they log ids, the outcome and counts only.
+
+### D8. Closed harvest (Q-8) and the month close
+
+- New `weighing` port **`ClosedHarvests`**: `closed(company_id, product_id, harvest_id: Option<Uuid>, on: NaiveDate) -> Result<Option<HarvestRef { id, name }>, _>`: with a `harvest_id`, that harvest if it has a closing in force; without, the first harvest of the product's crop whose period contains `on` (the 2nd weighing's date in Brasília time) that has a closing in force. `app` implements it with a new `inventory` public query `find_harvests_on(company_id, product_id, on) -> Vec<HarvestSummary>` and the existing `finance::find_harvests_with_closing_in_force`.
+- Refusal: 422 **`manual_ticket_harvest_closed`** "A safra {safra} está fechada. Reabra a safra para lançar um ticket nela." (AC-10).
+- Applied on the create. On the correction and a person's repost of a manual ticket: **open, Q-20 (manual)**; the implementation leaves a single place to add it. Never on the system's reposts (the sobra técnica, the rollout, `request_stock`): a closing never blocks them (Q-C of 2026-11-04).
+- A harvest closed between the check and the commit lets the ticket in, as it lets a scale ticket in (ADR 0032 D8 accepted that race).
+- **Month close (ADR 0045, not built):** `inventory` will refuse a ticket dated in a closed month with `period_closed`, which reaches a manual ticket like any other. The create should also refuse it up front through ADR 0045's `weighing::ClosedPeriods` port; that is a line in ADR 0045's weighing slice.
+
+### D9. Reading a manual ticket
+
+- **Every route answering one ticket** (`GET /tickets/{id}`, the create, the correction, repost, revert, the review decisions): new `origin` (`scale` | `manual`) and `manual` (`null` for a scale ticket; for a manual one `{ number, reason, reason_text, source_document, created_by_user_id, created_by_name, via_assistant }`; `created_by_name` through `MembershipDirectory::names`, `null` for a user no longer a member).
+- **The list** (`GET /tickets`, Security L-6) carries `origin` and `manual` reduced to `{ number, reason, source_document }` (the row shows "Doc. n"): **`reason_text` never goes in the list**, only in the one-ticket answers above.
+- For a manual ticket `scale_id`, `scale_name`, `scale_responsible_user_id` and `scale_responsible_name` are `null` (**`scale_id` becomes nullable in the OpenAPI**), and the product's and participants' alias `external_id` and `name` are `null`. `scale_code` and `external_id` carry `M-{n}`. Every existing ticket answers `origin: "scale"`, `manual: null` and its data unchanged (AC-24).
+- **List filters (DBA L4, S3).** The list query adds `JOIN weighing.scales s ON s.id = t.scale_id` for the kind. It does not read the names through this join: on `rel-scale`, the views take the scales' names from `find_many`, which filters `kind = 'scale'` (D3), so a manual ticket's scale fields come out `null`. `origin=manual` → `s.kind = 'manual'`; `origin=scale` → `s.kind = 'scale'`; absent → both. `scale_id=X` adds `s.kind = 'scale'`, so the manual scale's id returns nothing. `scale_id=<a scale>` never returns a manual ticket (AC-16).
+- **Search.** As today (code, scale id, plate, names through the scale aliases), plus: `manual_tickets.source_document_key` matched with the search text normalized the same way; a search of digits only also matches `manual_tickets.number::text`, and `M-12` matches `scale_code`. **By name, for manual tickets (Security L-5, the reviewer's preferred option):** when the company has a manual scale and the search is not blank, the usecase asks `PartnerDirectory::search_ids(company_id, text, 200)` and `ProductCatalog::search_ids(company_id, text, 200)` (new port methods; `app` implements them with new public queries `party::search_partner_ids` and `inventory::search_product_ids`), and a manual ticket matches when one of its manual aliases is linked to a returned id. Both queries follow the same rules (DBA S1, Security N-1, N-2):
+  - they match the **name only** (`normalized_name` of the partner or product), never a document, a phone or any other field;
+  - the term goes through `shared_kernel::text::normalize_for_search`, and an empty result (a blank or punctuation-only term) answers `[]` without querying;
+  - `%`, `_` and `\` in the term are escaped in the `LIKE` pattern (`ESCAPE '\'`), and every value is a bind parameter;
+  - they filter by the actor's `company_id`;
+  - they **keep soft-removed partners and products** (no `deleted_at` filter), so a manual ticket of a removed partner is still found by name, as a scale ticket is through its alias;
+  - `ORDER BY normalized_name, id LIMIT 200`, so which 200 come back is stable. A term matching more than 200 partners or products finds the manual tickets of the first 200 only, a limit stated in the topic file (a 3-letter term is the realistic case; the screens' search is for narrowing). The fallback (names on manual aliases) is not used.
+
+### D10. Export (`export_company`, AC-21)
+
+- `balancas.csv`: the manual scale is left out.
+- `tickets.csv`: new columns at the end, "Origem" (`Balança` / `Manual`), "Número manual" (`M-{n}` or empty), "Motivo do ticket manual" (the reason's words; "Outro: {texto}"), "Nº do documento de origem", "Lançado por" (the user's id, as `correcoes_dos_tickets.csv` carries the corrector's). For a manual ticket the scale column is empty.
+- `codigos_da_balanca.csv`: keeps the manual scale's aliases (so each `alias_id` of `participantes_dos_tickets.csv` and `descontos_dos_tickets.csv` resolves to its partner, product, own-stock mark and moisture mark), with "Ticket manual" in the scale column and empty names; the manual discount kinds are there with their name and moisture mark.
+- The export reads `manual_tickets` through the company's tickets (D1.4). A company with only manual tickets gets its `balanca/` files: the existing "has scales" `EXISTS` is true once the manual scale exists.
+
+### D11. The duplicate warning (Q-7, contract point 2)
+
+**Decision: (b), the API finds the match**, in a check endpoint the form calls before saving, never through the list. Reasons: the clerk may create manual tickets without `ticket:read`; the server's plate normalization is the one the import uses, so the screen cannot drift from it; S4's "Possível duplicado" mark reuses the same query; the assistant's preview calls the same endpoint.
+
+- **`POST /manual-tickets/duplicate-check`** (POST, so the plate never travels in a URL or an access log), owner or `manual_ticket:create`, users only. Body `{ tractor_plate, direction, second_weighing_at }`. It writes nothing and records no audit.
+- **Answer (Security L-1):** `{ "data": { "count": n, "matches": [ { "id", "code", "origin", "second_weighing_at" } ] } }`. `matches` (at most 5, ordered by `second_weighing_at, id`) is present **only when the caller can also read tickets** (owner or `ticket:read`); otherwise the answer is `{ "data": { "count": n } }` and the screen warns "Já existe um ticket com a placa {placa} neste dia. Confira se não é o mesmo caminhão." without a code. With matches, the screen uses AC-26's text with the first code. The answer never echoes a plate or a name; the screen shows the plate the person typed. `count` is 0 when the plate is absent or blank (tickets without a plate get no warning).
+- **Match:** tickets of the company with **`t.deleted_at IS NULL`** (DBA L3: "not removed" means exactly that; a ticket held by a scale-removal episode is not removed and still counts, since the truck may still be the same; any other reading is the user's call), scale or manual, the same `direction`, `t.tractor_plate = $plate` where `$plate` is the body's plate through `Plate` (letters and digits only, uppercase, the same normalization the stored plates went through, so the comparison is exact), and `second_weighing_at` in the same Brasília day (`>= ($day::timestamp AT TIME ZONE 'America/Sao_Paulo')` and `< (($day + 1)::timestamp AT TIME ZONE 'America/Sao_Paulo')`), through the existing `tickets_company_second_weighing_idx`. Trailer plates are not compared.
+- **One query:** the matches and the count come from a single `SELECT t.id, t.scale_code, ..., count(*) OVER () AS total ... ORDER BY t.second_weighing_at, t.id LIMIT 5`; `count` is the first row's `total` (0 with no row). When the caller has no `ticket:read`, the usecase drops the rows and answers `count` only.
+- **Invalid input:** a plate above 200 characters or a bad direction or time is 422 `invalid` on the field, whose message never contains the value.
+- **Rate limit:** 60 calls per minute per user (`app`'s rate limit per user, `backend/app/docs/middleware.md` item 12), above which 429 `too_many_requests`, so the endpoint cannot be used to sweep plates.
+- **Not blocking:** `POST /manual-tickets` never refuses for a duplicate and has no duplicate flag. A correction never warns (spec).
+- **S4 (later):** the mark is a new table (`weighing.ticket_duplicate_flags`) filled by the import when a scale ticket arrives matching a manual one with the same query; designed with S4.
+
+### D12. Afterwards: correct, revert, repost, remove, purge, purges
+
+- **Correction (`PATCH /tickets/{id}`, AC-14):** same usecase, rules, reason, "Corrigido", `ticket_in_stock`. For a **manual** ticket the body carries **registry ids**: `product_id`, `partners` (as in D7.1, each role a partner id or `null`), `own_stock`, `discounts` (each `kind_id`, S2), `source_document`, `trailer_plates` (at most 5), `weight_confirmed` (D7.3); the usecase resolves them to manual aliases (D1.3, no names written) and the existing alias-based change logic runs unchanged. Refused on a manual ticket with 422 `invalid` on the field: `scale_code` ("O número do ticket manual não muda."), `third_party` ("Ticket manual não é pesagem avulsa.", Q-10), `product` and `participants` with alias ids ("Escolha o produto e os participantes do cadastro."). Refused on a scale ticket with 422 `invalid`: `product_id`, `partners`, `own_stock`, `source_document`, `weight_confirmed`. The creation's `reason` never changes. The changed-fields list names `source_document` when it changes.
+- **Revert, repost, remove, purge (AC-15):** unchanged usecases and errors. A purge frees `M-{n}` as an `external_id` but the counter never gives it again (D4). `manual_tickets` goes with the ticket (`ON DELETE CASCADE`).
+- **`PartnerPurged` (DBA L5):** unchanged: one `UPDATE` unlinks every participant alias of the partner, the manual ones included. Manual aliases hold no name (D1.3), so there is nothing to erase and no second statement. The manual tickets of that partner then show "Parceiro removido" and, if reposted, wait in `AwaitingLinks` without alerts until corrected.
+- **`ProductPurged`:** unlinks, manual aliases included (unchanged code).
+- **`CompanyPurged`:** also deletes `weighing.manual_ticket_counters` of the company (`manual_tickets` goes by cascade; the manual scale and its aliases with the company's scales). The purge order in `company_data_repository` gains the counters.
+- **#101 (refusal alert, not built):** for a manual ticket the recipient is `manual_tickets.created_by_user_id` if still a member, else the owners (Q-12); the text names "Ticket manual M-{n}" instead of the scale.
+
+### D13. Migration (weighing, additive only)
+
+One migration, after `int-scale`'s `20261215120000`: **`20261216120000_add_manual_tickets`**.
+
+```sql
+-- ADR 0049: manual tickets. A company's manual tickets live on one hidden
+-- scale of kind 'manual', with aliases created already linked; the manual
+-- data in its own 1:1 table, and a per-company counter for the M-{n} number.
+-- Additive only: a new column with a constant default on the small table
+-- weighing.scales (its check is validated: every existing row takes 'scale'),
+-- a partial unique index that holds no existing row (kind = 'manual'), and
+-- two new tables. No existing row changes.
+SET LOCAL lock_timeout = '5s';
+
+ALTER TABLE weighing.scales
+  ADD COLUMN kind TEXT NOT NULL DEFAULT 'scale',
+  ADD CONSTRAINT scales_kind_check CHECK (kind IN ('scale', 'manual'));
+
+CREATE UNIQUE INDEX scales_manual_key ON weighing.scales (company_id) WHERE kind = 'manual';
+
+CREATE TABLE weighing.manual_ticket_counters (
+  company_id  UUID PRIMARY KEY,
+  last_number BIGINT NOT NULL CHECK (last_number > 0)
+);
+
+CREATE TABLE weighing.manual_tickets (
+  ticket_id           UUID PRIMARY KEY REFERENCES weighing.tickets (id) ON DELETE CASCADE,
+  company_id          UUID NOT NULL,
+  number              BIGINT NOT NULL CHECK (number > 0),
+  reason              TEXT NOT NULL
+                      CHECK (reason IN ('scale_down', 'other_scale', 'paper_ticket', 'other')),
+  reason_text         TEXT CHECK (char_length(reason_text) <= 200),
+  source_document     TEXT CHECK (char_length(source_document) <= 200),
+  source_document_key TEXT CHECK (source_document_key <> ''),
+  created_by_user_id  UUID NOT NULL,
+  via_assistant       BOOLEAN NOT NULL DEFAULT false,
+  CONSTRAINT manual_tickets_number_key UNIQUE (company_id, number),
+  CONSTRAINT manual_tickets_reason_text_check
+    CHECK ((reason = 'other') = (reason_text IS NOT NULL)),
+  CONSTRAINT manual_tickets_source_document_check
+    CHECK ((source_document IS NULL) = (source_document_key IS NULL))
+);
+```
+
+- `scales_kind_check` is a plain, validated `CHECK` (DBA L1): `weighing.scales` is a tiny table, the scan is instant, and every existing row takes the default `'scale'`, as B1's precedent on this table. The plain `CREATE UNIQUE INDEX` (not `CONCURRENTLY`) indexes zero rows. No column is added to `weighing.tickets` or its child tables, so the large tables take no lock.
+- No minimum length for `reason_text` in a `CHECK` (DBA L7): the value object enforces the minimum of 10 (Q-14), and the `CHECK` guards only the maximum, as the finance reasons' `CHECK`s do.
+- **Down file** (development only): a `DO` block raises an exception when any `weighing.scales` row has `kind = 'manual'` ("manual tickets exist: roll forward"); otherwise it drops `manual_tickets`, `manual_ticket_counters`, `scales_manual_key`, the check and the column.
+- **No user approval is needed**: no `NOT NULL` is dropped, no existing value changes, and the only constraints on an existing table are on the new column, whose every existing value is the default the constraint accepts. Pre-deploy read-only checks for the Maestro (both expected 0): `SELECT count(*) FROM weighing.scales WHERE btrim(name) = '';` and the `M-<digits>` check of D4.
+- S2 needs no migration; S3 and S4 bring their own.
+
+### D13a. The audit of a manual ticket (Security M-2)
+
+- One function, **`manual_ticket_personal_fields(&Ticket)`** (in `usecases/ticket/mod.rs`, next to today's `personal_fields`), builds the `personal_fields` of **every** record that carries a manual ticket: `register_manual`, `update`, `remove`, `purge`, `repost`, `revert` (and any later one). It lists `/manual/reason_text`, `/manual/source_document`, `/tractor_plate`, `/trailer_plates/n`, `/participants/n/name`, and each participant's alias `/participants/n/external_id` and `/participants/n/alias_name` when present; for `update` it covers `before` and `after`. The scale ticket's function stays as it is.
+- The record's ticket JSON nests the manual data **under `manual`**, as the response does: `{ ..., "origin": "manual", "manual": { "number", "reason", "reason_text", "source_document", "created_by_user_id", "via_assistant" } }`.
+- `register_manual` is by the user (origin assistant when it is); `subject_ids` = the partners chosen (AC-20); every other record lists the partners linked to the ticket's aliases, as today.
+
+### D14. Shared changes
+
+| Area | Change | Owner |
+|---|---|---|
+| `shared_kernel` | `OWNER_GRANTED_PERMISSIONS` += `"manual_ticket:create"`; `KEY_FORBIDDEN_PERMISSION_PREFIXES` += `"manual_ticket:"`, as a prefix → message pair (or a parallel lookup) so each prefix has its refusal text; tests | backend integration task |
+| `auth` (module) | the key refusal answers the prefix's own text ("Chaves de integração não criam ticket manual."); `crates/auth/docs/integration-keys.md` B11 and `backend/docs/authorization.md` updated | `backend-dev`, Owns: auth (small; can ride in the integration task) |
+| `party` (module) | public query `search_partner_ids(company_id, term, limit)`: the name only, removed partners included, escaped `LIKE`, `[]` for an empty term, `ORDER BY normalized_name, id` (D9); test 29 | `backend-dev`, Owns: party |
+| `inventory` (module) | public queries `find_harvests_on(company_id, product_id, on)` and `search_product_ids(company_id, term, limit)` (same rules as `party`'s, D9), with DB tests (test 29) | `backend-dev`, Owns: inventory |
+| `app` | adapters: `weighing::ClosedHarvests` (`inventory::find_harvests_on` + `finance::find_harvests_with_closing_in_force`), `PartnerDirectory::search_ids`, `ProductCatalog::search_ids`; the rate limit per user on `POST /manual-tickets/duplicate-check` (60/min, `app/docs/middleware.md` item 12); wiring of the new usecases; `openapi.json` regenerated | backend integration task |
+| `backend/assistant-operations.txt` | `weighing_manual_ticket_register` **closed** (label "Criar ticket manual") until the assistant's tool and preview exist; `weighing_manual_ticket_duplicate_check` **full_read** ("Verificar possível ticket duplicado"); `weighing_manual_discount_kind_get` / `_list` **read**; `_register`, `_update`, `_remove` **closed** until Q-16 (manual) is answered (`_remove` with delete `physical`) | backend integration task |
+| OpenAPI | new: `POST /manual-tickets`, `POST /manual-tickets/duplicate-check`, the five `/manual-discount-kinds` routes; `GET /tickets` `origin`; ticket `origin`, `manual` (full in one-ticket answers, reduced in the list), nullable `scale_id`, nullable alias `external_id` on product and participants; `PATCH /tickets/{id}` fields `product_id`, `partners`, `own_stock`, `source_document`, `weight_confirmed` (S2: `discounts[].kind_id`); errors `weight_confirmation_required`, `manual_ticket_harvest_closed`, `manual_discount_kind_name_in_use`, `manual_discount_kind_in_use`; `manual_ticket:create` in `GET /permissions` | backend integration task |
+| Frontend shared | `src/lib/api/schema.ts` regenerated; `src/lib/permissions.ts` label "Criar ticket manual", shown as owner-granted | frontend integration task |
+| No change | `finance`, `fiscal`, `drying`, `data_export`, `notification`; events and payloads | — |
+
+### D15. Tests the implementation must have
+
+**Migration (`migration_tests.rs`, `sqlx::test`)**
+1. Up on a database with scales, tickets (with products, participants, discounts, corrections, stock, removals): every scale has `kind = 'scale'`; row counts and a hash of every row of `tickets`, `ticket_products`, `ticket_participants`, `ticket_discounts`, `ticket_stock` and the aliases are identical before and after.
+2. A second `manual` scale in one company is refused; one per company in two companies is accepted; `kind = 'other'` is refused.
+3. `manual_tickets`: duplicate `(company_id, number)` refused; `other` without text and another reason with text refused; document without key, empty key, `reason_text` of 201 and `source_document` of 201 characters refused.
+4. Down refuses with a manual scale present; down then up is clean without one.
+
+**Enterprise (unit)**
+5. Gross 100 000 accepted, 100 001 `invalid`; 59 999 needs no confirmation, 60 000 without `weight_confirmed` is `weight_confirmation_required`, with it accepted.
+6. `second_weighing_at` one second in the future `invalid`; the first absent equals the second; the first after the second `invalid`; tare 0 and gross below tare `invalid`.
+7. `ManualReason`: each code; `other` with 9 and 201 characters refused, 10 and 200 accepted (the tests read the two constants); counted after trimming (10 characters surrounded by spaces accepted) and in characters, not bytes (10 accented characters accepted); a line break or another control character refused; text with another reason refused.
+8. `SourceDocument`: trimming, 200 limit, control characters, key normalization; a document whose key is empty (`"--/--"`, `"   ."`) is 422 `invalid` on `source_document`. Six trailer plates refused, five accepted; the plate errors don't contain the value.
+9. Discounts on an outbound manual ticket refused; discounts above the net weight refused.
+10. Display `M-{n}`; `Scale::restore_manual` loads a scale named `''`.
+
+**Usecases (fakes)**
+11. Permission matrix: owner ok; member with `manual_ticket:create` ok; member with only `ticket:create` 403; integration key with `ticket:create` 403; `System` 403; assistant connection of a member with the permission ok, `via_assistant = true`, audit origin assistant.
+12. Product not found 404, not in kilograms 422 with the manual text; partner not found 404; harvest not found 404; closed harvest 422 (chosen harvest, and by date); producer and own stock together, and neither, `invalid`.
+13. Stock: `Requested` with every `TicketStockRequested` field (own stock → `owner_id` `None`; outbound with customer → `counterparty_id`; `quantity_grams` the final weight; `occurred_at` the 2nd weighing); gross equal to tare → `Skipped`; never `AwaitingLinks`; no alert row, no awaiting event. The manual aliases and child rows carry no name.
+14. Audit, for `register_manual`, `update`, `remove`, `purge`, `repost` and `revert` of a manual ticket: the manual data under `manual`; `personal_fields` include `/manual/reason_text`, `/manual/source_document`, the plates, the participants' names and alias fields when present (and `before`'s for `update`); `subject_ids` the partners.
+15. Duplicate check: same plate (typed with a hyphen and lowercase), direction and Brasília day → match (a scale ticket and a manual one, and one held by a scale-removal episode); around midnight (23:30 and 00:30 Brasília) the Brasília day decides; other direction, removed ticket, other company → no match; no plate → `count` 0; with `ticket:read` the answer has `matches` without any plate, without it only `count`; key 403; the log line has no plate.
+16. Correction of a manual ticket: product and producer changed through registry ids while out of the stock; `ticket_in_stock` while posted; `scale_code`, `third_party`, alias ids refused; registry fields on a scale ticket refused; gross raised to 60 000 without confirmation 422, with it ok, a plate-only correction needs none; above 100 000 `invalid`; a sixth trailer plate refused. A scale ticket's correction choosing a manual alias id → 404.
+17. Discount kinds (S2): create, rename, moisture mark, unique name ignoring case and accents, delete in use refused, a scale's discount alias as `kind_id` 404, another company's kind 404, key 403. **Concurrency (`sqlx::test`):** two creates of "Umidade" and "umidade" at once → one 201, one 409; a delete racing a manual create using the kind → either the delete is 422 `manual_discount_kind_in_use` and the ticket exists, or the delete wins and the create is 404, never both written and never a 500.
+
+**Database (`sqlx::test`)**
+18. 20 concurrent creates in one company → numbers 1..20, no gap, no duplicate, one manual scale; two companies number independently; a create that fails after taking the number leaves no gap; purge `M-3` then create → never `M-3`.
+19. Hiding: `GET /scales` (list and total), get, update, remove, purge, and `PUT /scales/{id}/auto-reversal` of the manual scale's id → not listed / 404; `POST /tickets` with the manual scale's id by an owner → 404; presence report on `M-1` → 404; participant, product, discount alias lists and counts exclude manual aliases, and `GET`/`PATCH` of one → 404, while `GET /tickets/{id}` of the manual ticket still shows its product and partners; the hourly awaiting alert and the auto-reversal summary ignore manual tickets; the company-purge audit's `scales` count excludes the manual scale; a scale ticket with `external_id` `M-1` on a real scale is a different ticket and never touches the manual one.
+20. B2/B3 (after `int-scale`/`rel-scale` are merged): the daily cap and 30-day average of a scale ignore manual tickets; the cap lock with the manual scale's id finds no row; a person's redo pairing with a manual target → 404; `scale_redo_target=true` excludes manual tickets.
+21. Readers include manual tickets: `find_tickets` (code `M-n`, carrier); `find_service_tickets` and `search_service_tickets` (owner, product, posted inbound; S2: moisture values); `find_inbound_totals` (counted; S2: with moisture); `find_refused_own_stock_exits` (an own-stock outbound manual ticket refused with `insufficient_stock`) and `RepostSurplusTicketsUseCase` reposting it.
+22. List: `origin` both ways and with no manual scale; `scale_id` = the manual scale's id → empty; `scale_id` of a real scale never returns manual; `product_id`, `partner_id`, `negative_balance`, period on manual; search by `M-12`, `12`, the source document typed with other punctuation, and the producer's and product's names (through the fake `search_ids`); the list item's `manual` has no `reason_text`.
+23. Responses: a manual ticket answers `origin` and `manual`, with `scale_id`, `scale_name`, `scale_responsible_user_id` and `scale_responsible_name` all `null`, in `GET /tickets/{id}` and in the list; **every existing ticket** answers `origin: "scale"`, `manual: null`, and the same fields as before (snapshot).
+24. Export: `balancas.csv` without the manual scale; the new `tickets.csv` columns for both origins; `codigos_da_balanca.csv` with "Ticket manual" rows; a company with only manual tickets gets its `balanca/` files.
+25. `PartnerPurged` unlinks manual and scale aliases (scale names kept as today); `ProductPurged` unlinks; `CompanyPurged` leaves no row in `manual_tickets`, `manual_ticket_counters`, or the manual scale.
+26. `shared_kernel` and `auth`: a key with `manual_ticket:create` is refused on `register` and `update` with "Chaves de integração não criam ticket manual."; the camera prefixes keep their text; a non-owner granting `manual_ticket:create` to a member is refused by `party`.
+27. **Cross-company (Security I-3):** a manual ticket of company A is never read, listed, searched, exported, matched by the duplicate check, or corrected from company B, including with B's request naming A's ticket id, A's manual scale id, A's kind id or A's alias id; two companies with `M-1` each never see each other's.
+28. The repository equivalence: every ticket of the manual scale has a `manual_tickets` row and no ticket of another scale has one.
+29. `party::search_partner_ids` and `inventory::search_product_ids` (`sqlx::test`, in their modules): a name part finds the record, a removed one included; a CPF term, a phone term and a punctuation-only term find nothing (`[]`); `%` and `_` in the term match literally; another company's records are never returned; with more than the limit, the first ones by `normalized_name, id` come back.
+
+## Slices for backend-dev
+
+Each slice is one branch of at most one day; the module queries run in parallel with S1a.
+
+| Slice | Content | Owner | Waits for |
+|---|---|---|---|
+| S1-mod | `inventory::find_harvests_on`, `inventory::search_product_ids`, `party::search_partner_ids`, with test 29 | `backend-dev`, Owns: inventory; another, Owns: party | — |
+| S1a | Migration D13; `ScaleKind`, the D3 rule and every row of its table, `find_scale_alias`; `TicketOrigin`, `manual_tickets` repository; numbering (D4); `RegisterManualTicketUseCase`, `POST /manual-tickets` (no discounts), the 60 t confirmation (D7.3), the `ClosedHarvests` and `search_ids` ports with fakes; the duplicate check (D11); responses, list filter, search (D9); export (D10); audit (D13a); weighing's `PERMISSIONS`; tests 1-8, 10-15, 18, 19, 21-24, 27, 28 | `backend-dev`, Owns: weighing | `int-scale` and `rel-scale` merged to `main` (both touch `ticket_repository.rs`, `scale_repository.rs`, the export and migrations) |
+| S1b | Correction of manual tickets (D12), `CompanyPurged` addition, the B2/B3 exclusions; tests 16, 20, 25 | `backend-dev`, Owns: weighing (same instance) | S1a approved by `backend-qa`; Q-20 (manual) for the closed-harvest line |
+| S1-I | Integration: `shared_kernel`, `auth` text and docs, `app` adapters, rate limit and wiring, `assistant-operations.txt`, `openapi.json`; test 26; full backend validation | `backend-dev` Integration | S1a, S1b, S1-mod approved |
+| S2 | Manual discount kinds (D6) and discounts on manual tickets (create and correction); tests 9, 17, the S2 parts of 21 | `backend-dev`, Owns: weighing | S1-I; Q-16 (manual) |
+| later | S3 attachment (#33), S4 duplicate mark, the assistant's tool (opens `weighing_manual_ticket_register`), #101's recipient | per spec | — |
+
+The module docs change in the same branches: `weighing/CLAUDE.md` (permission, glossary "Ticket manual" = `TicketOrigin::Manual`, "Número do ticket manual" = `number`, topic table), a new topic file `weighing/docs/manual-tickets.md` (D1, D3's rule, D4-D8, D11-D13a, the 200-id search limit), and the lines in `tickets.md`, `linking.md`, `stock.md` (alerts), `corrections.md`, `scales-and-import.md` (scale kind), `scale-removals.md` and `integration.md` (queries, audit, export) that D2-D13a touch.
+
+## Questions for the user (open, numbered by the PO)
+
+- **Q-20 (manual)** (was Q-A1): whether the closed-harvest lock also applies to the correction (date, product or direction) and to a person's repost of a manual ticket; recommendation (a) yes, never to the system's reposts. Needed by S1b.
+- **Q-16 (manual)** (was Q-A2): who manages the manual discount kinds; recommendation (a) the existing permission to change the scale's discount codes (`discount_alias:update`). Needed by S2.
+## Consequences
+
+- One aggregate, one state machine, no reader of another module changes; the risk moves to the hiding of the manual scale, which is one rule in `ScaleRepository` plus the classified raw SQL of D3, covered by tests 19, 20 and 27.
+- A future query that lists scales or aliases must filter `kind = 'scale'` unless it wants manual tickets; a future query over tickets includes manual tickets by default, which is the safe default for money. The new topic file says so.
+- The manual scale's `responsible_user_id` holds a user who receives nothing from it; every query that reads a scale's responsible either goes through `ScaleRepository` or filters `kind` (D3).
+- `weighing` holds no copy of a partner's name for manual tickets; the search by name reaches them through `party`'s and `inventory`'s ids, capped at 200 matches per term.

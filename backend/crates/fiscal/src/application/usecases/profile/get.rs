@@ -5,7 +5,9 @@ use shared_kernel::{Actor, UseCaseError};
 
 use super::company_document;
 use crate::application::ports::company_directory::CompanyDirectory;
-use crate::application::repositories::traits::fiscal_profile_repository::FiscalProfileRepository;
+use crate::application::repositories::traits::fiscal_profile_repository::{
+    CounterLocks, FiscalProfileRepository,
+};
 use crate::enterprise::entities::fiscal_profile::FiscalProfile;
 
 pub struct GetProfileRequest;
@@ -13,6 +15,7 @@ pub struct GetProfileRequest;
 pub struct GetProfileResponse {
     pub data: FiscalProfile,
     pub document: Document,
+    pub locks: CounterLocks,
 }
 
 pub struct GetProfileUseCase {
@@ -48,6 +51,10 @@ impl GetProfileUseCase {
         Ok(GetProfileResponse {
             data: profile,
             document,
+            locks: self
+                .profile_repository
+                .counter_locks(actor.company_id())
+                .await?,
         })
     }
 }

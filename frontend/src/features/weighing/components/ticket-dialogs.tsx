@@ -2,6 +2,7 @@
 
 import { useCan } from "@/lib/account/active-company-context";
 
+import { isManualTicket } from "../lib/manual-ticket";
 import { isHeldAtScale } from "../api/scale-removals";
 import type { Ticket } from "../api/tickets";
 import {
@@ -39,12 +40,16 @@ export function useTicketListEntries() {
       ...(canUpdate
         ? ([
             ...(held ? [] : [{ kind: "link", label: "Corrigir", href: correctionHref(ticket.id) } as const]),
-            {
-              kind: "action",
-              label: thirdPartyLabel(ticket),
-              onSelect: () => open("third-party"),
-              disabledReason: held ? KEEP_FIRST : inStock,
-            },
+            ...(isManualTicket(ticket)
+              ? []
+              : [
+                  {
+                    kind: "action",
+                    label: thirdPartyLabel(ticket),
+                    onSelect: () => open("third-party"),
+                    disabledReason: held ? KEEP_FIRST : inStock,
+                  } as const,
+                ]),
           ] as const)
         : []),
       ...(canUpdate && removal && removal.status !== "returned"

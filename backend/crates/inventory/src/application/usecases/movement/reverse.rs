@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use chrono::Utc;
-use shared_kernel::value_objects::MovementKind;
+use shared_kernel::value_objects::{MovementKind, TransferPurpose};
 use shared_kernel::{Actor, CallerKind, UseCaseError};
 use uuid::Uuid;
 
@@ -96,6 +96,16 @@ impl ReverseMovementUseCase {
             .ok_or(UseCaseError::NotFound("movement"))?;
         if movement.company_id() != company_id {
             return Err(not_reversible(NotReversible::Other));
+        }
+        if matches!(movement.origin(), MovementOrigin::GrainDebtAction(_))
+            && movement.transfer_purpose() == Some(TransferPurpose::Sale)
+        {
+            return Err(UseCaseError::Refused {
+                code: "grain_debt_charge_reversal_unavailable",
+                message: "Estornar a cobrança ainda não está disponível.".to_string(),
+                reason: None,
+                harvest_id: None,
+            });
         }
         movement.reversibility().map_err(not_reversible)?;
         let manual = movement.is_manual_stock_change();
@@ -258,9 +268,9 @@ mod tests {
     use crate::application::repositories::fakes::movement_repository::FakeMovementRepository;
     use crate::application::repositories::fakes::product_repository::FakeProductRepository;
     use crate::application::usecases::fixtures::{
-        decode, diesel, entry, integration, member, soybean, urea,
+        decode, diesel, entry, integration, member, owner, soybean, urea,
     };
-    use crate::enterprise::entities::movement::{MovementDraft, MovementLine};
+    use crate::enterprise::entities::movement::{MovementDraft, MovementLine, MovementRecord};
     use crate::enterprise::entities::product::Product;
     use crate::enterprise::value_objects::movement::line_cost::LineCost;
 
@@ -722,6 +732,39 @@ mod tests {
                 .await,
             Err(UseCaseError::NotFound("movement"))
         ));
+    }
+
+    #[tokio::test]
+    async fn the_reversal_of_a_grain_debt_charge_is_unavailable_and_writes_nothing() {
+        let product = soybean(Uuid::now_v7());
+        let manual = sale(&product, Uuid::now_v7(), 10);
+        let charge = Movement::restore(MovementRecord {
+            id: manual.id(),
+            company_id: manual.company_id(),
+            kind: manual.kind(),
+            origin: MovementOrigin::GrainDebtAction(Uuid::now_v7()),
+            transfer_purpose: manual.transfer_purpose(),
+            reason: None,
+            counterparty_id: None,
+            used_in_harvest_id: None,
+            occurred_at: manual.occurred_at(),
+            created_at: manual.created_at(),
+            lines: manual.lines().to_vec(),
+            reversed_by_id: None,
+        })
+        .unwrap();
+        let movements = Arc::new(FakeMovementRepository::default().with_movement(charge.clone()));
+
+        let result = usecase(movements.clone(), vec![product.clone()])
+            .handle(&owner(product.company_id()), request(charge.id()))
+            .await;
+
+        let Err(UseCaseError::Refused { code, message, .. }) = result else {
+            panic!("expected a refusal");
+        };
+        assert_eq!(code, "grain_debt_charge_reversal_unavailable");
+        assert_eq!(message, "Estornar a cobrança ainda não está disponível.");
+        assert!(movements.events().is_empty());
     }
 
     #[tokio::test]

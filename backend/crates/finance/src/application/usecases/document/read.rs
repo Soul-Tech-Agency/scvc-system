@@ -192,8 +192,14 @@ impl TitleDocumentsUseCase {
             return Ok(HashMap::new());
         }
         let repositories = &self.documents.repositories;
-        let offsets = repositories.settlements.offsets(company_id, &ids).await?;
-        let contract_ids: Vec<Uuid> = offsets.iter().map(|offset| offset.contract_id()).collect();
+        let barters: Vec<(Uuid, Uuid, Uuid)> = repositories
+            .settlements
+            .offsets(company_id, &ids)
+            .await?
+            .iter()
+            .filter_map(|offset| Some((offset.id(), offset.contract_id()?, offset.sale_id()?)))
+            .collect();
+        let contract_ids: Vec<Uuid> = barters.iter().map(|barter| barter.1).collect();
         let numbers: HashMap<Uuid, Option<String>> = repositories
             .contracts
             .find_many(company_id, &contract_ids)
@@ -206,22 +212,22 @@ impl TitleDocumentsUseCase {
                 )
             })
             .collect();
-        let sale_ids: Vec<Uuid> = offsets.iter().map(|offset| offset.sale_id()).collect();
+        let sale_ids: Vec<Uuid> = barters.iter().map(|barter| barter.2).collect();
         let notes = repositories
             .documents
             .sale_notes(company_id, &sale_ids)
             .await?;
-        Ok(offsets
+        Ok(barters
             .into_iter()
-            .map(|offset| {
+            .map(|(id, contract_id, sale_id)| {
                 (
-                    offset.id(),
+                    id,
                     OffsetLink {
-                        id: offset.id(),
-                        contract_id: offset.contract_id(),
-                        contract_number: numbers.get(&offset.contract_id()).cloned().flatten(),
-                        sale_id: offset.sale_id(),
-                        fiscal_notes: notes.get(&offset.sale_id()).cloned().unwrap_or_default(),
+                        id,
+                        contract_id,
+                        contract_number: numbers.get(&contract_id).cloned().flatten(),
+                        sale_id,
+                        fiscal_notes: notes.get(&sale_id).cloned().unwrap_or_default(),
                     },
                 )
             })

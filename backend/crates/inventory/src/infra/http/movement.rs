@@ -32,6 +32,8 @@ pub enum MovementOriginData {
     HarvestClosing,
     FieldApplication,
     Reversal,
+    GrainDebt,
+    TicketResidue,
 }
 
 impl From<OriginKind> for MovementOriginData {
@@ -44,6 +46,8 @@ impl From<OriginKind> for MovementOriginData {
             OriginKind::HarvestClosing => MovementOriginData::HarvestClosing,
             OriginKind::FieldApplication => MovementOriginData::FieldApplication,
             OriginKind::Reversal => MovementOriginData::Reversal,
+            OriginKind::GrainDebtAction => MovementOriginData::GrainDebt,
+            OriginKind::TicketResidue => MovementOriginData::TicketResidue,
         }
     }
 }
@@ -58,6 +62,8 @@ impl From<MovementOriginData> for OriginKind {
             MovementOriginData::HarvestClosing => OriginKind::HarvestClosing,
             MovementOriginData::FieldApplication => OriginKind::FieldApplication,
             MovementOriginData::Reversal => OriginKind::Reversal,
+            MovementOriginData::GrainDebt => OriginKind::GrainDebtAction,
+            MovementOriginData::TicketResidue => OriginKind::TicketResidue,
         }
     }
 }
@@ -702,7 +708,7 @@ pub async fn get(
         (status = 403, description = "Missing `movement:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No movement with a line in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The movement was reversed at the same time (`conflict`); nothing was written", body = ErrorBody),
-        (status = 422, description = "`movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals only: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance, or the company's own `grain` balance, below zero without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's own stock outside `grain`, flag or not, or of its `grain` stock below zero by an integration key or an assistant connection; as today on the other reversals); `invalid` on `reason`, or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds", body = ErrorBody),
+        (status = 422, description = "`grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals only: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance, or the company's own `grain` balance, below zero without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's own stock outside `grain`, flag or not, or of its `grain` stock below zero by an integration key or an assistant connection; as today on the other reversals); `invalid` on `reason`, or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

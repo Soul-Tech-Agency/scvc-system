@@ -229,11 +229,11 @@ export function changeDirection(current: number, base: number): ChangeDirection 
   return "same";
 }
 
-export function changeSentence(current: number, base: number, name: string): string {
+export function changeSentence(current: number, base: number, name: string, noneWord = "gastos"): string {
   const direction = changeDirection(current, base);
   if (direction === "same") return `= Igual a ${name} (${formatMoney(base)})`;
   const difference = formatMoney(Math.abs(current - base));
-  if (base === 0) return `↑ ${difference} a mais que ${name}, que não teve gastos (—)`;
+  if (base === 0) return `↑ ${difference} a mais que ${name}, que não teve ${noneWord} (—)`;
   const words = direction === "up" ? "a mais que" : "a menos que";
   const arrow = direction === "up" ? "↑" : "↓";
   return `${arrow} ${difference} ${words} ${name} (${formatChangePercent(current, base)})`;

@@ -7,24 +7,34 @@ use uuid::Uuid;
 
 use super::issuing::{
     Fingerprinted, IssuingDeps, PrepareInput, PrepareMode, Prepared, PreviewOperation,
-    already_invoiced, fingerprint, prepare, preview_document, priced_sale, ready_profile,
+    VehicleInput, VehicleSource, already_invoiced, check_plates, fingerprint, prepare,
+    preview_document, priced_sale, ready_profile, typed_vehicles,
 };
-use super::retry::{RejectedNote, rejected_note};
+use super::retry::{RejectedNote, rejected_note, stored_vehicles};
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
 use crate::enterprise::value_objects::text::ADDITIONAL_INFO;
+use crate::enterprise::value_objects::vehicle::{VehicleRole, VehicleUf, plate_key};
 
-pub const PLATES_NOTE: &str = "A placa do caminhão ainda não vai na nota.";
 pub const RULE_NOTE: &str = "O sistema escolhe a regra fiscal pelo tipo do cliente e pelo destino da venda. Você não precisa escolher.";
 
 pub enum PreviewInvoiceRequest {
     Issue {
         sale_id: Uuid,
         additional_info: Option<String>,
+        vehicles: Vec<VehicleInput>,
     },
     Retry {
         id: Uuid,
         additional_info: Option<String>,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreviewVehicle {
+    pub role: VehicleRole,
+    pub plate: String,
+    pub uf: Option<VehicleUf>,
+    pub suggested_uf: Option<VehicleUf>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -40,6 +50,7 @@ pub struct InvoicePreview {
     pub tax_rule_name: String,
     pub document: Value,
     pub notes: Vec<String>,
+    pub vehicles: Vec<PreviewVehicle>,
     pub document_sha256: String,
 }
 
@@ -56,7 +67,6 @@ struct Previewed {
     sale_id: Uuid,
     invoice_id: Option<Uuid>,
     expected_number: i64,
-    has_ticket: bool,
     prepared: Prepared,
 }
 
@@ -75,7 +85,11 @@ impl PreviewInvoiceUseCase {
             PreviewInvoiceRequest::Issue {
                 sale_id,
                 additional_info,
-            } => self.issue(actor, sale_id, additional_info).await?,
+                vehicles,
+            } => {
+                self.issue(actor, sale_id, additional_info, vehicles)
+                    .await?
+            }
             PreviewInvoiceRequest::Retry {
                 id,
                 additional_info,
@@ -86,7 +100,6 @@ impl PreviewInvoiceUseCase {
             sale_id,
             invoice_id,
             expected_number,
-            has_ticket,
             prepared,
         } = previewed;
         let document = preview_document(&prepared.document);
@@ -98,11 +111,34 @@ impl PreviewInvoiceUseCase {
             tax_rule_id: prepared.rule.id(),
             document: &document,
         });
-        let mut notes = Vec::new();
-        if has_ticket {
-            notes.push(PLATES_NOTE.to_string());
-        }
-        notes.push(RULE_NOTE.to_string());
+        let notes = vec![RULE_NOTE.to_string()];
+        let keys: Vec<String> = prepared
+            .document
+            .transport
+            .vehicles
+            .iter()
+            .map(|vehicle| plate_key(&vehicle.plate))
+            .collect();
+        let suggested = if keys.is_empty() {
+            Default::default()
+        } else {
+            self.deps
+                .invoices
+                .last_vehicle_ufs(actor.company_id(), &keys)
+                .await?
+        };
+        let vehicles = prepared
+            .document
+            .transport
+            .vehicles
+            .iter()
+            .map(|vehicle| PreviewVehicle {
+                role: vehicle.role,
+                plate: vehicle.plate.clone(),
+                uf: vehicle.uf.clone(),
+                suggested_uf: suggested.get(&plate_key(&vehicle.plate)).cloned(),
+            })
+            .collect();
         Ok(PreviewInvoiceResponse {
             data: InvoicePreview {
                 operation,
@@ -116,6 +152,7 @@ impl PreviewInvoiceUseCase {
                 tax_rule_name: prepared.rule.name().to_string(),
                 document,
                 notes,
+                vehicles,
                 document_sha256,
             },
         })
@@ -126,39 +163,46 @@ impl PreviewInvoiceUseCase {
         actor: &Actor,
         sale_id: Uuid,
         additional_info: Option<String>,
+        vehicles: Vec<VehicleInput>,
     ) -> Result<Previewed, UseCaseError> {
         let user_info = ADDITIONAL_INFO.optional(additional_info.as_deref())?;
+        let typed = typed_vehicles(vehicles)?;
         let deps = self.deps.as_ref();
         let company_id = actor.company_id();
         let now = Utc::now();
 
         let profile = ready_profile(deps, company_id, now).await?;
+        let (series, number) = profile.numbering(profile.environment())?;
         let sale = priced_sale(deps, company_id, sale_id).await?;
         already_invoiced(deps, company_id, sale.id, None).await?;
-        let has_ticket = sale.ticket_id.is_some();
         let prepared = prepare(
             deps,
             actor,
             PrepareInput {
                 mode: PrepareMode::Preview,
-                number: profile.next_number(),
+                series,
+                number,
                 environment: profile.environment(),
                 profile,
                 sale,
                 additional_info: user_info,
-                stored_rule: None,
+                stored_version: None,
+                vehicles: VehicleSource::Typed(typed),
                 now,
             },
         )
         .await?;
+        check_plates(&prepared.document.transport.vehicles)?;
         deps.gateway.validate(&prepared.document).await?;
-        let expected_number = prepared.profile.clone().issued_number()?;
+        let expected_number = prepared
+            .profile
+            .clone()
+            .issued_number(prepared.document.environment)?;
         Ok(Previewed {
             operation: PreviewOperation::Issue,
             sale_id,
             invoice_id: None,
             expected_number,
-            has_ticket,
             prepared,
         })
     }
@@ -187,30 +231,31 @@ impl PreviewInvoiceUseCase {
         let profile = ready_profile(deps, company_id, now).await?;
         let sale = priced_sale(deps, company_id, sale_id).await?;
         already_invoiced(deps, company_id, sale_id, Some(invoice.id())).await?;
-        let has_ticket = sale.ticket_id.is_some();
-        let mut prepared = prepare(
+        let vehicles = VehicleSource::Stored(stored_vehicles(&invoice));
+        let prepared = prepare(
             deps,
             actor,
             PrepareInput {
                 mode: PrepareMode::Preview,
                 profile,
                 sale,
+                series,
                 number,
                 environment,
                 additional_info,
-                stored_rule: None,
+                stored_version: None,
+                vehicles,
                 now,
             },
         )
         .await?;
-        prepared.document.series = series;
+        check_plates(&prepared.document.transport.vehicles)?;
         deps.gateway.validate(&prepared.document).await?;
         Ok(Previewed {
             operation: PreviewOperation::Retry,
             sale_id,
             invoice_id: Some(invoice.id()),
             expected_number: number,
-            has_ticket,
             prepared,
         })
     }
@@ -258,6 +303,7 @@ mod tests {
                 PreviewInvoiceRequest::Issue {
                     sale_id: world.sale_id,
                     additional_info: Some("Pedido 123".to_string()),
+                    vehicles: Vec::new(),
                 },
             )
             .await
@@ -285,6 +331,7 @@ mod tests {
                     sale_id: world.sale_id,
                     additional_info: Some("Pedido 123".to_string()),
                     document_sha256: hash,
+                    vehicles: Vec::new(),
                 },
             )
             .await
@@ -322,6 +369,7 @@ mod tests {
             .stored(world.company_id)
             .unwrap()
             .next_number()
+            .unwrap()
     }
 
     fn signed(world: &World) -> usize {
@@ -343,6 +391,63 @@ mod tests {
         )
         .await
         .unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_exhausted_counter_refuses_the_issue_preview_before_the_note_is_built() {
+        let ids = ids();
+        let mut exhausted = crate::application::usecases::fixtures::ready_profile(ids.0);
+        exhausted
+            .change(crate::enterprise::entities::fiscal_profile::ProfileData {
+                next_number: Some(crate::enterprise::entities::fiscal_profile::EXHAUSTED),
+                ..exhausted.data()
+            })
+            .unwrap();
+        let world = world(ids, |_| Options {
+            profile: Some(exhausted),
+            gateway: FakeNfeGateway::authorizing().refusing("A nota não devia ser montada."),
+            ..Options::default()
+        });
+
+        assert_eq!(
+            failure(preview_issue(&world).await),
+            "series_exhausted: A série chegou ao último número. Mude a série no perfil fiscal."
+        );
+        assert!(world.gateway.calls().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_empty_series_refuses_the_issue_preview_but_never_a_retry_of_a_numbered_note() {
+        let world = world(ids(), |_| rejecting());
+        let rejected = issue(&world, None).await.unwrap();
+        assert_eq!(rejected.status(), Some(IssueStatus::Rejected));
+        let mut stored = world.profiles.stored(world.company_id).unwrap();
+        stored
+            .change(crate::enterprise::entities::fiscal_profile::ProfileData {
+                series: None,
+                ..stored.data()
+            })
+            .unwrap();
+        FiscalProfileRepository::save(
+            world.profiles.as_ref(),
+            &stored,
+            &ActionPerformed::new(
+                &owner(world.company_id),
+                "fiscal.profile.update",
+                "fiscal_profile",
+                world.company_id,
+            ),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            failure(preview_issue(&world).await),
+            "nfe_data_pending: Falta preencher a série da nota fiscal. Preencha no Perfil fiscal."
+        );
+        let preview = preview_retry(&world, rejected.id()).await.unwrap();
+        assert_eq!((preview.series, preview.expected_number), (1, 1));
+        assert!(retry(&world, rejected.id(), None).await.is_ok());
     }
 
     #[tokio::test]
@@ -385,7 +490,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_sale_from_a_ticket_carries_the_plates_note() {
+    async fn the_rule_note_is_the_only_note_now_that_plates_go_on_the_note() {
         let (company_id, sale_id, buyer_id, product_id) = ids();
         let world = world((company_id, sale_id, buyer_id, product_id), |_| Options {
             sale: Some(SaleInfo {
@@ -397,10 +502,7 @@ mod tests {
 
         let preview = preview_issue(&world).await.unwrap();
 
-        assert_eq!(
-            preview.notes,
-            vec![PLATES_NOTE.to_string(), RULE_NOTE.to_string()]
-        );
+        assert_eq!(preview.notes, vec![RULE_NOTE.to_string()]);
     }
 
     #[tokio::test]
@@ -724,6 +826,7 @@ mod tests {
                 PreviewInvoiceRequest::Issue {
                     sale_id: world.sale_id,
                     additional_info: None,
+                    vehicles: Vec::new(),
                 },
             )
             .await;

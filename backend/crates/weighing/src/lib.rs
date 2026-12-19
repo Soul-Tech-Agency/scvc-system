@@ -5,6 +5,7 @@ mod infra;
 use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
+pub use application::ports::closed_harvests::{ClosedHarvests, HarvestRef};
 pub use application::ports::harvest_catalog::HarvestCatalog;
 pub use application::ports::membership_directory::MembershipDirectory;
 pub use application::ports::partner_directory::PartnerDirectory;
@@ -29,7 +30,7 @@ pub use infra::database::queries::{
     search_service_tickets,
 };
 pub use infra::events::subscribers;
-pub use infra::http::{ApiDoc, router};
+pub use infra::http::{ApiDoc, manual_ticket_router, router};
 pub use infra::jobs::{
     alert_awaiting_tickets, dispatch_awaiting_alerts, repost_due_tickets, request_ticket_stock,
     resolve_scale_removals, summarize_scale_auto_reversals,
@@ -50,6 +51,7 @@ pub const PERMISSIONS: &[&str] = &[
     "product_alias:update",
     "discount_alias:read",
     "discount_alias:update",
+    "manual_ticket:create",
 ];
 
 pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::GrainMerchant];
@@ -86,6 +88,7 @@ mod tests {
                 "product_alias:update",
                 "discount_alias:read",
                 "discount_alias:update",
+                "manual_ticket:create",
             ]
         );
     }

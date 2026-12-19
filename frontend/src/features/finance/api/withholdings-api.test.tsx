@@ -177,7 +177,7 @@ describe("withholding writes", () => {
   it("refreshes the period's withholdings when a purchase or a conta changes", async () => {
     server.use(
       http.patch("/purchases/{id}", ({ response }) => response(200).json({ data: aPurchase() })),
-      http.patch("/titles/{id}", ({ response }) => response(200).json({ data: aTitle() })),
+      http.patch("/titles/{id}", ({ response }) => response(200).json({ data: { ...aTitle(), warnings: [] } })),
     );
     const client = createTestQueryClient();
     const invalidate = vi.spyOn(client, "invalidateQueries");

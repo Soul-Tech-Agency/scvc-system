@@ -4,7 +4,7 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::tax_rule_json;
+use super::{tax_rule_json, today, version_conflict};
 use crate::application::repositories::traits::tax_rule_repository::TaxRuleRepository;
 use crate::enterprise::entities::tax_rule::TaxRule;
 
@@ -36,7 +36,7 @@ impl RemoveTaxRuleUseCase {
 
         let mut rule = self
             .tax_rule_repository
-            .find_by_id(actor.company_id(), request.id)
+            .find_by_id(actor.company_id(), request.id, today())
             .await?
             .ok_or(UseCaseError::NotFound("tax_rule"))?;
         let before = tax_rule_json(&rule);
@@ -45,7 +45,10 @@ impl RemoveTaxRuleUseCase {
         let action = ActionPerformed::new(actor, "fiscal.tax_rule.remove", "tax_rule", rule.id())
             .before(before)
             .after(tax_rule_json(&rule));
-        self.tax_rule_repository.save(&rule, &action).await?;
+        self.tax_rule_repository
+            .save(&rule, None, &action)
+            .await
+            .map_err(version_conflict)?;
 
         Ok(RemoveTaxRuleResponse { data: rule })
     }

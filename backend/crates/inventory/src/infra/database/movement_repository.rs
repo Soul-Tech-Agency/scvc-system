@@ -457,7 +457,7 @@ type ProductLocks = HashMap<(Uuid, Uuid), (bool, bool)>;
 
 type GrainProducts = HashSet<(Uuid, Uuid)>;
 
-async fn lock_references(
+pub(super) async fn lock_references(
     conn: &mut PgConnection,
     movements: &[Movement],
 ) -> Result<Result<GrainProducts, &'static str>, RepositoryError> {
@@ -677,11 +677,11 @@ async fn apply_lines(
     Ok(Ok((costs, negatives, balances)))
 }
 
-type Staged = (Vec<Movement>, Vec<NegativeBalance>, Vec<LineBalance>);
+pub(super) type Staged = (Vec<Movement>, Vec<NegativeBalance>, Vec<LineBalance>);
 
 /// Every step of a registration before its end: the caller commits it
 /// (`register`, `register_batch`) or rolls it back (`check_register`).
-async fn stage(
+pub(super) async fn stage(
     conn: &mut PgConnection,
     movements: &[Movement],
     records: RecordMovements<'_>,

@@ -78,7 +78,7 @@ Desktop (≥ 1024 px), a grain merchant, October 2026, a member who sees everyth
 
 ## Components
 
-`PageHeader`, `ReportPeriodPicker` (new, local to `features/finance`, see "The period"), `Select`, `MonthInput` (7.5), `DateInput` (7.5), `Button`, `Popover` / `Sheet`, `Money`, `Table` (not `DataTable`: no paging, a total row), `Alert`, `Empty`, `Skeleton`, `Separator`, `RequirePermission`, `ForbiddenState`. Local to `features/finance`: `ExpenseSummary`, `ChangeLine`, `CategoryBars`, `OutsideExpenses`, `ExpenseCategoryTable`, `TopSuppliersTable`. **No chart library is used** (see "The chart").
+`PageHeader`, `ReportPeriodPicker` (new, local to `features/finance`, see "The period"), `Select`, `MonthInput` (7.5), `DateInput` (7.5), `Button`, `Popover` / `Sheet`, `Money`, `Table` (not `DataTable`: no paging, a total row), `Alert`, `Empty`, `Skeleton`, `Separator`, `RequirePermission`, `ForbiddenState`. Local to `features/finance`: `ExpenseSummary`, `ChangeLine`, `CategoryBars`, `OutsideExpenses`, `ExpenseCategoryTable`, `TopSuppliersTable`, `ForgivenSummary` and `ForgivenTable` (#140; they reuse `ChangeLine` and the table's cell for the two comparisons). **No chart library is used** (see "The chart").
 
 ## The period (AC-13, AC-14) [Q-5]
 
@@ -166,6 +166,26 @@ The bars of `CategoryBars` **are the chart** (AC-3): plain HTML and CSS, not Rec
 - **A row is drawn only when its field is not `null`** (the API sends `null` when it is zero in all three periods). With both `null`, the whole block is absent (a farm, AC-7). The rows go by the category's system key, so a renamed system category stays here (ADR 0020 Decision 6).
 - These rows are never in the total, the shares or the bars.
 
+### Perdoado pelo credor, the summary line (#140, ADR 0042 amendment A14) (proposed)
+
+Right **after** "Fora dos gastos" and its sentence, inside the summary, an `h3` **"Perdoado pelo credor"** with the `CircleSlash` icon (`aria-hidden`). It is a **separate block**: the debts the creditor forgave in the period are not paid, so they are not in "Pago", not in the total, not in the bars and not in the shares. The reader who sees the total must also see, right below, that forgiven debts exist and are apart.
+
+```
+Perdoado pelo credor
+Contas a pagar que o credor perdoou. Não entram em Pago nem no total.
+R$ 3.200,00 no período
+↑ R$ 1.200,00 a mais que setembro de 2026 (+60,0%)
+↑ R$ 3.200,00 a mais que outubro de 2025, que não teve perdão (—)
+Por categoria, na tabela abaixo.
+```
+
+- **Help line (approved by the user, 2026-12-16):** "Contas a pagar que o credor perdoou. Não entram em Pago nem no total." It is the first thing under the heading, `text-muted-foreground`, never shortened.
+- **The figure:** `forgiven.total.forgiven`, `Money`, normal weight (not the display figure: there is one per page), followed by "no período". The words "R$ 0,00 no período" when it is zero but a comparison is not.
+- **Two `ChangeLine`s**, the same component and the same words as the total's (a zero base reads "…, que não teve perdão" with the percent "—", the equal case "= Igual a {período} (R$ {valor})"), from `forgiven.total.previous_forgiven` and `year_before_forgiven`, naming the same periods (the cut dates when the period has not ended; the sentence "Comparado até o mesmo dia" above already covers it, it is not repeated here). For a year, one `ChangeLine`, as for the total.
+- **Without the personnel permission** the total is the API's (`personnel` is `null`, so it is not inside it); the line adds nothing about Pessoal (the page's `Lock` line under the total already says it). The table's total row says "sem pessoal" (below).
+- **Block `null`:** nothing is drawn, no heading, no "Nenhum perdão": same rule as "Fora dos gastos". A company that never used "Perdoado pelo credor" sees the report exactly as before.
+- Colour: neutral, as every `ChangeLine`; the figure is `foreground`.
+
 ## The detail
 
 ### Gastos por categoria (AC-5, AC-6, AC-8, AC-15)
@@ -191,6 +211,44 @@ The bars of `CategoryBars` **are the chart** (AC-3): plain HTML and CSS, not Rec
   - The name opens a small `DropdownMenu` "Ver o que compõe {categoria}" with these two items, each shown only with its permission; without both, the name is plain text. "Pessoal" links to `/financeiro/pagamentos-a-funcionarios` only with `employee_payment:read`, and never to a category list (ADR 0020 Decision 3).
 - **The explanation under the table** (fixed, as `category-report.md`): "Pago: o que saiu no período, com juros, multa e desconto, mais os lançamentos manuais. Venceu: as parcelas com data no período, pagas ou não."
 
+### Perdoado pelo credor, por categoria (#140, A14) (proposed)
+
+`ForgivenTable`, `h2` **"Perdoado pelo credor, por categoria"**, **after "Gastos por categoria" and before "Maiores fornecedores"** (the order of the API's answer: `outside`, then `forgiven`, then `suppliers`). Drawn only when `forgiven` is not `null`. Under the heading, the same help line: "Contas a pagar que o credor perdoou. Não entram em Pago nem no total." (repeated so the detail read alone is not misleading, as the "Comparado até o mesmo dia" sentence is), and, when `compared_until` is not `null`, that sentence again.
+
+```
+Perdoado pelo credor, por categoria
+Contas a pagar que o credor perdoou. Não entram em Pago nem no total.
++-----------------------------------------------------------------------------------+
+| Categoria         Perdoado no     Comparado com          Comparado com            |
+|                   período         setembro de 2026       outubro de 2025          |
+| Manutenção        R$ 2.000,00     +R$ 800,00 (+66,7%)    +R$ 2.000,00 (—)         |
+| Energia           R$ 800,00       −R$ 100,00 (−11,1%)    +R$ 800,00 (—)           |
+| Pessoal           R$ 400,00       +R$ 400,00 (—)         +R$ 400,00 (—)           |
+|-----------------------------------------------------------------------------------|
+| Total perdoado    R$ 3.200,00     +R$ 1.200,00 (+60,0%)  +R$ 3.200,00 (—)         |
++-----------------------------------------------------------------------------------+
+Fora do total
+| Compras de grão   R$ 500,00       +R$ 500,00 (—)        +R$ 500,00 (—)            |
+| Impostos retidos repassados   (not drawn when null)                               |
+Compras de grão e impostos retidos perdoados não entram no total acima, como nos gastos.
+```
+
+| Column | Content | Alignment | API field |
+|---|---|---|---|
+| Categoria | the category's name; a removed category by its name with "(removida)" in `text-muted-foreground` (as "Gastos por categoria"); "Pessoal" as one row, **only when `personnel` is not `null`**, with the same helper "Pagamentos a funcionários e folha, sem nomes." | left | `categories[].category_name`, `removed`; `personnel` |
+| Perdoado no período | `Money`, "R$ 0,00" when zero (a row can exist for a comparison only) | right, `tabular-nums` | `forgiven` |
+| Comparado com {anterior} | R$ difference with its sign, then the percent ("—" on a zero base) and "antes R$ {valor}" in `text-muted-foreground`, exactly as "Gastos por categoria"; difference and percent computed by the screen | right | `previous_forgiven` |
+| Comparado com {um ano antes} | the same; absent for a year | right | `year_before_forgiven` |
+| Total perdoado (`tfoot`) | the sums as the API sends them ("Total perdoado, sem pessoal" when `personnel` is `null`, as the categories table's "Total sem pessoal") | right | `forgiven.total` |
+
+- **No "% do total" and no "Venceu" column.** A share of what? The block has no total of payments to be a share of, and the API has no `due` for it (a forgiven parcela stays inside the category table's "Venceu", the expense itself does not change). The screen computes no share.
+- **Rows:** the API's order, which is by `forgiven` descending, then name; "Pessoal" is the row after the categories (it is not ranked among them, so the order stays the API's and the personnel row is the last before the total); the total row is the `tfoot`.
+- **Fora do total (approved by the user 2026-12-16 after the example with values; the withheld-taxes row shows only when not zero)** (heading `h3` "Fora do total", `text-muted-foreground` caption): the rows `outside.grain_purchase` ("Compras de grão") and `outside.withheld_taxes` ("Impostos retidos repassados"), each drawn only when not `null`, with the same three figure columns, in a second `tbody` after the total row so a reader never adds them to it; the sentence under it, "Compras de grão e impostos retidos perdoados não entram no total acima, como nos gastos." (proposed). With both `null`, the sub-block is absent.
+- **A removed category** still shows (the API sends it with `removed: true`).
+- **No links in the first version.** The "Gastos por categoria" drill-down goes to the extrato by payment date, and a forgiven debt has no payment there; the contas list can filter `nao-cobrado=sim` by category, but its period is the **due date**, not the date of the perdão, so the sum would not match the row. See Questions.
+- **"Maiores fornecedores" is unchanged:** no supplier shows a forgiven amount (the block has none).
+- **A period that has not ended:** the comparison headers carry the cut dates exactly as "Gastos por categoria".
+
 ### Maiores fornecedores (AC-11, AC-12) [Q-4] [Q-7]
 
 `TopSuppliersTable`, `h2` "Maiores fornecedores".
@@ -210,7 +268,7 @@ The bars of `CategoryBars` **are the chart** (AC-3): plain HTML and CSS, not Rec
 
 | Action | What it does | Call |
 |---|---|---|
-| Open; change the period | URL, then the query | `GET /finance/reports/expenses?from=&to=` (dates, `yyyy-MM-dd`, both required; `finance_report:read`; ADR 0020). Answer: `{ data: { period, previous, year_before, compared_until, total: { paid, due, previous_paid, year_before_paid, offset_paid }, categories: [ { category_id, category_name, removed, paid, due, previous_paid, year_before_paid, offset_paid } ], personnel: { paid, due, previous_paid, year_before_paid, offset_paid } \| null, outside: { grain_purchase, withheld_taxes } (each `{ paid, due, previous_paid, year_before_paid } \| null`), suppliers: { top: [ { payee_id, payee_name, paid, previous_paid } ], none: { paid, previous_paid } \| null, others: { count, paid, previous_paid } \| null } \| null } }`, amounts in cents. `personnel` is `null` without the permission (AC-9: left out, not zero); `suppliers` is `null` without `title:read` (AC-12). The shares, the R$ changes and the percents are computed by the screen (one decimal; "—" on a zero base) |
+| Open; change the period | URL, then the query | `GET /finance/reports/expenses?from=&to=` (dates, `yyyy-MM-dd`, both required; `finance_report:read`; ADR 0020). Answer: `{ data: { period, previous, year_before, compared_until, total: { paid, due, previous_paid, year_before_paid, offset_paid }, categories: [ { category_id, category_name, removed, paid, due, previous_paid, year_before_paid, offset_paid } ], personnel: { paid, due, previous_paid, year_before_paid, offset_paid } \| null, outside: { grain_purchase, withheld_taxes } (each `{ paid, due, previous_paid, year_before_paid } \| null`), forgiven: { total: F, categories: [ { category_id, category_name, removed, forgiven, previous_forgiven, year_before_forgiven } ], personnel: F \| null, outside: { grain_purchase: F \| null, withheld_taxes: F \| null } } \| null (F = `{ forgiven, previous_forgiven, year_before_forgiven }`; #140, ADR 0042 A14), suppliers: { top: [ { payee_id, payee_name, paid, previous_paid } ], none: { paid, previous_paid } \| null, others: { count, paid, previous_paid } \| null } \| null } }`, amounts in cents. `personnel` is `null` without the permission (AC-9: left out, not zero); `suppliers` is `null` without `title:read` (AC-12). The shares, the R$ changes and the percents are computed by the screen (one decimal; "—" on a zero base) |
 | Imprimir ou salvar PDF (`outline`, `Printer`) | opens the print layout with the same parameters: `/financeiro/relatorio-de-gastos/imprimir?{the same URL parameters}` (`expense-report-print.md`) [Q-6] | none |
 
 There is no write and no audit (AC-19).
@@ -222,10 +280,14 @@ There is no write and no audit (AC-19).
 | Loading, first | the header and the period picker, then the skeleton of the figure, two lines, six bars, and a table of 6 rows |
 | Loading, again | the numbers at `opacity-60`, `aria-busy` |
 | **No expense in the period** (AC-17) | the label and the figure "R$ 0,00", the two `ChangeLine`s as usual ("R$ 12.400,00 a menos que setembro de 2026"), then, in place of the bars, "Nenhum gasto neste período." in `text-muted-foreground`. The category table keeps the rows that had amounts in a comparison period (their "Pago" is R$ 0,00); "Fora dos gastos" and the suppliers follow the same rule |
-| No expense in any of the three periods | `Empty` with icon `Presentation`, title "Nenhum gasto neste período.", text "Nem nos períodos comparados. Escolha outro período.", button "Mudar o período" (focuses the picker) |
+| No expense in any of the three periods | (only when `forgiven` is also `null`; if it is not, the page uses the row above plus the "Perdoado pelo credor" blocks) `Empty` with icon `Presentation`, title "Nenhum gasto neste período.", text "Nem nos períodos comparados. Escolha outro período.", button "Mudar o período" (focuses the picker) |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | No permission | `ForbiddenState`; the menu entry is absent (AC-1) |
 | A farm | the same page; "Fora dos gastos" is usually absent (AC-7) |
+| `forgiven` is `null` | neither "Perdoado pelo credor" block is drawn (#140); no empty message |
+| `forgiven` with only comparison figures | both blocks drawn with "R$ 0,00 no período" and the rows that had a comparison (like AC-17 for the expenses) |
+| `forgiven` only in Pessoal and no permission | `null`: nothing is drawn and nothing is said (the API cannot tell this from none) |
+| Loading | the block's two places wait for the report; the skeleton has one line of text under "Fora dos gastos" and a 3-row table |
 
 ## Responsive (checked at 1280, 1024, 768, 360 and 320 px)
 
@@ -236,8 +298,11 @@ There is no write and no audit (AC-19).
 | < 768 px | the header button goes under the title at full width ("Imprimir ou salvar PDF"; printing from a phone works but is not the main use). The figure stays `text-3xl`. Each `ChangeLine` wraps on two lines. `CategoryBars` rows become two lines: the name and the share on top, the amount and the bar under it. **Both tables become list rows** (as `category-report.md`): the category as the row's heading, then the pairs "Pago", "% do total", "Comparado com setembro de 2026", "Comparado com outubro de 2025", "Venceu" as `dl` pairs; the total is the last row, in `font-medium` |
 | 320 px | the same as 360 px; the period picker's three parts stack (kind, then the unit with the step buttons beside it: 44 + 8 + 44 px around a unit at least 200 px wide); the `text-3xl` figure fits up to "R$ 9.999.999,99" in the 288 px left by the 16 px gutters (about 260 px at 30 px Plex Sans tabular); a bigger figure wraps after "R$" rather than scrolling. "Fora dos gastos" rows put the amount under the name below 768 px, so "R$ 2.410.300,00" never shares a line with its label. Nothing scrolls sideways (WCAG 1.4.10) |
 
+#140 additions to the table above: **768 to 1023 px**, "Perdoado pelo credor, por categoria" folds its two comparisons into one cell as the category table does. **Below 768 px** the table becomes list rows: the category as the heading, then `dl` pairs "Perdoado", "Comparado com setembro de 2026", "Comparado com outubro de 2025"; the total row last, in `font-medium`; "Fora do total" is its own list under its heading, each row amount under the name, so "R$ 2.410.300,00" never shares a line with its label. The summary line wraps: the figure and "no período" on the first line, each `ChangeLine` on its own. At 320 px nothing scrolls sideways.
+
 ## Accessibility
 
+- **"Perdoado pelo credor":** the summary part is an `h3` inside the summary `section`, the detail an `h2` with a hidden `caption` "Perdoado pelo credor por categoria em outubro de 2026"; the help line is the first text after each heading and is tied to the table with `aria-describedby`. The total row is the `tfoot`; "Fora do total" is a second `tbody` with its own heading and `th scope="row"` cells so a screen reader announces "Compras de grão, fora do total". The icon is `aria-hidden`; direction is in the words ("a mais", "a menos"); no color carries meaning. The block appears with the report's polite status ("Relatório atualizado para …"); nothing else is announced.
 - **Headings:** `h1` "Relatório de gastos"; the summary is a `section` named by its label ("Gastos pagos em outubro de 2026"); "Onde mais se gastou" and "Fora dos gastos (não entram no total)" are `h3` inside it; "Gastos por categoria" and "Maiores fornecedores" are `h2`.
 - **The figure** is text under its visible label, read as "Gastos pagos em outubro de 2026: R$ 184.320,50".
 - **`ChangeLine`:** the arrow is `aria-hidden`; the words say the direction ("a mais", "a menos"); the percent is read with its sign ("mais 7,2 por cento" comes from the text "+7,2%").
@@ -250,6 +315,14 @@ There is no write and no audit (AC-19).
 ## Acceptance criteria covered
 
 AC-1 (menu, permission, 403), AC-2 (one company; the page never names the other), AC-3 (the summary, the comparisons, top 5, the chart, "—" for a zero base), AC-4 and AC-5 (the two columns and their explanation), AC-6 (which categories are listed; removed by name), AC-7 (Fora dos gastos), AC-8 to AC-10 (Pessoal as one line, the missing permission, Funrural in its category), AC-11 and AC-12 (suppliers and their permission), AC-13 and AC-14 (the period, the URL, the comparisons), AC-15 (the same figures as "Resumo por categoria"; the total equals the sum), AC-16 (links to what is behind each line), AC-17 (empty), AC-19 (reading only). AC-18 (the assistant) has no screen.
+
+**#140** (`docs/product/features/waive-charges.md`, AC-28: the waivers in a period appear apart, in no sum; the report's block is ADR 0042 amendment A14): the two "Perdoado pelo credor" parts above. The texts marked (proposed) wait for the user; the heading "Perdoado pelo credor" and the help line are approved.
+
+## Questions (#140)
+
+1. **One place or two?** (T-2 (não cobrar): decided (a) by the user 2026-12-16, two places, on the condition that the forgiven amount never adds to the total paid.) Designed: a summary line in the summary (so a sócio who reads the total sees that debts were forgiven) and a table in the detail. Alternative: the detail table only (a lighter print page 1). Recommended: two.
+2. **Links from a category row to its contas.** Decided by the user (T-3): none in v1 (the contas list's period is the due date, so the sum would not match).
+3. **The print layout** (`expense-report-print.md`) does not yet carry the block. A separate task (user, 2026-12-16); not edited here.
 
 ## If the answer changes
 
