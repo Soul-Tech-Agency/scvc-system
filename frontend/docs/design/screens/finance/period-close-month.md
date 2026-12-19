@@ -80,6 +80,8 @@ The button by state: Aberta with statement: "Conciliar"; Aberta without statemen
 
 "Fechar" in the row opens `CloseAccountDialog` with the checks done there; the row's button is disabled with the reason on a second line when the pre-check fails (6.28). The reasons come from the row's `accounts[].can_close` (the server's pre-check; the client never recomputes them; `can_close` is null above 20 accounts, then the button stays enabled and the dialog's API answer decides; for "sem extrato" `ok` ignores the counted balance, typed at the close): "Feche {mm/aaaa} desta conta antes." (AC-13) with the link to that month; "Escolha o primeiro mês a fechar desta conta." with "Configurar fechamento"; "Esta conta só fecha a partir do primeiro mês escolhido nas configurações." (approved by the Maestro under the user's delegation of 2026-12-19) with "Configurar fechamento" for the owner, when `period_close_order` comes with `can_close.month` null (the month is before the first close month); "Ainda há {n} diferenças." (singular: "Ainda há 1 diferença.") / "O saldo do sistema difere do extrato em {valor}." (AC-11).
 
+For a "sem extrato" account, "Conferir saldo" opens the account's page, where the month's entries list shows at most 50 rows and, above 50, "Mostrando 50 de {N} · Ver no extrato completo" (`reconciliation.md`, "Partial list"; user decision 2026-12-19). Contract need: the total `N` (`meta.total`).
+
 Phone: each account is a list item: name and state badge on the first line; "Extrato enviado em 03/12" or "Sem extrato" and "Diferença R$ 0,00" below; the button full width at 44 px.
 
 ## "O que este mês trava"
