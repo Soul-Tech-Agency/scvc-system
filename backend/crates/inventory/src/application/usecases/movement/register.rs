@@ -932,7 +932,8 @@ impl RegisterMovementUseCase {
                         code: NEGATIVE_COVER_EXCEEDS,
                         field,
                         message: format!(
-                            "A entrada de {entry} passa do que falta cobrir do saldo negativo de {product_name}{harvest}."
+                            "A entrada de {} sc passa do que falta cobrir do saldo negativo de {product_name}{harvest}.",
+                            sacks(quantity)
                         ),
                     });
                 }
@@ -4048,5 +4049,31 @@ mod tests {
         assert_eq!(kilograms(24_414_001), "24.414,001");
         assert_eq!(sacks_down(24_414_599), "406,90");
         assert_eq!(sacks_down(24_414_600), "406,91");
+    }
+
+    #[tokio::test]
+    async fn without_stock_balance_read_an_excess_below_a_hundredth_of_a_sack_stays_in_sacks() {
+        let covered = covered_at(-24_413_700);
+        let world = &covered.world;
+
+        let result = world
+            .usecase
+            .handle(
+                &member(world.company_id, &["movement:create"]),
+                cover_request(&covered, 24_414_000),
+            )
+            .await;
+
+        match result {
+            Err(UseCaseError::FieldRule { code, message, .. }) => {
+                assert_eq!(code, "negative_cover_exceeds");
+                assert_eq!(
+                    message,
+                    "A entrada de 406,90 sc passa do que falta cobrir do saldo negativo de Soja na safra Soja 2025/26."
+                );
+            }
+            other => panic!("expected a refusal without numbers, got {:?}", other.err()),
+        }
+        assert!(world.movements.stored().is_empty());
     }
 }
