@@ -825,6 +825,7 @@ mod persistence_tests {
                 reopened_by: bruno.user_id,
                 reason: "Nota de energia lançada na conta errada".to_string(),
                 occurred_at: Utc::now(),
+                account_name: Some("Caixa".to_string()),
             },
         );
 

@@ -44,7 +44,7 @@ impl EventSubscriber for AccountPeriodReopenedSubscriber {
             .handle(
                 &Actor::system(event.request_id, payload.company_id),
                 SendAccountPeriodReopenedRequest {
-                    account_name: None,
+                    account_name: payload.account_name,
                     months: payload.months,
                     company_months: payload.company_months,
                     reopened_by: payload.reopened_by,
@@ -119,6 +119,7 @@ mod tests {
                 reopened_by: Uuid::now_v7(),
                 reason: REASON.to_string(),
                 occurred_at: Utc::now(),
+                account_name: None,
             },
         )
     }
@@ -193,5 +194,53 @@ mod tests {
 
         assert!(!error.to_string().contains("energia"));
         assert!(setup.gateway.sent().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_notice_names_the_account_in_the_event() {
+        let company_id = Uuid::now_v7();
+        let setup = setup(company_id, FakeMessageGateway::default());
+        let mut event = event(company_id, vec![october()]);
+        event.payload["account_name"] = serde_json::json!("Caixa Sicredi");
+
+        setup.subscriber.handle(&event).await.unwrap();
+
+        let sent = setup.gateway.sent();
+        assert_eq!(
+            sent[0].subject.as_deref(),
+            Some("Conta Caixa Sicredi reaberta em 10/2026")
+        );
+        assert!(
+            sent[1]
+                .body
+                .contains("reabriu a conta Caixa Sicredi em 10/2026."),
+            "{}",
+            sent[1].body
+        );
+    }
+
+    #[tokio::test]
+    async fn a_payload_without_the_account_name_says_an_account() {
+        let company_id = Uuid::now_v7();
+        let setup = setup(company_id, FakeMessageGateway::default());
+        let mut event = event(company_id, vec![october()]);
+        event
+            .payload
+            .as_object_mut()
+            .unwrap()
+            .remove("account_name");
+
+        setup.subscriber.handle(&event).await.unwrap();
+
+        let sent = setup.gateway.sent();
+        assert_eq!(
+            sent[0].subject.as_deref(),
+            Some("Conta reaberta em 10/2026")
+        );
+        assert!(
+            sent[1].body.contains("reabriu uma conta em 10/2026."),
+            "{}",
+            sent[1].body
+        );
     }
 }
