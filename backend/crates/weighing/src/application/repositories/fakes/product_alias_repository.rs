@@ -23,6 +23,16 @@ impl ProductAliasRepository for FakeStore {
             .filter(|alias| alias.company_id() == company_id))
     }
 
+    async fn find_scale_alias(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<ProductAlias>, RepositoryError> {
+        Ok(ProductAliasRepository::find_by_id(self, company_id, id)
+            .await?
+            .filter(|alias| !self.is_manual_scale(alias.scale_id())))
+    }
+
     async fn find_many(
         &self,
         company_id: Uuid,
@@ -45,6 +55,7 @@ impl ProductAliasRepository for FakeStore {
             .product_aliases()
             .into_iter()
             .filter(|alias| alias.company_id() == company_id)
+            .filter(|alias| !self.is_manual_scale(alias.scale_id()))
             .filter(|alias| filter.scale_id.is_none_or(|id| alias.scale_id() == id))
             .filter(|alias| {
                 filter.linked.is_none_or(|linked| {

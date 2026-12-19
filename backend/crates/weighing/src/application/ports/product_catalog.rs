@@ -19,4 +19,15 @@ pub trait ProductCatalog: Send + Sync {
         company_id: Uuid,
         ids: &[Uuid],
     ) -> Result<Vec<CatalogProduct>, UseCaseError>;
+
+    /// The company's products whose name contains the term (removed ones
+    /// included), the first `limit` by name. Until `app` answers it, none.
+    async fn search_ids(
+        &self,
+        _company_id: Uuid,
+        _term: &str,
+        _limit: u32,
+    ) -> Result<Vec<Uuid>, UseCaseError> {
+        Ok(Vec::new())
+    }
 }

@@ -81,6 +81,8 @@ pub struct BalanceChange {
     pub delta: i64,
 }
 
+pub const ORIGIN_GRAIN_DEBT: &str = "grain_debt";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MovementRegistered {
     pub movement_id: Uuid,

@@ -23,10 +23,30 @@ export const REFUSAL_FIX_TEXTS = {
   informNcm: "Informar o NCM do produto",
   askNcm: "Peça a quem cuida dos dados fiscais para informar o NCM do produto.",
   openRules: "Abrir as regras fiscais",
-  taxDataPending: "Enquanto os impostos não forem definidos com o contador, nenhuma nota pode ser emitida.",
+  askFillProfile: "Peça a um dono da companhia para preencher o perfil fiscal.",
   askAccountant: "Fale com o seu contador.",
   askWhoFixes: "Peça a quem cuida desse cadastro para corrigir.",
 } as const;
+
+export const NFE_DATA_PENDING = "nfe_data_pending";
+
+export function nfeDataPendingLines(message: string): string[] {
+  return message
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+}
+
+export function RefusalMessage({ code, message }: { code: string; message: string }) {
+  if (code !== NFE_DATA_PENDING) return <p>{message}</p>;
+  return (
+    <ul className="flex list-disc flex-col gap-1 pl-5">
+      {nfeDataPendingLines(message).map((line, index) => (
+        <li key={index}>{line}</li>
+      ))}
+    </ul>
+  );
+}
 
 export function completeBuyerText(name: string | null): string {
   return `Completar o cadastro de ${name ?? "comprador"}`;
@@ -85,6 +105,23 @@ export function useInvoiceRefusalFix(
     return line(REFUSAL_FIX_TEXTS.askWhoFixes);
   };
 
+  const dataPending = (message: string): ReactNode => {
+    const lines = nfeDataPendingLines(message);
+    const rules = lines.some((text) => text.includes("Regras fiscais")) ? rulesLink : null;
+    const profile = lines.some((text) => text.includes("Perfil fiscal"))
+      ? isOwner
+        ? profileLink()
+        : line(REFUSAL_FIX_TEXTS.askFillProfile)
+      : null;
+    if (!rules && !profile) return null;
+    return (
+      <>
+        {rules}
+        {profile}
+      </>
+    );
+  };
+
   return function fixFor(code: string, message: string): ReactNode {
     switch (code) {
       case "fiscal_profile_incomplete":
@@ -101,8 +138,8 @@ export function useInvoiceRefusalFix(
           : line(REFUSAL_FIX_TEXTS.askNcm);
       case "tax_rule_missing":
         return rulesLink;
-      case "nfe_data_pending":
-        return line(REFUSAL_FIX_TEXTS.taxDataPending);
+      case NFE_DATA_PENDING:
+        return dataPending(message);
       case "nfe_not_buildable":
         return notBuildable(message);
       default:

@@ -4,6 +4,8 @@ What is built (slices B1, B2 and B3 of ADR 0008 Delta 1 and Revisions 1 to 4, `d
 
 Not built yet: the external-ids route for the app's reconciliation (B4); the retry of an old inbound ticket refused with `insufficient_stock` once its redo is posted (ADR 0008 §R4); the drying/cleaning fee links of #98. The automatic path (B2, B3) runs only on a scale whose owner turned it on (`auto_resolve_since`); every scale starts off, so every deletion and every change goes to review until then.
 
+A manual ticket (#132; see `docs/manual-tickets.md`, which lists how the manual scale is kept out) has no scale and stays out of everything here: no presence report, no episode, no daily cap or average, no reconciliation, and it is never the redo ticket of a ticket deleted at the scale, for now.
+
 ## The presence report
 
 `PUT /scales/{scale_id}/tickets/{external_id}/presence` (`ReportScalePresenceUseCase`), owner or `ticket:create` (the scale automation's key). Body `{ present, observed_at, removed_at_scale_at?, backlog?, source? }`, answered `204`.

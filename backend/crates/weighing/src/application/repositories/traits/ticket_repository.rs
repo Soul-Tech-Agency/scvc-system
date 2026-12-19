@@ -10,11 +10,13 @@ use uuid::Uuid;
 use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
+use crate::enterprise::entities::scale::Scale;
 use crate::enterprise::entities::scale_redo::{RedoCandidate, ScaleRedo};
 use crate::enterprise::entities::scale_removal::ScaleRemoval;
 use crate::enterprise::entities::ticket::{PresenceStep, Ticket};
 use crate::enterprise::value_objects::awaiting_alert::AlertReason;
 use crate::enterprise::value_objects::direction::Direction;
+use crate::enterprise::value_objects::manual_ticket::{SourceDocument, manual_number};
 use crate::enterprise::value_objects::normalized_name::NormalizedName;
 use crate::enterprise::value_objects::period::Period;
 use crate::enterprise::value_objects::plate::Plate;
@@ -202,6 +204,55 @@ pub struct RedoWrite {
 
 pub type Admit<'a> = dyn Fn(&TicketAliases) -> Result<Admission, DomainError> + Send + Sync + 'a;
 
+/// What a person chose from the registries for a manual ticket: the
+/// repository turns each choice into a manual alias already linked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManualChoices {
+    pub company_id: Uuid,
+    pub user_id: Uuid,
+    pub product_id: Option<Uuid>,
+    pub partners: Vec<(PartnerType, Uuid)>,
+    pub own_stock: bool,
+}
+
+pub struct ManualSlot<'a> {
+    pub scale: &'a Scale,
+    pub number: i64,
+    pub aliases: &'a TicketAliases,
+}
+
+pub type AdmitManual<'a> =
+    dyn Fn(&ManualSlot<'_>) -> Result<Admission, DomainError> + Send + Sync + 'a;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OriginFilter {
+    Scale,
+    Manual,
+}
+
+impl OriginFilter {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            OriginFilter::Scale => "scale",
+            OriginFilter::Manual => "manual",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DuplicateMatch {
+    pub id: Uuid,
+    pub code: String,
+    pub manual: bool,
+    pub second_weighing_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Duplicates {
+    pub count: i64,
+    pub matches: Vec<DuplicateMatch>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PartnerFilter {
     pub partner_id: Uuid,
@@ -213,16 +264,25 @@ pub struct TicketSearch {
     pub text: String,
     pub name: Option<NormalizedName>,
     pub plate: Option<String>,
+    pub document_key: Option<String>,
+    pub manual_number: Option<i64>,
+    pub product_ids: Vec<Uuid>,
+    pub partner_ids: Vec<Uuid>,
 }
 
 impl TicketSearch {
     pub fn new(text: &str) -> Self {
         let name = NormalizedName::new(text);
         let plate = Plate::normalize(text);
+        let document_key = SourceDocument::key_of(text);
         Self {
             text: text.to_string(),
             name: (!name.is_empty()).then_some(name),
             plate: (!plate.is_empty()).then_some(plate),
+            document_key: (!document_key.is_empty()).then_some(document_key),
+            manual_number: manual_number(text),
+            product_ids: Vec::new(),
+            partner_ids: Vec::new(),
         }
     }
 }
@@ -248,6 +308,7 @@ pub struct TicketFilter {
     pub scale_review: Option<ScaleReview>,
     pub scale_kept: Option<bool>,
     pub scale_redo_target: Option<bool>,
+    pub origin: Option<OriginFilter>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -315,6 +376,33 @@ pub trait TicketRepository: Send + Sync {
         candidates: &TicketAliases,
         apply: &Admit<'_>,
     ) -> Result<Ticket, RepositoryError>;
+
+    /// Creates a manual ticket in one transaction, in this lock order: the
+    /// company's manual scale (created when missing), the next number, the
+    /// manual aliases, then the ticket with its `manual_tickets` row.
+    async fn register_manual(
+        &self,
+        choices: &ManualChoices,
+        admit: &AdmitManual<'_>,
+    ) -> Result<Ticket, RepositoryError>;
+
+    /// The manual aliases of the choices, created already linked when
+    /// missing (the correction of a manual ticket).
+    async fn manual_aliases(
+        &self,
+        choices: &ManualChoices,
+    ) -> Result<TicketAliases, RepositoryError>;
+
+    /// Tickets of the company not removed, scale or manual, in `direction`,
+    /// with that tractor plate and a second weighing on `day` (Brasília):
+    /// the count and the first 5 by `second_weighing_at, id`.
+    async fn duplicates(
+        &self,
+        company_id: Uuid,
+        direction: Direction,
+        plate: &Plate,
+        day: NaiveDate,
+    ) -> Result<Duplicates, RepositoryError>;
 
     async fn find_event(
         &self,

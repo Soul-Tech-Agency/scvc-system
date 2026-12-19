@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod amount_migration_tests;
 pub mod change_record_repository;
+pub mod entity_changes;
 pub mod export;
 pub mod partition_repository;
 pub mod partitions;

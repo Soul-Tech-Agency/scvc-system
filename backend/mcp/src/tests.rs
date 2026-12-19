@@ -21,6 +21,7 @@ mod manual_reversal;
 mod negative_balance;
 mod negative_balance_qa;
 mod negative_manual;
+mod not_charged_preview;
 mod payroll_records;
 mod qa_ac8c;
 mod qa_inline_depth;
@@ -825,12 +826,27 @@ fn b5_tasks_people_are_member_or_employee_and_partners_individual_or_company() {
 }
 
 #[test]
-fn every_offered_read_is_a_json_get_of_the_openapi_and_nothing_else() {
+fn every_offered_read_is_a_json_get_of_the_openapi_or_a_post_read_tool() {
     let doc = openapi();
     let catalog = crate::catalog::Catalog::embedded().unwrap();
+    let mut posts = Vec::new();
     for operation in catalog
         .operations()
-        .filter(|operation| !operation.is_write())
+        .filter(|operation| operation.is_post_read())
+    {
+        let item = &doc["paths"][&operation.path]["post"];
+        assert_eq!(item["operationId"], operation.id.as_str());
+        assert!(
+            item["requestBody"]["content"]["application/json"].is_object(),
+            "{}",
+            operation.id
+        );
+        posts.push(operation.id.as_str());
+    }
+    assert_eq!(posts, crate::catalog::POST_READ_TOOLS);
+    for operation in catalog
+        .operations()
+        .filter(|operation| !operation.is_write() && !operation.is_post_read())
     {
         let item = &doc["paths"][&operation.path];
         assert_eq!(item["get"]["operationId"], operation.id.as_str());

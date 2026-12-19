@@ -41,7 +41,6 @@ import {
 import { useContractCandidates, type Contract } from "../api/contracts";
 import { contractKeys, contractLinkKeys } from "../api/keys";
 import { CONTRACT_KIND_TEXTS, contractWithPartner, kindOfContract, otherKind, type ContractKind } from "../lib/contracts";
-import { smallerOf, valueOf } from "../lib/grain-value";
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
 import { newContractPath } from "../lib/paths";
 import { usePoliteText } from "../lib/use-polite-text";
@@ -55,6 +54,7 @@ import { SackAbbr, sacks } from "./contract-parts";
 import { CONTRACT_SELECT_TEXTS, ContractSelect, selectableContracts } from "./contract-select";
 import { RefreshAlert } from "./detail-parts";
 import { LINK_CLASS } from "@/components/shared/text-link";
+import { smallerOf, valueOf } from "@/lib/grain-value";
 
 export const LINK_TEXTS = {
   quantity: "Quantidade ligada",

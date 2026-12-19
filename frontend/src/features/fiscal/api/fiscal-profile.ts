@@ -8,14 +8,11 @@ import {
   fiscalProfileKeys,
   type FiscalProfile,
 } from "@/lib/records/fiscal-profile";
-import { fetchInvoices, invoiceKeys, type InvoiceListParams } from "@/lib/records/invoices";
 
 export type UpdateFiscalProfileBody = components["schemas"]["UpdateProfileBody"];
 export type CertificateForm = components["schemas"]["CertificateForm"];
 
 export type CertificateUpload = { file: File; password: string };
-
-export const ISSUED_TOTAL_PARAMS: InvoiceListParams = { direction: "issued", per_page: 1 };
 
 export async function updateFiscalProfile(body: UpdateFiscalProfileBody): Promise<FiscalProfile> {
   return dataOf(await api.PATCH("/fiscal-profile", { body })).data;
@@ -46,15 +43,6 @@ export function useFiscalProfile({ enabled = true } = {}) {
     queryFn: ({ signal }) => fetchFiscalProfile({ signal }),
     staleTime: FISCAL_PROFILE_STALE_TIME,
     retry: false,
-    enabled,
-  });
-}
-
-export function useIssuedInvoiceTotal({ enabled = true } = {}) {
-  return useQuery({
-    queryKey: invoiceKeys.list(ISSUED_TOTAL_PARAMS),
-    queryFn: ({ signal }) => fetchInvoices(ISSUED_TOTAL_PARAMS, signal),
-    select: (page) => page.meta.total,
     enabled,
   });
 }

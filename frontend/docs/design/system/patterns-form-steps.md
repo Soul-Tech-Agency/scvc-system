@@ -232,6 +232,7 @@ Only a step form in `mode="steps"` has a draft: not an edit page (its data is on
 | The access key of a nota fiscal (44 characters, `AccessKeyInput`) | positions 7 to 20 hold the CNPJ or CPF of whoever issued the note, so it carries a document inside it | the received note |
 | A PIX key (of any type) | it sends money to whoever holds it, and the user named it as sensitive | the payment account of a partner |
 | The bank's agência and número da conta | financial data that opens an account (the code of the bank is public and stays) | the conta bancária of the company; the payment account of a partner |
+| Vehicle plates (tractor and trailer) | a plate identifies a vehicle, and so its owner, to whoever reads the tab's storage; typing it again is quick | the manual ticket (`screens/weighing/ticket-manual-form.md`) |
 | A chosen file (`FileInput`) | the browser cannot keep a file | the XML and the PDF of a received note |
 | A secret, a key, or a code | never part of a step form: the integration key and the 6-digit code are outside it; a spec that brings one marks it `sensitive` by default | none |
 

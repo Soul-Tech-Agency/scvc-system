@@ -4,7 +4,9 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{TicketAliasMap, TicketLabels, TicketSources, stock_json, stock_requested};
+use super::{
+    TicketAliasMap, TicketLabels, TicketSources, ensure_harvest_open, stock_json, stock_requested,
+};
 use crate::application::repositories::traits::ticket_repository::{Admission, TicketRepository};
 use crate::enterprise::entities::ticket::Ticket;
 
@@ -62,6 +64,18 @@ impl RepostTicketUseCase {
 
         let aliases =
             TicketAliasMap::load(&self.sources.aliases, actor.company_id(), &[&ticket]).await?;
+        if ticket.manual().is_some()
+            && let Some(product_id) = aliases.links(&ticket).product_id
+        {
+            ensure_harvest_open(
+                self.sources.closed_harvests.as_ref(),
+                actor.company_id(),
+                product_id,
+                harvest_id,
+                ticket.second_weighing_at(),
+            )
+            .await?;
+        }
         let Admission {
             ticket,
             action,

@@ -7,10 +7,10 @@ import {
   isInvalidNumber,
   type NumberFieldValue,
 } from "@/lib/form-schemas";
+import { valueOf } from "@/lib/grain-value";
 
 import type { RegisterPurchaseBody, UpdatePurchaseBody } from "../api/purchases";
 import type { Pricing } from "../lib/contracts";
-import { valueOf } from "../lib/grain-value";
 import type { InstallmentInput } from "../lib/installments";
 import {
   WITHHOLDING_MESSAGES,

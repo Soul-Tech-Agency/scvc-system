@@ -4,11 +4,13 @@ use fiscal_core::newtypes::{Cents, IbgeCode};
 use fiscal_core::types::{
     AdditionalInfo, BillingData, BillingInvoice, CarrierData, Installment, InvoiceItemData,
     InvoiceModel, IssuerData, PaymentData, RecipientData, SefazEnvironment,
-    TaxRegime as CoreRegime, TransportData,
+    TaxRegime as CoreRegime, TransportData, VehicleData,
 };
 use fiscal_core::xml_builder::{Built, InvoiceBuilder};
 
 use shared_kernel::value_objects::Address;
+
+use crate::enterprise::value_objects::vehicle::{NFE_PLATE_LENGTH, VehicleRole, plate_key};
 
 use crate::application::gateways::nfe_gateway::{FreightMode, NfeDocument, NfeItem};
 use crate::enterprise::value_objects::destination::Destination;
@@ -176,6 +178,8 @@ pub fn quantity_kg(grams: i64) -> f64 {
     grams as f64 / 1000.0
 }
 
+const MAX_TRAILERS: usize = 5;
+
 pub fn build(
     document: &NfeDocument,
     pending: PendingData,
@@ -265,6 +269,27 @@ pub fn build(
         }
         transport = transport.carrier(data);
     }
+    let mut trailers = Vec::new();
+    for vehicle in &document.transport.vehicles {
+        let Some(uf) = &vehicle.uf else {
+            continue;
+        };
+        let plate = plate_key(&vehicle.plate);
+        if plate.len() != NFE_PLATE_LENGTH {
+            return Err(engine("a plate is not in the NF-e format"));
+        }
+        let data = VehicleData::new(plate, uf.as_str());
+        match vehicle.role {
+            VehicleRole::Tractor => transport = transport.vehicle(data),
+            VehicleRole::Trailer => trailers.push(data),
+        }
+    }
+    if trailers.len() > MAX_TRAILERS {
+        return Err(engine("the note takes at most five trailers"));
+    }
+    if !trailers.is_empty() {
+        transport = transport.trailers(trailers);
+    }
 
     let mut builder =
         InvoiceBuilder::new(issuer, environment(document.environment), InvoiceModel::Nfe)
@@ -336,10 +361,11 @@ pub(crate) mod tests {
 
     use super::*;
     use crate::application::gateways::nfe_gateway::{
-        NfeCarrier, NfeEmitter, NfeInstallment, NfeParty, NfeRecipient, NfeTransport,
+        NfeCarrier, NfeEmitter, NfeInstallment, NfeParty, NfeRecipient, NfeTransport, NfeVehicle,
     };
     use crate::application::usecases::fixtures::{address, date};
     use crate::enterprise::value_objects::state_registration::StateRegistration;
+    use crate::enterprise::value_objects::vehicle::VehicleUf;
 
     pub fn sample_taxes(base: &ItemBase<'_>) -> Result<InvoiceItemData, String> {
         let item = base.item;
@@ -412,7 +438,7 @@ pub(crate) mod tests {
                     state_registration: None,
                     address: Some(address("PR")),
                 }),
-                plates: vec!["ABC1D23".to_string()],
+                vehicles: Vec::new(),
             },
             installments: vec![NfeInstallment {
                 number: "001".to_string(),
@@ -462,6 +488,26 @@ pub(crate) mod tests {
         ] {
             assert!(xml.contains(expected), "{expected} in {xml}");
         }
+    }
+
+    #[test]
+    fn series_zero_and_the_last_number_go_into_the_note_and_its_access_key() {
+        let mut document = document();
+        document.series = 0;
+        document.number = 999_999_999;
+
+        let built = build(&document, sample_data()).unwrap();
+
+        assert!(built.xml().contains("<serie>0</serie>"), "{}", built.xml());
+        assert!(
+            built.xml().contains("<nNF>999999999</nNF>"),
+            "{}",
+            built.xml()
+        );
+        let key = built.access_key();
+        assert_eq!(&key[20..22], "55");
+        assert_eq!(&key[22..25], "000");
+        assert_eq!(&key[25..34], "999999999");
     }
 
     #[test]
@@ -609,13 +655,79 @@ pub(crate) mod tests {
         assert!(refusal(&document).starts_with("A rua do cliente passa de 60 caracteres"));
     }
 
+    fn vehicle(role: VehicleRole, plate: &str, uf: Option<&str>) -> NfeVehicle {
+        NfeVehicle {
+            role,
+            plate: plate.to_string(),
+            uf: uf.map(|uf| VehicleUf::new(plate, uf).unwrap()),
+        }
+    }
+
+    fn text_of(xml: &str, parent: &str) -> Vec<(String, String)> {
+        let parsed = roxmltree::Document::parse(xml).unwrap();
+        parsed
+            .descendants()
+            .filter(|node| node.has_tag_name(parent))
+            .map(|node| {
+                let field = |name: &str| {
+                    node.children()
+                        .find(|child| child.has_tag_name(name))
+                        .and_then(|child| child.text())
+                        .unwrap_or_default()
+                        .to_string()
+                };
+                (field("placa"), field("UF"))
+            })
+            .collect()
+    }
+
     #[test]
-    fn the_plates_stay_out_of_the_note_for_now() {
+    fn the_tractor_and_the_trailers_go_in_their_groups_with_their_uf_and_plates_in_nfe_format() {
+        let mut document = document();
+        document.transport.vehicles = vec![
+            vehicle(VehicleRole::Tractor, "abc-1d23", Some("SP")),
+            vehicle(VehicleRole::Trailer, "XYZ 9876", Some("PR")),
+            vehicle(VehicleRole::Trailer, "DEF4G56", Some("MS")),
+        ];
+
+        let xml = build(&document, sample_data()).unwrap().xml().to_string();
+
+        assert_eq!(
+            text_of(&xml, "veicTransp"),
+            [("ABC1D23".to_string(), "SP".to_string())]
+        );
+        assert_eq!(
+            text_of(&xml, "reboque"),
+            [
+                ("XYZ9876".to_string(), "PR".to_string()),
+                ("DEF4G56".to_string(), "MS".to_string())
+            ]
+        );
+    }
+
+    #[test]
+    fn a_note_without_vehicles_has_no_vehicle_groups() {
         let xml = build(&document(), sample_data()).unwrap().xml().to_string();
 
-        assert!(!xml.contains("ABC1D23"));
-        assert!(!xml.contains("<placa>"));
         assert!(!xml.contains("<veicTransp>"));
+        assert!(!xml.contains("<reboque>"));
+    }
+
+    #[test]
+    fn a_plate_that_is_not_seven_characters_or_a_sixth_trailer_is_not_built() {
+        let mut short = document();
+        short.transport.vehicles = vec![vehicle(VehicleRole::Tractor, "AB-123", Some("SP"))];
+        let mut many = document();
+        many.transport.vehicles = (0..6)
+            .map(|index| vehicle(VehicleRole::Trailer, &format!("ABC1D2{index}"), Some("SP")))
+            .collect();
+
+        for document in [short, many] {
+            assert!(matches!(
+                build(&document, sample_data()),
+                Err(BuildError::Engine(_))
+            ));
+        }
     }
 
     #[test]

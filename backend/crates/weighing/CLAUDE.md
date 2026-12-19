@@ -21,7 +21,8 @@ This file is the module's index: the rules every task here needs, then the topic
 | `docs/corrections.md` | Correcting a ticket (`UpdateTicketUseCase`, `PATCH /tickets/{id}`, which fields move the stock), `TicketCorrection`, its errors and table | correcting a ticket, the "Corrigido" mark, or marking a pesagem avulsa |
 | `docs/linking.md` | Linking scale codes to the system; `ParticipantAlias`, `ProductAlias`, `DiscountAlias` (and its moisture mark), their usecases, routes, errors, and tables | linking a scale's participant or product code, marking a discount code as moisture, own stock, alias lists and search |
 | `docs/scale-removals.md` | Tickets deleted or changed at the scale as built (B1 to B3): the presence report, the episodes and their states, the automatic path, the review decisions, the deletion reason, the redo pairing, filters, summary, errors, tables | anything about a ticket deleted or changed at the scale, its review, its reason or its redo |
-| `docs/integration.md` | Ports, public queries (`find_tickets`, `export_company`), events published and consumed, Audit (`personal_fields`, `subject_ids`), `weighing.inbox` | another module reads or reacts to `weighing`, an event or port changes, or any usecase that writes an audit record |
+| `docs/manual-tickets.md` | Manual tickets (#132, ADR 0049): the hidden manual scale, numbering, create, correction, duplicate check, reads, export, audit | a manual ticket, or a new query on `weighing.scales` or the aliases |
+| `docs/integration.md` | Ports, public queries (`find_tickets`, `export_company`), events published and consumed, Audit (`personal_fields`, `subject_ids`, the subjects of a `register` record linked later), `weighing.inbox` | another module reads or reacts to `weighing`, an event or port changes, or any usecase that writes an audit record |
 
 ## Glossary
 
@@ -59,10 +60,11 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Desfazer o lançamento (estorno) | `revert` |
 | Responsável pela balança | `responsible_user_id` |
 | Importação retroativa | old tickets sent through the same import |
-| Estoque próprio (a própria companhia como produtor na balança) | `own_stock` |
+| Estoque da companhia (a própria companhia como produtor na balança; user 2026-12-16: replaces 'Estoque próprio' everywhere, tickets and prints included) | `own_stock` |
 | Safra do ticket | `harvest_id` (an `inventory` harvest) |
 | Pesagem avulsa (de terceiros) | `third_party` |
 | Corrigir o ticket | `update` a `Ticket` (see `docs/corrections.md`) |
+| Ticket manual and its terms | see Terms in `docs/manual-tickets.md` |
 
 ## This module's permissions
 
@@ -74,9 +76,10 @@ ticket:create  ticket:read  ticket:update  ticket:delete
 participant_alias:read  participant_alias:update
 product_alias:read  product_alias:update
 discount_alias:read  discount_alias:update
+manual_ticket:create
 ```
 
-`ticket:update` covers `update` (correcting a ticket), `repost`, `revert`, and the decisions on a ticket deleted or changed at the scale (reason, "Estornar", "Manter no sistema", "Aplicar alteração", "Manter versão do sistema", undoing a redo pair; users only). The presence report uses `ticket:create`, like the import.
+`ticket:update` covers `update` (correcting a ticket), `repost`, `revert`, and the decisions on a ticket deleted or changed at the scale (reason, "Estornar", "Manter no sistema", "Aplicar alteração", "Manter versão do sistema", undoing a redo pair; users only). The presence report uses `ticket:create`, like the import. `manual_ticket:create` (owner-granted, people only): see `docs/manual-tickets.md`.
 
 ## Routes
 
@@ -101,10 +104,6 @@ All tables live in the `weighing` schema (see Migrations in `backend/docs/databa
 
 Each topic file lists the tables of its subject.
 
-## Subjects of a `register` record linked later
-
-A ticket's `register` record has no subjects when its participants are linked to partners only later (scales create aliases unlinked), so a partner purge never anonymizes the plates and names in that record. Decided by the user on 2026-11-27: `subject_ids` stay the links at the time of the record, and linking an alias later never changes past audit records. On a partner's or a user's purge, the records whose names match the person's name (ignoring case, accents, and spaces) are listed for review by the company's owners (the role that purges a partner; the platform admin never reads a company's data), never anonymized automatically; an owner anonymizes each match or dismisses it, and the list keeps a match at most 90 days. The whole review is in `docs/product/features/partner-purge-name-review.md` (at the repository root, decided 2026-11-27; not built, backlog #91).
-
 ## Pending (do not implement until defined)
 
-None.
+- Manual ticket (#132), Q-16 (manual): who registers the discount kinds of manual tickets (blocks S2).

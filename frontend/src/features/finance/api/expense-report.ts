@@ -35,3 +35,11 @@ export function useExpenseReport(params: ExpenseReportParams | null) {
     enabled: params !== null,
   });
 }
+
+export type ForgivenAmounts = components["schemas"]["ForgivenAmountsData"];
+export type ForgivenCategoryLine = components["schemas"]["ForgivenCategoryData"];
+export type ExpenseForgiven = components["schemas"]["ForgivenData"];
+
+export function forgivenOf(report: Pick<ExpenseReport, "forgiven">): ExpenseForgiven | null {
+  return report.forgiven;
+}

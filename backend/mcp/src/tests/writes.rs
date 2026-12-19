@@ -98,6 +98,18 @@ pub(super) async fn write(
             json!({ "error": { "code": "partner_document_in_use", "message": "Este documento já é de um parceiro da empresa." } }),
         ),
         Some("boom") => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        _ if body["description"] == "Com aviso" => (
+            StatusCode::OK,
+            json!({ "data": {
+                "id": path.trim_start_matches("/titles/"), "description": "Com aviso",
+                "warnings": [{
+                    "code": "forgiven_moved_to_withheld_tax", "amount": 60_000,
+                    "category_id": "0190a8a8-7b1c-7c3e-8f00-000000000077",
+                    "category_name": "Impostos retidos",
+                    "message": "Esta conta tem perdão do credor e agora está em Impostos retidos.",
+                }],
+            } }),
+        ),
         _ if body.get("phones").is_some() => (
             StatusCode::OK,
             json!({ "data": {

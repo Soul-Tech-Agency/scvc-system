@@ -24,6 +24,16 @@ impl ParticipantAliasRepository for FakeStore {
             .filter(|alias| alias.company_id() == company_id))
     }
 
+    async fn find_scale_alias(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<ParticipantAlias>, RepositoryError> {
+        Ok(ParticipantAliasRepository::find_by_id(self, company_id, id)
+            .await?
+            .filter(|alias| !self.is_manual_scale(alias.scale_id())))
+    }
+
     async fn find_many(
         &self,
         company_id: Uuid,
@@ -46,6 +56,7 @@ impl ParticipantAliasRepository for FakeStore {
             .participant_aliases()
             .into_iter()
             .filter(|alias| alias.company_id() == company_id)
+            .filter(|alias| !self.is_manual_scale(alias.scale_id()))
             .filter(|alias| filter.scale_id.is_none_or(|id| alias.scale_id() == id))
             .filter(|alias| {
                 filter

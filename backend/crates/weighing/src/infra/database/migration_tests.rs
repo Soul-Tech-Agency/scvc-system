@@ -1367,7 +1367,7 @@ async fn the_scale_removals_go_up_down_and_up_again_and_leave_every_ticket_and_s
     let tickets = "SELECT (to_jsonb(t) - 'last_presence_observed_at')::text
                    FROM weighing.tickets t ORDER BY id";
     let scales = "SELECT (to_jsonb(s) - 'auto_resolve_since' - 'auto_resolve_enabled_by_user_id'
-                          - 'presence_first_accepted_at' - 'auto_cap_notified_at')::text
+                          - 'presence_first_accepted_at' - 'auto_cap_notified_at' - 'kind')::text
                   FROM weighing.scales s ORDER BY id";
     let before = (rows(&pool, tickets).await, rows(&pool, scales).await);
     episode(&pool, ticket, Episode::default()).await.unwrap();
@@ -1676,7 +1676,7 @@ async fn the_automatic_reversal_columns_are_additive_and_leave_every_episode_and
     episode(&pool, ticket, Episode::default()).await.unwrap();
     let episodes = "SELECT (to_jsonb(r) - 'links' - 'links_checked_at' - 'notified_at')::text
                     FROM weighing.ticket_scale_removals r ORDER BY id";
-    let scales = "SELECT (to_jsonb(s) - 'auto_cap_notified_at')::text
+    let scales = "SELECT (to_jsonb(s) - 'auto_cap_notified_at' - 'kind')::text
                   FROM weighing.scales s ORDER BY id";
     let tickets = "SELECT to_jsonb(t)::text FROM weighing.tickets t ORDER BY id";
     let before = (

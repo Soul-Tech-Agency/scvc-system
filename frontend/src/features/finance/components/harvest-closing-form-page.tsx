@@ -47,7 +47,6 @@ import {
   type HarvestClosingPreview,
   type PreviewProduct,
 } from "../api/harvest-closings";
-import { valueOf } from "../lib/grain-value";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { COMMERCIAL_PATHS, HARVEST_POSITION_PATH, harvestClosingPath, harvestPositionPath, ticketPath } from "../lib/paths";
 import { usePoliteText } from "../lib/use-polite-text";
@@ -60,6 +59,7 @@ import {
 } from "../schemas/harvest-closing-schema";
 import { HarvestProductFigures, unpricedListPath } from "./harvest-position-page";
 import { TextLink } from "@/components/shared/text-link";
+import { valueOf } from "@/lib/grain-value";
 
 export const HARVEST_CLOSING_FORM_TEXTS = {
   title: "Fechar safra",

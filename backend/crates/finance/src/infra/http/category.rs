@@ -21,7 +21,7 @@ use crate::application::usecases::category::report::{
     CategoryReportRequest, CategoryReportUseCase,
 };
 use crate::application::usecases::category::update::{
-    UpdateCategoryRequest, UpdateCategoryUseCase,
+    CategoryUpdateWarning, UpdateCategoryRequest, UpdateCategoryUseCase,
 };
 use crate::enterprise::entities::category::Category;
 
@@ -75,6 +75,67 @@ pub struct CategoryBody {
     data: CategoryData,
 }
 
+/// #140 A16.7: the category's live payables with a live "Perdoado pelo credor"
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ForgivenPayablesData {
+    /// How many payables, 0 when none
+    count: i64,
+    /// The sum of their live forgiven amounts, in cents
+    amount: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CategoryDetailData {
+    #[serde(flatten)]
+    category: CategoryData,
+    /// Only for an owner of the active company, `null` otherwise (#140 A16.7)
+    #[schema(required = true)]
+    forgiven_payables: Option<ForgivenPayablesData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CategoryDetailBody {
+    data: CategoryDetailData,
+}
+
+/// #140 A16.7: the category was turned payroll while holding forgiven payables. Informational:
+/// the update is never refused
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CategoryUpdateWarningData {
+    /// `forgiven_category_made_payroll`
+    code: &'static str,
+    /// The payables with a live "Perdoado pelo credor", after the update
+    count: i64,
+    /// The sum of their live forgiven amounts after the update, in cents
+    amount: i64,
+    /// The text to show, in pt-BR
+    message: String,
+}
+
+impl From<CategoryUpdateWarning> for CategoryUpdateWarningData {
+    fn from(warning: CategoryUpdateWarning) -> Self {
+        Self {
+            code: warning.code,
+            count: warning.count,
+            amount: warning.amount,
+            message: warning.message,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CategoryUpdateData {
+    #[serde(flatten)]
+    category: CategoryData,
+    /// Always present, `[]` when none (#140 A16.7)
+    warnings: Vec<CategoryUpdateWarningData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CategoryUpdateBody {
+    data: CategoryUpdateData,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct CategoryListBody {
     data: Vec<CategoryData>,
@@ -93,6 +154,10 @@ pub struct CategoryReportLineData {
     due: i64,
     #[schema(example = 95_000)]
     done: i64,
+    /// "Não cobrado": the live "Não cobrar" (receivables) and "Perdoado pelo credor" (payables)
+    /// settled in the period on its titles; never inside `done` (#140)
+    #[schema(example = 0)]
+    not_charged: i64,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -204,7 +269,7 @@ pub async fn list(
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The category's id")),
     responses(
-        (status = 200, description = "The category", body = CategoryBody),
+        (status = 200, description = "The category, with `forgiven_payables` (its live payables with a live \"Perdoado pelo credor\": `count` and the forgiven `amount`, `{0,0}` when none; `null` unless the caller is an owner)", body = CategoryDetailBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `category:read` (`forbidden`)", body = ErrorBody),
@@ -216,12 +281,20 @@ pub async fn get(
     State(finance): FinanceState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
-) -> Result<Json<CategoryBody>, UseCaseError> {
+) -> Result<Json<CategoryDetailBody>, UseCaseError> {
     let response = GetCategoryUseCase::new(finance.repositories.clone())
         .handle(&actor, GetCategoryRequest { id })
         .await?;
-    Ok(Json(CategoryBody {
-        data: CategoryData::from(&response.data),
+    Ok(Json(CategoryDetailBody {
+        data: CategoryDetailData {
+            category: CategoryData::from(&response.data),
+            forgiven_payables: response
+                .forgiven_payables
+                .map(|forgiven| ForgivenPayablesData {
+                    count: forgiven.count,
+                    amount: forgiven.amount,
+                }),
+        },
     }))
 }
 
@@ -234,7 +307,7 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The category's id")),
     request_body(content = UpdateCategoryBody, description = "Only the name and, for the owner, `is_payroll` (an expense category only) change; any other field answers 400"),
     responses(
-        (status = 200, description = "The category with the new name", body = CategoryBody),
+        (status = 200, description = "The category with the changes, and `warnings` (always present, `[]` when none): `forgiven_category_made_payroll` when `is_payroll` went on while the category holds payables with a live \"Perdoado pelo credor\", with their `count`, the forgiven `amount` and the `message` to show; never refused (#140 A16.7)", body = CategoryUpdateBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `category:update` (`forbidden`)", body = ErrorBody),
@@ -249,7 +322,7 @@ pub async fn update(
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<UpdateCategoryBody>,
-) -> Result<Json<CategoryBody>, UseCaseError> {
+) -> Result<Json<CategoryUpdateBody>, UseCaseError> {
     let response = UpdateCategoryUseCase::new(finance.repositories.clone())
         .handle(
             &actor,
@@ -260,8 +333,11 @@ pub async fn update(
             },
         )
         .await?;
-    Ok(Json(CategoryBody {
-        data: CategoryData::from(&response.data),
+    Ok(Json(CategoryUpdateBody {
+        data: CategoryUpdateData {
+            category: CategoryData::from(&response.data),
+            warnings: response.warnings.into_iter().map(Into::into).collect(),
+        },
     }))
 }
 
@@ -304,7 +380,7 @@ pub async fn remove(
     security(("session" = []), ("integration_key" = [])),
     params(CategoryReportQuery),
     responses(
-        (status = 200, description = "Every category not removed, by kind, then name: `due`, the installments of its titles due in the period; `done`, what was settled in the period on its titles (amount + interest − discount) plus its manual transactions in the period", body = CategoryReportBody),
+        (status = 200, description = "Every category not removed, by kind, then name: `due`, the installments of its titles due in the period; `done`, what was settled in the period on its titles (amount + interest − discount) plus its manual transactions in the period, never a \"Não cobrar\"; `not_charged`, the live \"Não cobrado\" and \"Perdoado pelo credor\" settled in the period on its titles", body = CategoryReportBody),
         (status = 400, description = "Malformed query or a missing date (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `finance_report:read` (`forbidden`)", body = ErrorBody),
@@ -340,6 +416,7 @@ pub async fn report(
                     .map(|key| key.as_str().to_string()),
                 due: line.due,
                 done: line.done,
+                not_charged: line.not_charged,
             })
             .collect(),
     }))

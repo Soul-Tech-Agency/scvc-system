@@ -17,7 +17,9 @@ use crate::application::usecases::invoice::InvoiceLabels;
 use crate::application::usecases::invoice::attach::{
     AttachInvoiceRequest, AttachOutcome, TypedFields,
 };
-use crate::application::usecases::invoice::cancel::CancelInvoiceRequest;
+use crate::application::usecases::invoice::cancel::{
+    CANCEL_STATUS_UNKNOWN, CANCEL_STATUS_UNKNOWN_MESSAGE, CancelInvoiceRequest, is_status_unknown,
+};
 use crate::application::usecases::invoice::detail::{InvoiceDetail, TitleView};
 use crate::application::usecases::invoice::download::{DownloadFormat, DownloadInvoiceRequest};
 use crate::application::usecases::invoice::get::GetInvoiceRequest;
@@ -25,6 +27,7 @@ use crate::application::usecases::invoice::hand_restore::{
     AttachRefusal, CONFLICTING_CONTENT, LINK_NOT_ALLOWED, REMOVED_NEEDS_MEMBER,
 };
 use crate::application::usecases::invoice::issue::IssueInvoiceRequest;
+use crate::application::usecases::invoice::issuing::VehicleInput;
 use crate::application::usecases::invoice::list::ListInvoicesRequest;
 use crate::application::usecases::invoice::partner_draft::PartnerDraftRequest;
 use crate::application::usecases::invoice::preview::{InvoicePreview, PreviewInvoiceRequest};
@@ -69,6 +72,26 @@ pub struct AttachInvoiceBody {
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
+pub struct VehicleBody {
+    #[schema(example = "ABC1D23")]
+    plate: String,
+    #[schema(example = "SP")]
+    uf: String,
+}
+
+fn vehicle_inputs(vehicles: Option<Vec<VehicleBody>>) -> Vec<VehicleInput> {
+    vehicles
+        .unwrap_or_default()
+        .into_iter()
+        .map(|vehicle| VehicleInput {
+            plate: vehicle.plate,
+            uf: vehicle.uf,
+        })
+        .collect()
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct IssueInvoiceBody {
     sale_id: Uuid,
     #[schema(example = "Pedido 123")]
@@ -78,6 +101,7 @@ pub struct IssueInvoiceBody {
         example = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
     )]
     document_sha256: Option<String>,
+    vehicles: Option<Vec<VehicleBody>>,
 }
 
 #[derive(Debug, Default, Deserialize, ToSchema)]
@@ -97,6 +121,7 @@ pub struct IssuePreviewBody {
     sale_id: Uuid,
     #[schema(example = "Pedido 123")]
     additional_info: Option<String>,
+    vehicles: Option<Vec<VehicleBody>>,
 }
 
 #[derive(Debug, Default, Deserialize, ToSchema)]
@@ -110,6 +135,18 @@ pub struct InvoicePreviewTaxRule {
     id: Uuid,
     #[schema(example = "Venda a produtor rural dentro do estado")]
     name: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InvoicePreviewVehicle {
+    #[schema(example = "tractor")]
+    role: String,
+    #[schema(example = "ABC1D23")]
+    plate: String,
+    #[schema(required = true, example = "SP")]
+    uf: Option<String>,
+    #[schema(required = true, example = "SP")]
+    suggested_uf: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -131,6 +168,7 @@ pub struct InvoicePreviewData {
     #[schema(value_type = Object)]
     document: serde_json::Value,
     notes: Vec<String>,
+    vehicles: Vec<InvoicePreviewVehicle>,
     #[schema(example = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08")]
     document_sha256: String,
 }
@@ -157,6 +195,16 @@ impl InvoicePreviewBody {
                 },
                 document: preview.document,
                 notes: preview.notes,
+                vehicles: preview
+                    .vehicles
+                    .into_iter()
+                    .map(|vehicle| InvoicePreviewVehicle {
+                        role: vehicle.role.as_str().to_string(),
+                        plate: vehicle.plate,
+                        uf: vehicle.uf.map(|uf| uf.as_str().to_string()),
+                        suggested_uf: vehicle.suggested_uf.map(|uf| uf.as_str().to_string()),
+                    })
+                    .collect(),
                 document_sha256: preview.document_sha256,
             },
         }
@@ -224,6 +272,8 @@ pub struct IssueData {
     answers: Vec<SefazAnswerData>,
     #[schema(required = true)]
     cancellation: Option<InvoiceCancellationData>,
+    #[schema(required = true)]
+    cancellation_pending_since: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -323,6 +373,10 @@ impl InvoiceData {
                         canceled_at: cancellation.canceled_at(),
                     }
                 }),
+                cancellation_pending_since: issue
+                    .unanswered_cancellation
+                    .as_ref()
+                    .map(|mark| mark.sent_at),
             }),
             files: labels
                 .files(invoice)
@@ -647,7 +701,7 @@ pub async fn attach(
     security(("session" = []), ("integration_key" = [])),
     request_body(
         content = IssueInvoiceBody,
-        description = "Issues the NF-e of a priced sale: the rule is chosen from the buyer and the sale, the next number is taken, and the note is signed and sent to SEFAZ in the same request (it can take several seconds). With `document_sha256` (the one `POST /invoices/issue/preview` answered), the note is issued only if what would be sent is still what the preview showed; the assistant must send it"
+        description = "Issues the NF-e of a priced sale: the rule is chosen from the buyer and the sale, the next number is taken, and the note is signed and sent to SEFAZ in the same request (it can take several seconds). `vehicles` gives the UF of each plate of the sale's ticket (`plate` as the preview shows it, matched without hyphens, spaces, or case); every plate of the ticket needs one, and a plate not on the ticket is ignored. With `document_sha256` (the one `POST /invoices/issue/preview` answered), the note is issued only if what would be sent is still what the preview showed; the assistant must send it"
     ),
     responses(
         (status = 201, description = "The issued note: `authorized` (with its XML and DANFE), `rejected` or `denied` (SEFAZ's answer in `issue.answers`), or `processing` when SEFAZ has not answered yet (the 5-minute check resolves it)", body = InvoiceBody),
@@ -656,7 +710,7 @@ pub async fn attach(
         (status = 403, description = "Missing `invoice:create` (`forbidden`); for the assistant, also an issue without `document_sha256`", body = ErrorBody),
         (status = 404, description = "No such sale, product, or profile in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another note took the number at the same time, three times (`conflict`), or the note changed after its preview (`invoice_preview_changed`; no number is taken)", body = ErrorBody),
-        (status = 422, description = "`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (the accountant's data is not defined yet), `nfe_not_buildable` (a text over its NF-e limit, or data the engine can't build), `series_exhausted`, or invalid data (`invalid`, with `field`, also a `document_sha256` that is not 64 lowercase hex characters); no number is taken", body = ErrorBody),
+        (status = 422, description = "`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (one sentence per missing item: the profile's series, the counter of the note's environment, checked right after `fiscal_profile_incomplete`, or the accountant's data not defined yet), `nfe_not_buildable` (a text over its NF-e limit, a plate that is not 7 letters and digits, more than 5 trailers, or data the engine can't build), `vehicle_uf_missing` (field `vehicles`: a plate of the ticket without its UF), `series_exhausted`, or invalid data (`invalid`, with `field`, also a `document_sha256` that is not 64 lowercase hex characters, or a UF that is not one of the 27 states, field `vehicles`); no number is taken", body = ErrorBody),
         (status = 502, description = "finance, party, inventory, or weighing could not be read, or the note could not be signed (`gateway_error`); a note already numbered stays `processing` and is signed again by the 5-minute check", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -674,13 +728,14 @@ pub async fn issue(
                 sale_id: body.sale_id,
                 additional_info: body.additional_info,
                 document_sha256: body.document_sha256,
+                vehicles: vehicle_inputs(body.vehicles),
             },
         )
         .await?;
     Ok((StatusCode::CREATED, Json(InvoiceBody::new(&response.data))))
 }
 
-const PREVIEW_422: &str = "The check that fails first, in the issue's order, with the issue's code and message: `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`, `series_exhausted`, or invalid data (`invalid`, with `field`)";
+const PREVIEW_422: &str = "The check that fails first, in the issue's order, with the issue's code and message: `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (for an issue preview also the profile's empty series or counter of the note's environment, checked right after `fiscal_profile_incomplete`), `nfe_not_buildable`, `series_exhausted`, or invalid data (`invalid`, with `field`)";
 
 #[utoipa::path(
     post,
@@ -690,10 +745,10 @@ const PREVIEW_422: &str = "The check that fails first, in the issue's order, wit
     security(("session" = []), ("integration_key" = [])),
     request_body(
         content = IssuePreviewBody,
-        description = "The issue's body without `document_sha256`. Runs every check of the issue and builds the note it would send, without taking a number, saving, signing, or calling SEFAZ"
+        description = "The issue's body without `document_sha256`. Runs every check of the issue and builds the note it would send, without taking a number, saving, signing, or calling SEFAZ. `vehicles` is optional here: a plate without a UF is not refused, it comes back in `vehicles` with `uf` null"
     ),
     responses(
-        (status = 200, description = "The note as it would be sent (`document`: emitter, recipient, items with their taxes, transport, installments, total, and additional information, in cents and grams; no number nor emission time), the series and the number it would take (`expected_number`, informative), the buyer's real name, the rule, the screen's notes, and `document_sha256`, to send with the issue", body = InvoicePreviewBody),
+        (status = 200, description = "The note as it would be sent (`document`: emitter, recipient, items with their taxes, transport, installments, total, and additional information, in cents and grams; no number nor emission time), the series and the number it would take (`expected_number`, informative), the buyer's real name, the rule, the screen's notes, the plates of the sale's ticket in its order (`vehicles`: `role` tractor or trailer, `plate` as on the ticket, the `uf` sent, and `suggested_uf`, the last UF used with that plate on a note of the company, or null), and `document_sha256`, to send with the issue", body = InvoicePreviewBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `invoice:create` (`forbidden`)", body = ErrorBody),
@@ -715,6 +770,7 @@ pub async fn issue_preview(
             PreviewInvoiceRequest::Issue {
                 sale_id: body.sale_id,
                 additional_info: body.additional_info,
+                vehicles: vehicle_inputs(body.vehicles),
             },
         )
         .await?;
@@ -1002,7 +1058,7 @@ pub async fn retry(
         (status = 404, description = "No such note in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "Changed at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "A reason outside 15 to 255 characters (`invalid`), a note not authorized (`invoice_not_authorized`), no valid certificate (`fiscal_profile_incomplete`), or SEFAZ refused it (`cancel_rejected`, with SEFAZ's message; the note stays authorized with the refusal in its answers)", body = ErrorBody),
-        (status = 502, description = "SEFAZ could not be reached (`gateway_error`)", body = ErrorBody),
+        (status = 502, description = "SEFAZ could not be reached (`gateway_error`; the note keeps a mark that a cancellation was sent without an answer, and the next cancellation asks SEFAZ first), or SEFAZ could not say whether an earlier unanswered cancellation was registered (`cancel_status_unknown`; nothing was sent)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -1011,8 +1067,8 @@ pub async fn cancel(
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<CancelInvoiceBody>,
-) -> Result<Json<InvoiceBody>, UseCaseError> {
-    let response = usecases
+) -> Response {
+    match usecases
         .cancel_invoice
         .handle(
             &actor,
@@ -1021,8 +1077,19 @@ pub async fn cancel(
                 reason: body.reason,
             },
         )
-        .await?;
-    Ok(Json(InvoiceBody::new(&response.data)))
+        .await
+    {
+        Ok(response) => Json(InvoiceBody::new(&response.data)).into_response(),
+        Err(error) if is_status_unknown(&error) => (
+            StatusCode::BAD_GATEWAY,
+            Json(ErrorBody::new(
+                CANCEL_STATUS_UNKNOWN,
+                CANCEL_STATUS_UNKNOWN_MESSAGE,
+            )),
+        )
+            .into_response(),
+        Err(error) => error.into_response(),
+    }
 }
 
 #[utoipa::path(

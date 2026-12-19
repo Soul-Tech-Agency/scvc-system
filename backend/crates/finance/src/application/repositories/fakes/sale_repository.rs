@@ -51,9 +51,7 @@ impl SaleRepository for FakeFinance {
                         .is_none_or(|id| sale.harvest_id() == Some(id))
                     && filter.status.is_none_or(|status| sale.status() == status)
                     && filter.period.contains(sale.sold_on())
-                    && filter
-                        .contract_id
-                        .is_none_or(|id| sale.contract_id() == Some(id))
+                    && filter.contract_id.is_none_or(|id| sale.is_allocated_to(id))
                     && filter
                         .ticket_id
                         .is_none_or(|id| sale.ticket_id() == Some(id))
@@ -74,9 +72,7 @@ impl SaleRepository for FakeFinance {
             .state()
             .sales
             .iter()
-            .filter(|sale| {
-                sale.company_id() == company_id && sale.contract_id() == Some(contract_id)
-            })
+            .filter(|sale| sale.company_id() == company_id && sale.is_allocated_to(contract_id))
             .cloned()
             .collect();
         sales.sort_by_key(|sale| (sale.sold_on(), sale.created_at(), sale.id()));
@@ -94,9 +90,14 @@ impl SaleRepository for FakeFinance {
             .iter()
             .filter(|sale| {
                 sale.company_id() == company_id
-                    && sale.contract_id() == Some(contract_id)
                     && sale.status() == CommercialStatus::Pending
-                    && sale.unpriced_quantity() > 0
+                    && sale.allocations().active().iter().any(|allocation| {
+                        allocation.target_id() == contract_id
+                            && sale
+                                .allocation_items(allocation.id())
+                                .iter()
+                                .any(|item| !item.is_priced())
+                    })
             })
             .cloned()
             .collect();

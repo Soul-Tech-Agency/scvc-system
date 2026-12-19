@@ -19,7 +19,7 @@ use crate::application::ports::stock_directory::GrainBalance;
 use crate::application::repositories::traits::shareholder_repository::{
     Lines, PaidBillLine, PartnerLines, PositionSnapshot, TITLE_HAS_SHAREHOLDER_MARK, TitleLine,
 };
-use crate::application::repositories::traits::unit_of_work::Changes;
+use crate::application::repositories::traits::unit_of_work::{Changes, TITLE_HAS_OFFSET_HISTORY};
 use crate::application::usecases::{Ports, Repositories, rule};
 use crate::enterprise::entities::shareholder_bill_mark::ShareholderBillMark;
 use crate::enterprise::entities::shareholder_reference_price::ShareholderReferencePrice;
@@ -75,6 +75,9 @@ pub async fn audit_purged_marks(
 pub fn purge_refusal(error: RepositoryError) -> UseCaseError {
     match error {
         RepositoryError::Conflict(name) if name == TITLE_HAS_SHAREHOLDER_MARK => title_has_mark(),
+        RepositoryError::Conflict(name) if name == TITLE_HAS_OFFSET_HISTORY => {
+            crate::application::usecases::title::purge::title_has_offset_history()
+        }
         other => other.into(),
     }
 }

@@ -168,7 +168,7 @@ test.describe("Perfil fiscal with the keyboard only", () => {
 
   test("moves the notes to production from the keyboard and lands on the section's heading", async ({ page }) => {
     test.slow();
-    let profile = aFiscalProfile();
+    let profile = aFiscalProfile({ next_production_number: 1 });
     await open(
       page,
       "/fiscal/perfil",

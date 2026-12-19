@@ -1924,6 +1924,70 @@ export interface paths {
         patch: operations["finance_freight_update"];
         trace?: never;
     };
+    "/grain-debts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["inventory_grain_debt_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/grain-debts/charge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["inventory_grain_debt_charge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/grain-debts/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["inventory_grain_debt_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/grain-debts/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["inventory_grain_debt_summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/harvest-closings": {
         parameters: {
             query?: never;
@@ -2502,6 +2566,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/manual-tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["weighing_manual_ticket_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/manual-tickets/duplicate-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["weighing_manual_ticket_duplicate_check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me": {
         parameters: {
             query?: never;
@@ -2848,6 +2944,22 @@ export interface paths {
         get: operations["finance_offered_account_list"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/offsets/{id}/reverse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_offset_reverse"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4406,6 +4518,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/residue-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["inventory_residue_settings_get"];
+        put: operations["inventory_residue_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sales": {
         parameters: {
             query?: never;
@@ -5272,6 +5400,54 @@ export interface paths {
         patch: operations["fiscal_tax_rule_update"];
         trace?: never;
     };
+    "/tax-rules/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["fiscal_tax_rule_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tax-rules/{id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["fiscal_tax_rule_version_list"];
+        put?: never;
+        post: operations["fiscal_tax_rule_version_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tax-rules/{id}/versions/{version_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["fiscal_tax_rule_version_remove"];
+        options?: never;
+        head?: never;
+        patch: operations["fiscal_tax_rule_version_update"];
+        trace?: never;
+    };
     "/tickets": {
         parameters: {
             query?: never;
@@ -5538,6 +5714,38 @@ export interface paths {
         get: operations["finance_title_documents"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/titles/{id}/not-charged": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_title_not_charged_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/titles/{id}/not-charged/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_title_not_charged_preview"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6592,6 +6800,12 @@ export interface components {
             /** @example freight */
             system_key: string | null;
         };
+        CategoryDetailBody: {
+            data: components["schemas"]["CategoryDetailData"];
+        };
+        CategoryDetailData: components["schemas"]["CategoryData"] & {
+            forgiven_payables: components["schemas"]["ForgivenPayablesData"] | null;
+        };
         CategoryListBody: {
             data: components["schemas"]["CategoryData"][];
             meta: components["schemas"]["PageMeta"];
@@ -6615,7 +6829,41 @@ export interface components {
             due: number;
             /** @example expense */
             kind: string;
+            /**
+             * Format: int64
+             * @description "Não cobrado": the live "Não cobrar" (receivables) and "Perdoado pelo credor" (payables)
+             *     settled in the period on its titles; never inside `done` (#140)
+             * @example 0
+             */
+            not_charged: number;
             system_key: string | null;
+        };
+        CategoryUpdateBody: {
+            data: components["schemas"]["CategoryUpdateData"];
+        };
+        CategoryUpdateData: components["schemas"]["CategoryData"] & {
+            /** @description Always present, `[]` when none (#140 A16.7) */
+            warnings: components["schemas"]["CategoryUpdateWarningData"][];
+        };
+        /**
+         * @description #140 A16.7: the category was turned payroll while holding forgiven payables. Informational:
+         *     the update is never refused
+         */
+        CategoryUpdateWarningData: {
+            /**
+             * Format: int64
+             * @description The sum of their live forgiven amounts after the update, in cents
+             */
+            amount: number;
+            /** @description `forgiven_category_made_payroll` */
+            code: string;
+            /**
+             * Format: int64
+             * @description The payables with a live "Perdoado pelo credor", after the update
+             */
+            count: number;
+            /** @description The text to show, in pt-BR */
+            message: string;
         };
         CertificateData: {
             /** Format: date-time */
@@ -6677,6 +6925,36 @@ export interface components {
         };
         /** @enum {string} */
         Channel: "email" | "whatsapp";
+        ChargeGrainDebtBody: {
+            /** @example true */
+            confirmed?: boolean;
+            /**
+             * Format: date
+             * @example 2026-12-16
+             */
+            due_on?: string | null;
+            /**
+             * Format: int64
+             * @example 18000000
+             */
+            expected_open_quantity: number;
+            /** Format: uuid */
+            harvest_id: string | null;
+            /** Format: uuid */
+            owner_id: string;
+            /**
+             * Format: int64
+             * @example 6000
+             */
+            price_per_sack: number;
+            /** Format: uuid */
+            product_id: string;
+            /**
+             * Format: int64
+             * @example 6000000
+             */
+            quantity: number;
+        };
         ChargeGroupData: {
             /** Format: int64 */
             actual: number | null;
@@ -7475,6 +7753,7 @@ export interface components {
              * @example 10
              */
             commission_per_sack: number | null;
+            complete: boolean;
             /** Format: int64 */
             covered: number;
             /** Format: date-time */
@@ -7517,6 +7796,7 @@ export interface components {
             notes: string | null;
             /** @example 004/2026 */
             number: string | null;
+            over_delivered: boolean;
             /** Format: uuid */
             partner_id: string;
             /** @example João da Silva */
@@ -8087,6 +8367,32 @@ export interface components {
             data: components["schemas"]["DryerData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        DuplicateCheckBody: {
+            /** @example inbound */
+            direction: string;
+            /**
+             * Format: date-time
+             * @example 2026-12-15T14:20:00-03:00
+             */
+            second_weighing_at: string;
+            /** @example ABC1D23 */
+            tractor_plate?: string | null;
+        };
+        DuplicateCheckBodyData: {
+            data: components["schemas"]["DuplicateCheckData"];
+        };
+        /**
+         * @description `matches` is present only when the caller can also read tickets (owner
+         *     or `ticket:read`).
+         */
+        DuplicateCheckData: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            count: number;
+            matches?: components["schemas"]["DuplicateMatchData"][];
+        };
         DuplicateData: {
             /** Format: uuid */
             document_id: string;
@@ -8095,6 +8401,15 @@ export interface components {
             reason: string;
             targets: components["schemas"]["DuplicateTargetData"][];
             type: string;
+        };
+        DuplicateMatchData: {
+            /** @example 48213 */
+            code: string;
+            /** Format: uuid */
+            id: string;
+            origin: components["schemas"]["TicketOriginData"];
+            /** Format: date-time */
+            second_weighing_at: string;
         };
         DuplicateTargetData: {
             /** Format: uuid */
@@ -8464,6 +8779,7 @@ export interface components {
             categories: components["schemas"]["ExpenseCategoryData"][];
             /** Format: date */
             compared_until: string | null;
+            forgiven: components["schemas"]["ForgivenData"] | null;
             outside: components["schemas"]["ExpenseOutsideData"];
             period: components["schemas"]["ExpenseRangeData"];
             personnel: components["schemas"]["ExpenseAmountsData"] | null;
@@ -8577,6 +8893,62 @@ export interface components {
             /** Format: uuid */
             ticket_id: string;
         };
+        /** @description Cents of "Perdoado pelo credor" (#140 A14.4) */
+        ForgivenAmountsData: {
+            /**
+             * Format: int64
+             * @example 120000
+             */
+            forgiven: number;
+            /** Format: int64 */
+            previous_forgiven: number;
+            /** Format: int64 */
+            year_before_forgiven: number;
+        };
+        ForgivenCategoryData: {
+            /** Format: uuid */
+            category_id: string;
+            category_name: string;
+            /** Format: int64 */
+            forgiven: number;
+            /** Format: int64 */
+            previous_forgiven: number;
+            removed: boolean;
+            /** Format: int64 */
+            year_before_forgiven: number;
+        };
+        /**
+         * @description "Perdoado pelo credor" (#140 A14.4): the live `creditor_forgave` settlements, never in `paid`,
+         *     `offset_paid` or the report's `total`
+         */
+        ForgivenData: {
+            /**
+             * @description Visible categories with any non-zero figure, removed ones included, by `forgiven`
+             *     descending, then name
+             */
+            categories: components["schemas"]["ForgivenCategoryData"][];
+            outside: components["schemas"]["ForgivenOutsideData"];
+            personnel: components["schemas"]["ForgivenAmountsData"] | null;
+            /** @description Σ `categories` plus `personnel` when it is not `null`; never `outside` */
+            total: components["schemas"]["ForgivenAmountsData"];
+        };
+        ForgivenOutsideData: {
+            grain_purchase: components["schemas"]["ForgivenAmountsData"] | null;
+            withheld_taxes: components["schemas"]["ForgivenAmountsData"] | null;
+        };
+        /** @description #140 A16.7: the category's live payables with a live "Perdoado pelo credor" */
+        ForgivenPayablesData: {
+            /**
+             * Format: int64
+             * @description The sum of their live forgiven amounts, in cents
+             */
+            amount: number;
+            /**
+             * Format: int64
+             * @description How many payables, 0 when none
+             */
+            count: number;
+        };
         FreightBody: {
             data: components["schemas"]["FreightData"];
         };
@@ -8634,6 +9006,109 @@ export interface components {
             /** Format: int64 */
             value: number;
         };
+        GrainDebtActionBody: {
+            data: components["schemas"]["GrainDebtHistoryEntryData"];
+        };
+        GrainDebtActionsData: {
+            charge: boolean;
+            offset: boolean;
+            waive: boolean;
+        };
+        GrainDebtData: {
+            actions: components["schemas"]["GrainDebtActionsData"];
+            /** @example grain */
+            category: string;
+            /** Format: uuid */
+            harvest_id: string | null;
+            /** @example Milho 2025/26 */
+            harvest_name: string | null;
+            is_residue: boolean;
+            /**
+             * Format: int64
+             * @example 18000000
+             */
+            open_quantity: number;
+            /** Format: uuid */
+            owner_id: string;
+            owner_is_shareholder: boolean;
+            /** @example P1 */
+            owner_name: string | null;
+            /** Format: uuid */
+            product_id: string;
+            /** @example Milho */
+            product_name: string;
+            status: components["schemas"]["GrainDebtStatusData"];
+            /** @example kilogram */
+            unit: string;
+        };
+        /** @enum {string} */
+        GrainDebtHistoryActionData: "charged" | "waived" | "paid_with_grain" | "covered";
+        GrainDebtHistoryBody: {
+            data: components["schemas"]["GrainDebtHistoryEntryData"][];
+            meta: components["schemas"]["PageMeta"];
+        };
+        GrainDebtHistoryEntryData: {
+            action: components["schemas"]["GrainDebtHistoryActionData"];
+            /** Format: uuid */
+            action_id: string | null;
+            /** @example grain */
+            category: string;
+            /** Format: uuid */
+            from_harvest_id: string | null;
+            from_harvest_name: string | null;
+            /** Format: uuid */
+            harvest_id: string | null;
+            harvest_name: string | null;
+            /** Format: uuid */
+            movement_id: string;
+            /** Format: date-time */
+            occurred_at: string;
+            /** Format: uuid */
+            owner_id: string;
+            owner_name: string | null;
+            /**
+             * Format: int64
+             * @example 6000
+             */
+            price_per_sack: number | null;
+            /** Format: uuid */
+            product_id: string;
+            /** @example Milho */
+            product_name: string;
+            /**
+             * Format: int64
+             * @example 6000000
+             */
+            quantity: number;
+            reason: string | null;
+            /**
+             * Format: int64
+             * @example 12000
+             */
+            reference_price_per_sack: number | null;
+            /**
+             * Format: int64
+             * @example 1200000
+             */
+            reference_value: number | null;
+            reversed: components["schemas"]["GrainDebtReversedData"] | null;
+            source: components["schemas"]["GrainDebtHistorySourceData"] | null;
+            ticket_code: string | null;
+            /** Format: uuid */
+            ticket_id: string | null;
+            /** Format: uuid */
+            title_id: string | null;
+            /** @example kilogram */
+            unit: string;
+            user_name: string | null;
+            /**
+             * Format: int64
+             * @example 600000
+             */
+            value: number | null;
+        };
+        /** @enum {string} */
+        GrainDebtHistorySourceData: "offset";
         GrainDebtLine: {
             /**
              * Format: uuid
@@ -8659,6 +9134,43 @@ export interface components {
              * @example 18037980
              */
             reference_value: number | null;
+        };
+        GrainDebtListBody: {
+            data: components["schemas"]["GrainDebtData"][];
+            meta: components["schemas"]["PageMeta"];
+        };
+        GrainDebtReversedData: {
+            /** Format: date-time */
+            at: string;
+            by_name: string | null;
+            reason: string | null;
+            /** Format: uuid */
+            reversal_movement_id: string;
+        };
+        /** @enum {string} */
+        GrainDebtStatusData: "open";
+        GrainDebtSummaryBody: {
+            data: components["schemas"]["GrainDebtSummaryData"][];
+        };
+        GrainDebtSummaryData: {
+            /** @example grain */
+            category: string;
+            /**
+             * Format: int64
+             * @example 18000000
+             */
+            open_quantity: number;
+            /** Format: uuid */
+            product_id: string;
+            /** @example Milho */
+            product_name: string;
+            /**
+             * Format: int64
+             * @example -1200000
+             */
+            system_total_quantity: number;
+            /** @example kilogram */
+            unit: string;
         };
         GrainDebtsData: {
             items: components["schemas"]["GrainDebtLine"][];
@@ -9110,13 +9622,26 @@ export interface components {
             amount: number;
             /** Format: date */
             due_on: string;
+            /**
+             * Format: int64
+             * @description The live "Não cobrar" part of `settled` (display, #140)
+             */
+            not_charged: number;
             /** Format: int32 */
             number: number;
             /** Format: int64 */
             open: number;
             overdue: boolean;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Every live settlement, "Não cobrar" included (the stored truth; `open` = `amount` − `settled`)
+             */
             settled: number;
+            /**
+             * Format: int64
+             * @description The money part of `settled` (display)
+             */
+            settled_money: number;
             /** @example open */
             status: string;
         };
@@ -9394,12 +9919,23 @@ export interface components {
              */
             series: number;
             tax_rule: components["schemas"]["InvoicePreviewTaxRule"];
+            vehicles: components["schemas"]["InvoicePreviewVehicle"][];
         };
         InvoicePreviewTaxRule: {
             /** Format: uuid */
             id: string;
             /** @example Venda a produtor rural dentro do estado */
             name: string;
+        };
+        InvoicePreviewVehicle: {
+            /** @example ABC1D23 */
+            plate: string;
+            /** @example tractor */
+            role: string;
+            /** @example SP */
+            suggested_uf: string | null;
+            /** @example SP */
+            uf: string | null;
         };
         InvoiceProtocolData: {
             /** @example 135261000000001 */
@@ -9427,6 +9963,8 @@ export interface components {
         IssueData: {
             answers: components["schemas"]["SefazAnswerData"][];
             cancellation: components["schemas"]["InvoiceCancellationData"] | null;
+            /** Format: date-time */
+            cancellation_pending_since: string | null;
             /** @example homologation */
             environment: string;
             /** @example authorized */
@@ -9443,12 +9981,14 @@ export interface components {
             document_sha256?: string | null;
             /** Format: uuid */
             sale_id: string;
+            vehicles?: components["schemas"]["VehicleBody"][] | null;
         };
         IssuePreviewBody: {
             /** @example Pedido 123 */
             additional_info?: string | null;
             /** Format: uuid */
             sale_id: string;
+            vehicles?: components["schemas"]["VehicleBody"][] | null;
         };
         LastRejectionData: {
             codec: string | null;
@@ -9581,6 +10121,20 @@ export interface components {
             /** Format: int64 */
             uncovered: number;
         };
+        ManualPartnersBody: {
+            /** Format: uuid */
+            carrier?: string | null;
+            /** Format: uuid */
+            customer?: string | null;
+            /** Format: uuid */
+            driver?: string | null;
+            /** Format: uuid */
+            grain_merchant?: string | null;
+            /** Format: uuid */
+            producer?: string | null;
+        };
+        /** @enum {string} */
+        ManualReasonData: "scale_down" | "other_scale" | "paper_ticket" | "other";
         MatchedDocumentData: {
             /** Format: uuid */
             id: string;
@@ -9788,7 +10342,7 @@ export interface components {
             meta: components["schemas"]["PageMeta"];
         };
         /** @enum {string} */
-        MovementOriginData: "manual" | "ticket" | "purchase" | "input_purchase" | "harvest_closing" | "field_application" | "reversal";
+        MovementOriginData: "manual" | "ticket" | "purchase" | "input_purchase" | "harvest_closing" | "field_application" | "reversal" | "grain_debt" | "ticket_residue";
         NameLoadBody: {
             /**
              * Format: uuid
@@ -9833,6 +10387,86 @@ export interface components {
             /** Format: int64 */
             previous_paid: number;
         };
+        /** @description One title, one request: no list, no batch, no channel (`deny_unknown_fields`). */
+        NotChargedBody: {
+            /**
+             * Format: int64
+             * @description Cents, above 0 and at most what is open
+             * @example 120000
+             */
+            amount: number;
+            /**
+             * @description Trimmed (Unicode spaces too); 10 to 200 characters; no control character
+             * @example Combinado com o dono: este serviço não será cobrado.
+             */
+            reason: string;
+            /**
+             * Format: date
+             * @description Today (Brasília) or earlier, not before the title's issue date
+             * @example 2026-12-14
+             */
+            settled_on: string;
+            /**
+             * Format: int64
+             * @description The title's version the screen read
+             * @example 7
+             */
+            version: number;
+        };
+        NotChargedCommissionData: {
+            /** Format: int64 */
+            broker_debit_proposed: number | null;
+            commissions: unknown[];
+            payable: unknown;
+            /** @description Always false until slice N1d: a title with a live commission is refused */
+            present: boolean;
+        };
+        /**
+         * @description A "Não cobrar" on the title, live or reversed (#140 A2.6): "Não cobrado: {valor} · {motivo} ·
+         *     {quem}, {data}"; the reason is answered to whoever reads the title
+         */
+        NotChargedData: {
+            /**
+             * Format: int64
+             * @description What it closed on this title
+             * @example 120000
+             */
+            amount: number;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * @description `null` when the member is no longer found
+             * @example João
+             */
+            created_by_name: string | null;
+            /**
+             * Format: uuid
+             * @description The pair, for `intercompany_not_charged` (not built yet: always `null`)
+             */
+            intercompany_settlement_id: string | null;
+            /** Format: uuid */
+            offset_id: string;
+            /**
+             * @description `not_charged`, `creditor_forgave`, or `intercompany_not_charged`
+             * @example not_charged
+             */
+            purpose: string;
+            /** @example Combinado com o dono: este serviço não será cobrado. */
+            reason: string | null;
+            reversed: components["schemas"]["NotChargedReversalData"] | null;
+            /** Format: date */
+            settled_on: string;
+        };
+        NotChargedInstallmentData: {
+            /** Format: int64 */
+            closes: number;
+            /** Format: date */
+            due_on: string;
+            /** Format: int32 */
+            number: number;
+            /** Format: int64 */
+            open_amount: number;
+        };
         /** @enum {string} */
         NotChargedKind: "title" | "grain_debt";
         NotChargedLine: {
@@ -9845,6 +10479,53 @@ export interface components {
             /** Format: int64 */
             quantity_grams: number | null;
             reason: string;
+        };
+        NotChargedPreviewBody: {
+            data: components["schemas"]["NotChargedPreviewData"];
+        };
+        NotChargedPreviewData: {
+            /** Format: int64 */
+            amount: number;
+            commission: components["schemas"]["NotChargedCommissionData"];
+            installments: components["schemas"]["NotChargedInstallmentData"][];
+            /** Format: int64 */
+            open_after: number;
+            /** @description 15 minutes; `null` on an assistant connection */
+            preview_token: string | null;
+            /** @example not_charged */
+            purpose: string;
+            reason: string;
+            /** Format: date */
+            settled_on: string;
+            title: components["schemas"]["NotChargedPreviewTitleData"];
+        };
+        NotChargedPreviewTitleData: {
+            /** Format: int64 */
+            amount: number;
+            description: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            issued_on: string;
+            /** @example receivable */
+            kind: string;
+            /** Format: int64 */
+            open_amount: number;
+            /** @example manual */
+            origin: string;
+            partner_name: string | null;
+        };
+        /** @description Who reversed a "Não cobrar", when, and why */
+        NotChargedReversalData: {
+            /** Format: date-time */
+            at: string;
+            /** @example Maria */
+            by_name: string | null;
+            /** @example Lançado na conta errada. */
+            reason: string | null;
+        };
+        NotChargedTitleBody: {
+            data: components["schemas"]["TitleDetailData"];
         };
         NotVisitedData: {
             area: components["schemas"]["RefData"];
@@ -11216,10 +11897,23 @@ export interface components {
             /** @example homologation */
             environment: string;
             legal_name: string;
-            /** Format: int64 */
-            next_number: number;
-            /** Format: int32 */
-            series: number;
+            /**
+             * Format: int64
+             * @example 1235
+             */
+            next_number: number | null;
+            next_number_locked: boolean;
+            /**
+             * Format: int64
+             * @example 1235
+             */
+            next_production_number: number | null;
+            next_production_number_locked: boolean;
+            /**
+             * Format: int32
+             * @example 1
+             */
+            series: number | null;
             state_registration: string;
             /** @example normal */
             tax_regime: string;
@@ -12301,6 +12995,46 @@ export interface components {
             /** @example ana@example.com */
             contact: string;
         };
+        RegisterManualTicketBody: {
+            /** @example inbound */
+            direction: string;
+            /**
+             * Format: date-time
+             * @example 2026-12-15T13:50:00-03:00
+             */
+            first_weighing_at?: string | null;
+            /**
+             * Format: int32
+             * @example 45000
+             */
+            gross_weight_kg: number;
+            /** Format: uuid */
+            harvest_id?: string | null;
+            own_stock?: boolean | null;
+            partners?: components["schemas"]["ManualPartnersBody"] | null;
+            /** Format: uuid */
+            product_id: string;
+            /** @example paper_ticket */
+            reason?: string | null;
+            /** @example Balança da filial em manutenção */
+            reason_text?: string | null;
+            /**
+             * Format: date-time
+             * @example 2026-12-15T14:20:00-03:00
+             */
+            second_weighing_at: string;
+            /** @example 000123 */
+            source_document?: string | null;
+            /**
+             * Format: int32
+             * @example 15000
+             */
+            tare_weight_kg: number;
+            /** @example ABC1D23 */
+            tractor_plate?: string | null;
+            trailer_plates?: string[] | null;
+            weight_confirmed?: boolean | null;
+        };
         RegisterMemberBody: {
             /** @example ana@example.com */
             contact: string;
@@ -12326,6 +13060,27 @@ export interface components {
             transfer_purpose?: components["schemas"]["TransferPurpose"] | null;
             /** Format: uuid */
             used_in_harvest_id?: string | null;
+        };
+        RegisterNotChargedBody: {
+            /**
+             * Format: int64
+             * @example 120000
+             */
+            amount: number;
+            /** @description The token of the preview just shown */
+            preview_token: string;
+            /** @example Combinado com o dono: este serviço não será cobrado. */
+            reason: string;
+            /**
+             * Format: date
+             * @example 2026-12-14
+             */
+            settled_on: string;
+            /**
+             * Format: int64
+             * @example 7
+             */
+            version: number;
         };
         RegisterObservationBody: {
             action?: components["schemas"]["ActionBody"] | null;
@@ -12706,6 +13461,24 @@ export interface components {
             /** Format: uuid */
             profile_id: string;
             taxes: Record<string, never>;
+            /**
+             * Format: date
+             * @example 2027-01-01
+             */
+            valid_from?: string | null;
+        };
+        RegisterTaxRuleVersionBody: {
+            additional_info?: string | null;
+            /** @example 5101 */
+            cfop: string;
+            /** @example Venda de produção do estabelecimento */
+            nature: string;
+            taxes: Record<string, never>;
+            /**
+             * Format: date
+             * @example 2027-01-01
+             */
+            valid_from: string;
         };
         RegisterTicketBody: {
             /**
@@ -13064,6 +13837,27 @@ export interface components {
              */
             status: number;
         };
+        ResidueSettingData: {
+            /** Format: uuid */
+            grain_product_id: string;
+            /** @example Milho */
+            grain_product_name: string;
+            /** Format: uuid */
+            residue_product_id: string | null;
+            /** @example Resíduo de Milho */
+            residue_product_name: string | null;
+        };
+        ResidueSettingItemBody: {
+            /** Format: uuid */
+            expected_residue_product_id: string | null;
+            /** Format: uuid */
+            grain_product_id: string;
+            /** Format: uuid */
+            residue_product_id: string | null;
+        };
+        ResidueSettingListBody: {
+            data: components["schemas"]["ResidueSettingData"][];
+        };
         ResponsibleData: {
             access: boolean;
             /** Format: uuid */
@@ -13138,6 +13932,19 @@ export interface components {
              * @example Saída lançada por engano; o uso vai pelas aplicações no talhão.
              */
             reason?: string | null;
+        };
+        ReverseOffsetBody: {
+            /**
+             * @description The reason of the reversal, 10 to 200 characters
+             * @example Lançado na conta errada.
+             */
+            reason: string;
+            /**
+             * Format: int64
+             * @description The title's version
+             * @example 8
+             */
+            version: number;
         };
         ReverseRunBody: {
             /** Format: int32 */
@@ -13465,10 +14272,46 @@ export interface components {
             /** Format: date */
             today: string;
         };
+        SaleAllocationData: components["schemas"]["TitleSummaryData"] & {
+            commission: components["schemas"]["DeliveryCommissionData"] | null;
+            /** Format: uuid */
+            contract_id: string;
+            /** @example 007/2026 */
+            contract_number: string | null;
+            /** @example Cerealista Boa Safra */
+            contract_partner_name: string | null;
+            /**
+             * Format: int64
+             * @example 13000
+             */
+            contract_price_per_sack: number | null;
+            /** @example fixed */
+            contract_pricing: string | null;
+            /** @example open */
+            contract_status: string | null;
+            /** Format: uuid */
+            id: string;
+            over_contract: boolean;
+            /**
+             * Format: int32
+             * @example 1
+             */
+            position: number;
+            /**
+             * Format: int64
+             * @example 19819800
+             */
+            quantity: number;
+            /** Format: int64 */
+            unpriced_quantity: number;
+            /** Format: int64 */
+            value: number | null;
+        };
         SaleBody: {
             data: components["schemas"]["SaleData"];
         };
         SaleData: components["schemas"]["ContractSummaryData"] & components["schemas"]["TitleSummaryData"] & {
+            allocations: components["schemas"]["SaleAllocationData"][];
             /** Format: uuid */
             buyer_id: string | null;
             /** @example Cerealista Boa Safra */
@@ -13503,6 +14346,8 @@ export interface components {
             ticket_id: string | null;
             /** @example 000123 */
             ticket_scale_code: string | null;
+            /** Format: int64 */
+            unallocated_quantity: number;
             /** Format: int64 */
             unpriced_quantity: number;
             /** Format: int64 */
@@ -14065,7 +14910,23 @@ export interface components {
             kind: string;
             /** Format: int64 */
             net: number;
+            /**
+             * @description A "Não cobrar" (`not_charged`, `creditor_forgave`, `intercompany_not_charged`): the screen's
+             *     "Baixas" lists only the others (#140)
+             */
+            not_charged: boolean;
             offset: components["schemas"]["SettlementOffsetData"] | null;
+            /**
+             * Format: uuid
+             * @description Kind `offset`: its offset's id, `null` otherwise
+             */
+            offset_id: string | null;
+            /**
+             * @description Kind `offset`: its offset's purpose (`barter`, `encontro`, `not_charged`, `creditor_forgave`,
+             *     `intercompany_not_charged`), `null` otherwise
+             * @example not_charged
+             */
+            offset_purpose: string | null;
             /** Format: date */
             settled_on: string;
             /** Format: uuid */
@@ -14726,12 +15587,24 @@ export interface components {
         TaxRuleBody: {
             data: components["schemas"]["TaxRuleData"];
         };
+        TaxRuleChangeData: {
+            /** @example fiscal.tax_rule.version_register */
+            action: string;
+            /** @example Maria Souza */
+            actor_name: string | null;
+            after: Record<string, never> | null;
+            /** Format: date-time */
+            at: string;
+            before: Record<string, never> | null;
+            by_assistant: boolean;
+        };
         TaxRuleData: {
             additional_info: string | null;
             /** @example 5101 */
-            cfop: string;
+            cfop: string | null;
             /** Format: date-time */
             created_at: string;
+            current_version: components["schemas"]["TaxRuleVersionData"] | null;
             /** Format: date-time */
             deleted_at: string | null;
             /** @example in_state */
@@ -14739,20 +15612,53 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
-            nature: string;
+            nature: string | null;
             /** @example 10059010 */
             ncm: string | null;
+            /**
+             * Format: date
+             * @example 2027-01-01
+             */
+            next_change_on: string | null;
             /** @example sale */
             operation: string;
             /** Format: uuid */
             profile_id: string;
             /** @example Produtor rural */
             profile_name: string | null;
-            taxes: Record<string, never>;
+            taxes: Record<string, never> | null;
+        };
+        TaxRuleHistoryBody: {
+            data: components["schemas"]["TaxRuleChangeData"][];
+            meta: components["schemas"]["PageMeta"];
         };
         TaxRuleListBody: {
             data: components["schemas"]["TaxRuleData"][];
             meta: components["schemas"]["PageMeta"];
+        };
+        TaxRuleVersionBody: {
+            data: components["schemas"]["TaxRuleVersionData"];
+        };
+        TaxRuleVersionData: {
+            additional_info: string | null;
+            /** @example 5101 */
+            cfop: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            nature: string;
+            /** Format: uuid */
+            rule_id: string;
+            taxes: Record<string, never>;
+            /**
+             * Format: date
+             * @example 2027-01-01
+             */
+            valid_from: string | null;
+        };
+        TaxRuleVersionListBody: {
+            data: components["schemas"]["TaxRuleVersionData"][];
         };
         TerminateEmployeeBody: {
             /**
@@ -14846,11 +15752,13 @@ export interface components {
             harvest_name: string | null;
             /** Format: uuid */
             id: string;
+            manual: components["schemas"]["TicketManualData"] | null;
             /**
              * Format: int32
              * @example 18000
              */
             net_weight_kg: number;
+            origin: components["schemas"]["TicketOriginData"];
             participants: components["schemas"]["TicketParticipantData"][];
             product: components["schemas"]["TicketProductData"] | null;
             scale_change: components["schemas"]["ScaleChangeData"] | null;
@@ -14858,7 +15766,7 @@ export interface components {
             /** @example 48213 */
             scale_code: string;
             /** Format: uuid */
-            scale_id: string;
+            scale_id: string | null;
             /** @example Balança da matriz */
             scale_name: string | null;
             scale_redo_candidates?: components["schemas"]["ScaleRedoCandidateData"][];
@@ -14954,6 +15862,28 @@ export interface components {
             data: components["schemas"]["TicketData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        /**
+         * @description The manual data of a manual ticket. The list carries only `number`,
+         *     `reason`, and `source_document`; the answers of one ticket carry every
+         *     field.
+         */
+        TicketManualData: {
+            /** @example Ana Souza */
+            created_by_name?: string | null;
+            /** Format: uuid */
+            created_by_user_id?: string;
+            /**
+             * Format: int64
+             * @example 12
+             */
+            number: number;
+            reason: components["schemas"]["ManualReasonData"];
+            /** @example Balança da filial em manutenção */
+            reason_text?: string | null;
+            /** @example 000123 */
+            source_document: string | null;
+            via_assistant?: boolean;
+        };
         TicketNegativeBalanceData: {
             /** Format: uuid */
             harvest_id: string | null;
@@ -14962,6 +15892,8 @@ export interface components {
             /** @example -2540.5 */
             quantity_kg: string | null;
         };
+        /** @enum {string} */
+        TicketOriginData: "scale" | "manual";
         TicketParticipantData: {
             /** Format: uuid */
             alias_id: string;
@@ -15097,6 +16029,11 @@ export interface components {
             kind: string;
             /** Format: date */
             next_due_on: string | null;
+            /**
+             * Format: int64
+             * @description The live "Não cobrado" / "Perdoado pelo credor" (#140)
+             */
+            not_charged_amount: number;
             /** Format: int64 */
             open_amount: number;
             /** @example manual */
@@ -15114,14 +16051,29 @@ export interface components {
             planting_id: string | null;
             /** @example Talhão A · Soja 2025/26 */
             planting_name: string | null;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description What was settled with money (payments, inter-company, barter): every live settlement but
+             *     the "Não cobrar" ones
+             */
             settled_amount: number;
-            /** @example partial */
+            /**
+             * @description `open`, `partial`, `settled`, or `not_charged` (closed only by "Não cobrar", #140 W-8 (a))
+             * @example partial
+             */
             status: string;
             /** Format: int64 */
             version: number;
         };
         TitleDetailData: components["schemas"]["TitleData"] & {
+            /**
+             * @description Only in `GET /titles/{id}`: whether the caller may "Não cobrar" this title now (an owner, an
+             *     open title of an allowed origin, no broker's commission); the screen hides the action
+             *     otherwise, the server still checks
+             */
+            can_not_charge?: boolean | null;
+            /** @description Every "Não cobrar" on the title, live and reversed, oldest first (#140) */
+            not_charged: components["schemas"]["NotChargedData"][];
             settlements: components["schemas"]["TitleSettlementData"][];
         };
         TitleDocumentGroupsData: {
@@ -15284,6 +16236,35 @@ export interface components {
              * @example 1000000
              */
             overdue_amount: number;
+        };
+        TitleUpdateBody: {
+            data: components["schemas"]["TitleUpdateData"];
+        };
+        TitleUpdateData: components["schemas"]["TitleDetailData"] & {
+            /** @description Always present, `[]` when none (#140 A16.2) */
+            warnings: components["schemas"]["TitleUpdateWarningData"][];
+        };
+        /**
+         * @description #140 A16.2, A16.6: a forgiven payable ("Perdoado pelo credor") moved into the withheld-taxes or
+         *     a payroll category. Informational: the update is never refused
+         */
+        TitleUpdateWarningData: {
+            /**
+             * Format: int64
+             * @description The title's live `creditor_forgave` amount after the update, in cents
+             */
+            amount: number;
+            /**
+             * Format: uuid
+             * @description The new category
+             */
+            category_id: string;
+            /** @description The new category's current name */
+            category_name: string;
+            /** @description `forgiven_moved_to_withheld_tax` or `forgiven_moved_to_payroll` */
+            code: string;
+            /** @description The text to show, in pt-BR */
+            message: string;
         };
         TitleWithPaymentAccountBody: {
             data: components["schemas"]["TitleWithPaymentAccountData"];
@@ -15872,13 +16853,18 @@ export interface components {
         };
         UpdateProfileBody: {
             address?: components["schemas"]["AddressBody"] | null;
-            /** @example Cerealista Boa Safra Ltda */
-            legal_name?: string | null;
             /**
              * Format: int64
-             * @example 1
+             * @example 1234
              */
-            next_number?: number | null;
+            last_homologation_number?: number | null;
+            /**
+             * Format: int64
+             * @example 1234
+             */
+            last_production_number?: number | null;
+            /** @example Cerealista Boa Safra Ltda */
+            legal_name?: string | null;
             /**
              * Format: int32
              * @example 1
@@ -16135,6 +17121,14 @@ export interface components {
             profile_id?: string | null;
             taxes?: Record<string, never> | null;
         };
+        UpdateTaxRuleVersionBody: {
+            additional_info?: string | null;
+            cfop?: string | null;
+            nature?: string | null;
+            taxes?: Record<string, never> | null;
+            /** Format: date */
+            valid_from?: string | null;
+        };
         UpdateTicketBody: {
             /** @example inbound */
             direction?: string | null;
@@ -16143,19 +17137,26 @@ export interface components {
             first_weighing_at?: string | null;
             /** Format: int32 */
             gross_weight_kg?: number | null;
+            own_stock?: boolean | null;
             participants?: components["schemas"]["ParticipantChoicesBody"] | null;
+            partners?: components["schemas"]["ParticipantChoicesBody"] | null;
             /** Format: uuid */
             product?: string | null;
+            /** Format: uuid */
+            product_id?: string | null;
             /** @example Placa digitada errada */
             reason?: string | null;
             scale_code?: string | null;
             /** Format: date-time */
             second_weighing_at?: string | null;
+            /** @example 000123 */
+            source_document?: string | null;
             /** Format: int32 */
             tare_weight_kg?: number | null;
             third_party?: boolean | null;
             tractor_plate?: string | null;
             trailer_plates?: string[] | null;
+            weight_confirmed?: boolean | null;
         };
         UpdateTitleBody: {
             /** Format: uuid */
@@ -16287,6 +17288,12 @@ export interface components {
             detected: components["schemas"]["DetectedData"];
             employees: number;
             totals: components["schemas"]["TotalsData"];
+        };
+        VehicleBody: {
+            /** @example ABC1D23 */
+            plate: string;
+            /** @example SP */
+            uf: string;
         };
         VersionBody: {
             /**
@@ -20459,13 +21466,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The category */
+            /** @description The category, with `forgiven_payables` (its live payables with a live "Perdoado pelo credor": `count` and the forgiven `amount`, `{0,0}` when none; `null` unless the caller is an owner) */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CategoryBody"];
+                    "application/json": components["schemas"]["CategoryDetailBody"];
                 };
             };
             /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
@@ -20626,13 +21633,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The category with the new name */
+            /** @description The category with the changes, and `warnings` (always present, `[]` when none): `forgiven_category_made_payroll` when `is_payroll` went on while the category holds payables with a live "Perdoado pelo credor", with their `count`, the forgiven `amount` and the `message` to show; never refused (#140 A16.7) */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CategoryBody"];
+                    "application/json": components["schemas"]["CategoryUpdateBody"];
                 };
             };
             /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
@@ -22696,6 +23703,8 @@ export interface operations {
                 broker_id?: string;
                 /** @example false */
                 signed?: string;
+                /** @example false */
+                complete?: string;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -22706,7 +23715,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's contracts not removed, latest first (`created_at`, then `id`); `status` is `open` or `closed`; `number` finds the contract with that whole number, compared trimmed and without case; `broker_id` keeps the contracts whose current brokerage has that broker; `partner_id` finds a contract by its principal or by any additional buyer. Each one comes with its figures, its brokerage, and its `additional_buyers_count`, without `buyers` (see `finance_contract_get`) */
+            /** @description The company's contracts not removed, latest first (`created_at`, then `id`); `status` is `open` or `closed`; `number` finds the contract with that whole number, compared trimmed and without case; `broker_id` keeps the contracts whose current brokerage has that broker; `partner_id` finds a contract by its principal or by any additional buyer; `complete` (`true` or `false`) keeps the contracts whose `delivered` reaches their `quantity` ("Contrato completo") or not, before the page is cut. Each one comes with its figures (`complete` when `delivered` reaches `quantity`, `over_delivered` when it passes it, both derived, never stored), its brokerage, and its `additional_buyers_count`, without `buyers` (see `finance_contract_get`) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -22742,7 +23751,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid page, kind, modality, or status (`invalid`, with `field`) */
+            /** @description Invalid page, kind, modality, status, `signed`, or `complete` (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -23068,7 +24077,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description It has purchases, sales, or fixations (`contract_in_use`), or a broker's payable of it has a payment (`title_has_settlements`) */
+            /** @description It has purchases, sales, or fixations (`contract_in_use`), or a broker's payable of it has a payment (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -23163,7 +24172,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The terms after an allocation or fixation (`contract_in_use`), the harvest while linked (`contract_linked`), a quantity below what is used (`contract_quantity_below_used`), a harvest of another crop (`harvest_crop_mismatch`), other `quality_items` on a closed contract (`contract_closed`), a `fixed` commission below what its payable already paid (`commission_below_paid`), the date of a `fixed` commission whose payable has a payment (`title_has_settlements`), or invalid data (`invalid`, with `field`): a `number` empty, `null` once the contract has one, past 30 characters, or with a control character, `quality_items` on a purchase contract or with an invalid item, a new broker without `broker_id` or `rate`, or a commission of 0 or less, or a percentage above 100 or with more than 2 decimal places (`rate`), `additional_buyer_ids` as in `finance_contract_register`, or `pricing` `to_be_fixed` on a contract with additional buyers; a barter part with additional buyers (`barter_several_buyers`); removing a buyer that a sale of the contract not canceled names (`contract_buyer_in_use`) */
+            /** @description The terms after an allocation or fixation (`contract_in_use`), the harvest while linked (`contract_linked`), a quantity below what is used (`contract_quantity_below_used`), a harvest of another crop (`harvest_crop_mismatch`), other `quality_items` on a closed contract (`contract_closed`), a `fixed` commission below what its payable already paid (`commission_below_paid`, with "Estorne o Não cobrado antes." when only a live Não cobrado puts it below), the date of a `fixed` commission whose payable has a payment (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), or invalid data (`invalid`, with `field`): a `number` empty, `null` once the contract has one, past 30 characters, or with a control character, `quality_items` on a purchase contract or with an invalid item, a new broker without `broker_id` or `rate`, or a commission of 0 or less, or a percentage above 100 or with more than 2 decimal places (`rate`), `additional_buyer_ids` as in `finance_contract_register`, or `pricing` `to_be_fixed` on a contract with additional buyers; a barter part with additional buyers (`barter_several_buyers`); removing a buyer that a sale of the contract not canceled names (`contract_buyer_in_use`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -29363,7 +30372,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Every category not removed, by kind, then name: `due`, the installments of its titles due in the period; `done`, what was settled in the period on its titles (amount + interest − discount) plus its manual transactions in the period */
+            /** @description Every category not removed, by kind, then name: `due`, the installments of its titles due in the period; `done`, what was settled in the period on its titles (amount + interest − discount) plus its manual transactions in the period, never a "Não cobrar"; `not_charged`, the live "Não cobrado" and "Perdoado pelo credor" settled in the period on its titles */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -29437,6 +30446,8 @@ export interface operations {
                 broker_id?: string;
                 /** @example false */
                 signed?: string;
+                /** @example false */
+                complete?: string;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -29492,7 +30503,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid kind, modality, status or signed (`invalid`, with `field`) */
+            /** @description Invalid kind, modality, status, signed or complete (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -29530,7 +30541,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's expenses in the period (ADR 0020), in cents: `paid` (settlements by `settled_on`, amount + interest − discount, barter offsets included and also in `offset_paid`, plus manual outgoing lançamentos), `due` (installments by `due_on`), and `paid` in the previous period and a year before (`previous`, `year_before`; cut to the same days when the period includes today, then `compared_until` is today in Brasília). `categories` are the expense categories with any amount, removed ones included, by `paid` descending then name, without payroll and without the outside categories. `personnel` is every payroll amount, `null` without `payroll_summary:read` or `payroll:read` (then `total` leaves it out). `outside` (grain purchases, withheld taxes) is never in `total`, and each is `null` at zero. `suppliers` (top 10 payees by `paid`, then no payee, which holds every manual lançamento, then the others) is `null` without `title:read`; payroll payees are never there */
+            /** @description The company's expenses in the period (ADR 0020), in cents: `paid` (settlements by `settled_on`, amount + interest − discount, barter offsets included and also in `offset_paid`, never a "Perdoado pelo credor", plus manual outgoing lançamentos), and `forgiven` ("Perdoado pelo credor": the live `creditor_forgave` by `settled_on`, per visible category, `personnel` with the same gate, `outside` never in its `total`, with the same comparisons; `null` when every figure the caller may see is zero), `due` (installments by `due_on`), and `paid` in the previous period and a year before (`previous`, `year_before`; cut to the same days when the period includes today, then `compared_until` is today in Brasília). `categories` are the expense categories with any amount, removed ones included, by `paid` descending then name, without payroll and without the outside categories. `personnel` is every payroll amount, `null` without `payroll_summary:read` or `payroll:read` (then `total` leaves it out). `outside` (grain purchases, withheld taxes) is never in `total`, and each is `null` at zero. `suppliers` (top 10 payees by `paid`, then no payee, which holds every manual lançamento, then the others) is `null` without `title:read`; payroll payees are never there */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -29891,7 +30902,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company as issuer of notes, with its document (CNPJ or CPF) from party and only the owner and expiry of its A1 certificate */
+            /** @description The company as issuer of notes, with its document (CNPJ or CPF) from party and only the owner and expiry of its A1 certificate; `next_number_locked` / `next_production_number_locked` say whether that environment's counter is controlled by the system (a note of that environment was issued) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -29967,7 +30978,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description Only the fields that change; the first save creates the profile (in homologation) and needs every field but `trade_name`, `series` (default 1), and `next_number` (default 1). `trade_name: null` clears it. The environment and the certificate have their own routes, and any other field answers 400 */
+        /** @description Only the fields that change; the first save creates the profile (in homologation) and needs every field but `trade_name`, `series`, `last_homologation_number`, and `last_production_number`, which start empty. `series` is 0 to 889. Each last number is the number of the last note issued in this series in that environment (0 to 999,999,998; 0 when none was issued); the profile stores it plus 1 as that environment's `next_number` / `next_production_number`. A `series` different from the stored one empties both counters, locked or not, and a last number sent with it sets its environment's counter. `trade_name: null` clears it. The environment and the certificate have their own routes, and any other field answers 400 */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateProfileBody"];
@@ -30028,7 +31039,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`), or `next_number` changed after the first issued note (`next_number_locked`) */
+            /** @description Invalid data (`invalid`, with `field`: `series` outside 0 to 889, a last number outside 0 to 999,999,998), or an environment's counter changed, without a series change, after that environment's first issued note on the current series (`next_number_locked`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -30238,7 +31249,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description An unknown environment (`invalid`), or production without a valid certificate (`fiscal_profile_incomplete`) */
+            /** @description An unknown environment (`invalid`), production without a valid certificate (`fiscal_profile_incomplete`), checked first, or production without its counter (`production_number_missing`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -30575,7 +31586,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A sale item uses it (`fixation_in_use`), or its receivable has settlements (`title_has_settlements`) */
+            /** @description A sale item uses it (`fixation_in_use`), its receivable has settlements (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), or its receivable has a settlement, live or reversed, of a non-barter offset (`title_has_offset_history`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -30901,7 +31912,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Its payable has settlements (`title_has_settlements`) */
+            /** @description Its payable has settlements (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -30996,8 +32007,318 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Who pays would change (`freight_payer_fixed`), its payable has settlements (`title_has_settlements`), or invalid data (`invalid`, with `field`) */
+            /** @description Who pays would change (`freight_payer_fixed`), its payable has settlements (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), or invalid data (`invalid`, with `field`) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    inventory_grain_debt_list: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+                product_id?: string;
+                owner_id?: string;
+                harvest_id?: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The open grain debts of the active company: each partner's balance below zero, of any product, per product and harvest (`harvest_id` null is "Sem safra"), ordered by `open_quantity` (grams, positive) from the largest, then by owner name. `is_residue` marks a product that is some grain's residue product; `owner_is_shareholder` a sócio. `actions` says what the caller may start on the row (the server still checks every write): `charge` for a grain that is not residue nor a sócio's debt, by the owner, in person; `offset` for a grain, by the owner or a member with `movement:create`, in person; `waive` only by the owner; all false for an integration key or an assistant connection */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrainDebtListBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `stock_balance:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    inventory_grain_debt_charge: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Charges part or all of one open grain debt in money ("Cobrar"): `quantity` in grams, at most the open quantity; `price_per_sack` in cents per 60 kg sack; `expected_open_quantity` is the open quantity the screen showed; `due_on` (optional, from the charge date to a year after) is the receivable's due date, the charge date when absent; `confirmed` must be `true`: the charge cannot be reversed for now. Any other field answers 400 */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChargeGrainDebtBody"];
+            };
+        };
+        responses: {
+            /** @description The charge, as a history entry: one `Sale` transfer of the company's own stock to the partner (same product and harvest), which `finance` prices at `price_per_sack` with no markup; the board price in effect, if any, is recorded as `reference_price_per_sack` */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrainDebtActionBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Only the company's owner charges a grain debt, in person: a member, an integration key or an assistant connection gets `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The partner, the product or the harvest (of the product's crop) is not in the company (`not_found`), or the balance is no longer below zero (`grain_debt_not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The open quantity is no longer `expected_open_quantity` (`grain_debt_changed`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invalid` (with `field`); `grain_debt_charge_unconfirmed` without `confirmed: true`; `grain_debt_charge_value_too_small` when quantity × price is under R$ 0,01; `residue_debt_grain_only` for a residue product; `grain_debt_charge_not_grain`; `shareholder_debt_in_account` for a sócio; `grain_debt_exceeded` (field `quantity`); `insufficient_stock` when the company's own stock of the product in the harvest is short (with `balance`). Nothing is written */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    inventory_grain_debt_history: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+                /** @example 2026-12-01T00:00:00-03:00 */
+                from?: string;
+                /** @example 2026-12-31T23:59:59-03:00 */
+                to?: string;
+                product_id?: string;
+                owner_id?: string;
+                action?: components["schemas"]["GrainDebtHistoryActionData"];
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The grain-debt actions of the active company, newest first, `from` and `to` included, each with the product's `category` and `unit` as stored (only `grain` is counted in sacks): a charge is `charged`, a waiver `waived` (with its `reason`), an offset `paid_with_grain` with `source` `offset`; the entries that covered a debt with a delivery or another movement are not listed yet, so `covered` answers none. `price_per_sack`, `value` (the charge's receivable in cents, rounded half up per 60 kg sack) and `title_id` (null until finance applies the charge) are null unless the caller is the owner or has `title:read`. `reference_price_per_sack` is the board price read when the action was registered; `reference_value` values a grain waiver at it (null without one); both are null unless the caller is the owner or has `board_price:read` or `title:read`. `reversed` is null until the action is reversed. `user_name`, `reason`, `reversed.by_name` and `reversed.reason` are null for an integration key: only people see them */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrainDebtHistoryBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `stock_balance:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page or a period that ends before it starts (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    inventory_grain_debt_summary: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One row per product of the active company with an open debt or a negative company-wide total, by product name, ignoring the list filters, with the product's `category` as stored (`grain` is shown in sacks): `open_quantity` is the sum of the partners' balances below zero (grams, positive or 0) and `system_total_quantity` the signed sum of every balance of the product (the company's own and every partner's, every harvest) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrainDebtSummaryBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `stock_balance:read` (`forbidden`) */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -34606,7 +35927,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description Issues the NF-e of a priced sale: the rule is chosen from the buyer and the sale, the next number is taken, and the note is signed and sent to SEFAZ in the same request (it can take several seconds). With `document_sha256` (the one `POST /invoices/issue/preview` answered), the note is issued only if what would be sent is still what the preview showed; the assistant must send it */
+        /** @description Issues the NF-e of a priced sale: the rule is chosen from the buyer and the sale, the next number is taken, and the note is signed and sent to SEFAZ in the same request (it can take several seconds). `vehicles` gives the UF of each plate of the sale's ticket (`plate` as the preview shows it, matched without hyphens, spaces, or case); every plate of the ticket needs one, and a plate not on the ticket is ignored. With `document_sha256` (the one `POST /invoices/issue/preview` answered), the note is issued only if what would be sent is still what the preview showed; the assistant must send it */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["IssueInvoiceBody"];
@@ -34667,7 +35988,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (the accountant's data is not defined yet), `nfe_not_buildable` (a text over its NF-e limit, or data the engine can't build), `series_exhausted`, or invalid data (`invalid`, with `field`, also a `document_sha256` that is not 64 lowercase hex characters); no number is taken */
+            /** @description `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (one sentence per missing item: the profile's series, the counter of the note's environment, checked right after `fiscal_profile_incomplete`, or the accountant's data not defined yet), `nfe_not_buildable` (a text over its NF-e limit, a plate that is not 7 letters and digits, more than 5 trailers, or data the engine can't build), `vehicle_uf_missing` (field `vehicles`: a plate of the ticket without its UF), `series_exhausted`, or invalid data (`invalid`, with `field`, also a `document_sha256` that is not 64 lowercase hex characters, or a UF that is not one of the 27 states, field `vehicles`); no number is taken */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -34707,14 +36028,14 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description The issue's body without `document_sha256`. Runs every check of the issue and builds the note it would send, without taking a number, saving, signing, or calling SEFAZ */
+        /** @description The issue's body without `document_sha256`. Runs every check of the issue and builds the note it would send, without taking a number, saving, signing, or calling SEFAZ. `vehicles` is optional here: a plate without a UF is not refused, it comes back in `vehicles` with `uf` null */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["IssuePreviewBody"];
             };
         };
         responses: {
-            /** @description The note as it would be sent (`document`: emitter, recipient, items with their taxes, transport, installments, total, and additional information, in cents and grams; no number nor emission time), the series and the number it would take (`expected_number`, informative), the buyer's real name, the rule, the screen's notes, and `document_sha256`, to send with the issue */
+            /** @description The note as it would be sent (`document`: emitter, recipient, items with their taxes, transport, installments, total, and additional information, in cents and grams; no number nor emission time), the series and the number it would take (`expected_number`, informative), the buyer's real name, the rule, the screen's notes, the plates of the sale's ticket in its order (`vehicles`: `role` tractor or trailer, `plate` as on the ticket, the `uf` sent, and `suggested_uf`, the last UF used with that plate on a note of the company, or null), and `document_sha256`, to send with the issue */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -34759,7 +36080,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The check that fails first, in the issue's order, with the issue's code and message: `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`, `series_exhausted`, or invalid data (`invalid`, with `field`) */
+            /** @description The check that fails first, in the issue's order, with the issue's code and message: `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (for an issue preview also the profile's empty series or counter of the note's environment, checked right after `fiscal_profile_incomplete`), `nfe_not_buildable`, `series_exhausted`, or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -35155,7 +36476,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description SEFAZ could not be reached (`gateway_error`) */
+            /** @description SEFAZ could not be reached (`gateway_error`; the note keeps a mark that a cancellation was sent without an answer, and the next cancellation asks SEFAZ first), or SEFAZ could not say whether an earlier unanswered cancellation was registered (`cancel_status_unknown`; nothing was sent) */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -35680,6 +37001,181 @@ export interface operations {
             };
             /** @description No such note in the company, or it has no such file yet (`not_found`) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_manual_ticket_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description A ticket typed by a person, with no scale. The product and partners come from the company's registries. The producer is `partners.producer` or `own_stock: true`, never both and never neither; `broker`, `employee`, and `supplier` are not roles here (400). `first_weighing_at` absent is the second weighing's. `reason`: `scale_down`, `other_scale`, `paper_ticket`, or `other`; `reason_text` only with `other`, 10 to 200 characters, one line. `source_document` is optional, up to 60 characters, with at least one letter or digit. At most 5 trailer plates. From 60.000 kg of gross weight, `weight_confirmed: true` is required; above 100.000 kg it is refused */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterManualTicketBody"];
+            };
+        };
+        responses: {
+            /** @description The manual ticket, numbered `M-{n}` in `scale_code` and `external_id`, with `origin: manual` and its `manual` data; it went to the stock (`requested`) or never goes (`skipped`, final weight 0) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketBody"];
+                };
+            };
+            /** @description Malformed request or unknown field (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `manual_ticket:create`, or not a person (an integration key, even with `ticket:create`) (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such product, partner, or harvest in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A write at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid data (`invalid`, with `field`: a weight, a time after now, the reason or its text, the document, a plate, more than 5 trailer plates, `partners.producer`); the gross weight from 60.000 kg without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`); a product not measured in kilograms (`product_not_in_kilograms`); a date in a harvest with a closing in force (`manual_ticket_harvest_closed`, with `harvest_id`). Nothing is written */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_manual_ticket_duplicate_check: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The tractor plate, direction, and second weighing of a manual ticket about to be saved. Writes nothing */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DuplicateCheckBody"];
+            };
+        };
+        responses: {
+            /** @description How many tickets not removed (scale or manual) have that tractor plate and direction with a second weighing on the same day in Brasília time (`count`, 0 without a plate), and, only for a caller who can read tickets, the first 5 by second weighing (`matches`). The answer never carries a plate or a name */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DuplicateCheckBodyData"];
+                };
+            };
+            /** @description Malformed request or unknown field (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `manual_ticket:create`, or not a person (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid plate or direction (`invalid`, with `field`; the message never repeats the value) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description More than 60 checks a minute by the user (`too_many_requests`) */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -37206,7 +38702,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals only: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance below zero without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's own stock, flag or not; as today on the other reversals); `invalid` on `reason`, or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds */
+            /** @description `grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals only: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance below zero without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's own stock, flag or not; as today on the other reversals); `invalid` on `reason`, or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -38159,6 +39655,100 @@ export interface operations {
             };
             /** @description Missing `shared_account:use` (`forbidden`); an owner has it */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_offset_reverse: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The offset's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReverseOffsetBody"];
+            };
+        };
+        responses: {
+            /** @description A "Não cobrar" (`not_charged` or `creditor_forgave`) reversed whole: its rows are kept, marked reversed with who and why, and the installments open again. The title as `finance_title_get` answers it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotChargedTitleBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not an owner of the active company, an integration key, or an assistant connection (`forbidden`); checked before the body is validated */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such "Não cobrar" in the company, or it was already reversed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The title changed since `version` or at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invalid` on `reason` (10 to 200 characters, no control or invisible character); `offset_is_intercompany` (an `intercompany_not_charged` offset: reverse it through the pair between the companies) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -49373,7 +50963,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not pending for a price, or canceled or reverted (`purchase_not_pending`), a payable with settlements (`title_has_settlements`), a change that would lower a month's withheld-tax payable below what was paid on it (`withholding_month_settled`), installments that don't add up to the new net value (`installments_total_mismatch`), the tax rules of `finance_purchase_register`, or the price rules of `finance_purchase_register` */
+            /** @description Not pending for a price, or canceled or reverted (`purchase_not_pending`), a payable with settlements (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), a change that would lower a month's withheld-tax payable below what was paid on it (`withholding_month_settled`), installments that don't add up to the new net value (`installments_total_mismatch`), the tax rules of `finance_purchase_register`, or the price rules of `finance_purchase_register` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -49794,6 +51384,167 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    inventory_residue_settings_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Each grain product of the company (not removed), by name, with the product its cleaning residue enters (`null` when none). Grain merchants only */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResidueSettingListBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `product:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The active company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    inventory_residue_settings_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 1 to 100 grains, each once: the residue product to set (`null` clears it) and, for the compare-and-set, the residue product the screen showed. Only existing products of the company: nothing is created, and no stock moves */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResidueSettingItemBody"][];
+            };
+        };
+        responses: {
+            /** @description Every grain's setting after the change, all rows applied or none; a row with the same value changes nothing */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResidueSettingListBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Only the company's owner, in person, configures the residue products: a member, an integration key or an assistant connection gets `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A product that is not in the company or was removed (`not_found`, with `index`), or the active company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A grain's setting is no longer the expected one, or a product changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The residue product is not in kilograms (`product_not_in_kilograms`), or `invalid`: the grain is not a grain product, the residue product is a grain product or the grain itself, a repeated grain, or not 1 to 100 rows (with `field`, and `index` for a row) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     finance_sale_list: {
         parameters: {
             query?: {
@@ -49823,7 +51574,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's sales (they follow the stock's exits from the company's own stock and its sale transfers), latest first (`sold_on`, `created_at`, then `id`); `from` and `to` are dates on `sold_on` */
+            /** @description The company's sales (they follow the stock's exits from the company's own stock and its sale transfers), latest first (`sold_on`, `created_at`, then `id`); `from` and `to` are dates on `sold_on`; `contract_id` keeps the sales with an active allocation to that contract. Each one carries its `allocations` and `unallocated_quantity`, as in `finance_sale_get` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -49895,7 +51646,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The sale, with its priced items and its receivable, and its broker's `commission` (`id`, `value`, `status`), `null` without one and for a caller without `commission:read` */
+            /** @description The sale, with its priced items and its receivable, and its broker's `commission` (`id`, `value`, `status`), `null` without one and for a caller without `commission:read`. `allocations` lists its active shares by contract, in `position` order (contract number, buyer, pricing, `contract_price_per_sack` (the `fixed` price, `null` a fixar), `contract_status` (`open` or `closed`), `over_contract` (the contract's `delivered` passes its quantity, "Acima do contrato"), quantity, `position`, value, unpriced quantity, receivable, and commission, `null` without `commission:read`), and `unallocated_quantity` what no contract takes; the flat `contract_*` fields are filled only when one allocation takes the whole quantity */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -50026,7 +51777,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not pending (`sale_not_pending`), a contract the sale's buyer is not a buyer of (the principal or an additional buyer), or of another product or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), a fixation receivable already settled (`title_has_settlements`), or invalid data (`invalid`, with `field`) */
+            /** @description Not pending (`sale_not_pending`), a contract the sale's buyer is not a buyer of (the principal or an additional buyer), or of another product or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), a fixation receivable already settled (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -50116,7 +51867,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not pending (`sale_not_pending`), or a fixation receivable already settled (`title_has_settlements`) */
+            /** @description Not pending (`sale_not_pending`), or a fixation receivable already settled (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -53238,7 +54989,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Already reversed (`statement_reversed`, "Esta medição já foi estornada."), or the receivable has a settlement (`title_has_settlements`) */
+            /** @description Already reversed (`statement_reversed`, "Esta medição já foi estornada."), or the receivable has a settlement (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -56326,7 +58077,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description One rule per scope (`operation`, `profile_id`, `destination`, and `ncm`, `null` for every product). `taxes` is the accountant's data, kept as given (a JSON object): its fields are still being defined with the accountant */
+        /** @description One rule per scope (`operation`, `profile_id`, `destination`, and `ncm`, `null` for every product). `taxes` is the accountant's data, kept as given (a JSON object): its fields are still being defined with the accountant. The content becomes the rule's first version; `valid_from` (optional, today or later in Brasília) is when it starts, empty for "desde sempre" */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RegisterTaxRuleBody"];
@@ -56574,7 +58325,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change; `ncm: null` makes it a rule for every product and `additional_info: null` clears the text. The rule keeps its id; notes already issued keep what they carried. Any other field answers 400 */
+        /** @description Only the fields that change; `ncm: null` makes it a rule for every product and `additional_info: null` clears the text. `name` and the scope change the rule; `nature`, `cfop`, `taxes` and `additional_info` change the version in force today, which must not have been used by a note. The rule keeps its id; notes already issued keep what they carried. Any other field answers 400 */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateTaxRuleBody"];
@@ -56617,7 +58368,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such rule or profile in the company, or it was removed (`not_found`) */
+            /** @description No such rule or profile in the company, or it was removed, or the version in force was removed meanwhile (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -56626,7 +58377,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Another rule has this name (`tax_rule_name_in_use`) or this scope (`tax_rule_scope_in_use`), or it was changed at the same time (`conflict`) */
+            /** @description Another rule has this name (`tax_rule_name_in_use`) or this scope (`tax_rule_scope_in_use`), the version in force today was used by a note (`tax_rule_version_in_use`), or it was changed at the same time (`conflict`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -56636,6 +58387,455 @@ export interface operations {
                 };
             };
             /** @description Invalid data (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_tax_rule_history: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The rule's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rule's changes and its versions', newest first: the action, who made it (`actor_name`, `null` for an integration key or the system), whether through the assistant, and the rule or version before and after */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxRuleHistoryBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `tax_rule:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such rule in the company, removed ones included (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page (`invalid`, with `field`; at most 100 per page) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The audit could not be read (`gateway_error`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_tax_rule_version_list: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The rule's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rule's versions not removed, by `valid_from` ("desde sempre" first) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxRuleVersionListBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `tax_rule:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such rule in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_tax_rule_version_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The rule's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description "Nova vigência": the whole content of a new version, from `valid_from` (required, today or later in Brasília, not the date of another version of the rule). Any other field answers 400 */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterTaxRuleVersionBody"];
+            };
+        };
+        responses: {
+            /** @description The new version */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxRuleVersionBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `tax_rule:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such rule in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The rule already has a version from this date (`tax_rule_version_date_in_use`), or it was changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid data (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_tax_rule_version_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The rule's id */
+                id: string;
+                /** @description The version's id */
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The version was removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `tax_rule:delete` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such rule or version in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A note used this version (`tax_rule_version_in_use`), or it was changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description It is the rule's only version (`tax_rule_last_version`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_tax_rule_version_update: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The rule's id */
+                id: string;
+                /** @description The version's id */
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Only the fields that change, of a version no note has used. A dated version keeps a date of today or later and never becomes "desde sempre": `valid_from: null` on it answers 422 `invalid` on `valid_from`. Only the rule's first version, copied without a date, stays without one. Any other field answers 400 */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateTaxRuleVersionBody"];
+            };
+        };
+        responses: {
+            /** @description The version with the changes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxRuleVersionBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `tax_rule:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such rule or version in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A note used this version (`tax_rule_version_in_use`), another version has this date (`tax_rule_version_date_in_use`), or it was changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid data (`invalid`, with `field`), including `valid_from: null` on a dated version */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -56690,6 +58890,8 @@ export interface operations {
                 scale_review?: string;
                 scale_kept?: boolean;
                 scale_redo_target?: boolean;
+                /** @example manual */
+                origin?: string;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -57035,7 +59237,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description A correction: `reason` (3 to 500 characters) and only the fields that change. `product`, each role in `participants`, and each discount take an alias id of the ticket's scale (`null` removes the product or the participant); `discounts` is the whole new list, each `weight_kg` with up to 3 decimal places, as a number or a string. `tractor_plate` `null` clears it; `trailer_plates` is the whole new list. Any other field answers 400 */
+        /** @description A correction: `reason` (3 to 500 characters) and only the fields that change. `product`, each role in `participants`, and each discount take an alias id of the ticket's scale (`null` removes the product or the participant); `discounts` is the whole new list, each `weight_kg` with up to 3 decimal places, as a number or a string. `tractor_plate` `null` clears it; `trailer_plates` is the whole new list. A manual ticket takes registry ids instead: `product_id`, `partners` (each role a partner id or `null`; the producer or `own_stock: true`, never both), `source_document` (`null` clears it), at most 5 trailer plates, and `weight_confirmed: true` when the gross weight changes to 60.000 kg or more (above 100.000 kg it is refused); on a manual ticket `scale_code`, `third_party`, `product`, `participants`, and `discounts` are `invalid`, and on a scale ticket the manual fields are `invalid`. Any other field answers 400 */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateTicketBody"];
@@ -57078,7 +59280,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such ticket in the company, or it was removed; or an alias that is not of the ticket's scale, or of another role (`not_found`) */
+            /** @description No such ticket in the company, or it was removed; or an alias that is not of the ticket's scale, or of another role; for a manual ticket, a product or partner not in the company (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -57096,7 +59298,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`), or a discount weight that is negative or has more than 3 decimal places (`invalid` on `discounts.<index>.weight_kg`); nothing changes (`ticket_unchanged`); a field that moves the stock (the weights, the discounts...) on a ticket in the stock (`ticket_in_stock`) */
+            /** @description Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`), or a discount weight that is negative or has more than 3 decimal places (`invalid` on `discounts.<index>.weight_kg`); nothing changes (`ticket_unchanged`); a field that moves the stock (the weights, the discounts...) on a ticket in the stock (`ticket_in_stock`); a manual ticket's gross weight changed to 60.000 kg or more without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`), or a product not measured in kilograms (`product_not_in_kilograms`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -57281,7 +59483,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The ticket is not `rejected` or `reverted` (`ticket_not_repostable`) */
+            /** @description The ticket is not `rejected` or `reverted` (`ticket_not_repostable`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -58299,6 +60501,8 @@ export interface operations {
                  * @example energia
                  */
                 q?: string;
+                /** @description `true`: only the titles with a live "Não cobrado" or "Perdoado pelo credor" (#140) */
+                not_charged?: boolean;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -58309,7 +60513,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's titles not removed, by the next open due date (settled ones last), then latest first. `status`: `open` (anything left to settle, partial and overdue included), `overdue` (an open installment past its due date), or `settled`; `from` and `to` keep the titles with an installment due in the period; `origin` is `manual`, `purchase`, `sale`, `fixation`, `withdrawal`, `freight`, `input_purchase`, `brokerage`, or `monthly_withholding`. `meta.totals` sums what is left to settle in the whole filtered set, and the overdue part of it */
+            /** @description The company's titles not removed, by the next open due date (settled ones last), then latest first. `status`: `open` (anything left to settle, partial and overdue included), `overdue` (an open installment past its due date), `settled`, or `not_charged` (closed only by "Não cobrar", never in `settled`); `not_charged=true` keeps the titles with a live "Não cobrar"; `from` and `to` keep the titles with an installment due in the period; `origin` is `manual`, `purchase`, `sale`, `fixation`, `withdrawal`, `freight`, `input_purchase`, `brokerage`, or `monthly_withholding`. `meta.totals` sums what is left to settle in the whole filtered set, and the overdue part of it */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -58598,7 +60802,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A title generated by an operation (`title_generated`), or one with settlements (`title_has_settlements`) */
+            /** @description A title generated by an operation (`title_generated`), or one with settlements (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -58639,13 +60843,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The title with the changes */
+            /** @description The title with the changes, and `warnings` (always present, `[]` when none): a payable with a live "Perdoado pelo credor" moved into the withheld-taxes category (`forgiven_moved_to_withheld_tax`) or from a non-payroll into a payroll category (`forgiven_moved_to_payroll`), with the live forgiven `amount`, the new category and the `message` to show; the move is never refused (#140 A16.2, A16.6) */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TitleBody"];
+                    "application/json": components["schemas"]["TitleUpdateBody"];
                 };
             };
             /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
@@ -58693,7 +60897,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Installments with a settlement (`title_has_settlements`), a generated title's total (`title_total_fixed`), the category of an inter-company title (`title_category_fixed`), a category of the other kind (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as other installments for a broker's payable (`installments`) or a plantio on a title that isn't a manual payable (`planting_id`), or a partner change on a title that isn't a manual payable (`partner_id`) */
+            /** @description Installments with a settlement (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), a generated title's total (`title_total_fixed`), the category of an inter-company title (`title_category_fixed`), a category of the other kind (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as other installments for a broker's payable (`installments`) or a plantio on a title that isn't a manual payable (`planting_id`), or a partner change on a title that isn't a manual payable (`partner_id`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -58786,6 +60990,194 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    finance_title_not_charged_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The title's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterNotChargedBody"];
+            };
+        };
+        responses: {
+            /** @description One title, one request. One offset (`not_charged` on a receivable, `creditor_forgave` on a payable) and its settlements over the open installments, oldest due date first; no account and no transaction. The title as `finance_title_get` answers it */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotChargedTitleBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not an owner of the active company, an integration key, or an assistant connection (`forbidden`); checked before the body is validated */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such title in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The title changed since `version` or at the same time (`conflict`), or since the preview, or the body differs from it, or the token expired (`preview_stale`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description As the preview */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_title_not_charged_preview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The title's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotChargedBody"];
+            };
+        };
+        responses: {
+            /** @description Writes nothing. The title, the amount not charged, what stays open, the installments it closes (oldest due date first), the reason as it will be stored, and the `preview_token` to send on the register (`null` on an assistant connection) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotChargedPreviewBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not an owner of the active company, or an integration key (`forbidden`); checked before the body is validated */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such title in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The title changed since `version` (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invalid` on `reason`, `settled_on` (after today, or before the title's issue date) or `amount`; `not_charged_origin_excluded` (an employee's pay, a month's withheld tax or a payroll title); `offset_title_intercompany`; `not_charged_commission_pending` (a title with a live broker's commission); `settlement_exceeds_installment` (above what is open) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     finance_title_purge: {
         parameters: {
             query?: never;
@@ -58855,7 +61247,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A generated title (`title_generated`), one with settlements (`title_has_settlements`), or one with a shareholder mark (`title_has_shareholder_mark`) */
+            /** @description A generated title (`title_generated`), one with settlements (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), one with a shareholder mark (`title_has_shareholder_mark`), or one with a settlement, live or reversed, of a non-barter offset (`title_has_offset_history`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -59990,7 +62382,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Its receivable has settlements (`title_has_settlements`), it was canceled or undone (`withdrawal_undone`), or invalid data (`invalid`, with `field`) */
+            /** @description Its receivable has settlements (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), it was canceled or undone (`withdrawal_undone`), or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -60080,7 +62472,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Its receivable has settlements (`title_has_settlements`), or it was already canceled or undone (`withdrawal_undone`) */
+            /** @description Its receivable has settlements (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), or it was already canceled or undone (`withdrawal_undone`) */
             422: {
                 headers: {
                     [name: string]: unknown;

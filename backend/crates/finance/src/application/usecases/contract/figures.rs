@@ -21,6 +21,8 @@ use crate::enterprise::value_objects::title_origin::TitleOrigin;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ContractFigures {
     pub delivered: i64,
+    pub complete: bool,
+    pub over_delivered: bool,
     pub fixed: i64,
     pub covered: i64,
     pub uncovered: i64,
@@ -39,6 +41,8 @@ pub struct ContractFigures {
 pub struct BrokerageOwed {
     pub commissions_total: i64,
     pub payable: Option<Title>,
+    /// The payable's live "Não cobrar" sum, for its status (#140 W-8 (a)).
+    pub payable_not_charged: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -177,6 +181,8 @@ pub fn compute(
     };
     ContractFigures {
         delivered: totals.delivered,
+        complete: totals.delivered >= contract.quantity(),
+        over_delivered: totals.delivered > contract.quantity(),
         fixed: totals.fixed,
         covered: totals.covered,
         uncovered: contract.quantity() - totals.covered,
@@ -365,6 +371,11 @@ pub async fn owe(
         .titles
         .by_origins(actor.company_id(), &origins)
         .await?;
+    let payable_ids: Vec<Uuid> = payables.iter().map(Title::id).collect();
+    let shares = repositories
+        .settlements
+        .not_charged_shares(actor.company_id(), &payable_ids)
+        .await?;
     for view in views.iter_mut() {
         let Some(brokerage) = &view.brokerage else {
             continue;
@@ -379,6 +390,16 @@ pub async fn owe(
                 .iter()
                 .find(|title| title.origin() == TitleOrigin::Brokerage(brokerage.id()))
                 .cloned(),
+            payable_not_charged: shares
+                .iter()
+                .filter(|share| {
+                    payables.iter().any(|title| {
+                        title.id() == share.title_id
+                            && title.origin() == TitleOrigin::Brokerage(brokerage.id())
+                    })
+                })
+                .map(|share| share.amount)
+                .sum(),
         });
     }
     Ok(())

@@ -98,6 +98,19 @@ describe("IntegrationKeyCreatePage", { timeout: 20_000 }, () => {
     expect(submit()).toBeEnabled();
   });
 
+  it("never offers Criar ticket manual to a key", async () => {
+    server.use(
+      http.get("/permissions", ({ response }) =>
+        response(200).json({ data: [...KEY_CATALOG, "manual_ticket:create"], implied: {}, not_configured: [] }),
+      ),
+    );
+    renderInCompany(<IntegrationKeyCreatePage />);
+
+    expect(await screen.findByRole("checkbox", { name: "Criar Tickets" })).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: /ticket manual|Tickets manuais|manual_ticket/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/manual_ticket|Tickets manuais/)).not.toBeInTheDocument();
+  });
+
   it("hides the scale's rows for a farm", async () => {
     renderCreate({ company: aCompany({ kind: "farm" }) });
 

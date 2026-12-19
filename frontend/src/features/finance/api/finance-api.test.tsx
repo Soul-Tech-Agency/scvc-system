@@ -354,7 +354,7 @@ describe("categories api", () => {
       }),
       http.patch("/categories/{id}", async ({ request, response }) => {
         bodies.push(await request.json());
-        return response(200).json({ data: aCategory({ name: "Luz" }) });
+        return response(200).json({ data: { ...aCategory({ name: "Luz" }), warnings: [] } });
       }),
       http.delete("/categories/{id}", ({ response }) => response(200).json({ data: aCategory() })),
     );

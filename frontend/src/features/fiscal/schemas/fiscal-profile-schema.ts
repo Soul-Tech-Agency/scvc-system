@@ -4,10 +4,9 @@ import { addressSchema } from "@/lib/form-schemas";
 import { onlyDigits } from "@/lib/masks";
 
 import { asTaxRegime, type TaxRegime } from "../lib/labels";
+import { LAST_NUMBER_MAX, NUMBERING_TEXTS, SERIES_MAX } from "../lib/numbering-texts";
 
 export const ISSUER_NAME_MAX_LENGTH = 60;
-export const SERIES_MAX = 999;
-export const NEXT_NUMBER_MAX = 999_999_999;
 
 export type IssuerDocumentKind = "cnpj" | "cpf";
 
@@ -16,23 +15,37 @@ export const ISSUER_MESSAGES = {
   legalNameCpf: "Informe o nome do produtor.",
   stateRegistration: "Informe a inscrição estadual. Use só números.",
   taxRegime: "Escolha o regime tributário.",
-  series: "Informe a série, um número inteiro de 1 a 999.",
-  nextNumber: "Informe o próximo número, um número inteiro de 1 a 999999999.",
+  series: NUMBERING_TEXTS.seriesInvalid,
+  lastNumber: NUMBERING_TEXTS.lastNumberInvalid,
 } as const;
 
-function wholeNumber(message: string, max: number) {
-  return z.string().transform((raw, context) => {
-    const digits = raw.trim();
-    const value = /^\d+$/.test(digits) ? Number(digits) : Number.NaN;
-    if (!Number.isSafeInteger(value) || value < 1 || value > max) {
-      context.addIssue({ code: "custom", message, input: raw });
-      return z.NEVER;
-    }
-    return value;
+export function parseWholeNumber(raw: string, max: number): number | null | undefined {
+  const digits = raw.trim();
+  if (digits === "") return null;
+  const value = /^\d+$/.test(digits) ? Number(digits) : Number.NaN;
+  return Number.isSafeInteger(value) && value <= max ? value : undefined;
+}
+
+function optionalWholeNumber(message: string, max: number, kept: number | null = null) {
+  return z.string().transform((raw, context): number | null => {
+    const value = parseWholeNumber(raw, Number.MAX_SAFE_INTEGER);
+    if (value !== undefined && value !== null && (value <= max || value === kept)) return value;
+    if (value === null) return null;
+    context.addIssue({ code: "custom", message, input: raw });
+    return z.NEVER;
   });
 }
 
-export function issuerSchema(kind: IssuerDocumentKind) {
+export function seriesChanged(series: number | null | undefined, storedSeries: number | null): boolean {
+  return storedSeries !== null && series != null && series !== storedSeries;
+}
+
+export function issuerSchema(
+  kind: IssuerDocumentKind,
+  storedSeries: number | null = null,
+  storedLastHomologation: number | null = null,
+  storedLastProduction: number | null = null,
+) {
   const legalNameMessage = kind === "cpf" ? ISSUER_MESSAGES.legalNameCpf : ISSUER_MESSAGES.legalNameCnpj;
   return z.object({
     legal_name: z
@@ -56,9 +69,21 @@ export function issuerSchema(kind: IssuerDocumentKind) {
         return regime;
       }),
     address: addressSchema(),
-    series: wholeNumber(ISSUER_MESSAGES.series, SERIES_MAX),
-    next_number: wholeNumber(ISSUER_MESSAGES.nextNumber, NEXT_NUMBER_MAX),
-  });
+    series: optionalWholeNumber(ISSUER_MESSAGES.series, SERIES_MAX, storedSeries),
+    last_homologation_number: optionalWholeNumber(ISSUER_MESSAGES.lastNumber, LAST_NUMBER_MAX, storedLastHomologation),
+    last_production_number: optionalWholeNumber(ISSUER_MESSAGES.lastNumber, LAST_NUMBER_MAX, storedLastProduction),
+  }).superRefine(
+    (values, context) => {
+      if (typeof values.series !== "number" || !seriesChanged(values.series, storedSeries)) return;
+      for (const key of ["last_homologation_number", "last_production_number"] as const) {
+        const value: unknown = values[key];
+        if (typeof value === "number" && value > LAST_NUMBER_MAX) {
+          context.addIssue({ code: "custom", message: ISSUER_MESSAGES.lastNumber, path: [key] });
+        }
+      }
+    },
+    { when: () => true },
+  );
 }
 
 export type IssuerInput = z.input<ReturnType<typeof issuerSchema>>;

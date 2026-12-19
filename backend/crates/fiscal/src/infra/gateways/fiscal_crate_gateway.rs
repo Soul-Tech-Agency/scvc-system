@@ -20,8 +20,8 @@ use super::pfx::Interrupted;
 use super::sefaz_client::SefazClient;
 use super::{danfe, icp_brasil, pfx, sefaz_answers};
 use crate::application::gateways::nfe_gateway::{
-    CancelReply, CancelRequest, NfeDocument, NfeGateway, QueryReply, SefazReply, SignedNfe,
-    gateway_error,
+    CancelReply, CancelRequest, CancellationStatus, NfeDocument, NfeGateway, QueryReply,
+    SefazReply, SignedNfe, gateway_error,
 };
 use crate::enterprise::value_objects::access_key::AccessKey;
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
@@ -153,6 +153,14 @@ impl NfeGateway for FiscalCrateGateway {
         if document.environment != environment {
             return Err(gateway_error("the note was built for another environment"));
         }
+        if document
+            .transport
+            .vehicles
+            .iter()
+            .any(|vehicle| vehicle.uf.is_none())
+        {
+            return Err(gateway_error("a vehicle of the note has no UF"));
+        }
         let document = document.clone();
         let certificate = certificate.clone();
         let pending = self.pending;
@@ -244,6 +252,27 @@ impl NfeGateway for FiscalCrateGateway {
             )
             .await?;
         sefaz_answers::cancellation(&raw, &signed, Utc::now()).map_err(gateway_error)
+    }
+
+    async fn cancellation_status(
+        &self,
+        certificate: &CertificateSecret,
+        environment: NfeEnvironment,
+        access_key: &AccessKey,
+        protocol: &str,
+    ) -> Result<CancellationStatus, UseCaseError> {
+        let state = state_of(access_key.as_str())?;
+        let request = build_consulta_request(access_key.as_str(), sefaz_environment(environment));
+        let raw = self
+            .post(
+                certificate,
+                url(state, environment, SefazService::ConsultaProtocolo)?,
+                SefazService::ConsultaProtocolo,
+                request,
+            )
+            .await?;
+        sefaz_answers::cancellation_status(&raw, access_key.as_str(), protocol, Utc::now())
+            .map_err(gateway_error)
     }
 
     async fn danfe(&self, authorized_xml: &str) -> Result<Vec<u8>, UseCaseError> {

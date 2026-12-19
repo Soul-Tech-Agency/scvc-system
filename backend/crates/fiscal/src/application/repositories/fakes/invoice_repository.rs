@@ -12,12 +12,28 @@ use super::fiscal_profile_repository::FakeFiscalProfileRepository;
 use super::paginate;
 use crate::application::repositories::traits::invoice_repository::{
     ACTIVE_SALE_CONFLICT, FileContent, FileInfo, InvoiceFilter, InvoiceRepository, NewFile,
-    ReceivedDetails, StoredFile,
+    RULE_CHANGED_CONFLICT, ReceivedDetails, StoredFile,
 };
+use crate::application::repositories::traits::tax_rule_repository::TaxRuleRepository;
 use crate::enterprise::entities::invoice::Invoice;
 use crate::enterprise::value_objects::invoice::{
     FileKind, InvoiceDirection, InvoiceOperation, IssueStatus, OperationKind,
 };
+use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
+use crate::enterprise::value_objects::vehicle::{VehicleUf, plate_key};
+
+fn counter_name(environment: NfeEnvironment) -> String {
+    match environment {
+        NfeEnvironment::Homologation => "fiscal.profiles.next_number".to_string(),
+        NfeEnvironment::Production => "fiscal.profiles.next_production_number".to_string(),
+    }
+}
+
+fn environment_of(invoice: &Invoice) -> NfeEnvironment {
+    invoice
+        .issue()
+        .map_or(NfeEnvironment::Homologation, |issue| issue.environment)
+}
 
 #[derive(Default)]
 pub struct FakeInvoiceRepository {
@@ -29,6 +45,10 @@ pub struct FakeInvoiceRepository {
     profiles: Mutex<Option<Arc<FakeFiscalProfileRepository>>>,
     actions: Mutex<Vec<ActionPerformed>>,
     details: Mutex<HashMap<Uuid, ReceivedDetails>>,
+    rules: Mutex<Option<Arc<super::tax_rule_repository::FakeTaxRuleRepository>>>,
+    edit_rule_on_register: Mutex<Option<Uuid>>,
+    register_attempts: Mutex<usize>,
+    series_change: Mutex<Option<i32>>,
 }
 
 fn info(kind: FileKind, bytes: &[u8]) -> FileInfo {
@@ -82,9 +102,50 @@ impl FakeInvoiceRepository {
         *self.profiles.lock().unwrap() = Some(profiles);
     }
 
+    pub fn checking_rules(&self, rules: Arc<super::tax_rule_repository::FakeTaxRuleRepository>) {
+        *self.rules.lock().unwrap() = Some(rules);
+    }
+
+    pub fn rule_edited_during_the_issue(&self, rule_id: Uuid) {
+        *self.edit_rule_on_register.lock().unwrap() = Some(rule_id);
+    }
+
+    pub fn register_attempts(&self) -> usize {
+        *self.register_attempts.lock().unwrap()
+    }
+
+    async fn rule_revision_holds(&self, invoice: &Invoice) -> Result<(), RepositoryError> {
+        let Some(rules) = self.rules.lock().unwrap().clone() else {
+            return Ok(());
+        };
+        let (Some(expected), Some(issue)) = (invoice.rule_revision(), invoice.issue()) else {
+            return Err(RepositoryError::Unexpected(
+                "an issued note is saved with the revision of the rule it read".into(),
+            ));
+        };
+        if let Some(rule_id) = self.edit_rule_on_register.lock().unwrap().take() {
+            rules.bump_revision(rule_id);
+        }
+        let stored = rules
+            .find_any(
+                invoice.company_id(),
+                issue.tax_rule_id,
+                chrono::Utc::now().date_naive(),
+            )
+            .await?;
+        if stored.map(|rule| rule.revision()) != Some(expected) {
+            return Err(RepositoryError::Conflict(RULE_CHANGED_CONFLICT.to_string()));
+        }
+        Ok(())
+    }
+
     pub fn losing_the_number(self, times: usize) -> Self {
         *self.number_conflicts.lock().unwrap() = times;
         self
+    }
+
+    pub fn series_changed_during_the_issue(&self, series: i32) {
+        *self.series_change.lock().unwrap() = Some(series);
     }
 
     pub fn losing_the_number_to(self, rival: Invoice) -> Self {
@@ -346,9 +407,75 @@ impl InvoiceRepository for FakeInvoiceRepository {
             .collect())
     }
 
-    async fn has_issued(&self, company_id: Uuid) -> Result<bool, RepositoryError> {
+    async fn unanswered_cancellations(
+        &self,
+        company_id: Uuid,
+        sent_before: DateTime<Utc>,
+    ) -> Result<Vec<Invoice>, RepositoryError> {
+        let mut marked: Vec<Invoice> = self
+            .all()
+            .into_iter()
+            .filter(|invoice| {
+                invoice.company_id() == company_id
+                    && invoice.status() == Some(IssueStatus::Authorized)
+                    && invoice
+                        .unanswered_cancellation()
+                        .is_some_and(|mark| mark.sent_at < sent_before)
+            })
+            .collect();
+        marked.sort_by_key(|invoice| {
+            (
+                invoice.unanswered_cancellation().map(|mark| mark.sent_at),
+                invoice.id(),
+            )
+        });
+        Ok(marked)
+    }
+
+    async fn last_vehicle_ufs(
+        &self,
+        company_id: Uuid,
+        plate_keys: &[String],
+    ) -> Result<HashMap<String, VehicleUf>, RepositoryError> {
+        let mut notes: Vec<Invoice> = self
+            .all()
+            .into_iter()
+            .filter(|invoice| {
+                invoice.company_id() == company_id
+                    && matches!(
+                        invoice.status(),
+                        Some(IssueStatus::Authorized | IssueStatus::Canceled)
+                    )
+            })
+            .collect();
+        notes.sort_by_key(|invoice| (invoice.created_at(), invoice.id()));
+        let mut found = HashMap::new();
+        for invoice in notes.iter().rev() {
+            for vehicle in invoice
+                .issue()
+                .map(|issue| issue.vehicles.as_slice())
+                .unwrap_or_default()
+            {
+                let key = plate_key(&vehicle.plate);
+                if plate_keys.contains(&key) {
+                    found.entry(key).or_insert_with(|| vehicle.uf.clone());
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    async fn has_issued(
+        &self,
+        company_id: Uuid,
+        environment: NfeEnvironment,
+        series: i32,
+    ) -> Result<bool, RepositoryError> {
+        let series = series.to_string();
         Ok(self.all().iter().any(|invoice| {
-            invoice.company_id() == company_id && invoice.direction() == InvoiceDirection::Issued
+            invoice.company_id() == company_id
+                && invoice.issue().map(|issue| issue.environment) == Some(environment)
+                && invoice.series() == Some(series.as_str())
         }))
     }
 
@@ -433,43 +560,63 @@ impl InvoiceRepository for FakeInvoiceRepository {
         number: i64,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
+        *self.register_attempts.lock().unwrap() += 1;
+        self.rule_revision_holds(invoice).await?;
         let mut conflicts = self.number_conflicts.lock().unwrap();
         if *conflicts > 0 {
             *conflicts -= 1;
-            return Err(RepositoryError::Conflict(
-                "fiscal.profiles.next_number".to_string(),
-            ));
+            return Err(RepositoryError::Conflict(counter_name(environment_of(
+                invoice,
+            ))));
         }
         drop(conflicts);
         let profiles = self.profiles.lock().unwrap().clone();
+        if let (Some(series), Some(profiles)) =
+            (self.series_change.lock().unwrap().take(), &profiles)
+        {
+            profiles.change_series(invoice.company_id(), series);
+        }
         let rival = self.rival.lock().unwrap().take();
         if let Some(rival) = rival {
             if let Some(profiles) = &profiles {
-                profiles.advance(rival.company_id(), number);
+                profiles.advance(
+                    rival.company_id(),
+                    environment_of(&rival),
+                    rival.series(),
+                    number,
+                );
             }
             self.invoices.lock().unwrap().push(rival);
-            return Err(RepositoryError::Conflict(
-                "fiscal.profiles.next_number".to_string(),
-            ));
+            return Err(RepositoryError::Conflict(counter_name(environment_of(
+                invoice,
+            ))));
         }
         let mut invoices = self.invoices.lock().unwrap();
         if invoices.iter().any(|stored| {
             stored.company_id() == invoice.company_id()
                 && stored.direction() == InvoiceDirection::Issued
+                && environment_of(stored) == environment_of(invoice)
                 && stored.series() == invoice.series()
                 && stored.number() == invoice.number()
         }) {
-            return Err(RepositoryError::Conflict("invoices_number_key".to_string()));
+            return Err(RepositoryError::Conflict(
+                "invoices_environment_number_key".to_string(),
+            ));
         }
         if Self::active_sale_conflict(&invoices, invoice) {
             return Err(RepositoryError::Conflict(ACTIVE_SALE_CONFLICT.to_string()));
         }
         if let Some(profiles) = profiles
-            && !profiles.advance(invoice.company_id(), number)
+            && !profiles.advance(
+                invoice.company_id(),
+                environment_of(invoice),
+                invoice.series(),
+                number,
+            )
         {
-            return Err(RepositoryError::Conflict(
-                "fiscal.profiles.next_number".to_string(),
-            ));
+            return Err(RepositoryError::Conflict(counter_name(environment_of(
+                invoice,
+            ))));
         }
         invoices.push(invoice.clone());
         drop(invoices);
@@ -484,6 +631,9 @@ impl InvoiceRepository for FakeInvoiceRepository {
         files: &[NewFile],
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
+        if previous == Some(IssueStatus::Rejected) {
+            self.rule_revision_holds(invoice).await?;
+        }
         let mut invoices = self.invoices.lock().unwrap();
         let Some(index) = invoices.iter().position(|stored| {
             stored.id() == invoice.id() && stored.company_id() == invoice.company_id()
@@ -501,6 +651,27 @@ impl InvoiceRepository for FakeInvoiceRepository {
         self.store_files(invoice.id(), files);
         self.actions.lock().unwrap().push(action.clone());
         Ok(())
+    }
+
+    async fn save_with_mark(
+        &self,
+        invoice: &Invoice,
+        previous: Option<IssueStatus>,
+        marked_at: Option<DateTime<Utc>>,
+        files: &[NewFile],
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let stored = self
+            .invoices
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|stored| stored.id() == invoice.id())
+            .and_then(|stored| stored.unanswered_cancellation().map(|mark| mark.sent_at));
+        if stored != marked_at {
+            return Err(RepositoryError::Conflict("fiscal.invoices".to_string()));
+        }
+        self.save(invoice, previous, files, action).await
     }
 
     async fn save_link(

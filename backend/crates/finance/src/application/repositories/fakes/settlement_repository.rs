@@ -2,12 +2,14 @@ use async_trait::async_trait;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
-use super::{FakeFinance, paginate};
+use super::{FakeFinance, State, paginate};
 use crate::application::repositories::traits::settlement_repository::{
-    SettlementFilter, SettlementRepository,
+    ForgivenPayables, NotChargedOfTitles, NotChargedShare, SettlementFilter, SettlementRepository,
 };
 use crate::enterprise::entities::offset::Offset;
-use crate::enterprise::entities::settlement::Settlement;
+use crate::enterprise::entities::settlement::{Settlement, SettlementKind};
+use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
+use crate::enterprise::value_objects::title_kind::TitleKind;
 
 #[async_trait]
 impl SettlementRepository for FakeFinance {
@@ -102,6 +104,165 @@ impl SettlementRepository for FakeFinance {
             .collect())
     }
 
+    async fn has_offset_history(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+    ) -> Result<bool, RepositoryError> {
+        Ok(has_offset_history(&self.state(), company_id, title_id))
+    }
+
+    async fn has_live_not_charged(
+        &self,
+        company_id: Uuid,
+        title_ids: &[Uuid],
+    ) -> Result<bool, RepositoryError> {
+        let state = self.state();
+        Ok(state
+            .settlements
+            .iter()
+            .any(|settlement| live_not_charged(&state, company_id, title_ids, settlement)))
+    }
+
+    async fn not_charged_shares(
+        &self,
+        company_id: Uuid,
+        title_ids: &[Uuid],
+    ) -> Result<Vec<NotChargedShare>, RepositoryError> {
+        let state = self.state();
+        let mut shares: std::collections::BTreeMap<(Uuid, i16), i64> = Default::default();
+        for settlement in state.settlements.iter().filter(|settlement| {
+            settlement.company_id() == company_id
+                && title_ids.contains(&settlement.title_id())
+                && !settlement.is_removed()
+                && settlement.offset_id().is_some_and(|offset_id| {
+                    state.offsets.iter().any(|offset| {
+                        offset.id() == offset_id
+                            && offset.company_id() == company_id
+                            && !offset.is_removed()
+                            && matches!(
+                                offset.purpose(),
+                                OffsetPurpose::NotCharged
+                                    | OffsetPurpose::CreditorForgave
+                                    | OffsetPurpose::IntercompanyNotCharged
+                            )
+                    })
+                })
+        }) {
+            *shares
+                .entry((settlement.title_id(), settlement.installment_number()))
+                .or_default() += settlement.amount();
+        }
+        Ok(shares
+            .into_iter()
+            .map(|((title_id, installment_number), amount)| NotChargedShare {
+                title_id,
+                installment_number,
+                amount,
+            })
+            .collect())
+    }
+
+    async fn not_charged_of_titles(
+        &self,
+        company_id: Uuid,
+        title_ids: &[Uuid],
+    ) -> Result<Vec<NotChargedOfTitles>, RepositoryError> {
+        let state = self.state();
+        let mut found: Vec<NotChargedOfTitles> = state
+            .offsets
+            .iter()
+            .filter(|offset| {
+                offset.company_id() == company_id
+                    && matches!(
+                        offset.purpose(),
+                        OffsetPurpose::NotCharged
+                            | OffsetPurpose::CreditorForgave
+                            | OffsetPurpose::IntercompanyNotCharged
+                    )
+            })
+            .map(|offset| NotChargedOfTitles {
+                offset: offset.clone(),
+                settlements: state
+                    .settlements
+                    .iter()
+                    .filter(|settlement| {
+                        settlement.company_id() == company_id
+                            && settlement.offset_id() == Some(offset.id())
+                            && title_ids.contains(&settlement.title_id())
+                    })
+                    .cloned()
+                    .collect(),
+            })
+            .filter(|entry| !entry.settlements.is_empty())
+            .map(|mut entry| {
+                entry.settlements.sort_by_key(|settlement| {
+                    (
+                        settlement.settled_on(),
+                        settlement.created_at(),
+                        settlement.id(),
+                    )
+                });
+                entry
+            })
+            .collect();
+        found.sort_by_key(|entry| (entry.offset.created_at(), entry.offset.id()));
+        Ok(found)
+    }
+
+    async fn live_not_charged_amount(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+    ) -> Result<i64, RepositoryError> {
+        let state = self.state();
+        Ok(state
+            .settlements
+            .iter()
+            .filter(|settlement| live_not_charged(&state, company_id, &[title_id], settlement))
+            .map(Settlement::amount)
+            .sum())
+    }
+
+    async fn forgiven_payables(
+        &self,
+        company_id: Uuid,
+        category_id: Uuid,
+    ) -> Result<ForgivenPayables, RepositoryError> {
+        let state = self.state();
+        let mut found = ForgivenPayables::default();
+        for title in state.titles.iter().filter(|title| {
+            title.company_id() == company_id
+                && title.category_id() == category_id
+                && title.kind() == TitleKind::Payable
+                && !title.is_removed()
+        }) {
+            let forgiven: i64 = state
+                .settlements
+                .iter()
+                .filter(|settlement| {
+                    settlement.company_id() == company_id
+                        && settlement.title_id() == title.id()
+                        && !settlement.is_removed()
+                        && settlement.offset_id().is_some_and(|offset_id| {
+                            state.offsets.iter().any(|offset| {
+                                offset.id() == offset_id
+                                    && offset.company_id() == company_id
+                                    && !offset.is_removed()
+                                    && offset.purpose() == OffsetPurpose::CreditorForgave
+                            })
+                        })
+                })
+                .map(Settlement::amount)
+                .sum();
+            if forgiven > 0 {
+                found.count += 1;
+                found.amount += forgiven;
+            }
+        }
+        Ok(found)
+    }
+
     async fn offset(&self, company_id: Uuid, id: Uuid) -> Result<Option<Offset>, RepositoryError> {
         Ok(self
             .state()
@@ -138,7 +299,8 @@ impl SettlementRepository for FakeFinance {
             .iter()
             .filter(|offset| {
                 offset.company_id() == company_id
-                    && offset.contract_id() == contract_id
+                    && offset.purpose() == OffsetPurpose::Barter
+                    && offset.contract_id() == Some(contract_id)
                     && !offset.is_removed()
             })
             .cloned()
@@ -156,10 +318,45 @@ impl SettlementRepository for FakeFinance {
             .iter()
             .filter(|offset| {
                 offset.company_id() == company_id
-                    && offset.sale_id() == sale_id
+                    && offset.purpose() == OffsetPurpose::Barter
+                    && offset.sale_id() == Some(sale_id)
                     && !offset.is_removed()
             })
             .cloned()
             .collect())
     }
+}
+
+pub(super) fn has_offset_history(state: &State, company_id: Uuid, title_id: Uuid) -> bool {
+    state.settlements.iter().any(|settlement| {
+        settlement.company_id() == company_id
+            && settlement.title_id() == title_id
+            && match settlement.kind() {
+                SettlementKind::Offset { offset_id } => state.offsets.iter().any(|offset| {
+                    offset.id() == offset_id
+                        && offset.company_id() == company_id
+                        && offset.purpose() != OffsetPurpose::Barter
+                }),
+                _ => false,
+            }
+    })
+}
+
+fn live_not_charged(
+    state: &State,
+    company_id: Uuid,
+    title_ids: &[Uuid],
+    settlement: &Settlement,
+) -> bool {
+    settlement.company_id() == company_id
+        && title_ids.contains(&settlement.title_id())
+        && !settlement.is_removed()
+        && settlement.offset_id().is_some_and(|offset_id| {
+            state.offsets.iter().any(|offset| {
+                offset.id() == offset_id
+                    && offset.company_id() == company_id
+                    && !offset.is_removed()
+                    && offset.is_not_charged()
+            })
+        })
 }

@@ -752,8 +752,8 @@ async fn writes_no_raw_code_in_any_cell_of_any_file(pool: PgPool) {
 async fn guards_every_free_text_column_against_spreadsheet_formulas(pool: PgPool) {
     migrate(&pool).await;
     let company = id();
-    let (account, plain, category, transaction, payable, contract, supplies) =
-        (id(), id(), id(), id(), id(), id(), id());
+    let (account, plain, category, transaction, payable, contract, supplies, waived) =
+        (id(), id(), id(), id(), id(), id(), id(), id());
     for (id, name) in [(account, "=1+1"), (plain, "Total = 10 - 5")] {
         exec(
             &pool,
@@ -845,6 +845,21 @@ async fn guards_every_free_text_column_against_spreadsheet_formulas(pool: PgPool
         .bind(category),
     )
     .await;
+    exec(
+        &pool,
+        sqlx::query(
+            "INSERT INTO finance.offsets
+               (id, company_id, amount, settled_on, created_at, purpose, reason, created_by,
+                deleted_at, reversed_by, reversal_reason)
+             VALUES ($1, $2, 500, '2026-03-07', '2026-03-07T12:00:00Z', 'not_charged',
+                     '=1+1 combinado com o dono', $3, '2026-03-08T12:00:00Z', $3,
+                     '@SOMA(A1) lançado por engano')",
+        )
+        .bind(waived)
+        .bind(company)
+        .bind(id()),
+    )
+    .await;
 
     let files = export_company(&pool, company).await.unwrap();
 
@@ -888,6 +903,15 @@ async fn guards_every_free_text_column_against_spreadsheet_formulas(pool: PgPool
     assert_eq!(
         cell("financeiro/compras_de_insumos.csv", supplies, "Nota").as_deref(),
         Some("'-123")
+    );
+    let offsets = "financeiro/compensacoes.csv";
+    assert_eq!(
+        cell(offsets, waived, "Motivo").as_deref(),
+        Some("'=1+1 combinado com o dono")
+    );
+    assert_eq!(
+        cell(offsets, waived, "Motivo do estorno").as_deref(),
+        Some("'@SOMA(A1) lançado por engano")
     );
 }
 

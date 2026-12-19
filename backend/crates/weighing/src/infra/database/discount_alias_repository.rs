@@ -22,6 +22,8 @@ macro_rules! filter_aliases {
     () => {
         concat!(
             " WHERE company_id = $1
+            AND scale_id IN (SELECT s.id FROM weighing.scales s
+                             WHERE s.company_id = $1 AND s.kind = 'scale')
             AND ($2::uuid IS NULL OR scale_id = $2)
             AND ($4::boolean IS NULL OR moisture = $4)
             AND ($3::text IS NULL OR normalized_name LIKE '%' || $3 || '%'
@@ -70,14 +72,16 @@ impl PgDiscountAliasRepository {
 
 #[async_trait]
 impl DiscountAliasRepository for PgDiscountAliasRepository {
-    async fn find_by_id(
+    async fn find_scale_alias(
         &self,
         company_id: Uuid,
         id: Uuid,
     ) -> Result<Option<DiscountAlias>, RepositoryError> {
         sqlx::query_as::<_, DiscountAliasRow>(concat!(
             select_aliases!(),
-            " WHERE company_id = $1 AND id = $2"
+            " WHERE company_id = $1 AND id = $2
+                AND scale_id IN (SELECT s.id FROM weighing.scales s
+                                 WHERE s.company_id = $1 AND s.kind = 'scale')"
         ))
         .bind(company_id)
         .bind(id)
@@ -208,7 +212,7 @@ mod tests {
         }
         let repository = PgDiscountAliasRepository::new(pool.clone());
         let mut alias = repository
-            .find_by_id(company_id, ids[0])
+            .find_scale_alias(company_id, ids[0])
             .await
             .unwrap()
             .unwrap();
@@ -225,7 +229,7 @@ mod tests {
 
         assert!(
             repository
-                .find_by_id(company_id, ids[0])
+                .find_scale_alias(company_id, ids[0])
                 .await
                 .unwrap()
                 .unwrap()

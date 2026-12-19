@@ -53,3 +53,4 @@ pub mod system_tax_profile;
 pub mod tax_regime;
 pub mod text;
 pub mod unit_price;
+pub mod vehicle;

@@ -4,7 +4,7 @@ use shared_kernel::events::{ActionPerformed, EventEnvelope, ProductPurged};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::product_json;
+use super::{product_json, residue_mark_refusal, residue_product_refusal};
 use crate::application::repositories::traits::product_repository::ProductRepository;
 use crate::application::usecases::rule;
 use crate::enterprise::entities::product::Product;
@@ -38,6 +38,20 @@ impl PurgeProductUseCase {
             .find_any(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("product"))?;
+        if let Some(grain_name) = self
+            .product_repository
+            .residue_of(actor.company_id(), product.id())
+            .await?
+        {
+            return Err(residue_product_refusal(&grain_name));
+        }
+        if self
+            .product_repository
+            .is_residue_product(actor.company_id(), product.id())
+            .await?
+        {
+            return Err(residue_mark_refusal());
+        }
         if self
             .product_repository
             .in_use(actor.company_id(), product.id())
@@ -121,6 +135,49 @@ mod tests {
                 ..
             }))
         ));
+        assert!(repository.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn refuses_the_residue_product_of_a_grain() {
+        let company_id = Uuid::now_v7();
+        let product = diesel(company_id);
+        let repository = Arc::new(
+            FakeProductRepository::with(vec![product.clone()])
+                .residue_of_grain(product.id(), "Soja"),
+        );
+
+        assert!(matches!(
+            PurgeProductUseCase::new(repository.clone())
+                .handle(&owner(company_id), PurgeProductRequest { id: product.id() })
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "product_is_residue_product",
+                ..
+            }))
+        ));
+        assert!(repository.stored(product.id()).is_some());
+        assert!(repository.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn refuses_a_product_still_marked_as_residue_with_no_grain_pointing_to_it() {
+        let company_id = Uuid::now_v7();
+        let product = diesel(company_id);
+        let repository = Arc::new(
+            FakeProductRepository::with(vec![product.clone()]).marked_as_residue(product.id()),
+        );
+
+        assert!(matches!(
+            PurgeProductUseCase::new(repository.clone())
+                .handle(&owner(company_id), PurgeProductRequest { id: product.id() })
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "product_is_residue_product",
+                ..
+            }))
+        ));
+        assert!(repository.stored(product.id()).is_some());
         assert!(repository.events().is_empty());
     }
 

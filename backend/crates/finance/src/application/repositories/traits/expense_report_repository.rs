@@ -16,6 +16,8 @@ pub struct ExpenseLine {
     pub paid: i64,
     pub offset_paid: i64,
     pub due: i64,
+    /// #140 A14: the live `creditor_forgave` settlements, never in `paid`.
+    pub forgiven: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
