@@ -187,17 +187,14 @@ Production: build/first-round = main 3c31c945 (PR #14 merged 2026-12-14: scale B
 
 | Slice | Owner | Status | Branch | Next step |
 |---|---|---|---|---|
+| #140 N1-M + NF-e C1/C2 (backend, screens, spec) | — | integrated: PR #27, main 99d7379e ([log](log/2026-12-19-int-1219-n1m-nfe-c2.md)); user: AC-35 A/B, AC-41 wording, AC-38 texts | — | deploy is the user's |
 | #129 S1-A finance: migrations D4, OFX parser, upload | backend-dev | fixed 5aa476a7; CR + DBA APPROVED (nit NFC after hidden-char strip, and cargo fuzz run → S1-B); Security APPROVED; backend-qa APPROVED (3114 pass) → S1-A APPROVED 5aa476a7 | agent/ofx129 | backend-qa, Code Reviewer, DBA, QA [Security] (external input) |
 | #129 S1-B finance: reconcile, reconciliation read, match/undo, D6.2 | backend-dev | in progress (from S1-A 5aa476a7; carries CR m5, NFC nit, Security I1/I2) | agent/s1b129 | backend-qa + CR; then S1-C1 |
 | ADR 0045 Revision 6 (D5.1, R6.2 libs, R6.3 offset, R6.4 entities/F7) | Architect | merged PR #26, main dec9140c | — | — |
 | #129 S1-K kernel period_lock, events, refused list | backend-dev (Integration) | APPROVED 37de1998 (incl. `account_name` on AccountPeriodReopened) | agent/s1k129 | S1 integration |
-| NF-e C1/C2 (AC-34..AC-42) fiscal backend | backend-dev | APPROVED 794c46bf (backend-qa, CR) | agent/nfe-c2 | integration int-1219 running; user: AC-35 computed lock (A, recommended) vs stored column (B) |
-| #140 N1-M assistant "Prévia de não cobrar" | backend-dev | APPROVED ff5ce93c | agent/n1m | integration int-1219 running |
 | #145 company negative grain | — | held: S1 releases only with the closing (S2/S5), which waits on Q-8..Q-14 (negco) | agent/s1-negco, s2-negco, fe-negco-*, mcp-negco | user answers |
 | Follow-up (Fast, docs) | — | real-backend e2e must run with `--workers=1` and a pause (auth limiter 20/min per IP); note in docs/ops/server-setup.md | — | with the next docs PR |
 | Housekeeping | — | 383 worktrees under scvc-system.wt; remove the integrated ones (`agent rm`) | — | DevOps, after this wave |
 | #129 S1-N reopen notice (notification) | backend-dev | APPROVED c76fb1c9 (texts proposed, WhatsApp template needs Meta approval) | agent/s1n129 | S1 integration |
 | Docs PR #25 (docs-close, arch-alloc) | Maestro | merged 2026-12-19, main 5febc585 | — | — |
-| NF-e C1/C2 screens (fiscal frontend) | frontend-dev | QA verified, reviewed: frontend-qa + CR APPROVED 4df6a6d6 (role=status warning, Zod when, tests) | agent/fe-nfe-c2 | integration int-1219 running; user: warning wording (a) AC-41 or (b) "O contador da série {antiga} não passa para a nova." |
-| NF-e profile spec (designer) | ux-ui-designer | done e993998b (series-change warning, AC-38 text; proposed) | agent/ux-nfe-c2 | with the integration |
 | #129 period-close screens fix round (finance frontend) | frontend-dev | CR re-check APPROVED 5443d1b0 + frontend-qa APPROVED 5443d1b0 (m6 waits Q4; m7 needs shared @tanstack/react-virtual) | agent/fe-close | S1 integration with backend; shared: @tanstack/react-virtual, sidebar "Fechamento", schema.ts swap after S1-I |
