@@ -1,0 +1,565 @@
+# OpenAPI 3.1 fragment for ADR 0043 revision 2 (money of a part, the assistant's split), for the backend, MSW and the frontend.
+# Money in cents, quantities in grams (1 saca = 60000 g), dates ISO 8601. Synthetic ids, names and amounts only. Texts marked "proposed" go to the PO/designer.
+# Built routes (B4) are repeated only for what this ADR adds; everything else is as B4 built it.
+# x-assistant: the line for backend/assistant-operations.txt. x-permissions: who sees a field or may call (ADR 0043 §12.3).
+openapi: 3.1.0
+info: { title: ADR 0043 part money and split (fragment), version: 0.2.0 }
+tags:
+  - { name: finance, description: Partes de venda, dinheiro da parte, conciliação }
+paths:
+  /sales/{id}:
+    get:
+      operationId: finance_sale_get
+      x-assistant: { class: read, label: Consultar venda e suas partes }
+      tags: [finance]
+      description: >-
+        As built (B2/B4: SaleBody). Each `allocations[]` item (SaleAllocationData; built names kept: id, contract_id, contract_price_per_sack,
+        value, title_*, commission) gains `money` (PartMoney) and `note` (ADR 0041 A3 cover, once B5a). This is the assistant's
+        "Ver partes da venda"; no other route answers the parts.
+      parameters: [ { $ref: '#/components/parameters/SaleId' } ]
+      responses:
+        '200':
+          description: The sale; only the added fields of an allocation are shown.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      allocations: { type: array, items: { $ref: '#/components/schemas/SaleAllocationDataAdded' } }
+              example:
+                data:
+                  allocations:
+                    - id: "0d000000-0000-4000-8000-000000000011"
+                      contract_id: "0d000000-0000-4000-8000-000000000021"
+                      contract_number: "901/2026"
+                      contract_price_per_sack: 6000
+                      quantity: 49440000
+                      value: 4944000
+                      note: null
+                      money:
+                        source: existing_transactions
+                        own_title: { title_id: "0d000000-0000-4000-8000-000000000031", amount: 4944000, status: settled }
+                        legacy_titles: []
+                        links: []
+                        uses_hidden: false
+                        uses:
+                          - { use_id: "0d000000-0000-4000-8000-000000000041", transaction_id: "0d000000-0000-4000-8000-000000000051", transaction_version: 0, occurred_on: "2026-10-02", account_name: "Banco A - Conta 1", description: "Cliente A - Venda milho NF-e 900 ticket 9014", amount: 4944000, transaction_unallocated_amount: 0 }
+                        money_total: 4944000
+                        received: 4944000
+                        difference: 0
+                        difference_receivable_allowed: false
+                    - id: "0d000000-0000-4000-8000-000000000012"
+                      contract_id: "0d000000-0000-4000-8000-000000000022"
+                      contract_number: "902/2026"
+                      contract_price_per_sack: 6100
+                      quantity: 1680000
+                      value: 170800
+                      note: null
+                      money:
+                        source: existing_titles
+                        own_title: null
+                        legacy_titles: []
+                        links:
+                          - { link_id: "0d000000-0000-4000-8000-000000000061", title_id: "0d000000-0000-4000-8000-000000000071", title_version: 2, description: "Venda milho NF-e 901 ticket 9014 (importado)", title_amount: 170000, amount: 170000, title_free_amount: 0, received: 170000 }
+                        uses_hidden: false
+                        uses: []
+                        money_total: 170000
+                        received: 170000
+                        difference: -800
+                        difference_receivable_allowed: false
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      operationId: finance_sale_update
+      tags: [finance]
+      description: >-
+        As built (B4), plus 422 `part_money_choice_required` ("Esta venda tem partes pagas com dinheiro já registrado. Use a divisão da venda
+        para alterar.") when contract_id, buyer_id or a price would end allocations while any active part uses existing money (§12.4).
+      parameters: [ { $ref: '#/components/parameters/SaleId' } ]
+      responses: { '422': { $ref: '#/components/responses/Error' } }
+  /sales/{id}/allocations:
+    put:
+      operationId: finance_sale_allocations_set
+      x-assistant: { class: write_s, label: Dividir venda entre contratos }
+      x-permissions: "sale:update; + title:read (existing titles); + transaction:read and settlement:create (lançamentos); + settlement:delete when it unwinds uses or reverses an own title carrying transaction_link settlements"
+      tags: [finance]
+      description: >-
+        As built by B4 (whole list under version; answers SaleBody as finance_sale_get), plus `money` per line (ADR 0043 D1, §12.4).
+        A line WITHOUT `money` that matches an active part by (contract_id, quantity) keeps that part exactly as it is (its money too);
+        only a line matching no active part defaults to generate_title. A line whose money differs from its part's ends the part
+        (uses unwound, own title "Estornado", links ended, commission reversed; D7.1) and creates a new one. Existing money requires the
+        expected_* fields, compared after the locks (409 preview_stale).
+      parameters: [ { $ref: '#/components/parameters/SaleId' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, allocations]
+              properties:
+                version: { type: integer }
+                allocations:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [contract_id, quantity]
+                    properties:
+                      contract_id: { type: string, format: uuid }
+                      quantity: { type: integer, minimum: 1 }
+                      money: { $ref: '#/components/schemas/PartMoneyRequest' }
+                remainder_price_per_sack: { type: [integer, 'null'], minimum: 1 }
+                confirm_over_contract: { type: boolean }
+            example:
+              version: 3
+              allocations:
+                - contract_id: "0d000000-0000-4000-8000-000000000021"
+                  quantity: 49440000
+                  money: { source: existing_transactions, uses: [ { transaction_id: "0d000000-0000-4000-8000-000000000051", amount: 4944000, expected_version: 0, expected_unallocated_amount: 4944000 } ] }
+                - contract_id: "0d000000-0000-4000-8000-000000000022"
+                  quantity: 1680000
+                  money: { source: existing_titles, titles: [ { title_id: "0d000000-0000-4000-8000-000000000071", amount: 170000, expected_version: 2, expected_free_amount: 170000 } ] }
+              confirm_over_contract: true
+      responses:
+        '200': { description: SaleBody, as finance_sale_get (with `money` on each allocation). }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { description: "`conflict` (version; or a title/lançamento changed at the same time, trigger net); `preview_stale` (\"Os valores mudaram desde a prévia. Gere a prévia de novo.\") when an expected_* differs", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422':
+          description: >-
+            Every B4 error, plus, in this order of checks (L-3: visibility before amounts):
+            `money_source_unsupported` (ToBeFixed contract with existing money; field allocations[i].money.source);
+            `invalid` on allocations[i].money (titles with generate_title, empty titles/uses, a target repeated in one line);
+            `invalid` on allocations[i].money.titles[j].title_id (not a receivable of the sale's buyer in the company; not on D2's allow-list;
+            removed, reversed, payroll, or a legacy title of an active part);
+            `invalid` on allocations[i].money.uses[j].transaction_id (not a live manual `in` lançamento of the company, or of a payroll category);
+            then `title_overlinked` (details.free_amount) and `transaction_overused` (details.unallocated_amount; "Este lançamento tem só R$ {valor} não alocado.");
+            `transaction_account_closed` ("Este lançamento está numa conta fechada nesse mês. Para usá-lo, o dono precisa reabrir a conta."; the lançamento's account is closed for its date, ADR 0045's horizon; also when ending a use; ADR 0043 §15);
+            `title_has_settlements` ("Esta venda já tem recebimento. Estorne as baixas para mudar a divisão.").
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+  /sales/{id}/allocation-suggestion:
+    get:
+      operationId: finance_sale_allocation_suggestion
+      x-assistant: { class: read, label: Sugerir divisão da venda }
+      x-permissions: "sale:read + contract:read"
+      tags: [finance]
+      description: >-
+        As built by B4, plus `contract_ids` (ADR 0043 D8): fill those contracts in that order, each up to its remaining.
+        Without it, B4's automatic order. A read, nothing saved.
+      parameters:
+        - { $ref: '#/components/parameters/SaleId' }
+        - name: contract_ids
+          in: query
+          required: false
+          description: Comma-separated contract ids, in the order to fill; at most 20, no repeats (400 `bad_request` otherwise).
+          schema: { type: string }
+      responses:
+        '200':
+          description: The suggestion.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [candidates, lines, left, refused, warning]
+                    properties:
+                      candidates: { type: array, items: { type: object }, description: As built by B4. }
+                      lines:
+                        type: array
+                        items: { type: object, required: [contract_id, quantity], properties: { contract_id: { type: string, format: uuid }, quantity: { type: integer } } }
+                      left: { type: integer, description: Grams no contract takes. }
+                      refused:
+                        type: array
+                        items:
+                          type: object
+                          required: [contract_id, code]
+                          properties:
+                            contract_id: { type: string, format: uuid }
+                            code: { type: string, enum: [contract_mismatch, contract_harvest_mismatch, contract_closed, not_found] }
+                      warning:
+                        type: [string, 'null']
+                        enum: [no_next_contract, null]
+                        description: '"Sem próximo contrato: o restante pode ir para o último contrato como Acima do contrato, com confirmação." (proposed)'
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /sales/{id}/money-candidates:
+    get:
+      operationId: finance_part_money_candidates
+      x-assistant: { class: read, label: Buscar dinheiro já registrado para a venda }
+      x-permissions: { title: "sale:read + title:read", transaction: "sale:read + transaction:read" }
+      tags: [finance]
+      description: >-
+        Picker of AC-18. kind=title: receivables of the sale's buyer on D2's allow-list with free amount > 0. kind=transaction: live manual
+        `in` lançamentos of the company with "valor não alocado" > 0, never of a payroll category; a lançamento has no partner, so it is not
+        filtered by buyer. `q` (≤ 100 chars) searches the description with ILIKE, \ % _ escaped. Ordered by date desc; at most 100, `truncated`.
+      parameters:
+        - { $ref: '#/components/parameters/SaleId' }
+        - { name: kind, in: query, required: true, schema: { type: string, enum: [title, transaction] } }
+        - { name: q, in: query, required: false, schema: { type: string, maxLength: 100 } }
+      responses:
+        '200':
+          description: Candidates.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [items, truncated]
+                    properties:
+                      truncated: { type: boolean }
+                      items:
+                        type: array
+                        items:
+                          oneOf:
+                            - { $ref: '#/components/schemas/TitleCandidate' }
+                            - { $ref: '#/components/schemas/TransactionCandidate' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /transactions:
+    get:
+      operationId: finance_transaction_list
+      tags: [finance]
+      description: As built, plus `unallocated_amount` per manual lançamento (null on non-manual rows).
+      responses: { '200': { description: Added field only. } }
+  /transactions/{id}:
+    get:
+      operationId: finance_transaction_get
+      tags: [finance]
+      description: As built, plus `unallocated_amount` (manual rows) and `uses_count` (active).
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses: { '200': { description: Added fields only. } }
+    patch:
+      operationId: finance_transaction_update
+      tags: [finance]
+      description: 'Unchanged, plus 422 `transaction_linked` when the lançamento has an active use and the request changes amount, account, date or direction ("Este lançamento está vinculado à venda {ticket} (contrato {nº}). Desvincule antes.").'
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses: { '422': { $ref: '#/components/responses/Error' } }
+    delete:
+      operationId: finance_transaction_remove
+      tags: [finance]
+      description: Unchanged, plus 422 `transaction_linked` while the lançamento has an active use.
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses: { '422': { $ref: '#/components/responses/Error' } }
+  /transactions/{id}/uses:
+    get:
+      operationId: finance_transaction_uses_list
+      x-assistant: { class: read, label: Ver usos do lançamento }
+      x-permissions: "transaction:read"
+      tags: [finance]
+      description: The lançamento's uses (active and ended, newest first) and its "valor não alocado". 404 for a payroll-category lançamento.
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200':
+          description: Uses.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [transaction_id, amount, unallocated_amount, uses]
+                    properties:
+                      transaction_id: { type: string, format: uuid }
+                      amount: { type: integer }
+                      unallocated_amount: { type: integer }
+                      uses:
+                        type: array
+                        items:
+                          type: object
+                          required: [use_id, amount, created_at, ended_at]
+                          properties:
+                            use_id: { type: string, format: uuid }
+                            sale_id: { type: [string, 'null'], format: uuid }
+                            purchase_id: { type: [string, 'null'], format: uuid }
+                            ticket_code: { type: [string, 'null'] }
+                            contract_number: { type: [string, 'null'] }
+                            amount: { type: integer }
+                            created_at: { type: string, format: date-time }
+                            ended_at: { type: [string, 'null'], format: date-time }
+                            end_reason: { type: [string, 'null'], enum: [part_ended, money_changed, ticket_reversed, sale_canceled, null] }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /reconciliation-differences:
+    get:
+      operationId: finance_reconciliation_difference_list
+      x-assistant: { class: read, label: Listar diferenças de conciliação }
+      x-permissions: "sale:read + contract:read + title:read"
+      tags: [finance]
+      description: Active parts with difference ≠ 0 (ADR 0043 D6).
+      parameters:
+        - { name: contract_id, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: partner_id, in: query, required: false, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Differences.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [items, total]
+                    properties:
+                      total: { type: integer, description: Σ difference (signed). }
+                      items:
+                        type: array
+                        items:
+                          type: object
+                          required: [sale_id, allocation_id, ticket_code, contract_id, contract_number, partner_name, value, money_total, difference, difference_receivable_allowed]
+                          properties:
+                            sale_id: { type: string, format: uuid }
+                            allocation_id: { type: string, format: uuid }
+                            ticket_code: { type: string }
+                            contract_id: { type: string, format: uuid }
+                            contract_number: { type: string }
+                            partner_name: { type: string }
+                            value: { type: integer }
+                            money_total: { type: integer }
+                            difference: { type: integer }
+                            difference_receivable_allowed: { type: boolean }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /sales/{id}/allocations/{allocation_id}/difference-receivable:
+    post:
+      operationId: finance_part_difference_receivable
+      x-assistant: { class: write_s, label: Gerar conta a receber da diferença }
+      x-permissions: "sale:update + title:create (+ settlement:delete for an existing_transactions part)"
+      tags: [finance]
+      description: >-
+        Creates (or re-issues, for existing_transactions) the part's own receivable for the missing amount (ADR 0043 D6).
+        Allowed only when difference < 0 and difference_receivable_allowed is true. 404 when allocation_id is not an active part of the sale.
+      parameters:
+        - { $ref: '#/components/parameters/SaleId' }
+        - { name: allocation_id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, expected_difference]
+              properties: { version: { type: integer }, expected_difference: { type: integer } }
+      responses:
+        '200': { description: SaleBody. }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { description: "`conflict`; `preview_stale` when expected_difference differs" }
+        '422': { description: "`difference_receivable_not_allowed` (\"Esta parte usa dinheiro já registrado; a diferença não gera conta a receber.\"); `invalid` when difference ≥ 0", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /contracts:
+    get:
+      operationId: finance_contract_list
+      tags: [finance]
+      description: As built, plus received_amount / paid_amount and difference_total per contract (null without title:read).
+      responses: { '200': { description: Added fields only. } }
+  /contracts/{id}:
+    get:
+      operationId: finance_contract_get
+      tags: [finance]
+      description: As built (B2), plus received_amount (sale) / paid_amount (purchase) and difference_total, derived at the request (D5); null without title:read.
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200':
+          description: Added fields only.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      received_amount: { type: [integer, 'null'] }
+                      paid_amount: { type: [integer, 'null'] }
+                      difference_total: { type: [integer, 'null'] }
+  /offsets/{id}/reverse:
+    post:
+      operationId: finance_offset_reverse
+      tags: [finance]
+      description: 'ADR 0042 D2.6, plus 422 `offset_is_transaction_link` on purpose transaction_link ("Este recebimento vem de um lançamento. Desfaça pela divisão da venda.").'
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses: { '422': { $ref: '#/components/responses/Error' } }
+  /purchases/{id}:
+    patch:
+      operationId: finance_purchase_update
+      tags: [finance]
+      description: >-
+        Unchanged, plus (slices 1-G1/1-G2, ADR 0043 D7.4): `money` as PartMoneyRequest (payables, `out` lançamentos); `contract_id` on a priced
+        purchase with a ticket while its payable has no settlement other than transaction_link and no month withholding payable of it has a
+        settlement; payable reversed ("Contrato alterado") and re-issued, withholdings recomputed, stock untouched.
+        422 `purchase_contract_locked` ("Esta compra já tem pagamento ou Funrural recolhido; estorne antes de trocar o contrato.", proposed).
+        1-G2 waits for the user's U-6.
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses: { '422': { $ref: '#/components/responses/Error' } }
+components:
+  parameters:
+    SaleId: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+  responses:
+    Error:
+      description: Error envelope (backend/docs/http.md).
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            field: { type: [string, 'null'] }
+            details: { type: [object, 'null'] }
+    PartMoneyRequest:
+      description: Money of a part (ADR 0043 D1). Omitted on a line matching an active part = keep it; omitted on a new line = generate_title.
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [source]
+          properties: { source: { const: generate_title } }
+        - type: object
+          additionalProperties: false
+          required: [source, titles]
+          properties:
+            source: { const: existing_titles }
+            titles:
+              type: array
+              minItems: 1
+              maxItems: 20
+              items:
+                type: object
+                additionalProperties: false
+                required: [title_id, amount, expected_version, expected_free_amount]
+                properties:
+                  title_id: { type: string, format: uuid }
+                  amount: { type: integer, minimum: 1 }
+                  expected_version: { type: integer }
+                  expected_free_amount: { type: integer }
+        - type: object
+          additionalProperties: false
+          required: [source, uses]
+          properties:
+            source: { const: existing_transactions }
+            uses:
+              type: array
+              minItems: 1
+              maxItems: 20
+              items:
+                type: object
+                additionalProperties: false
+                required: [transaction_id, amount, expected_version, expected_unallocated_amount]
+                properties:
+                  transaction_id: { type: string, format: uuid }
+                  amount: { type: integer, minimum: 1 }
+                  expected_version: { type: integer }
+                  expected_unallocated_amount: { type: integer }
+    SaleAllocationDataAdded:
+      description: Fields added to the built SaleAllocationData (every built field stays, with its name).
+      type: object
+      required: [money, note]
+      properties:
+        note:
+          description: ADR 0041 A3 cover, null = "Sem nota" (filled once B5a exists).
+          type: [object, 'null']
+          properties: { invoice_id: { type: string, format: uuid }, number: { type: string }, basis: { type: string, enum: [ticket, sacas] } }
+        money: { $ref: '#/components/schemas/PartMoney' }
+    PartMoney:
+      type: object
+      required: [source, own_title, legacy_titles, links, uses_hidden, uses, money_total, received, difference, difference_receivable_allowed]
+      properties:
+        source: { type: string, enum: [generate_title, existing_titles, existing_transactions] }
+        own_title:
+          type: [object, 'null']
+          properties:
+            title_id: { type: string, format: uuid }
+            amount: { type: integer }
+            status: { type: string, enum: [open, partial, settled, overdue, reversed] }
+        legacy_titles:
+          type: array
+          description: R2 (S) links of a legacy whole part.
+          items: { type: object, properties: { title_id: { type: string, format: uuid }, amount: { type: [integer, 'null'] } } }
+        links:
+          type: array
+          description: Amounts, descriptions and received are null without title:read.
+          items:
+            type: object
+            required: [link_id, title_id, title_version, amount]
+            properties:
+              link_id: { type: string, format: uuid }
+              title_id: { type: string, format: uuid }
+              title_version: { type: integer }
+              description: { type: [string, 'null'] }
+              title_amount: { type: [integer, 'null'] }
+              amount: { type: [integer, 'null'] }
+              title_free_amount: { type: [integer, 'null'] }
+              received: { type: [integer, 'null'], description: FIFO share of the title's settled amount (D2). }
+        uses_hidden: { type: boolean, description: true (and uses empty) without transaction:read. }
+        uses:
+          type: array
+          items:
+            type: object
+            required: [use_id, transaction_id, transaction_version, amount]
+            properties:
+              use_id: { type: string, format: uuid }
+              transaction_id: { type: string, format: uuid }
+              transaction_version: { type: integer }
+              occurred_on: { type: string, format: date }
+              account_name: { type: [string, 'null'] }
+              description: { type: [string, 'null'] }
+              amount: { type: integer }
+              transaction_unallocated_amount: { type: integer }
+        money_total: { type: [integer, 'null'], description: null without title:read. }
+        received: { type: [integer, 'null'], description: null without title:read. }
+        difference: { type: [integer, 'null'], description: money_total − value, signed; null without title:read or while unpriced. }
+        difference_receivable_allowed: { type: boolean }
+    TitleCandidate:
+      type: object
+      required: [kind, title_id, version, description, origin, amount, free_amount, settled_amount, first_due_on]
+      properties:
+        kind: { const: title }
+        title_id: { type: string, format: uuid }
+        version: { type: integer }
+        description: { type: string }
+        origin: { type: string }
+        amount: { type: integer }
+        free_amount: { type: integer }
+        settled_amount: { type: integer }
+        first_due_on: { type: string, format: date }
+    TransactionCandidate:
+      type: object
+      required: [kind, transaction_id, version, occurred_on, account_name, description, category_name, amount, unallocated_amount]
+      properties:
+        kind: { const: transaction }
+        transaction_id: { type: string, format: uuid }
+        version: { type: integer }
+        occurred_on: { type: string, format: date }
+        account_name: { type: string }
+        description: { type: string }
+        category_name: { type: [string, 'null'] }
+        amount: { type: integer }
+        unallocated_amount: { type: integer }
