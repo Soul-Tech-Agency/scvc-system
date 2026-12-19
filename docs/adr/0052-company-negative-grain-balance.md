@@ -74,7 +74,7 @@ pub fn negative_policy(movement: &Movement, number: usize, grain: bool) -> Negat
 
 Two inventory migrations, after every inventory migration on any branch (the highest today is `20261216100500` on `agent/int-fiscal`):
 
-**`20261217100000_widen_stock_balances_quantity_check.up.sql`**
+**`20261217200000_widen_stock_balances_quantity_check.up.sql`**
 
 ```sql
 SET LOCAL lock_timeout = '5s';
@@ -96,7 +96,7 @@ ALTER TABLE inventory.stock_balances
     CHECK (quantity >= 0 OR value = 0) NOT VALID;
 ```
 
-**`20261217100100_validate_stock_balances_quantity_check.up.sql`**
+**`20261217200100_validate_stock_balances_quantity_check.up.sql`**
 
 ```sql
 SET LOCAL lock_timeout = '5s';
@@ -111,12 +111,12 @@ ALTER TABLE inventory.stock_balances VALIDATE CONSTRAINT stock_balances_quantity
 **Down files**
 
 ```sql
--- 20261217100100 down: a validated CHECK stays valid; nothing to undo.
+-- 20261217200100 down: a validated CHECK stays valid; nothing to undo.
 SELECT 1;
 ```
 
 ```sql
--- 20261217100000 down: one-way once the company has a negative balance.
+-- 20261217200000 down: one-way once the company has a negative balance.
 -- Resolve it in the app (an increase adjustment, a purchase, a Correction from a partner), never by SQL.
 SET LOCAL lock_timeout = '5s';
 
@@ -209,7 +209,7 @@ ADR 0046 is on an unmerged branch, so its file is not edited here. The int-fisca
 ### Release order and migration timestamps
 
 - D3's migrations are `20261217…`, after int-fiscal's newest inventory migration (`20261216100500`). Either order gives the same final schema.
-- **#145 first (expected):** int-fiscal's `20261216…` files then reach production after `20261217…` were applied. sqlx applies every unapplied version, but the upgraded and fresh databases apply them in different orders. They touch different objects (`movements` origins, residue products, grain-debt tables vs this `CHECK`), so the end state is the same. DevOps runs the migration gate (upgrade from a database at `main` with #145, and fresh) on the int-fiscal merge before that PR merges; if the gate refuses out-of-order versions, int-fiscal renames its never-applied files after `20261217100100` (allowed only because they never ran in production; the DBA confirms).
+- **#145 first (expected):** int-fiscal's `20261216…` files then reach production after `20261217…` were applied. sqlx applies every unapplied version, but the upgraded and fresh databases apply them in different orders. They touch different objects (`movements` origins, residue products, grain-debt tables vs this `CHECK`), so the end state is the same. DevOps runs the migration gate (upgrade from a database at `main` with #145, and fresh) on the int-fiscal merge before that PR merges; if the gate refuses out-of-order versions, int-fiscal renames its never-applied files after `20261217200100` (allowed only because they never ran in production; the DBA confirms).
 - **int-fiscal first:** see D7.2.
 - S1 and S2 go out in the **same release**: a closing made between them would leave a company negative in place (not wrong, just not absorbed).
 
@@ -388,7 +388,7 @@ The closing's adjustment adds the loads' sobra `L` to a balance of `−N`, and e
 **R1. The cap tracks what was already covered (option (a)).** The formula of the first text, `min(N, max(−live, 0))`, let the cover entries add up to more than the line's negative: the line says N, the balance later goes to −2N, a first cover of N leaves −N and the cap is still N, so a second cover of N passes (2N in total). That does not fit the user's words: "capped at the remaining negative balance", "so the negative can actually be covered", and Q-16's "the remaining negative" all speak of the negative the closing's line chose to cover, and what remains of it once some was covered. Option (b) (keep the formula and call the deeper part intended) is rejected: it turns the exception into an open door for any later negative, which the condition "nothing else in the closed season is unlocked" rules out. A deeper negative left by later movements is a new negative for the next closing's choice (A6), or for the uncapped existing paths.
 
 - **The rule:** `remaining = min(N − covered, max(−live, 0))`, floored at 0, where `N` is the line's `negative_quantity` and `covered` = the sum of the line quantities of this closing's cover entries for the product that are **not reversed**. A reversed cover entry (possible only after a reopen, ADR 0032 D3.4) gives its quantity back, because its grain is out again.
-- **The link is stored**, not only audited. **M-I6** (inventory, additive), two files after every inventory migration on `main` and after D3's (`20261217100100`):
+- **The link is stored**, not only audited. **M-I6** (inventory, additive), three files after every inventory migration on `main` and after D3's (`20261217200100`):
 
 `20261219100000_add_movements_covers_closing_id.up.sql`
 
@@ -403,16 +403,25 @@ ALTER TABLE inventory.movements
 
 and its down: `ALTER TABLE inventory.movements DROP CONSTRAINT movements_covers_closing_shape, DROP COLUMN covers_closing_id;` (safe before the first cover entry; after it, roll forward only, the link is history).
 
-`20261219100100_validate_movements_covers_closing_id.up.sql`
+`20261219100100_add_movements_covers_closing_index.up.sql`, the concurrent index alone, as `backend/docs/production-data.md` requires (the finance `20261216130100` pattern):
 
 ```sql
 -- no-transaction
 CREATE INDEX CONCURRENTLY IF NOT EXISTS movements_covers_closing_idx
   ON inventory.movements (company_id, covers_closing_id) WHERE covers_closing_id IS NOT NULL;
+```
+
+and its down: `-- no-transaction` then `DROP INDEX CONCURRENTLY IF EXISTS inventory.movements_covers_closing_idx;`.
+
+`20261219100200_validate_movements_covers_closing_shape.up.sql`
+
+```sql
+SET LOCAL lock_timeout = '5s';
+
 ALTER TABLE inventory.movements VALIDATE CONSTRAINT movements_covers_closing_shape;
 ```
 
-(each statement autocommits under `-- no-transaction`, the finance `20261216130100` pattern; down: `DROP INDEX CONCURRENTLY IF EXISTS inventory.movements_covers_closing_idx;`). A nullable column with no default is a catalog change; every existing row gets `NULL` and passes the check; nothing is dropped, narrowed or rewritten, so no production row changes. No foreign key to `finance` (module boundary); the closing is checked through the port when the entry is written. `covers_closing_id` is set only by the cover path (A7) and never changed afterwards.
+and its down: a validated CHECK stays valid; nothing to undo (`SELECT 1;`). A nullable column with no default is a catalog change; every existing row gets `NULL` and passes the check; nothing is dropped, narrowed or rewritten, so no production row changes. No foreign key to `finance` (module boundary); the closing is checked through the port when the entry is written. `covers_closing_id` is set only by the cover path (A7) and never changed afterwards.
 
 - **The sum under the same lock.** In `apply_lines`, for a line with `covers_closing_id`, in this order inside the transaction: (1) lock the company's balance row `(company, product, NULL, harvest)` `FOR UPDATE`; (2) then read
 
@@ -428,11 +437,11 @@ WHERE m.company_id = $1 AND m.covers_closing_id = $2
 
 (column names as in the current schema; the developer adapts them to the real ones); (3) compute `remaining` and refuse or write. Every cover entry of the closing and product, and every reversal of one, writes that same balance row, so they all serialize on its lock; under READ COMMITTED the statement in (2) runs after the lock is granted and sees every one committed before it. No extra lock and no advisory lock.
 - **The live "Falta cobrir" of A3** uses the same formula. `finance` cannot read `inventory`'s tables, so `StockDirectory` gains `covered_by_closing(company_id, closing_id, product_id, harvest_id) → i64` (the sum above, without the lock, for display only); A3's figure becomes `min(N − covered, max(−live, 0))`, floored at 0. The adapter lives in `app/` (integration task).
-- Tests added to A10: the backend-qa case (N, the balance goes to −2N, a cover of N, then a second cover above 0 → `negative_cover_settled`); a cover, its reversal after a reopen, then a new cover of N accepted; two concurrent covers whose sum passes `N − covered` → one refused; M-I6 up on rows, the check validated, the index present, down.
+- Tests added to A10: the backend-qa case (N, the balance goes to −2N, a cover of N, then a second cover above 0 → `negative_cover_settled`); a cover, its reversal after a reopen, then a new cover of N accepted; two concurrent covers whose sum passes `N − covered` → one refused; M-I6 up on rows (three files), the index present, the check validated, downs.
 
 **R2. Who sees the remaining figure (F1, QA [Security], approved by the Maestro under the user's delegation of the texts).** The `negative_cover_exceeds` message shows `{restante}` and `error.balance` carries numbers only for the owner or a member with `stock_balance:read` (the rule of ADR 0013 D9 for any balance). Without it: `error.balance` is omitted and the text is "A entrada de {quantidade} sc passa do que falta cobrir do saldo negativo de {produto} na safra {safra}." (the entry's own quantity is the caller's, so it stays). `negative_cover_settled` carries no number and is the same for both.
 
-**R3. Rounding (F2).** `{restante}` in sacas is rounded **down** to 0,01 sc, so "Lance no máximo {restante} sc" is always accepted when typed. When the excess (`quantity − remaining`) is below 0,01 sc, so that both figures would print the same in sacas, both `{quantidade}` and `{restante}` are shown in kg (with the kg unit) so the message never contradicts itself. Same rule for the R2 variant (only `{quantidade}`, in kg in that case).
+**R3. Rounding (F2).** `{restante}` in sacas is rounded **down** to 0,01 sc, so "Lance no máximo {restante} sc" is always accepted when typed. When the excess (`quantity − remaining`) is below 0,01 sc, so that both figures would print the same in sacas, both `{quantidade}` and `{restante}` are shown in kg (with the kg unit) so the message never contradicts itself. The kg switch applies only to the variant that shows both figures. The R2 variant (without `stock_balance:read`, only `{quantidade}`) always prints the entry in sc (Security N1: switching its unit would hint that the remaining is within 0,01 sc).
 
 **R4. `ClosingCoverLine` (accepted form of the port answer).** `HarvestClosingDirectory.cover_line` answers the three-way enum built in S2b instead of A7's `Option`: `ClosingNotFound` → 404; `NotCover` (no `Cover` line for the product) → 422 `negative_cover_not_chosen`; `Cover { harvest_id, negative_quantity }` → the cap of R1 (a request whose `harvest_id` differs from the line's is also `negative_cover_not_chosen`). The three cases keep the 404 and the 422 apart without a second read.
 
@@ -493,7 +502,7 @@ S1 + S1-MCP + S2a + S2b + S4 + S5 go in one release (D7's note stands: a closing
 Two changes need a company (`owner_id` null) row below zero: #145's confirmed manual `Grain` movements, and ADR 0046's reversal of a `ticket_residue` entry (slice R3, a residue product, `animal_feed`, not `Grain`). They must not each replace the constraint.
 
 - **The single widened form**, which allows both: `stock_balances_quantity_check CHECK (quantity >= 0 OR value = 0)`. It is owner- and category-agnostic on purpose: a negative row of any owner is allowed when its `value` is 0, which covers a partner (ADR 0013), the company's grain (#145) and the company's residue (ADR 0046 R3). Which flows may reach it is decided only by `negative_policy` (D1, and ADR 0046's residue arm before D1 step 4). `stock_balances_value_check CHECK (value >= 0)` stays. It is the same target form ADR 0046 D7.4 already names, so no flow of either change is refused by it.
-- **Owner: D3's two migrations**, `20261217100000_widen_stock_balances_quantity_check` (`DO` guard on the `20261104100000` form, then `NOT VALID`) and `20261217100100_validate_stock_balances_quantity_check`. They are the only migrations that replace this constraint.
+- **Owner: D3's two migrations**, `20261217200000_widen_stock_balances_quantity_check` (`DO` guard on the `20261104100000` form, then `NOT VALID`) and `20261217200100_validate_stock_balances_quantity_check`. They are the only migrations that replace this constraint.
 - **M-I5 (ADR 0046, slice R3) never touches the CHECK**, whatever the order: its CHECK half is dropped (none of its files is on `main` yet; the newest inventory migration is `20261216100500`). M-I5 keeps only what D7.3 leaves to the Database Architect (the trigger, recommended not to build; if built, it must let both #145's confirmed lines and the residue reversal pass). If R3 is built before #145 ships, R3 carries D3's two files unchanged (same names and timestamps) instead of writing its own, and #145 then carries none; either way exactly one pair of files replaces the constraint, and D3's content guard fails the release if anything else changed it first.
 - D3's down refuses while any company row is below zero (grain or residue) and restores the `20261104100000` form; after the first such row, roll forward only (D3 Rollback).
 - The PO's line in `stock-balances.md` (Negative balances, "sketched as `quantity >= 0 OR value = 0` … the exact form is the Architect's") is answered by this section; the inventory doc owner replaces the sketch with a link here.
