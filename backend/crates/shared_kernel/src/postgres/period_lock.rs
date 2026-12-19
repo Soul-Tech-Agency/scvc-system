@@ -45,15 +45,19 @@ pub async fn hold_periods(
     .await
 }
 
+fn lock_order(periods: &[(Uuid, NaiveDate)]) -> BTreeSet<String> {
+    periods
+        .iter()
+        .map(|(company_id, month)| period_key(*company_id, *month))
+        .collect()
+}
+
 async fn take(
     conn: &mut PgConnection,
     periods: &[(Uuid, NaiveDate)],
     lock: &'static str,
 ) -> Result<(), RepositoryError> {
-    let keys: BTreeSet<String> = periods
-        .iter()
-        .map(|(company_id, month)| period_key(*company_id, *month))
-        .collect();
+    let keys = lock_order(periods);
     if keys.is_empty() {
         return Ok(());
     }
@@ -144,6 +148,28 @@ mod tests {
         );
     }
 
+    #[test]
+    fn the_lock_order_has_each_key_once_sorted_as_strings() {
+        let later = Uuid::parse_str("ffffffff-0000-7000-8000-000000000000").unwrap();
+        let periods = [
+            (later, month(2026, 1)),
+            (company(), month(2026, 11)),
+            (company(), month(2026, 10)),
+            (company(), month(2026, 11)),
+        ];
+
+        let keys: Vec<String> = lock_order(&periods).into_iter().collect();
+
+        assert_eq!(
+            keys,
+            [
+                period_key(company(), month(2026, 10)),
+                period_key(company(), month(2026, 11)),
+                period_key(later, month(2026, 1)),
+            ]
+        );
+    }
+
     #[sqlx::test(migrations = false)]
     async fn sharing_a_period_lets_others_share_it_but_not_hold_it(pool: PgPool) {
         let key = period_key(company(), month(2026, 10));
@@ -177,7 +203,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn every_period_asked_is_locked_once_even_when_repeated(pool: PgPool) {
+    async fn every_distinct_period_asked_is_locked(pool: PgPool) {
         let other = Uuid::now_v7();
         let periods = [
             (company(), month(2026, 11)),
