@@ -174,7 +174,23 @@ impl CategoryRepository for FakeFinance {
     ) -> Result<Vec<CategoryTotals>, RepositoryError> {
         let state = self.state();
         let within = |date: NaiveDate| date >= from && date <= to;
-        let mut totals: HashMap<Uuid, (i64, i64)> = HashMap::new();
+        let mut totals: HashMap<Uuid, (i64, i64, i64)> = HashMap::new();
+        let not_charged = |settlement: &crate::enterprise::entities::settlement::Settlement| {
+            settlement.offset_id().is_some_and(|offset_id| {
+                state
+                    .offsets
+                    .iter()
+                    .any(|offset| {
+                        offset.id() == offset_id
+                            && matches!(
+                                offset.purpose(),
+                                crate::enterprise::value_objects::offset_purpose::OffsetPurpose::NotCharged
+                                    | crate::enterprise::value_objects::offset_purpose::OffsetPurpose::CreditorForgave
+                                    | crate::enterprise::value_objects::offset_purpose::OffsetPurpose::IntercompanyNotCharged
+                            )
+                    })
+            })
+        };
         for title in state
             .titles
             .iter()
@@ -186,19 +202,20 @@ impl CategoryRepository for FakeFinance {
                 .filter(|installment| within(installment.due_on()))
                 .map(|installment| installment.amount())
                 .sum();
-            let done: i64 = state
-                .settlements
-                .iter()
-                .filter(|settlement| {
-                    settlement.title_id() == title.id()
-                        && !settlement.is_removed()
-                        && within(settlement.settled_on())
-                })
-                .map(|settlement| settlement.net())
-                .sum();
+            let settled = state.settlements.iter().filter(|settlement| {
+                settlement.title_id() == title.id()
+                    && !settlement.is_removed()
+                    && within(settlement.settled_on())
+            });
+            let (waived, done): (Vec<_>, Vec<_>) =
+                settled.partition(|settlement| not_charged(settlement));
             let entry = totals.entry(title.category_id()).or_default();
             entry.0 += due;
-            entry.1 += done;
+            entry.1 += done.iter().map(|settlement| settlement.net()).sum::<i64>();
+            entry.2 += waived
+                .iter()
+                .map(|settlement| settlement.amount())
+                .sum::<i64>();
         }
         for transaction in state.transactions.iter().filter(|transaction| {
             transaction.company_id() == company_id
@@ -220,11 +237,13 @@ impl CategoryRepository for FakeFinance {
         Ok(categories
             .into_iter()
             .map(|category| {
-                let (due, done) = totals.get(&category.id()).copied().unwrap_or_default();
+                let (due, done, not_charged) =
+                    totals.get(&category.id()).copied().unwrap_or_default();
                 CategoryTotals {
                     category_id: category.id(),
                     due,
                     done,
+                    not_charged,
                 }
             })
             .collect())

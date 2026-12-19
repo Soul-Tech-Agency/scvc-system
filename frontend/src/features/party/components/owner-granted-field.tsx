@@ -27,7 +27,7 @@ export function OwnerGrantedField({
         id={id}
         checked={checked}
         aria-disabled={unavailable || undefined}
-        aria-describedby={helpId}
+        aria-describedby={permission.description || unavailable ? helpId : undefined}
         className={unavailable ? "opacity-50" : undefined}
         onCheckedChange={(next) => {
           if (!unavailable) onChange(next === true);
@@ -37,10 +37,12 @@ export function OwnerGrantedField({
         <FieldLabel htmlFor={id} className="wrap-anywhere">
           {permission.label}
         </FieldLabel>
-        <FieldDescription id={helpId} className="wrap-anywhere">
-          {permission.description}
-          {unavailable ? <span className="mt-1 block">{SHARED_ACCOUNT_USE_OWNER_ONLY}</span> : null}
-        </FieldDescription>
+        {permission.description || unavailable ? (
+          <FieldDescription id={helpId} className="wrap-anywhere">
+            {permission.description}
+            {unavailable ? <span className="mt-1 block">{SHARED_ACCOUNT_USE_OWNER_ONLY}</span> : null}
+          </FieldDescription>
+        ) : null}
       </FieldContent>
     </Field>
   );

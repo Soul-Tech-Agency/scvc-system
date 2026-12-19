@@ -67,6 +67,7 @@ payroll:create  payroll:read  payroll:update  payroll_summary:read
 |---|---|---|
 | `docs/import-template.md` | the CSV template, detection, limits, mapping and problems | changing the import |
 | `docs/data-export.md` | the `folha/` files of the company export | changing a table or the export |
+| `docs/period-close.md` | what a month closed in the financeiro (#129, decided, not built) locks here | recording or importing a run or a version, a guide, or an allocation of a past competência |
 
 ## Pending (do not implement until defined)
 

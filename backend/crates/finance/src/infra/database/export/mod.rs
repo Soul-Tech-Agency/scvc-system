@@ -2,6 +2,7 @@ mod contract_attachments;
 mod documents;
 mod labels;
 mod partner_attachments;
+mod sale_allocations;
 mod service;
 mod service_attachments;
 mod shareholder;
@@ -117,6 +118,7 @@ async fn tables(
         purchase_items(&mut tx, company_id).await?,
         sales(&mut tx, company_id).await?,
         sale_items(&mut tx, company_id).await?,
+        sale_allocations::allocations(&mut tx, company_id).await?,
         withdrawals(&mut tx, company_id).await?,
         input_purchases(&mut tx, company_id).await?,
         input_purchase_items(&mut tx, company_id).await?,
@@ -578,11 +580,91 @@ async fn installments(
     csv.finish(INSTALLMENTS).map_err(corrupt)
 }
 
+/// Every purpose `finance.assert_offsets_checks_known()` accepts in `offsets_purpose_check`; an
+/// unknown stored text fails the export instead of being labelled as another purpose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ExportPurpose {
+    Barter,
+    Encontro,
+    NotCharged,
+    CreditorForgave,
+    IntercompanyNotCharged,
+    IntercompanyOffset,
+    Reversal,
+    TransactionLink,
+    Ledger,
+}
+
+impl ExportPurpose {
+    fn parse(text: &str) -> Result<Self, RepositoryError> {
+        Ok(match text {
+            "barter" => Self::Barter,
+            "encontro" => Self::Encontro,
+            "not_charged" => Self::NotCharged,
+            "creditor_forgave" => Self::CreditorForgave,
+            "intercompany_not_charged" => Self::IntercompanyNotCharged,
+            "intercompany_offset" => Self::IntercompanyOffset,
+            "reversal" => Self::Reversal,
+            "transaction_link" => Self::TransactionLink,
+            "ledger" => Self::Ledger,
+            other => {
+                return Err(corrupt(DomainError::Invalid {
+                    field: "purpose",
+                    message: format!("Finalidade da compensação desconhecida: {other}"),
+                }));
+            }
+        })
+    }
+
+    /// `compensacoes.csv`'s "Finalidade".
+    fn label(self) -> &'static str {
+        match self {
+            Self::Barter => "Compensação na troca",
+            Self::Encontro => "Encontro de contas",
+            Self::NotCharged => "Não cobrado",
+            Self::CreditorForgave => "Perdoado pelo credor",
+            Self::IntercompanyNotCharged => "Não cobrado entre companhias",
+            Self::IntercompanyOffset => "Encontro entre companhias",
+            Self::Reversal => "Estorno",
+            Self::TransactionLink => "Lançamento",
+            Self::Ledger => "Conta corrente de sócios",
+        }
+    }
+
+    /// `baixas.csv`'s "Tipo" of a settlement of this purpose on a title of `title_kind`.
+    fn settlement_label(self, title_kind: &str) -> &'static str {
+        match self {
+            Self::TransactionLink if title_kind == "payable" => "Pago por lançamento",
+            Self::TransactionLink => "Recebido por lançamento",
+            other => other.label(),
+        }
+    }
+}
+
+fn settlement_type(
+    kind: &str,
+    purpose: Option<&str>,
+    title_kind: &str,
+) -> Result<&'static str, RepositoryError> {
+    if kind != "offset" {
+        return Ok("Pagamento");
+    }
+    let purpose = purpose.ok_or_else(|| {
+        corrupt(DomainError::Invalid {
+            field: "offset_id",
+            message: "Baixa por compensação sem compensação.".to_string(),
+        })
+    })?;
+    Ok(ExportPurpose::parse(purpose)?.settlement_label(title_kind))
+}
+
 #[derive(FromRow)]
 struct SettlementRow {
     id: Uuid,
     kind: String,
     offset_id: Option<Uuid>,
+    purpose: Option<String>,
+    title_kind: String,
     title_id: Uuid,
     installment_number: i16,
     account_id: Option<Uuid>,
@@ -614,11 +696,14 @@ async fn settlements(
     ]);
     each_row(
         conn,
-        "SELECT id, title_id, installment_number, account_id, amount, interest, discount,
-                settled_on, created_at, deleted_at, kind, offset_id
-         FROM finance.settlements
-         WHERE company_id = $1 AND id > $2
-         ORDER BY id
+        "SELECT s.id, s.title_id, s.installment_number, s.account_id, s.amount, s.interest,
+                s.discount, s.settled_on, s.created_at, s.deleted_at, s.kind, s.offset_id,
+                o.purpose, t.kind AS title_kind
+         FROM finance.settlements s
+         JOIN finance.titles t ON t.id = s.title_id AND t.company_id = s.company_id
+         LEFT JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
+         WHERE s.company_id = $1 AND s.id > $2
+         ORDER BY s.id
          LIMIT $3",
         company_id,
         Uuid::nil(),
@@ -635,11 +720,11 @@ async fn settlements(
                 CsvField::date(row.settled_on),
                 CsvField::date_time(row.created_at),
                 removal(row.deleted_at),
-                CsvField::text(if row.kind == "offset" {
-                    "Compensação na troca"
-                } else {
-                    "Pagamento"
-                }),
+                CsvField::text(settlement_type(
+                    &row.kind,
+                    row.purpose.as_deref(),
+                    &row.title_kind,
+                )?),
                 row.offset_id.map(CsvField::uuid).unwrap_or_default(),
             ]);
             Ok(())
@@ -1063,6 +1148,7 @@ struct SaleItemRow {
     fixation_id: Option<Uuid>,
     board_price_id: Option<Uuid>,
     value: Option<i64>,
+    allocation_id: Option<Uuid>,
 }
 
 async fn sale_items(
@@ -1077,11 +1163,12 @@ async fn sale_items(
         "Id da fixação",
         "Id da lousa",
         "Valor",
+        "Id da alocação",
     ]);
     each_row(
         conn,
         "SELECT i.sale_id, i.line, i.quantity, i.price_per_sack, i.fixation_id, i.board_price_id,
-                i.value
+                i.value, i.allocation_id
          FROM finance.sale_items i
          JOIN finance.sales s ON s.id = i.sale_id
          WHERE s.company_id = $1 AND (i.sale_id, i.line) > ($2, $3)
@@ -1099,6 +1186,7 @@ async fn sale_items(
                 row.fixation_id.map(CsvField::uuid).unwrap_or_default(),
                 row.board_price_id.map(CsvField::uuid).unwrap_or_default(),
                 row.value.map(CsvField::money).unwrap_or_default(),
+                row.allocation_id.map(CsvField::uuid).unwrap_or_default(),
             ]);
             Ok(())
         },
@@ -2420,12 +2508,17 @@ async fn partner_contracts(
 #[derive(FromRow)]
 struct OffsetRow {
     id: Uuid,
-    contract_id: Uuid,
-    sale_id: Uuid,
+    contract_id: Option<Uuid>,
+    sale_id: Option<Uuid>,
     amount: i64,
     settled_on: NaiveDate,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    purpose: String,
+    reason: Option<String>,
+    created_by: Option<Uuid>,
+    reversed_by: Option<Uuid>,
+    reversal_reason: Option<String>,
 }
 
 async fn offsets(
@@ -2440,10 +2533,16 @@ async fn offsets(
         "Data",
         "Criada em",
         "Estornada em",
+        "Finalidade",
+        "Motivo",
+        "Criada por",
+        "Estornada por",
+        "Motivo do estorno",
     ]);
     each_row(
         conn,
-        "SELECT id, contract_id, sale_id, amount, settled_on, created_at, deleted_at
+        "SELECT id, contract_id, sale_id, amount, settled_on, created_at, deleted_at, purpose,
+                reason, created_by, reversed_by, reversal_reason
          FROM finance.offsets
          WHERE company_id = $1 AND id > $2
          ORDER BY id
@@ -2454,12 +2553,17 @@ async fn offsets(
         |row: OffsetRow| {
             csv.row([
                 CsvField::uuid(row.id),
-                CsvField::uuid(row.contract_id),
-                CsvField::uuid(row.sale_id),
+                row.contract_id.map(CsvField::uuid).unwrap_or_default(),
+                row.sale_id.map(CsvField::uuid).unwrap_or_default(),
                 CsvField::money(row.amount),
                 CsvField::date(row.settled_on),
                 CsvField::date_time(row.created_at),
                 removal(row.deleted_at),
+                CsvField::text(ExportPurpose::parse(&row.purpose)?.label()),
+                row.reason.map(CsvField::text).unwrap_or_default(),
+                row.created_by.map(CsvField::uuid).unwrap_or_default(),
+                row.reversed_by.map(CsvField::uuid).unwrap_or_default(),
+                row.reversal_reason.map(CsvField::text).unwrap_or_default(),
             ]);
             Ok(())
         },

@@ -21,6 +21,7 @@ An application (aplicação) records products from the farm's own stock used on 
 - **`cancel`**: a `Posted` application becomes `ReversalRequested` and publishes `FieldApplicationReversalRequested`; `inventory` reverses its exits, which return each product with the cost it left with. A `Rejected` one becomes `Canceled` at once, with no event. While `Requested` or `ReversalRequested`, `application_awaiting_stock`; a `Canceled` one, `application_canceled`.
 - An application never changes otherwise: a mistake is canceled and registered again, and the canceled one stays listed, with its items and their costs as history.
 - Only `Posted` applications count in a plantio's costs (see `docs/costs-and-yield.md`).
+- **Closed month (#129 slice 2b, decided, not built):** exits whose `occurred_at` falls in a month closed in the financeiro are refused by `inventory` with `period_closed`: the application ends `Rejected` and is sent again after the owner reopens the month (`crates/inventory/docs/period-close.md`).
 
 ## Entities
 

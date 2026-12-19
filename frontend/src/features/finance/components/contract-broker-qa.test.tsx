@@ -654,7 +654,7 @@ describe("The conta of a broker is edited without its parcelas (the API refuses 
     server.use(
       http.patch("/titles/{id}", async ({ request, response }) => {
         patches.push((await request.json()) as Record<string, unknown>);
-        return response(200).json({ data: conta });
+        return response(200).json({ data: { ...conta, warnings: [] } });
       }),
     );
     renderPage(<TitleEditPage id={TITLE_ID} kind="payable" />);

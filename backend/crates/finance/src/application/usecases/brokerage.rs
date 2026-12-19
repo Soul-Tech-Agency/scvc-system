@@ -602,6 +602,19 @@ impl Book {
     }
 }
 
+/// The book's payable refusal: `title_has_settlements`, with the NC-19 text when its payable has a
+/// live `creditor_forgave` (#140 A2.5 D2.7, A11.2).
+async fn payable_refusal(repositories: &Repositories, book: &Book) -> UseCaseError {
+    let ids: Vec<Uuid> = book.payable().map(Title::id).into_iter().collect();
+    crate::application::usecases::not_charged::origin_guard::settled_refusal(
+        repositories,
+        book.contract.company_id(),
+        &ids,
+        title_has_settlements(),
+    )
+    .await
+}
+
 pub fn books_json(books: &[Book]) -> serde_json::Value {
     json!(books.iter().map(Book::json).collect::<Vec<_>>())
 }
@@ -807,12 +820,12 @@ pub async fn release(
     origin: CommissionOrigin,
 ) -> Result<Option<Book>, UseCaseError> {
     let book = undo(repositories, company_id, origin).await?;
-    if book.as_ref().is_some_and(|book| {
+    if let Some(blocked) = book.as_ref().filter(|book| {
         book.commissions.iter().any(|commission| {
             commission.origin() == origin && commission.status() == CommissionStatus::Reverted
         })
     }) {
-        return Err(title_has_settlements().into());
+        return Err(payable_refusal(repositories, blocked).await);
     }
     Ok(book)
 }
@@ -886,10 +899,10 @@ pub async fn change_brokerage(
         && terms.broker_id == before.broker_id
     {
         if terms.due_on != before.due_on {
-            return Err(title_has_settlements().into());
+            return Err(payable_refusal(repositories, &book).await);
         }
         if amount < book.paid() {
-            return Err(rule("commission_below_paid", COMMISSION_BELOW_PAID));
+            return Err(below_paid(repositories, &book, amount).await);
         }
         book.retune(repositories, terms).await?;
         book.settle(repositories, ports, actor).await?;
@@ -904,6 +917,28 @@ pub async fn change_brokerage(
     Ok(vec![book, next])
 }
 
+/// `commission_below_paid`, with the NC-19 text when the amount stays above what was paid with
+/// money and only the forgiven part puts it below (#140 A11.2).
+async fn below_paid(repositories: &Repositories, book: &Book, amount: i64) -> UseCaseError {
+    let forgiven = match book.payable() {
+        Some(payable) => match repositories
+            .settlements
+            .live_not_charged_amount(book.contract.company_id(), payable.id())
+            .await
+        {
+            Ok(forgiven) => forgiven,
+            Err(error) => return error.into(),
+        },
+        None => 0,
+    };
+    let message = if forgiven > 0 && amount >= book.paid() - forgiven {
+        crate::application::usecases::not_charged::origin_guard::NOT_CHARGED_LIVE
+    } else {
+        COMMISSION_BELOW_PAID
+    };
+    rule("commission_below_paid", message)
+}
+
 pub async fn remove_brokerages(
     repositories: &Repositories,
     contract: &Contract,
@@ -916,7 +951,7 @@ pub async fn remove_brokerages(
     {
         let mut book = Book::load(repositories, contract, brokerage).await?;
         if book.has_settlements() {
-            return Err(title_has_settlements().into());
+            return Err(payable_refusal(repositories, &book).await);
         }
         book.remove();
         books.push(book);

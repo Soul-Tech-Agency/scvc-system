@@ -48,6 +48,7 @@ use crate::enterprise::entities::ticket_change::{CorrectionSource, FieldChange, 
 use crate::enterprise::value_objects::awaiting_alert::valid_catch_up_id;
 use crate::enterprise::value_objects::deletion_reason::{DeletionReason, DeletionReasonCode};
 use crate::enterprise::value_objects::direction::Direction;
+use crate::enterprise::value_objects::manual_ticket::{ManualReason, ManualTicketData};
 use crate::enterprise::value_objects::plate::Plate;
 use crate::enterprise::value_objects::scale_review::{
     EventActor, EventActorKind, RemovalEventKind, RemovalOrigin, RemovalOutcome, ReviewReason,
@@ -200,6 +201,19 @@ pub struct ParticipantChoicesBody {
 }
 
 impl ParticipantChoicesBody {
+    fn roles(self) -> Vec<(PartnerType, Option<Uuid>)> {
+        [
+            (PartnerType::Producer, self.producer),
+            (PartnerType::Customer, self.customer),
+            (PartnerType::Carrier, self.carrier),
+            (PartnerType::Driver, self.driver),
+            (PartnerType::GrainMerchant, self.grain_merchant),
+        ]
+        .into_iter()
+        .filter_map(|(partner_type, choice)| choice.map(|id| (partner_type, id)))
+        .collect()
+    }
+
     fn choices(self) -> Vec<ParticipantChoice> {
         [
             (PartnerType::Producer, self.producer),
@@ -256,6 +270,13 @@ pub struct UpdateTicketBody {
     participants: Option<ParticipantChoicesBody>,
     discounts: Option<Vec<DiscountChoiceBody>>,
     third_party: Option<bool>,
+    product_id: Option<Uuid>,
+    partners: Option<ParticipantChoicesBody>,
+    own_stock: Option<bool>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>, example = "000123")]
+    source_document: Option<Option<String>>,
+    weight_confirmed: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -918,10 +939,83 @@ impl ScaleRemovalData {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TicketOriginData {
+    Scale,
+    Manual,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ManualReasonData {
+    ScaleDown,
+    OtherScale,
+    PaperTicket,
+    Other,
+}
+
+impl From<&ManualReason> for ManualReasonData {
+    fn from(reason: &ManualReason) -> Self {
+        match reason {
+            ManualReason::ScaleDown => ManualReasonData::ScaleDown,
+            ManualReason::OtherScale => ManualReasonData::OtherScale,
+            ManualReason::PaperTicket => ManualReasonData::PaperTicket,
+            ManualReason::Other(_) => ManualReasonData::Other,
+        }
+    }
+}
+
+/// The manual data of a manual ticket. The list carries only `number`,
+/// `reason`, and `source_document`; the answers of one ticket carry every
+/// field.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TicketManualData {
+    #[schema(example = 12)]
+    number: i64,
+    reason: ManualReasonData,
+    #[schema(required = true, example = "000123")]
+    source_document: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>, example = "Balança da filial em manutenção")]
+    reason_text: Option<Option<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    created_by_user_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>, example = "Ana Souza")]
+    created_by_name: Option<Option<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    via_assistant: Option<bool>,
+}
+
+impl TicketManualData {
+    fn new(manual: &ManualTicketData, labels: &TicketLabels, detail: bool) -> Self {
+        Self {
+            number: manual.number,
+            reason: (&manual.reason).into(),
+            source_document: manual
+                .source_document
+                .as_ref()
+                .map(|document| document.text().to_string()),
+            reason_text: detail.then(|| manual.reason.text().map(str::to_string)),
+            created_by_user_id: detail.then_some(manual.created_by_user_id),
+            created_by_name: detail.then(|| {
+                labels
+                    .user_name(manual.created_by_user_id)
+                    .map(str::to_string)
+            }),
+            via_assistant: detail.then_some(manual.via_assistant),
+        }
+    }
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct TicketData {
     id: Uuid,
-    scale_id: Uuid,
+    #[schema(required = true)]
+    scale_id: Option<Uuid>,
     #[schema(required = true, example = "Balança da matriz")]
     scale_name: Option<String>,
     #[schema(required = true)]
@@ -989,6 +1083,9 @@ pub struct TicketData {
     created_at: DateTime<Utc>,
     #[schema(required = true)]
     deleted_at: Option<DateTime<Utc>>,
+    origin: TicketOriginData,
+    #[schema(required = true)]
+    manual: Option<TicketManualData>,
 }
 
 impl TicketData {
@@ -999,12 +1096,14 @@ impl TicketData {
         amounts_visible: bool,
         with_history: bool,
     ) -> Self {
-        let scale = labels.scale(ticket.scale_id());
+        let manual = ticket.manual();
+        let scale = labels.scale(ticket.scale_id()).filter(|_| manual.is_none());
         let aliases = labels.aliases();
         let stock = ticket.stock();
+        let code = |external_id: &str| manual.is_none().then(|| external_id.to_string());
         Self {
             id: ticket.id(),
-            scale_id: ticket.scale_id(),
+            scale_id: manual.is_none().then(|| ticket.scale_id()),
             scale_name: scale.map(|scale| scale.name().to_string()),
             scale_responsible_user_id: scale.map(Scale::responsible_user_id),
             scale_responsible_name: scale
@@ -1036,7 +1135,7 @@ impl TicketData {
                 TicketProductData {
                     name: product.name().map(str::to_string),
                     alias_id: product.alias_id(),
-                    external_id: alias.map(|alias| alias.external_id().to_string()),
+                    external_id: alias.and_then(|alias| code(alias.external_id())),
                     product_id,
                     product_name: product_id
                         .and_then(|id| labels.product_name(id))
@@ -1056,7 +1155,7 @@ impl TicketData {
                         partner_type: participant.partner_type(),
                         name: participant.name().map(str::to_string),
                         alias_id: participant.alias_id(),
-                        external_id: alias.map(|alias| alias.external_id().to_string()),
+                        external_id: alias.and_then(|alias| code(alias.external_id())),
                         partner_id,
                         partner_name: partner_id
                             .and_then(|id| labels.partner_name(id))
@@ -1145,6 +1244,11 @@ impl TicketData {
             scale_redo_candidates: None,
             created_at: ticket.created_at(),
             deleted_at: ticket.deleted_at(),
+            origin: match manual {
+                Some(_) => TicketOriginData::Manual,
+                None => TicketOriginData::Scale,
+            },
+            manual: manual.map(|manual| TicketManualData::new(manual, labels, with_history)),
         }
     }
 }
@@ -1184,7 +1288,7 @@ impl TicketBody {
         self
     }
 
-    fn new(ticket: &Ticket, labels: &TicketLabels, actor: &Actor) -> Self {
+    pub(super) fn new(ticket: &Ticket, labels: &TicketLabels, actor: &Actor) -> Self {
         Self {
             data: TicketData::new(
                 ticket,
@@ -1237,6 +1341,8 @@ pub struct TicketListQuery {
     scale_review: Option<String>,
     scale_kept: Option<bool>,
     scale_redo_target: Option<bool>,
+    #[param(example = "manual")]
+    origin: Option<String>,
 }
 
 const CATCH_UP_HEADER: &str = "x-scale-catch-up";
@@ -1428,6 +1534,7 @@ pub async fn list(
                 scale_review: query.scale_review,
                 scale_kept: query.scale_kept,
                 scale_redo_target: query.scale_redo_target,
+                origin: query.origin,
             },
         )
         .await?;
@@ -1504,17 +1611,16 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The ticket's id")),
     request_body(
         content = UpdateTicketBody,
-        description = "A correction: `reason` (3 to 500 characters) and only the fields that change. `product`, each role in `participants`, and each discount take an alias id of the ticket's scale (`null` removes the product or the participant); `discounts` is the whole new list, each `weight_kg` with up to 3 decimal places, as a number or a string. `tractor_plate` `null` clears it; `trailer_plates` is the whole new list. Any other field answers 400"
+        description = "A correction: `reason` (3 to 500 characters) and only the fields that change. `product`, each role in `participants`, and each discount take an alias id of the ticket's scale (`null` removes the product or the participant); `discounts` is the whole new list, each `weight_kg` with up to 3 decimal places, as a number or a string. `tractor_plate` `null` clears it; `trailer_plates` is the whole new list. A manual ticket takes registry ids instead: `product_id`, `partners` (each role a partner id or `null`; the producer or `own_stock: true`, never both), `source_document` (`null` clears it), at most 5 trailer plates, and `weight_confirmed: true` when the gross weight changes to 60.000 kg or more (above 100.000 kg it is refused); on a manual ticket `scale_code`, `third_party`, `product`, `participants`, and `discounts` are `invalid`, and on a scale ticket the manual fields are `invalid`. Any other field answers 400"
     ),
     responses(
         (status = 200, description = "The corrected ticket, with the new correction. After a change to a field that moves the stock, a ticket marked `third_party` is `skipped`; a `skipped` or `awaiting_links` one goes through the stock check again (it may become `requested`); a `rejected` or `reverted` one keeps its status", body = TicketBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `ticket:update`, or not a user: an integration key never corrects a ticket (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such ticket in the company, or it was removed; or an alias that is not of the ticket's scale, or of another role (`not_found`)", body = ErrorBody),
+        (status = 404, description = "No such ticket in the company, or it was removed; or an alias that is not of the ticket's scale, or of another role; for a manual ticket, a product or partner not in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The ticket was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`), or a discount weight that is negative or has more than 3 decimal places (`invalid` on `discounts.<index>.weight_kg`); nothing changes (`ticket_unchanged`); a field that moves the stock (the weights, the discounts...) on a ticket in the stock (`ticket_in_stock`)", body = ErrorBody),
-
+        (status = 422, description = "Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`), or a discount weight that is negative or has more than 3 decimal places (`invalid` on `discounts.<index>.weight_kg`); nothing changes (`ticket_unchanged`); a field that moves the stock (the weights, the discounts...) on a ticket in the stock (`ticket_in_stock`); a manual ticket's gross weight changed to 60.000 kg or more without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`), or a product not measured in kilograms (`product_not_in_kilograms`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -1553,6 +1659,11 @@ pub async fn update(
                         .collect()
                 }),
                 third_party: body.third_party,
+                product_id: body.product_id,
+                partners: body.partners.map(ParticipantChoicesBody::roles),
+                own_stock: body.own_stock,
+                source_document: body.source_document,
+                weight_confirmed: body.weight_confirmed,
             },
         )
         .await?;
@@ -1649,7 +1760,7 @@ pub async fn purge(
         (status = 403, description = "Missing `ticket:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such ticket in the company, or it was removed; or no such harvest in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The ticket was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The ticket is not `rejected` or `reverted` (`ticket_not_repostable`)", body = ErrorBody),
+        (status = 422, description = "The ticket is not `rejected` or `reverted` (`ticket_not_repostable`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

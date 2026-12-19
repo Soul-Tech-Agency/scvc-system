@@ -81,7 +81,9 @@ impl CompanyStockRepository for PgCompanyStockRepository {
         .await?;
         let (products, harvests, balances, movements): (i64, i64, i64, i64) =
             sqlx::query_as(concat!(
-                "WITH movements AS (DELETE FROM inventory.movements m WHERE ",
+                "WITH actions AS (
+                        DELETE FROM inventory.grain_debt_actions WHERE company_id = $1),
+                      movements AS (DELETE FROM inventory.movements m WHERE ",
                 own_movements!(),
                 " RETURNING 1),
                       balances AS (

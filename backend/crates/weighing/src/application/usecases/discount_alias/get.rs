@@ -43,7 +43,7 @@ impl GetDiscountAliasUseCase {
 
         let alias = self
             .discount_alias_repository
-            .find_by_id(actor.company_id(), request.id)
+            .find_scale_alias(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("discount_alias"))?;
         let labels = labels(

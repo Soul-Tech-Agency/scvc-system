@@ -1,12 +1,14 @@
 import { formatCount } from "@/lib/formatters";
 import { PARTNER_TYPE_LABELS, type PartnerType } from "@/lib/records/partners";
 
+import type { ManualReason, TicketOrigin } from "./manual-ticket";
 import type { Direction, StockStatus } from "../api/tickets";
 
 export { PARTNER_TYPE_LABELS };
 export type { PartnerType };
 
 export const TICKETS_PATH = "/balanca/tickets";
+export const NEW_MANUAL_TICKET_PATH = "/balanca/tickets/novo";
 export const SCALES_PATH = "/balanca/balancas";
 export const NEW_SCALE_PATH = "/balanca/balancas/nova";
 export const PARTICIPANT_CODES_PATH = "/balanca/codigos/participantes";
@@ -55,6 +57,29 @@ export const TICKET_ROLE_ORDER: readonly PartnerType[] = [
   "driver",
   "grain_merchant",
 ];
+
+export const ORIGINS: readonly TicketOrigin[] = ["scale", "manual"];
+
+export const ORIGIN_LABELS: Readonly<Record<TicketOrigin, string>> = {
+  scale: "Balança",
+  manual: "Manual",
+};
+
+export const MANUAL_REASON_LABELS: Readonly<Record<ManualReason, string>> = {
+  scale_down: "Balança fora do ar",
+  other_scale: "Pesado em outra balança",
+  paper_ticket: "Ticket antigo em papel",
+  other: "Outro",
+};
+
+export const MANUAL_PERMISSION = "manual_ticket:create";
+export const NEW_MANUAL_TICKET_LABEL = "Novo ticket manual";
+export const MANUAL_MARK = "Manual";
+export const MANUAL_MARK_TITLE = "Ticket lançado manualmente, sem balança.";
+
+export function manualReasonText(reason: ManualReason, text: string | null): string {
+  return reason === "other" && text ? `Outro: ${text}` : MANUAL_REASON_LABELS[reason];
+}
 
 export const IN_STOCK_STATUSES: readonly StockStatus[] = ["requested", "posted", "reversal_requested"];
 export const WAITING_STATUSES: readonly StockStatus[] = ["requested", "reversal_requested"];

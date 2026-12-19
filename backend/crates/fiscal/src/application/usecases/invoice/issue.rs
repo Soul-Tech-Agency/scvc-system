@@ -5,11 +5,14 @@ use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::issuing::{
-    Fingerprinted, IssuingDeps, PrepareInput, PrepareMode, PreviewOperation, already_invoiced,
-    prepare, preview_document, priced_sale, read_fingerprint, ready_profile, registered_action,
-    sale_conflict, same_as_preview, sign_and_send_detached, today,
+    Fingerprinted, IssuingDeps, PREVIEW_CHANGED, PrepareInput, PrepareMode, PreviewOperation,
+    VehicleInput, VehicleSource, already_invoiced, check_plates, note_vehicles, prepare,
+    preview_document, priced_sale, read_fingerprint, ready_profile, registered_action,
+    sale_conflict, same_as_preview, sign_and_send_detached, today, typed_vehicles,
 };
-use crate::application::repositories::traits::invoice_repository::ACTIVE_SALE_CONFLICT;
+use crate::application::repositories::traits::invoice_repository::{
+    ACTIVE_SALE_CONFLICT, RULE_CHANGED_CONFLICT,
+};
 use crate::enterprise::entities::invoice::{Invoice, IssuedDraft};
 use crate::enterprise::value_objects::text::ADDITIONAL_INFO;
 
@@ -19,6 +22,7 @@ pub struct IssueInvoiceRequest {
     pub sale_id: Uuid,
     pub additional_info: Option<String>,
     pub document_sha256: Option<String>,
+    pub vehicles: Vec<VehicleInput>,
 }
 
 pub struct IssueInvoiceResponse {
@@ -42,11 +46,13 @@ impl IssueInvoiceUseCase {
         actor.require("invoice:create")?;
         let user_info = ADDITIONAL_INFO.optional(request.additional_info.as_deref())?;
         let expected = read_fingerprint(request.document_sha256)?;
+        let typed = typed_vehicles(request.vehicles)?;
         let deps = self.deps.as_ref();
         let company_id = actor.company_id();
         let now = Utc::now();
 
         let profile = ready_profile(deps, company_id, now).await?;
+        let (series, number) = profile.numbering(profile.environment())?;
         let sale = priced_sale(deps, company_id, request.sale_id).await?;
         already_invoiced(deps, company_id, sale.id, None).await?;
         let total = sale.value;
@@ -55,17 +61,21 @@ impl IssueInvoiceUseCase {
             actor,
             PrepareInput {
                 mode: PrepareMode::Issue,
-                number: profile.next_number(),
+                series,
+                number,
                 environment: profile.environment(),
                 profile,
                 sale,
                 additional_info: user_info.clone(),
-                stored_rule: None,
+                stored_version: None,
+                vehicles: VehicleSource::Typed(typed),
                 now,
             },
         )
         .await?;
+        check_plates(&prepared.document.transport.vehicles)?;
         deps.gateway.validate(&prepared.document).await?;
+        let vehicles = note_vehicles(&prepared.document.transport.vehicles)?;
         same_as_preview(
             expected.as_deref(),
             Fingerprinted {
@@ -78,14 +88,22 @@ impl IssueInvoiceUseCase {
             },
         )?;
 
+        let rule_version_id = prepared
+            .rule
+            .version()
+            .map(|version| version.id())
+            .ok_or(UseCaseError::NotFound("tax_rule_version"))?;
         let mut attempt = 1;
         loop {
-            let number = prepared.profile.clone().issued_number()?;
+            let number = prepared
+                .profile
+                .clone()
+                .issued_number(prepared.document.environment)?;
             prepared.document.number = number;
             let invoice = Invoice::issued(IssuedDraft {
                 company_id,
                 number,
-                series: prepared.profile.series(),
+                series: prepared.document.series,
                 issuer_document: prepared.issuer_document.clone(),
                 issuer_name: prepared.profile.legal_name().to_string(),
                 recipient_document: prepared.recipient_document.clone(),
@@ -95,7 +113,9 @@ impl IssueInvoiceUseCase {
                 environment: prepared.document.environment,
                 tax_rule_id: prepared.rule.id(),
                 additional_info: user_info.clone(),
-            })?;
+            })?
+            .with_vehicles(vehicles.clone())
+            .with_rule_version(rule_version_id, prepared.rule.revision());
             let action = registered_action(actor, "fiscal.invoice.issue", &invoice);
             match deps
                 .invoices
@@ -115,10 +135,19 @@ impl IssueInvoiceUseCase {
                     return Ok(IssueInvoiceResponse { data });
                 }
                 Err(RepositoryError::Conflict(name))
-                    if name != ACTIVE_SALE_CONFLICT && attempt < ATTEMPTS =>
+                    if name != ACTIVE_SALE_CONFLICT && name != RULE_CHANGED_CONFLICT =>
                 {
-                    attempt += 1;
                     prepared.profile = ready_profile(deps, company_id, now).await?;
+                    if prepared.profile.series() != Some(prepared.document.series) {
+                        return Err(UseCaseError::Conflict {
+                            code: "invoice_preview_changed",
+                            message: PREVIEW_CHANGED.to_string(),
+                        });
+                    }
+                    if attempt >= ATTEMPTS {
+                        return Err(RepositoryError::Conflict(name).into());
+                    }
+                    attempt += 1;
                 }
                 Err(error) => return Err(sale_conflict(error)),
             }
@@ -187,6 +216,7 @@ pub(crate) mod tests {
         pub invoices: FakeInvoiceRepository,
         pub gateway: FakeNfeGateway,
         pub company_document: &'static str,
+        pub tickets: FakeTicketDirectory,
     }
 
     impl Default for Options {
@@ -204,6 +234,7 @@ pub(crate) mod tests {
                 invoices: FakeInvoiceRepository::default(),
                 gateway: FakeNfeGateway::authorizing(),
                 company_document: COMPANY_CNPJ,
+                tickets: FakeTicketDirectory::default(),
             }
         }
     }
@@ -292,7 +323,7 @@ pub(crate) mod tests {
                 product_id,
                 "Milho em grão",
             )),
-            tickets: Arc::new(FakeTicketDirectory::default()),
+            tickets: Arc::new(options.tickets),
             companies: Arc::new(
                 FakeCompanyDirectory::default().with(company_id, options.company_document),
             ),
@@ -324,6 +355,7 @@ pub(crate) mod tests {
                         sale_id: self.sale_id,
                         additional_info: Some("Pedido 123".to_string()),
                         document_sha256: None,
+                        vehicles: Vec::new(),
                     },
                 )
                 .await
@@ -414,7 +446,7 @@ pub(crate) mod tests {
                 .next_number();
             match world.invoices.all().first() {
                 None => {
-                    assert_eq!(next_number, 1, "dropped after {steps} steps");
+                    assert_eq!(next_number, Some(1), "dropped after {steps} steps");
                     assert!(world.invoices.actions().is_empty());
                     assert_eq!(
                         calls_of(&world, |call| matches!(call, Call::Sign { .. })),
@@ -428,7 +460,7 @@ pub(crate) mod tests {
                         Some(IssueStatus::Authorized),
                         "dropped after {steps} steps"
                     );
-                    assert_eq!(next_number, 2);
+                    assert_eq!(next_number, Some(2));
                     assert_eq!(
                         world.invoices.file_kinds(note.id()),
                         [
@@ -466,7 +498,7 @@ pub(crate) mod tests {
         let again = world.issue().await;
 
         assert_eq!(rule_code(again), "sale_already_invoiced");
-        assert_eq!(taken, 2);
+        assert_eq!(taken, Some(2));
         hold.answer();
         let id = world.invoices.all()[0].id();
         settled(&world, id, IssueStatus::Authorized).await;
@@ -477,7 +509,7 @@ pub(crate) mod tests {
                 .stored(world.company_id)
                 .unwrap()
                 .next_number(),
-            2
+            Some(2)
         );
         assert_eq!(
             calls_of(&world, |call| matches!(call, Call::Sign { .. })),
@@ -542,7 +574,7 @@ pub(crate) mod tests {
                 .stored(world.company_id)
                 .unwrap()
                 .next_number(),
-            2
+            Some(2)
         );
         let document = &world.gateway.documents()[0];
         assert_eq!(document.items[0].cfop, "5101");
@@ -846,6 +878,16 @@ pub(crate) mod tests {
                     sale_id,
                     additional_info: None,
                     document_sha256: None,
+                    vehicles: vec![
+                        VehicleInput {
+                            plate: "ABC1D23".to_string(),
+                            uf: "SP".to_string(),
+                        },
+                        VehicleInput {
+                            plate: "XYZ9K87".to_string(),
+                            uf: "PR".to_string(),
+                        },
+                    ],
                 },
             )
             .await
@@ -854,7 +896,12 @@ pub(crate) mod tests {
         let transport = &world.gateway.documents()[0].transport;
         assert_eq!(transport.mode, FreightMode::ByRecipient);
         assert_eq!(transport.carrier.as_ref().unwrap().name, "João da Silva");
-        assert_eq!(transport.plates, ["ABC1D23", "XYZ9K87"]);
+        let plates: Vec<&str> = transport
+            .vehicles
+            .iter()
+            .map(|vehicle| vehicle.plate.as_str())
+            .collect();
+        assert_eq!(plates, ["ABC1D23", "XYZ9K87"]);
     }
 
     #[tokio::test]
@@ -870,6 +917,69 @@ pub(crate) mod tests {
 
             assert_eq!(rule_code(world.issue().await), "fiscal_profile_incomplete");
         }
+    }
+
+    fn pending_message(result: Result<Invoice, UseCaseError>) -> String {
+        match result {
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "nfe_data_pending",
+                message,
+            })) => message,
+            other => panic!(
+                "expected nfe_data_pending, got {:?}",
+                other.map(|invoice| invoice.id())
+            ),
+        }
+    }
+
+    #[tokio::test]
+    async fn refuses_a_profile_without_series_or_counter_before_a_number_is_taken() {
+        let ids = ids();
+        let mut empty = ready_profile(ids.0);
+        empty
+            .change(crate::enterprise::entities::fiscal_profile::ProfileData {
+                series: None,
+                next_number: None,
+                ..empty.data()
+            })
+            .unwrap();
+        let world = world(ids, |_| Options {
+            profile: Some(empty),
+            ..Options::default()
+        });
+
+        assert_eq!(
+            pending_message(world.issue().await),
+            "Falta preencher a série da nota fiscal. Preencha no Perfil fiscal.\nFalta preencher o número da última nota emitida em homologação. Preencha no Perfil fiscal."
+        );
+        assert!(world.invoices.all().is_empty());
+        assert!(world.gateway.calls().is_empty());
+        assert_eq!(
+            world
+                .profiles
+                .stored(world.company_id)
+                .unwrap()
+                .next_number(),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn an_empty_production_counter_does_not_block_a_homologation_note() {
+        let ids = ids();
+        let mut profile = ready_profile(ids.0);
+        profile
+            .change(crate::enterprise::entities::fiscal_profile::ProfileData {
+                next_production_number: None,
+                ..profile.data()
+            })
+            .unwrap();
+        let world = world(ids, |_| Options {
+            profile: Some(profile),
+            ..Options::default()
+        });
+
+        assert!(world.issue().await.is_ok());
     }
 
     #[tokio::test]
@@ -1000,7 +1110,7 @@ pub(crate) mod tests {
                 .stored(world.company_id)
                 .unwrap()
                 .next_number(),
-            1
+            Some(1)
         );
     }
 
@@ -1218,12 +1328,83 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn a_series_changed_during_the_issue_takes_no_number_of_either_series() {
+        let world = world(ids(), |_| Options::default());
+        world.invoices.series_changed_during_the_issue(2);
+
+        match world.issue().await {
+            Err(UseCaseError::Conflict { code, message }) => {
+                assert_eq!(code, "invoice_preview_changed");
+                assert_eq!(
+                    message,
+                    "A nota mudou depois da prévia. Gere uma nova prévia."
+                );
+            }
+            other => panic!("expected a conflict, got {:?}", other.map(|i| i.id())),
+        }
+        assert!(world.invoices.all().is_empty());
+        let stored = world.profiles.stored(world.company_id).unwrap();
+        assert_eq!((stored.series(), stored.next_number()), (Some(2), None));
+        assert!(
+            world
+                .gateway
+                .calls()
+                .iter()
+                .all(|call| !matches!(call, Call::Sign { .. }))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_series_changed_on_the_last_attempt_still_answers_that_the_preview_changed() {
+        let world = world(ids(), |_| Options {
+            invoices: FakeInvoiceRepository::default().losing_the_number(ATTEMPTS - 1),
+            ..Options::default()
+        });
+        world.invoices.series_changed_during_the_issue(2);
+
+        assert!(matches!(
+            world.issue().await,
+            Err(UseCaseError::Conflict {
+                code: "invoice_preview_changed",
+                ..
+            })
+        ));
+        assert_eq!(world.invoices.register_attempts(), ATTEMPTS);
+        assert!(world.invoices.all().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_counter_emptied_by_a_series_change_refuses_the_note_of_its_environment() {
+        let ids = ids();
+        let mut changed = ready_profile(ids.0);
+        changed
+            .change(crate::enterprise::entities::fiscal_profile::ProfileData {
+                series: Some(2),
+                next_number: None,
+                next_production_number: Some(5),
+                ..changed.data()
+            })
+            .unwrap();
+        let world = world(ids, |_| Options {
+            profile: Some(changed),
+            ..Options::default()
+        });
+
+        assert_eq!(
+            pending_message(world.issue().await),
+            "Falta preencher o número da última nota emitida em homologação. Preencha no Perfil fiscal."
+        );
+        assert!(world.invoices.all().is_empty());
+        assert!(world.gateway.calls().is_empty());
+    }
+
+    #[tokio::test]
     async fn a_series_at_its_last_number_issues_nothing() {
         let (company_id, sale_id, buyer_id, product_id) = ids();
         let mut exhausted = FiscalProfile::new(
             company_id,
             crate::enterprise::entities::fiscal_profile::ProfileData {
-                next_number: crate::enterprise::entities::fiscal_profile::MAX_NUMBER,
+                next_number: Some(crate::enterprise::entities::fiscal_profile::EXHAUSTED),
                 ..crate::application::usecases::fixtures::profile_data()
             },
         )
@@ -1231,6 +1412,7 @@ pub(crate) mod tests {
         exhausted.set_certificate(certificate(200));
         let world = world((company_id, sale_id, buyer_id, product_id), |_| Options {
             profile: Some(exhausted),
+            gateway: FakeNfeGateway::authorizing().refusing("A nota não devia ser montada."),
             ..Options::default()
         });
 
@@ -1245,13 +1427,8 @@ pub(crate) mod tests {
             other => panic!("expected series_exhausted, got {:?}", other.map(|i| i.id())),
         }
         assert!(world.invoices.all().is_empty());
-        assert!(
-            world
-                .gateway
-                .calls()
-                .iter()
-                .all(|call| !matches!(call, Call::Sign { .. } | Call::Transmit))
-        );
+        assert!(world.gateway.calls().is_empty());
+        assert!(world.gateway.documents().is_empty());
     }
 
     #[tokio::test]
@@ -1325,6 +1502,7 @@ pub(crate) mod tests {
                         sale_id: world.sale_id,
                         additional_info: None,
                         document_sha256: None,
+                        vehicles: Vec::new(),
                     }
                 )
                 .await,
@@ -1338,6 +1516,7 @@ pub(crate) mod tests {
                         sale_id: world.sale_id,
                         additional_info: None,
                         document_sha256: None,
+                        vehicles: Vec::new(),
                     }
                 )
                 .await,
@@ -1364,6 +1543,7 @@ pub(crate) mod tests {
                         sale_id: Uuid::now_v7(),
                         additional_info: None,
                         document_sha256: None,
+                        vehicles: Vec::new(),
                     }
                 )
                 .await,

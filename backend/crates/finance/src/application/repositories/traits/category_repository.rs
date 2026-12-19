@@ -13,6 +13,9 @@ pub struct CategoryTotals {
     pub category_id: Uuid,
     pub due: i64,
     pub done: i64,
+    /// #140 A2.6: the live "Não cobrar" settlements in the period (`not_charged`,
+    /// `creditor_forgave`), never inside `done`.
+    pub not_charged: i64,
 }
 
 #[async_trait]

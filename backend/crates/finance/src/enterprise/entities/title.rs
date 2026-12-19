@@ -159,6 +159,17 @@ fn number(mut drafts: Vec<InstallmentDraft>) -> Result<Vec<Installment>, DomainE
         .collect())
 }
 
+/// #140 A2.6 `TitleStatus::derive`, W-8 (a): a title closed only by "Não cobrar" (its live
+/// `not_charged`, `creditor_forgave` and `intercompany_not_charged` add up to everything settled)
+/// is `not_charged`; any other title keeps its installments' status.
+pub fn title_status(title: &Title, live_not_charged: i64) -> &'static str {
+    if live_not_charged > 0 && live_not_charged == title.settled() && title.open_amount() == 0 {
+        "not_charged"
+    } else {
+        title.status().as_str()
+    }
+}
+
 pub fn title_has_settlements() -> DomainError {
     DomainError::Rule {
         code: "title_has_settlements",
@@ -1415,5 +1426,24 @@ mod tests {
         let mut title = paid_payable(&[(100, 0)]);
 
         assert!(title.force_shrink(100, &[]).is_err());
+    }
+
+    #[test]
+    fn a_title_closed_only_by_not_charged_has_its_own_status() {
+        let mut closed = title(TitleOrigin::Manual, vec![installment("2026-04-10", 1_000)]);
+        closed.settle(1, 1_000).unwrap();
+
+        assert_eq!(title_status(&closed, 1_000), "not_charged");
+        assert_eq!(title_status(&closed, 400), "settled");
+        assert_eq!(title_status(&closed, 0), "settled");
+    }
+
+    #[test]
+    fn a_title_partly_not_charged_and_open_keeps_its_status() {
+        let mut partial = title(TitleOrigin::Manual, vec![installment("2026-04-10", 1_000)]);
+        partial.settle(1, 400).unwrap();
+
+        assert_eq!(title_status(&partial, 400), partial.status().as_str());
+        assert_ne!(title_status(&partial, 400), "not_charged");
     }
 }

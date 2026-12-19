@@ -156,6 +156,26 @@ mod tests {
     }
 
     #[test]
+    fn only_an_owner_grants_the_manual_ticket_permission() {
+        let company = company_owned_by(uuid::Uuid::now_v7());
+        let catalog = ["manual_ticket:create", "member:update"];
+        let manual = BTreeSet::from([Permission::new("manual_ticket:create", &catalog).unwrap()]);
+        let holder = restricted_in(
+            &company,
+            uuid::Uuid::now_v7(),
+            &["manual_ticket:create", "member:update"],
+        );
+        let owner = owner_of(&company, uuid::Uuid::now_v7());
+
+        assert!(matches!(
+            ensure_can_grant(&holder, manual.iter()),
+            Err(UseCaseError::ForbiddenBecause { permission: "manual_ticket:create", message })
+                if message == OWNER_GRANT_ONLY
+        ));
+        assert!(ensure_can_grant(&owner, manual.iter()).is_ok());
+    }
+
+    #[test]
     fn a_permission_held_through_an_implication_counts_as_held_one_way() {
         let company = company_owned_by(uuid::Uuid::now_v7());
         let catalog = ["camera:read", "camera:watch", "member:update"];

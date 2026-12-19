@@ -7,6 +7,8 @@ ignore = [
     { id = "RUSTSEC-2023-0071", reason = "rsa 0.9 (fiscal-crypto, and shared_kernel nfe since ADR 0018 S0b), Marvin timing attack with no fixed release; fiscal-crypto signs XML with the private key inside the process (a local operation with no oracle), accepted in crates/fiscal/docs/profile-and-certificate.md; the NF-e signature verifier uses only public keys" },
     { id = "RUSTSEC-2026-0206", reason = "rustybuzz is unmaintained; it only shapes the fixed fonts of the DANFE PDF (krilla), never text from outside" },
     { id = "RUSTSEC-2026-0192", reason = "ttf-parser is unmaintained; it only reads the fixed fonts of the DANFE PDF (krilla), never a font from outside" },
+    { id = "RUSTSEC-2026-0543", reason = "chrono: unmaintained, no fix available; accepted by the user 2026-12-16, review later" },
+    { id = "RUSTSEC-2026-0555", reason = "chrono-tz: unmaintained, no fix available; accepted by the user 2026-12-16, review later" },
 ]
 
 [licenses]

@@ -1,0 +1,213 @@
+use std::collections::{BTreeMap, HashSet};
+use std::sync::Mutex;
+
+use async_trait::async_trait;
+use shared_kernel::{Page, PageRequest, RepositoryError};
+use uuid::Uuid;
+
+use super::paginate;
+use crate::application::repositories::traits::grain_debt_repository::{
+    ChargeOutcome, GrainDebtHistoryFilter, GrainDebtRepository, OpenDebt, OpenDebtFilter,
+    ProductDebtTotals,
+};
+use crate::application::repositories::traits::movement_repository::{
+    MovementRecords, RecordMovements, Shortfall,
+};
+use crate::enterprise::entities::grain_debt_action::GrainDebtAction;
+use crate::enterprise::entities::movement::Movement;
+
+type Balance = (Uuid, Uuid, Option<Uuid>, Option<Uuid>, i64);
+
+#[derive(Default)]
+pub struct FakeGrainDebtRepository {
+    balances: Vec<Balance>,
+    residues: HashSet<(Uuid, Uuid)>,
+    actions: Vec<(Uuid, GrainDebtAction)>,
+    charges: Mutex<Vec<(GrainDebtAction, Movement)>>,
+    records: Mutex<Vec<MovementRecords>>,
+}
+
+impl FakeGrainDebtRepository {
+    pub fn with_balance(
+        mut self,
+        (company_id, product_id, owner_id, harvest_id): (Uuid, Uuid, Option<Uuid>, Option<Uuid>),
+        quantity: i64,
+    ) -> Self {
+        self.balances
+            .push((company_id, product_id, owner_id, harvest_id, quantity));
+        self
+    }
+
+    pub fn with_residue(mut self, company_id: Uuid, product_id: Uuid) -> Self {
+        self.residues.insert((company_id, product_id));
+        self
+    }
+
+    pub fn charges(&self) -> Vec<(GrainDebtAction, Movement)> {
+        self.charges.lock().unwrap().clone()
+    }
+
+    pub fn records(&self) -> std::sync::MutexGuard<'_, Vec<MovementRecords>> {
+        self.records.lock().unwrap()
+    }
+
+    fn quantity_of(&self, key: (Uuid, Uuid, Option<Uuid>, Option<Uuid>)) -> Option<i64> {
+        self.balances
+            .iter()
+            .find(|(company, product, owner, harvest, _)| {
+                (*company, *product, *owner, *harvest) == key
+            })
+            .map(|balance| balance.4)
+    }
+
+    pub fn with_action(mut self, company_id: Uuid, action: GrainDebtAction) -> Self {
+        self.actions.push((company_id, action));
+        self
+    }
+}
+
+#[async_trait]
+impl GrainDebtRepository for FakeGrainDebtRepository {
+    async fn open_debts(
+        &self,
+        company_id: Uuid,
+        filter: &OpenDebtFilter,
+    ) -> Result<Vec<OpenDebt>, RepositoryError> {
+        Ok(self
+            .balances
+            .iter()
+            .filter_map(|&(company, product_id, owner_id, harvest_id, quantity)| {
+                let owner_id = owner_id?;
+                (company == company_id
+                    && quantity < 0
+                    && filter.product_id.is_none_or(|id| id == product_id)
+                    && filter.owner_id.is_none_or(|id| id == owner_id)
+                    && filter.harvest_id.is_none_or(|id| Some(id) == harvest_id))
+                .then_some(OpenDebt {
+                    product_id,
+                    owner_id,
+                    harvest_id,
+                    open_quantity: -quantity,
+                })
+            })
+            .collect())
+    }
+
+    async fn residue_product_ids(
+        &self,
+        company_id: Uuid,
+        product_ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, RepositoryError> {
+        Ok(product_ids
+            .iter()
+            .copied()
+            .filter(|id| self.residues.contains(&(company_id, *id)))
+            .collect())
+    }
+
+    async fn totals(&self, company_id: Uuid) -> Result<Vec<ProductDebtTotals>, RepositoryError> {
+        let mut totals: BTreeMap<Uuid, (i64, i64)> = BTreeMap::new();
+        for &(company, product_id, owner_id, _, quantity) in &self.balances {
+            if company != company_id {
+                continue;
+            }
+            let entry = totals.entry(product_id).or_default();
+            if owner_id.is_some() && quantity < 0 {
+                entry.0 -= quantity;
+            }
+            entry.1 += quantity;
+        }
+        Ok(totals
+            .into_iter()
+            .filter(|(_, (open, total))| *open > 0 || *total < 0)
+            .map(
+                |(product_id, (open_quantity, system_total_quantity))| ProductDebtTotals {
+                    product_id,
+                    open_quantity,
+                    system_total_quantity,
+                },
+            )
+            .collect())
+    }
+
+    async fn history(
+        &self,
+        company_id: Uuid,
+        filter: &GrainDebtHistoryFilter,
+        page: &PageRequest,
+    ) -> Result<Page<GrainDebtAction>, RepositoryError> {
+        let mut found: Vec<GrainDebtAction> = self
+            .actions
+            .iter()
+            .filter(|(company, action)| {
+                *company == company_id
+                    && filter.period.contains(action.created_at())
+                    && filter.product_id.is_none_or(|id| id == action.product_id())
+                    && filter.owner_id.is_none_or(|id| id == action.owner_id())
+                    && filter.kind.is_none_or(|kind| kind == action.kind())
+            })
+            .map(|(_, action)| action.clone())
+            .collect();
+        found.sort_by_key(|action| std::cmp::Reverse((action.created_at(), action.id())));
+        Ok(paginate(found, page))
+    }
+
+    async fn charge(
+        &self,
+        action: &GrainDebtAction,
+        movement: &Movement,
+        expected_open_quantity: i64,
+        records: RecordMovements<'_>,
+    ) -> Result<ChargeOutcome, RepositoryError> {
+        let company_id = movement.company_id();
+        if self.residues.contains(&(company_id, action.product_id())) {
+            return Ok(ChargeOutcome::Residue);
+        }
+        let partner = self.quantity_of((
+            company_id,
+            action.product_id(),
+            Some(action.owner_id()),
+            action.harvest_id(),
+        ));
+        let Some(open_quantity) = partner
+            .filter(|quantity| *quantity < 0)
+            .map(|quantity| -quantity)
+        else {
+            return Ok(ChargeOutcome::DebtNotFound);
+        };
+        if open_quantity != expected_open_quantity {
+            return Ok(ChargeOutcome::DebtChanged);
+        }
+        if action.quantity() > open_quantity {
+            return Ok(ChargeOutcome::DebtExceeded { open_quantity });
+        }
+        let own = self
+            .quantity_of((company_id, action.product_id(), None, action.harvest_id()))
+            .unwrap_or_default();
+        if own < action.quantity() {
+            return Ok(ChargeOutcome::InsufficientStock(Shortfall {
+                index: 0,
+                line: 0,
+                company_id,
+                product_id: action.product_id(),
+                owner_id: None,
+                harvest_id: action.harvest_id(),
+                current: own,
+                resulting: own - action.quantity(),
+            }));
+        }
+        let settled = movement
+            .clone()
+            .settle(&vec![0; movement.lines().len()])
+            .map_err(|error| RepositoryError::Unexpected(Box::new(error)))?;
+        self.records
+            .lock()
+            .unwrap()
+            .push(records(std::slice::from_ref(&settled), &[]));
+        self.charges
+            .lock()
+            .unwrap()
+            .push((action.clone(), settled.clone()));
+        Ok(ChargeOutcome::Charged(settled))
+    }
+}

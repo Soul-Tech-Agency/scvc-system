@@ -220,6 +220,61 @@ async fn a_generic_edit_shows_the_touched_fields_and_binds_the_version_it_read()
 }
 
 #[tokio::test]
+async fn a_done_item_carries_the_warnings_of_the_answer() {
+    let (server, _) = full().await;
+    let (error, answer) = preview(
+        &server,
+        FULL,
+        json!([{
+            "operation_id": "finance_title_update",
+            "path_params": { "id": TITLE },
+            "body": { "description": "Com aviso" },
+        }]),
+    )
+    .await;
+    assert!(!error, "{answer}");
+
+    let (error, text) = server
+        .call_as(FULL, "apply_confirmed", answer["apply"].clone())
+        .await;
+    assert!(!error, "{text}");
+    let applied: Value = serde_json::from_str(&text).unwrap();
+    let item = &applied["items"][0];
+    assert_eq!(item["status"], "done", "{applied}");
+    assert_eq!(
+        item["data"]["warnings"][0]["message"],
+        "Esta conta tem perdão do credor e agora está em Impostos retidos."
+    );
+    assert_eq!(
+        item["data"]["warnings"][0]["code"],
+        "forgiven_moved_to_withheld_tax"
+    );
+}
+
+#[tokio::test]
+async fn apply_confirmed_tells_to_repeat_each_warning_message() {
+    let (server, _) = full().await;
+    let body: Value = server
+        .rpc(Some(FULL), "tools/list", json!({}))
+        .await
+        .json()
+        .await
+        .unwrap();
+    let description = body["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "apply_confirmed")
+        .unwrap()["description"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        description.contains("Se um item trouxer data.warnings, repita cada message ao membro.")
+    );
+}
+
+#[tokio::test]
 async fn a_body_that_breaks_the_schema_is_refused_with_the_item_index() {
     let (server, ledger) = full().await;
     let (error, answer) = preview(

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { formatWeightKg } from "@/lib/units";
 import { notify } from "@/lib/notify";
 
+import { isManualTicket } from "../lib/manual-ticket";
 import { isHeldAtScale } from "../api/scale-removals";
 import { useRemoveTicket, useRevertTicket, type Ticket } from "../api/tickets";
 import { REFRESH_LABEL } from "../lib/labels";
@@ -16,6 +17,10 @@ export const INBOUND_FINANCE = "A entrada não gera cobrança, então o financei
 
 const REMOVE_TEXT =
   "Ele sai da lista de tickets e nunca entra no estoque. A balança não consegue enviá-lo de novo. Esta ação não pode ser desfeita.";
+
+export function manualRemoveText(code: string): string {
+  return `Ele sai da lista de tickets e nunca entra no estoque. O número ${code} não será usado de novo. Esta ação não pode ser desfeita.`;
+}
 
 export function kilos(weight: number | string): string {
   return formatWeightKg(weight);
@@ -104,7 +109,9 @@ export function RemoveTicketDialog({
       onOpenChange={onOpenChange}
       title={`Remover o ticket ${ticket.scale_code}?`}
       description={
-        isHeldAtScale(ticket)
+        isManualTicket(ticket)
+          ? manualRemoveText(ticket.scale_code)
+          : isHeldAtScale(ticket)
           ? `${REMOVE_TEXT} O histórico e a auditoria ficam guardados.`
           : REMOVE_TEXT
       }

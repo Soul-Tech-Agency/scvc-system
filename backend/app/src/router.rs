@@ -14,9 +14,10 @@ use utoipa::ToSchema;
 use utoipa_scalar::{Scalar, Servable};
 
 use crate::adapters::{
-    FarmingFieldDirectory, FarmingPlantingDirectory, FinanceCostDirectory,
-    FinanceHarvestClosingDirectory, FinancePayrollDirectory, FinancePlantingExpenses,
-    FinanceSalaryDirectory, FiscalNoteDirectory, InventoryHarvestCatalog, InventoryProductCatalog,
+    AuditTaxRuleHistory, FarmingFieldDirectory, FarmingPlantingDirectory, FinanceCostDirectory,
+    FinanceGrainDebtDirectory, FinanceHarvestClosingDirectory, FinancePayrollDirectory,
+    FinancePlantingExpenses, FinanceSalaryDirectory, FiscalNoteDirectory,
+    InventoryFinanceClosedHarvests, InventoryHarvestCatalog, InventoryProductCatalog,
     InventoryStockDirectory, PartyAssistantCompanyDirectory, PartyAuthActorDirectory,
     PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory, PartyOwnerDirectory,
     PartyPartnerDirectory, PartyUserDirectory, StaffEmployeeDirectory,
@@ -293,6 +294,8 @@ fn api_routes(
     let memberships = Arc::new(PartyMembershipDirectory::new(pool.clone()));
     let products = Arc::new(InventoryProductCatalog::new(pool.clone()));
     let harvests = Arc::new(InventoryHarvestCatalog::new(pool.clone()));
+    let closed_harvests = Arc::new(InventoryFinanceClosedHarvests::new(pool.clone()));
+    let grain_debt_finance = Arc::new(FinanceGrainDebtDirectory::new(pool.clone()));
 
     let routes = Router::new()
         .route("/permissions", get(permissions))
@@ -320,8 +323,18 @@ fn api_routes(
                 Arc::new(PartyCompanyDirectory::new(pool.clone())),
                 Arc::new(FinanceHarvestClosingDirectory::new(pool.clone())),
                 config.inventory_batch,
+                inventory::GrainDebtDirectories {
+                    shareholders: grain_debt_finance.clone(),
+                    sales: grain_debt_finance.clone(),
+                    users: Arc::new(PartyMemberDirectory::new(pool.clone())),
+                    board_prices: grain_debt_finance,
+                },
             ),
             inventory::COMPANY_KINDS,
+        ))
+        .merge(company_kind::serving(
+            inventory::residue_settings_router(pool.clone()),
+            inventory::RESIDUE_SETTINGS_COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
             weighing::router(
@@ -332,6 +345,18 @@ fn api_routes(
                 memberships.clone(),
                 config.awaiting_alert_mode,
                 gateways.scale_program.clone(),
+                closed_harvests.clone(),
+            ),
+            weighing::COMPANY_KINDS,
+        ))
+        .merge(company_kind::serving(
+            weighing::manual_ticket_router(
+                pool.clone(),
+                partners.clone(),
+                products.clone(),
+                harvests.clone(),
+                memberships.clone(),
+                closed_harvests,
             ),
             weighing::COMPANY_KINDS,
         ))
@@ -346,6 +371,21 @@ fn api_routes(
                 Arc::new(PartyMemberDirectory::new(pool.clone())),
                 Arc::new(FarmingPlantingDirectory::new(pool.clone())),
                 gateways.file_storage.clone(),
+            ),
+            finance::COMPANY_KINDS,
+        ))
+        .merge(company_kind::serving(
+            finance::not_charged_router(
+                pool.clone(),
+                partners.clone(),
+                products.clone(),
+                harvests.clone(),
+                Arc::new(WeighingTicketDirectory::new(pool.clone())),
+                Arc::new(InventoryStockDirectory::new(pool.clone())),
+                Arc::new(PartyMemberDirectory::new(pool.clone())),
+                Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+                gateways.file_storage.clone(),
+                config.not_charged_preview_key.clone(),
             ),
             finance::COMPANY_KINDS,
         ))
@@ -513,12 +553,13 @@ fn api_routes(
 
     Ok(match &gateways.fiscal {
         Some(fiscal_gateways) => routes.merge(company_kind::serving(
-            fiscal::router(
+            fiscal::router_with_history(
                 pool.clone(),
                 fiscal_ports(&pool),
                 fiscal_gateways.clone(),
                 gateways.file_storage.clone(),
                 config.fiscal_retention_purge_enabled,
+                Arc::new(AuditTaxRuleHistory::new(pool.clone())),
             ),
             fiscal::COMPANY_KINDS,
         )),
@@ -630,6 +671,7 @@ mod tests {
                 code_secret: auth::CodeSecret::new(&[7; 32]).unwrap(),
                 log_codes: false,
             },
+            not_charged_preview_key: finance::NotChargedPreviewKey::new(&[9; 32]).unwrap(),
             notification: notification::Settings {
                 app_name: "Safra".to_string(),
                 app_url: None,
@@ -3788,9 +3830,11 @@ mod tests {
             "companhia/documentos_fiscais.csv",
             "estoque/produtos.csv",
             "estoque/safras.csv",
+            "estoque/acoes_dividas_de_grao.csv",
             "balanca/balancas.csv",
             "financeiro/contas.csv",
             "fiscal/perfil_fiscal.csv",
+            "fiscal/vigencias_das_regras_fiscais.csv",
             "tarefas/areas.csv",
             "funcionarios/funcionarios.csv",
             "compras_internas/pedidos_de_compra.csv",
@@ -3989,7 +4033,7 @@ mod tests {
                     "9002",
                     "outbound",
                     25000,
-                    ("0", "Estoque próprio"),
+                    ("0", "Estoque da companhia"),
                     Some(("20", "Comprador")),
                 )),
             )
@@ -8240,7 +8284,10 @@ mod tests {
                     "address": {
                         "street": "Rodovia PR 317", "number": "km 12", "district": "Zona Rural",
                         "city": "Toledo", "city_code": "4127700", "state": "PR", "zip": "85900000"
-                    }
+                    },
+                    "series": 1,
+                    "last_homologation_number": 0,
+                    "last_production_number": 0
                 })),
             )
             .await;

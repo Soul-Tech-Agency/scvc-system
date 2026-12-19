@@ -177,6 +177,7 @@ finance_intercompany_payment_list          read       -        Listar pagamentos
 finance_intercompany_payment_register      closed     -        Pagar com conta de outra companhia
 finance_intercompany_payment_remove        closed     soft     Estornar pagamento com conta de outra companhia
 finance_offered_account_list               full_read  -        Listar contas oferecidas por outras companhias
+finance_offset_reverse                     closed     soft     Estornar compensação ou não cobrado
 finance_partner_contract_attachment_file    closed     -        -
 finance_partner_contract_attachment_preview closed     -        -
 finance_partner_contract_attachment_remove  closed     soft     -
@@ -250,6 +251,8 @@ finance_sharing_link_remove                closed     soft     -
 finance_title_get                          read       -        Consultar título
 finance_title_documents                    read       -        Listar documentos do título
 finance_title_list                         read       -        Listar títulos
+finance_title_not_charged_preview          full_read  -        Prévia de não cobrar
+finance_title_not_charged_register         closed     -        -
 finance_title_purge                        purge      physical Excluir título de vez
 finance_title_register                     write_pt   -        Cadastrar título
 finance_title_remove                       write      soft     Remover título
@@ -314,10 +317,19 @@ fiscal_tax_profile_register                write      -        Cadastrar perfil 
 fiscal_tax_profile_remove                  write      soft     Remover perfil tributário
 fiscal_tax_profile_update                  write      -        Atualizar perfil tributário
 fiscal_tax_rule_get                        read       -        Consultar regra tributária
+fiscal_tax_rule_history                    full_read  -        Consultar histórico da regra tributária
 fiscal_tax_rule_list                       read       -        Listar regras tributárias
 fiscal_tax_rule_register                   write      -        Cadastrar regra tributária
 fiscal_tax_rule_remove                     write      soft     Remover regra tributária
 fiscal_tax_rule_update                     write      -        Atualizar regra tributária
+fiscal_tax_rule_version_list               read       -        Listar vigências da regra tributária
+fiscal_tax_rule_version_register           closed     -        Cadastrar vigência da regra tributária
+fiscal_tax_rule_version_remove             closed     soft     Remover vigência da regra tributária
+fiscal_tax_rule_version_update             closed     -        Atualizar vigência da regra tributária
+inventory_grain_debt_charge                closed     -        Cobrar dívida de grão
+inventory_grain_debt_history               full_read  -        Consultar histórico da dívida de grão
+inventory_grain_debt_list                  read       -        Listar dívidas de grão
+inventory_grain_debt_summary               read       -        Consultar resumo das dívidas de grão
 inventory_harvest_costs                    read       -        Consultar custos da safra
 inventory_harvest_get                      read       -        Consultar safra
 inventory_harvest_list                     read       -        Listar safras
@@ -337,6 +349,8 @@ inventory_product_purge                    purge      physical Excluir produto d
 inventory_product_register                 write      -        Cadastrar produto
 inventory_product_remove                   write      soft     Remover produto
 inventory_product_update                   write      -        Atualizar produto
+inventory_residue_settings_get             read       -        Consultar configuração de resíduos
+inventory_residue_settings_put             closed     -        Atualizar configuração de resíduos
 inventory_stock_balance_list               read       -        Listar saldos de estoque
 monitoring_camera_get                      read       -        Consultar câmera
 monitoring_camera_issue_viewer_token       closed     -        -
@@ -500,6 +514,8 @@ tasks_task_update                          write      -        Atualizar tarefa
 weighing_discount_alias_get                read       -        Consultar apelido de desconto
 weighing_discount_alias_list               read       -        Listar apelidos de desconto
 weighing_discount_alias_update             write      -        Atualizar apelido de desconto
+weighing_manual_ticket_duplicate_check     full_read  -        Verificar possível ticket duplicado
+weighing_manual_ticket_register            closed     -        Criar ticket manual
 weighing_participant_alias_get             read       -        Consultar apelido de participante
 weighing_participant_alias_list            read       -        Listar apelidos de participantes
 weighing_participant_alias_update          write      -        Atualizar apelido de participante

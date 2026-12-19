@@ -45,6 +45,7 @@ pub struct FakeStore {
     pub(super) events: Arc<Mutex<Vec<EventEnvelope>>>,
     pub(super) auto_summaries: Mutex<HashSet<(Uuid, NaiveDate)>>,
     pub(super) redos: Mutex<Vec<ScaleRedo>>,
+    pub(super) manual_counters: Mutex<std::collections::HashMap<Uuid, i64>>,
     inbox: Mutex<HashSet<(Uuid, &'static str)>>,
 }
 

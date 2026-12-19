@@ -52,7 +52,21 @@ macro_rules! filter_contracts {
                 AND b.broker_id = $9))
             AND ($10::boolean IS NULL OR EXISTS (
               SELECT 1 FROM finance.contract_attachments a
-              WHERE a.contract_id = finance.contracts.id AND a.removed_at IS NULL) = $10)"
+              WHERE a.contract_id = finance.contracts.id AND a.removed_at IS NULL) = $10)
+            AND ($11::boolean IS NULL OR $11 = (
+              CASE finance.contracts.kind
+                WHEN 'purchase' THEN (
+                  SELECT COALESCE(SUM(i.quantity), 0) FROM finance.purchases p
+                  JOIN finance.purchase_items i ON i.purchase_id = p.id
+                  WHERE p.company_id = finance.contracts.company_id
+                    AND p.contract_id = finance.contracts.id AND p.status <> 'canceled')
+                ELSE (
+                  SELECT COALESCE(SUM(a.quantity), 0) FROM finance.sale_allocations a
+                  JOIN finance.sales s ON s.id = a.sale_id AND s.company_id = a.company_id
+                  WHERE a.company_id = finance.contracts.company_id
+                    AND a.contract_id = finance.contracts.id
+                    AND a.ended_at IS NULL AND s.status <> 'canceled')
+              END >= finance.contracts.quantity))"
     };
 }
 
@@ -69,16 +83,31 @@ macro_rules! aggregate_contracts {
                WHERE p.company_id = $1 AND p.status <> 'canceled'
                  AND p.contract_id IN (SELECT id FROM f)
                UNION ALL
-               SELECT s.contract_id, i.quantity, i.price_per_sack
-               FROM finance.sales s JOIN finance.sale_items i ON i.sale_id = s.id
-               WHERE s.company_id = $1 AND s.status <> 'canceled'
-                 AND s.contract_id IN (SELECT id FROM f)
+               SELECT a.contract_id, a.quantity, NULL::bigint
+               FROM finance.sale_allocations a
+               JOIN finance.sales s ON s.id = a.sale_id AND s.company_id = a.company_id
+               WHERE a.company_id = $1 AND a.ended_at IS NULL AND s.status <> 'canceled'
+                 AND a.contract_id IN (SELECT id FROM f)
+             ), sale_priced AS (
+               SELECT a.contract_id, i.quantity, i.price_per_sack
+               FROM finance.sale_allocations a
+               JOIN finance.sales s ON s.id = a.sale_id AND s.company_id = a.company_id
+               JOIN finance.sale_items i ON i.allocation_id = a.id
+               WHERE a.company_id = $1 AND a.ended_at IS NULL AND s.status <> 'canceled'
+                 AND i.price_per_sack IS NOT NULL
+                 AND a.contract_id IN (SELECT id FROM f)
              ), delivered AS (
-               SELECT contract_id, SUM(quantity)::numeric AS dl,
-                      COALESCE(SUM(quantity) FILTER (WHERE price_per_sack IS NOT NULL), 0)::numeric AS pq,
-                      COALESCE(SUM(quantity::numeric * price_per_sack)
-                        FILTER (WHERE price_per_sack IS NOT NULL), 0) AS pa
-               FROM alloc GROUP BY contract_id
+               SELECT contract_id, SUM(dl)::numeric AS dl, SUM(pq)::numeric AS pq, SUM(pa) AS pa
+               FROM (
+                 SELECT contract_id, SUM(quantity) AS dl,
+                        COALESCE(SUM(quantity) FILTER (WHERE price_per_sack IS NOT NULL), 0) AS pq,
+                        COALESCE(SUM(quantity::numeric * price_per_sack)
+                          FILTER (WHERE price_per_sack IS NOT NULL), 0) AS pa
+                 FROM alloc GROUP BY contract_id
+                 UNION ALL
+                 SELECT contract_id, 0, SUM(quantity), SUM(quantity::numeric * price_per_sack)
+                 FROM sale_priced GROUP BY contract_id
+               ) parts GROUP BY contract_id
              ), fixed AS (
                SELECT contract_id, SUM(quantity)::numeric AS fq,
                       SUM(quantity::numeric * price_per_sack) AS fa
@@ -301,7 +330,7 @@ impl ContractRepository for PgContractRepository {
         let items = sqlx::query_as::<_, ContractRow>(concat!(
             select_contracts!(),
             filter_contracts!(),
-            " ORDER BY created_at DESC, id DESC LIMIT $11 OFFSET $12"
+            " ORDER BY created_at DESC, id DESC LIMIT $12 OFFSET $13"
         ))
         .bind(company_id)
         .bind(kind)
@@ -313,6 +342,7 @@ impl ContractRepository for PgContractRepository {
         .bind(filter.number.as_deref())
         .bind(filter.broker_id)
         .bind(filter.signed)
+        .bind(filter.complete)
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&self.pool)
@@ -334,6 +364,7 @@ impl ContractRepository for PgContractRepository {
         .bind(filter.number.as_deref())
         .bind(filter.broker_id)
         .bind(filter.signed)
+        .bind(filter.complete)
         .fetch_one(&self.pool)
         .await?;
         Ok(Page { items, total })
@@ -369,17 +400,24 @@ impl ContractRepository for PgContractRepository {
         .fetch_all(&self.pool)
         .await?;
         let sales: Vec<PricedTotals> = sqlx::query_as(
-            "SELECT s.contract_id,
-                    SUM(i.quantity)::bigint,
-                    COALESCE(SUM(i.quantity) FILTER (WHERE i.price_per_sack IS NOT NULL), 0)::bigint,
-                    ROUND(SUM(i.quantity::numeric * i.price_per_sack)
-                      FILTER (WHERE i.price_per_sack IS NOT NULL)
-                      / NULLIF(SUM(i.quantity) FILTER (WHERE i.price_per_sack IS NOT NULL), 0))::bigint,
-                    COALESCE(SUM(i.quantity) FILTER (WHERE i.price_per_sack IS NULL), 0)::bigint
-             FROM finance.sales s
-             JOIN finance.sale_items i ON i.sale_id = s.id
-             WHERE s.company_id = $1 AND s.contract_id = ANY($2) AND s.status <> 'canceled'
-             GROUP BY s.contract_id",
+            "SELECT a.contract_id,
+                    SUM(a.quantity)::bigint,
+                    COALESCE(SUM(i.priced), 0)::bigint,
+                    ROUND(SUM(i.amount) / NULLIF(SUM(i.priced), 0))::bigint,
+                    COALESCE(SUM(i.unpriced), 0)::bigint
+             FROM finance.sale_allocations a
+             JOIN finance.sales s ON s.id = a.sale_id AND s.company_id = a.company_id
+             LEFT JOIN LATERAL (
+               SELECT SUM(quantity) FILTER (WHERE price_per_sack IS NOT NULL) AS priced,
+                      SUM(quantity::numeric * price_per_sack)
+                        FILTER (WHERE price_per_sack IS NOT NULL) AS amount,
+                      SUM(quantity) FILTER (WHERE price_per_sack IS NULL) AS unpriced
+               FROM finance.sale_items
+               WHERE allocation_id = a.id
+             ) i ON true
+             WHERE a.company_id = $1 AND a.contract_id = ANY($2) AND a.ended_at IS NULL
+               AND s.status <> 'canceled'
+             GROUP BY a.contract_id",
         )
         .bind(company_id)
         .bind(ids)
@@ -466,6 +504,7 @@ impl ContractRepository for PgContractRepository {
             .bind(filter.number.as_deref())
             .bind(filter.broker_id)
             .bind(filter.signed)
+            .bind(filter.complete)
             .fetch_all(&self.pool)
             .await?
             .into_iter()
@@ -479,8 +518,10 @@ impl ContractRepository for PgContractRepository {
                SELECT 1 FROM finance.purchases
                WHERE company_id = $1 AND contract_id = $2 AND status <> 'canceled')
              OR EXISTS (
-               SELECT 1 FROM finance.sales
-               WHERE company_id = $1 AND contract_id = $2 AND status <> 'canceled')
+               SELECT 1 FROM finance.sale_allocations a
+               JOIN finance.sales s ON s.id = a.sale_id AND s.company_id = a.company_id
+               WHERE a.company_id = $1 AND a.contract_id = $2 AND a.ended_at IS NULL
+                 AND s.status <> 'canceled')
              OR EXISTS (
                SELECT 1 FROM finance.fixations WHERE company_id = $1 AND contract_id = $2)",
         )
@@ -492,10 +533,11 @@ impl ContractRepository for PgContractRepository {
 
     async fn sale_buyers(&self, company_id: Uuid, id: Uuid) -> Result<Vec<Uuid>, RepositoryError> {
         Ok(sqlx::query_scalar(
-            "SELECT DISTINCT buyer_id FROM finance.sales
-             WHERE company_id = $1 AND contract_id = $2 AND status <> 'canceled'
-               AND buyer_id IS NOT NULL
-             ORDER BY buyer_id",
+            "SELECT DISTINCT s.buyer_id FROM finance.sale_allocations a
+             JOIN finance.sales s ON s.id = a.sale_id AND s.company_id = a.company_id
+             WHERE a.company_id = $1 AND a.contract_id = $2 AND a.ended_at IS NULL
+               AND s.status <> 'canceled' AND s.buyer_id IS NOT NULL
+             ORDER BY s.buyer_id",
         )
         .bind(company_id)
         .bind(id)

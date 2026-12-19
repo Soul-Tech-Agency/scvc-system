@@ -15,6 +15,7 @@ pub struct CategoryReportLine {
     pub category: Category,
     pub due: i64,
     pub done: i64,
+    pub not_charged: i64,
 }
 
 pub struct CategoryReportResponse {
@@ -59,6 +60,7 @@ impl CategoryReportUseCase {
                          category_id,
                          due,
                          done,
+                         not_charged,
                      }| {
                         categories
                             .iter()
@@ -67,6 +69,7 @@ impl CategoryReportUseCase {
                                 category: category.clone(),
                                 due,
                                 done,
+                                not_charged,
                             })
                     },
                 )

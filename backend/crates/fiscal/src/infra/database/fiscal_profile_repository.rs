@@ -8,7 +8,8 @@ use uuid::Uuid;
 
 use super::corrupt;
 use crate::application::repositories::traits::fiscal_profile_repository::{
-    CertificateExpiry, FiscalProfileRepository,
+    COUNTER_LOCKED_CONFLICT, CertificateExpiry, CounterChanges, CounterLocks,
+    FiscalProfileRepository,
 };
 use crate::enterprise::entities::certificate::{Certificate, CertificateRecord};
 use crate::enterprise::entities::fiscal_profile::{
@@ -23,7 +24,8 @@ macro_rules! select_profiles {
         concat!(
             "SELECT p.company_id, p.legal_name, p.trade_name, p.state_registration, p.tax_regime,
                     p.street, p.number, p.complement, p.district, p.city, p.city_code, p.state,
-                    p.zip, p.environment, p.series, p.next_number, p.updated_at,
+                    p.zip, p.environment, p.series, p.next_number, p.next_production_number,
+                    p.updated_at,
                     c.pfx, c.password, c.owner, c.expires_at, c.last_warned_days
              FROM fiscal.profiles p ",
             $join,
@@ -48,8 +50,9 @@ struct ProfileRow {
     state: String,
     zip: String,
     environment: String,
-    series: i32,
-    next_number: i64,
+    series: Option<i32>,
+    next_number: Option<i64>,
+    next_production_number: Option<i64>,
     updated_at: DateTime<Utc>,
     pfx: Option<Vec<u8>>,
     password: Option<Vec<u8>>,
@@ -101,6 +104,7 @@ impl ProfileRow {
                 .map_err(corrupt)?,
                 series: self.series,
                 next_number: self.next_number,
+                next_production_number: self.next_production_number,
             },
             environment: self
                 .environment
@@ -123,8 +127,185 @@ impl PgFiscalProfileRepository {
     }
 }
 
+impl PgFiscalProfileRepository {
+    async fn write(
+        &self,
+        profile: &FiscalProfile,
+        changes: CounterChanges,
+        numbering: bool,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let address = profile.address();
+        let mut tx = self.pool.begin().await?;
+        let stored: Option<(Option<i32>, Option<i64>, Option<i64>)> = sqlx::query_as(
+            "SELECT series, next_number, next_production_number FROM fiscal.profiles
+             WHERE company_id = $1 FOR UPDATE",
+        )
+        .bind(profile.company_id())
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some((Some(series), next_number, next_production_number)) = stored
+            && profile.series() == Some(series)
+        {
+            for (changed, environment, counter) in [
+                (
+                    changes.homologation,
+                    NfeEnvironment::Homologation,
+                    next_number,
+                ),
+                (
+                    changes.production,
+                    NfeEnvironment::Production,
+                    next_production_number,
+                ),
+            ] {
+                if !changed || counter.is_none() {
+                    continue;
+                }
+                let locked: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (
+                       SELECT 1 FROM fiscal.invoices i
+                       JOIN fiscal.issued_invoices s ON s.invoice_id = i.id
+                       WHERE i.company_id = $1 AND s.environment = $2 AND i.series = $3::text)",
+                )
+                .bind(profile.company_id())
+                .bind(environment.as_str())
+                .bind(series)
+                .fetch_one(&mut *tx)
+                .await?;
+                if locked {
+                    return Err(RepositoryError::Conflict(
+                        COUNTER_LOCKED_CONFLICT.to_string(),
+                    ));
+                }
+            }
+        }
+        sqlx::query(
+            "INSERT INTO fiscal.profiles
+               (company_id, legal_name, trade_name, state_registration, tax_regime, street, number,
+                complement, district, city, city_code, state, zip, environment, series, next_number,
+                updated_at, next_production_number)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
+                     $18)
+             ON CONFLICT (company_id) DO UPDATE SET
+               legal_name = EXCLUDED.legal_name,
+               trade_name = EXCLUDED.trade_name,
+               state_registration = EXCLUDED.state_registration,
+               tax_regime = EXCLUDED.tax_regime,
+               street = EXCLUDED.street,
+               number = EXCLUDED.number,
+               complement = EXCLUDED.complement,
+               district = EXCLUDED.district,
+               city = EXCLUDED.city,
+               city_code = EXCLUDED.city_code,
+               state = EXCLUDED.state,
+               zip = EXCLUDED.zip,
+               environment = EXCLUDED.environment,
+               series = CASE WHEN $19 THEN EXCLUDED.series ELSE fiscal.profiles.series END,
+               next_number = CASE
+                 WHEN NOT $19 THEN fiscal.profiles.next_number
+                 WHEN fiscal.profiles.series IS NOT DISTINCT FROM EXCLUDED.series
+                  AND fiscal.profiles.next_number IS NOT NULL
+                  AND EXISTS (
+                   SELECT 1 FROM fiscal.invoices i
+                   JOIN fiscal.issued_invoices s ON s.invoice_id = i.id
+                   WHERE i.company_id = EXCLUDED.company_id AND s.environment = 'homologation'
+                     AND i.series = fiscal.profiles.series::text)
+                 THEN fiscal.profiles.next_number
+                 ELSE EXCLUDED.next_number
+               END,
+               next_production_number = CASE
+                 WHEN NOT $19 THEN fiscal.profiles.next_production_number
+                 WHEN fiscal.profiles.series IS NOT DISTINCT FROM EXCLUDED.series
+                  AND fiscal.profiles.next_production_number IS NOT NULL
+                  AND EXISTS (
+                   SELECT 1 FROM fiscal.invoices i
+                   JOIN fiscal.issued_invoices s ON s.invoice_id = i.id
+                   WHERE i.company_id = EXCLUDED.company_id AND s.environment = 'production'
+                     AND i.series = fiscal.profiles.series::text)
+                 THEN fiscal.profiles.next_production_number
+                 ELSE EXCLUDED.next_production_number
+               END,
+               updated_at = EXCLUDED.updated_at",
+        )
+        .bind(profile.company_id())
+        .bind(profile.legal_name())
+        .bind(profile.trade_name())
+        .bind(profile.state_registration())
+        .bind(profile.tax_regime().as_str())
+        .bind(address.street())
+        .bind(address.number())
+        .bind(address.complement())
+        .bind(address.district())
+        .bind(address.city())
+        .bind(address.city_code())
+        .bind(address.state())
+        .bind(address.zip())
+        .bind(profile.environment().as_str())
+        .bind(profile.series())
+        .bind(profile.next_number())
+        .bind(profile.updated_at())
+        .bind(profile.next_production_number())
+        .bind(numbering)
+        .execute(&mut *tx)
+        .await?;
+        if let Some(certificate) = profile.certificate() {
+            sqlx::query(
+                "INSERT INTO fiscal.certificates
+                   (company_id, pfx, password, owner, expires_at, last_warned_days)
+                 VALUES ($1, $2, $3, $4, $5, $6)
+                 ON CONFLICT (company_id) DO UPDATE SET
+                   pfx = EXCLUDED.pfx,
+                   password = EXCLUDED.password,
+                   owner = EXCLUDED.owner,
+                   expires_at = EXCLUDED.expires_at,
+                   last_warned_days = EXCLUDED.last_warned_days
+                 WHERE fiscal.certificates.pfx <> EXCLUDED.pfx
+                    OR fiscal.certificates.password <> EXCLUDED.password",
+            )
+            .bind(profile.company_id())
+            .bind(certificate.pfx().as_bytes())
+            .bind(certificate.password().as_bytes())
+            .bind(certificate.owner())
+            .bind(certificate.expires_at())
+            .bind(certificate.last_warned_days())
+            .execute(&mut *tx)
+            .await?;
+        }
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+}
+
 #[async_trait]
 impl FiscalProfileRepository for PgFiscalProfileRepository {
+    async fn counter_locks(&self, company_id: Uuid) -> Result<CounterLocks, RepositoryError> {
+        let (homologation, production): (bool, bool) = sqlx::query_as(
+            "SELECT
+               p.next_number IS NOT NULL AND EXISTS (
+                 SELECT 1 FROM fiscal.invoices i
+                 JOIN fiscal.issued_invoices s ON s.invoice_id = i.id
+                 WHERE i.company_id = p.company_id AND s.environment = 'homologation'
+                   AND i.series = p.series::text),
+               p.next_production_number IS NOT NULL AND EXISTS (
+                 SELECT 1 FROM fiscal.invoices i
+                 JOIN fiscal.issued_invoices s ON s.invoice_id = i.id
+                 WHERE i.company_id = p.company_id AND s.environment = 'production'
+                   AND i.series = p.series::text)
+             FROM fiscal.profiles p
+             WHERE p.company_id = $1",
+        )
+        .bind(company_id)
+        .fetch_optional(&self.pool)
+        .await?
+        .unwrap_or_default();
+        Ok(CounterLocks {
+            homologation,
+            production,
+        })
+    }
+
     async fn find(&self, company_id: Uuid) -> Result<Option<FiscalProfile>, RepositoryError> {
         sqlx::query_as::<_, ProfileRow>(concat!(
             select_profiles!("LEFT JOIN"),
@@ -161,83 +342,17 @@ impl FiscalProfileRepository for PgFiscalProfileRepository {
         profile: &FiscalProfile,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
-        let address = profile.address();
-        let mut tx = self.pool.begin().await?;
-        sqlx::query(
-            "INSERT INTO fiscal.profiles
-               (company_id, legal_name, trade_name, state_registration, tax_regime, street, number,
-                complement, district, city, city_code, state, zip, environment, series, next_number,
-                updated_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
-             ON CONFLICT (company_id) DO UPDATE SET
-               legal_name = EXCLUDED.legal_name,
-               trade_name = EXCLUDED.trade_name,
-               state_registration = EXCLUDED.state_registration,
-               tax_regime = EXCLUDED.tax_regime,
-               street = EXCLUDED.street,
-               number = EXCLUDED.number,
-               complement = EXCLUDED.complement,
-               district = EXCLUDED.district,
-               city = EXCLUDED.city,
-               city_code = EXCLUDED.city_code,
-               state = EXCLUDED.state,
-               zip = EXCLUDED.zip,
-               environment = EXCLUDED.environment,
-               series = EXCLUDED.series,
-               next_number = CASE
-                 WHEN EXISTS (
-                   SELECT 1 FROM fiscal.invoices
-                   WHERE company_id = EXCLUDED.company_id AND direction = 'issued')
-                 THEN fiscal.profiles.next_number
-                 ELSE EXCLUDED.next_number
-               END,
-               updated_at = EXCLUDED.updated_at",
-        )
-        .bind(profile.company_id())
-        .bind(profile.legal_name())
-        .bind(profile.trade_name())
-        .bind(profile.state_registration())
-        .bind(profile.tax_regime().as_str())
-        .bind(address.street())
-        .bind(address.number())
-        .bind(address.complement())
-        .bind(address.district())
-        .bind(address.city())
-        .bind(address.city_code())
-        .bind(address.state())
-        .bind(address.zip())
-        .bind(profile.environment().as_str())
-        .bind(profile.series())
-        .bind(profile.next_number())
-        .bind(profile.updated_at())
-        .execute(&mut *tx)
-        .await?;
-        if let Some(certificate) = profile.certificate() {
-            sqlx::query(
-                "INSERT INTO fiscal.certificates
-                   (company_id, pfx, password, owner, expires_at, last_warned_days)
-                 VALUES ($1, $2, $3, $4, $5, $6)
-                 ON CONFLICT (company_id) DO UPDATE SET
-                   pfx = EXCLUDED.pfx,
-                   password = EXCLUDED.password,
-                   owner = EXCLUDED.owner,
-                   expires_at = EXCLUDED.expires_at,
-                   last_warned_days = EXCLUDED.last_warned_days
-                 WHERE fiscal.certificates.pfx <> EXCLUDED.pfx
-                    OR fiscal.certificates.password <> EXCLUDED.password",
-            )
-            .bind(profile.company_id())
-            .bind(certificate.pfx().as_bytes())
-            .bind(certificate.password().as_bytes())
-            .bind(certificate.owner())
-            .bind(certificate.expires_at())
-            .bind(certificate.last_warned_days())
-            .execute(&mut *tx)
-            .await?;
-        }
-        outbox::enqueue(&mut tx, action, &[]).await?;
-        tx.commit().await?;
-        Ok(())
+        self.write(profile, CounterChanges::default(), false, action)
+            .await
+    }
+
+    async fn save_update(
+        &self,
+        profile: &FiscalProfile,
+        changes: CounterChanges,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        self.write(profile, changes, true, action).await
     }
 
     async fn warn(
@@ -320,27 +435,119 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn a_save_waiting_for_an_issue_sees_the_note_it_committed(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgFiscalProfileRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let mut stored = profile(company_id);
+        repository.save(&stored, &action(company_id)).await.unwrap();
+        let (note, tax_profile, rule) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO fiscal.customer_tax_profiles (id, company_id, name, created_at)
+             VALUES ('{tax_profile}', '{company_id}', 'Produtor', now());
+             INSERT INTO fiscal.tax_rules
+               (id, company_id, name, operation, profile_id, destination, nature, cfop, taxes,
+                created_at)
+             VALUES ('{rule}', '{company_id}', 'Venda', 'sale', '{tax_profile}', 'in_state',
+                     'Venda', '5101', '{{}}', now());
+             INSERT INTO fiscal.tax_rule_versions
+               (id, company_id, rule_id, nature, cfop, taxes, created_at)
+             VALUES ('{rule}', '{company_id}', '{rule}', 'Venda', '5101', '{{}}', now());"
+        )))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let mut issuing = pool.begin().await.unwrap();
+        sqlx::query(
+            "UPDATE fiscal.profiles SET next_number = next_number + 1 WHERE company_id = $1",
+        )
+        .bind(company_id)
+        .execute(&mut *issuing)
+        .await
+        .unwrap();
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO fiscal.invoices
+               (id, company_id, direction, kind, number, series, issuer_document, issuer_name,
+                issued_on, total, created_at, environment)
+             VALUES ('{note}', '{company_id}', 'issued', 'nfe', '1', '1', '11222333000181', 'X',
+                     CURRENT_DATE, 0, now(), 'homologation');
+             INSERT INTO fiscal.issued_invoices
+               (invoice_id, sale_id, status, environment, tax_rule_id, processing_since,
+                tax_rule_version_id)
+             VALUES ('{note}', '{}', 'processing', 'homologation', '{rule}', now(), '{rule}');",
+            Uuid::now_v7()
+        )))
+        .execute(&mut *issuing)
+        .await
+        .unwrap();
+
+        stored
+            .change(ProfileData {
+                next_number: Some(900),
+                ..profile_data()
+            })
+            .unwrap();
+        let saving = {
+            let repository = PgFiscalProfileRepository::new(pool.clone());
+            let stored = stored.clone();
+            tokio::spawn(async move { repository.save(&stored, &action(company_id)).await })
+        };
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert!(!saving.is_finished(), "the save must wait for the issue");
+        issuing.commit().await.unwrap();
+        saving.await.unwrap().unwrap();
+
+        assert_eq!(
+            repository
+                .find(company_id)
+                .await
+                .unwrap()
+                .unwrap()
+                .next_number(),
+            Some(2)
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn the_next_number_stays_once_a_note_was_issued(pool: PgPool) {
         migrate(&pool).await;
         let repository = PgFiscalProfileRepository::new(pool.clone());
         let company_id = Uuid::now_v7();
         let mut stored = profile(company_id);
         repository.save(&stored, &action(company_id)).await.unwrap();
-        sqlx::query(
-            "INSERT INTO fiscal.invoices
+        let note = Uuid::now_v7();
+        let tax_profile = Uuid::now_v7();
+        let rule = Uuid::now_v7();
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO fiscal.customer_tax_profiles (id, company_id, name, created_at)
+             VALUES ('{tax_profile}', '{company_id}', 'Produtor', now());
+             INSERT INTO fiscal.tax_rules
+               (id, company_id, name, operation, profile_id, destination, nature, cfop, taxes,
+                created_at)
+             VALUES ('{rule}', '{company_id}', 'Venda', 'sale', '{tax_profile}', 'in_state',
+                     'Venda', '5101', '{{}}', now());
+             INSERT INTO fiscal.tax_rule_versions
+               (id, company_id, rule_id, nature, cfop, taxes, created_at)
+             VALUES ('{rule}', '{company_id}', '{rule}', 'Venda', '5101', '{{}}', now());
+             INSERT INTO fiscal.invoices
                (id, company_id, direction, kind, number, series, issuer_document, issuer_name,
-                issued_on, total, created_at)
-             VALUES ($1, $2, 'issued', 'nfe', '1', '1', '11222333000181', 'X', CURRENT_DATE, 0, now())",
-        )
-        .bind(Uuid::now_v7())
-        .bind(company_id)
+                issued_on, total, created_at, environment)
+             VALUES ('{note}', '{company_id}', 'issued', 'nfe', '1', '1', '11222333000181', 'X',
+                     CURRENT_DATE, 0, now(), 'homologation');
+             INSERT INTO fiscal.issued_invoices
+               (invoice_id, sale_id, status, environment, tax_rule_id, processing_since,
+                tax_rule_version_id)
+             VALUES ('{note}', '{}', 'authorized', 'homologation', '{rule}', now(), '{rule}');",
+            Uuid::now_v7()
+        )))
         .execute(&pool)
         .await
         .unwrap();
 
         stored
             .change(ProfileData {
-                next_number: 900,
+                next_number: Some(900),
                 ..profile_data()
             })
             .unwrap();
@@ -353,8 +560,240 @@ mod tests {
                 .unwrap()
                 .unwrap()
                 .next_number(),
-            1
+            Some(1)
         );
+    }
+
+    async fn insert_note(pool: &PgPool, company_id: Uuid, series: i32, environment: &str) {
+        let (note, tax_profile, rule) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO fiscal.customer_tax_profiles (id, company_id, name, created_at)
+             VALUES ('{tax_profile}', '{company_id}', 'Produtor {tax_profile}', now());
+             INSERT INTO fiscal.tax_rules
+               (id, company_id, name, operation, profile_id, destination, nature, cfop, taxes,
+                created_at)
+             VALUES ('{rule}', '{company_id}', 'Venda {rule}', 'sale', '{tax_profile}', 'in_state',
+                     'Venda', '5101', '{{}}', now());
+             INSERT INTO fiscal.tax_rule_versions
+               (id, company_id, rule_id, nature, cfop, taxes, created_at)
+             VALUES ('{rule}', '{company_id}', '{rule}', 'Venda', '5101', '{{}}', now());
+             INSERT INTO fiscal.invoices
+               (id, company_id, direction, kind, number, series, issuer_document, issuer_name,
+                issued_on, total, created_at, environment)
+             VALUES ('{note}', '{company_id}', 'issued', 'nfe', '1', '{series}', '11222333000181',
+                     'X', CURRENT_DATE, 0, now(), '{environment}');
+             INSERT INTO fiscal.issued_invoices
+               (invoice_id, sale_id, status, environment, tax_rule_id, processing_since,
+                tax_rule_version_id)
+             VALUES ('{note}', '{}', 'authorized', '{environment}', '{rule}', now(), '{rule}');",
+            Uuid::now_v7()
+        )))
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    fn numbering(series: i32, next: Option<i64>, production: Option<i64>) -> ProfileData {
+        ProfileData {
+            series: Some(series),
+            next_number: next,
+            next_production_number: production,
+            ..profile_data()
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_series_change_clears_locked_counters_and_unlocks_them(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgFiscalProfileRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let mut stored = profile(company_id);
+        repository.save(&stored, &action(company_id)).await.unwrap();
+        insert_note(&pool, company_id, 1, "homologation").await;
+        insert_note(&pool, company_id, 1, "production").await;
+        assert_eq!(
+            repository.counter_locks(company_id).await.unwrap(),
+            CounterLocks {
+                homologation: true,
+                production: true
+            }
+        );
+
+        stored.change(numbering(2, None, Some(51))).unwrap();
+        repository
+            .save_update(
+                &stored,
+                CounterChanges {
+                    homologation: true,
+                    production: true,
+                },
+                &action(company_id),
+            )
+            .await
+            .unwrap();
+
+        let found = repository.find(company_id).await.unwrap().unwrap();
+        assert_eq!(
+            (
+                found.series(),
+                found.next_number(),
+                found.next_production_number()
+            ),
+            (Some(2), None, Some(51))
+        );
+        assert_eq!(
+            repository.counter_locks(company_id).await.unwrap(),
+            CounterLocks::default()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_counters_of_a_new_series_change_until_its_first_note(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgFiscalProfileRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let mut stored = profile(company_id);
+        stored.change(numbering(2, Some(11), Some(21))).unwrap();
+        repository.save(&stored, &action(company_id)).await.unwrap();
+        insert_note(&pool, company_id, 1, "homologation").await;
+        insert_note(&pool, company_id, 1, "production").await;
+        let homologation_only = CounterChanges {
+            homologation: true,
+            production: false,
+        };
+
+        stored.change(numbering(2, Some(31), Some(21))).unwrap();
+        repository
+            .save_update(&stored, homologation_only, &action(company_id))
+            .await
+            .unwrap();
+        insert_note(&pool, company_id, 2, "homologation").await;
+        stored.change(numbering(2, Some(41), Some(21))).unwrap();
+
+        assert!(matches!(
+            repository
+                .save_update(&stored, homologation_only, &action(company_id))
+                .await,
+            Err(RepositoryError::Conflict(name)) if name == COUNTER_LOCKED_CONFLICT
+        ));
+        assert_eq!(
+            repository.counter_locks(company_id).await.unwrap(),
+            CounterLocks {
+                homologation: true,
+                production: false
+            }
+        );
+        repository.save(&stored, &action(company_id)).await.unwrap();
+        assert_eq!(
+            repository
+                .find(company_id)
+                .await
+                .unwrap()
+                .unwrap()
+                .next_number(),
+            Some(31)
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_stale_save_after_a_series_change_keeps_the_new_series_and_counters(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgFiscalProfileRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let stale = profile(company_id);
+        repository.save(&stale, &action(company_id)).await.unwrap();
+        let mut changed = stale.clone();
+        changed.change(numbering(2, None, Some(51))).unwrap();
+        repository
+            .save_update(
+                &changed,
+                CounterChanges {
+                    homologation: true,
+                    production: true,
+                },
+                &action(company_id),
+            )
+            .await
+            .unwrap();
+
+        let mut with_certificate = stale;
+        with_certificate.set_certificate(certificate(90));
+        repository
+            .save(&with_certificate, &action(company_id))
+            .await
+            .unwrap();
+
+        let found = repository.find(company_id).await.unwrap().unwrap();
+        assert_eq!(
+            (
+                found.series(),
+                found.next_number(),
+                found.next_production_number()
+            ),
+            (Some(2), None, Some(51))
+        );
+        assert!(found.certificate().is_some());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_empty_counter_is_never_locked(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgFiscalProfileRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let mut stored = profile(company_id);
+        stored.change(numbering(1, None, Some(5))).unwrap();
+        repository.save(&stored, &action(company_id)).await.unwrap();
+        insert_note(&pool, company_id, 1, "homologation").await;
+        assert_eq!(
+            repository.counter_locks(company_id).await.unwrap(),
+            CounterLocks::default()
+        );
+
+        stored.change(numbering(1, Some(8), Some(5))).unwrap();
+        repository
+            .save_update(
+                &stored,
+                CounterChanges {
+                    homologation: true,
+                    production: false,
+                },
+                &action(company_id),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            repository
+                .find(company_id)
+                .await
+                .unwrap()
+                .unwrap()
+                .next_number(),
+            Some(8)
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn another_companys_notes_on_the_series_lock_no_counter(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgFiscalProfileRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let other = Uuid::now_v7();
+        repository
+            .save(&profile(company_id), &action(company_id))
+            .await
+            .unwrap();
+        repository
+            .save(&profile(other), &action(other))
+            .await
+            .unwrap();
+        insert_note(&pool, other, 1, "homologation").await;
+
+        assert_eq!(
+            repository.counter_locks(company_id).await.unwrap(),
+            CounterLocks::default()
+        );
+        assert!(repository.counter_locks(Uuid::now_v7()).await.unwrap() == CounterLocks::default());
     }
 
     #[sqlx::test(migrations = false)]

@@ -9,7 +9,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 
 import { FieldLabelText } from "@/components/shared/form-field";
-import { useInvoiceRefusalFix } from "@/components/shared/invoice-refusal-fix";
+import { RefusalMessage, useInvoiceRefusalFix } from "@/components/shared/invoice-refusal-fix";
 import { PendingButton } from "@/components/shared/pending-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -71,7 +71,7 @@ export type IssueInvoiceSale = {
   fromTicket: boolean;
 };
 
-type Refusal = { message: string; extra: ReactNode };
+type Refusal = { message: string; extra: ReactNode; code?: string };
 
 type Result = { invoice: Invoice; status: "rejected" | "denied" };
 
@@ -225,7 +225,7 @@ export function IssueInvoiceDialog({
           ),
         };
       default:
-        return { message, extra: refusalFix(code, message) };
+        return { message, code, extra: refusalFix(code, message) };
     }
   };
 
@@ -344,7 +344,7 @@ export function IssueInvoiceDialog({
               <Alert variant="destructive" role="alert">
                 <CircleAlert aria-hidden="true" />
                 <AlertDescription className="flex flex-col items-start gap-2">
-                  <p>{refusal.message}</p>
+                  <RefusalMessage code={refusal.code ?? ""} message={refusal.message} />
                   {refusal.extra}
                 </AlertDescription>
               </Alert>

@@ -45,8 +45,9 @@ pub use inventory::{
     BalanceChange, FieldApplicationItemCost, FieldApplicationReversalRejected,
     FieldApplicationStockPosted, FieldApplicationStockRejected, FieldApplicationStockReversed,
     HarvestSurplusMovement, HarvestSurplusRecorded, HarvestSurplusRejected, MovementRegistered,
-    ProductPurged, PurchaseRejected, ResidueSkipped, TicketNegativeBalance, TicketStockPosted,
-    TicketStockRejected, TicketStockResidue, TicketStockReversalRejected, TicketStockReversed,
+    ORIGIN_GRAIN_DEBT, ProductPurged, PurchaseRejected, ResidueSkipped, TicketNegativeBalance,
+    TicketStockPosted, TicketStockRejected, TicketStockResidue, TicketStockReversalRejected,
+    TicketStockReversed,
 };
 pub use party::{
     CompanyAssistantDisabled, CompanyExportRequested, CompanyPurgeCanceled, CompanyPurgeRequested,

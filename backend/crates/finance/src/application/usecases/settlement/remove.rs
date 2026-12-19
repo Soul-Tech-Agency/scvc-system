@@ -6,8 +6,12 @@ use uuid::Uuid;
 use super::settlement_json;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::barter::reverse_offset;
-use crate::application::usecases::{Labels, Repositories};
+use crate::application::usecases::{Labels, Repositories, rule};
 use crate::enterprise::entities::settlement::{Settlement, settlement_intercompany};
+use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
+
+pub const OFFSET_REASON_REQUIRED: &str =
+    "Esta baixa é um Não cobrado: estorne pela conta, com o motivo do estorno.";
 
 pub struct RemoveSettlementRequest {
     pub id: Uuid,
@@ -51,6 +55,9 @@ impl RemoveSettlementUseCase {
                 .offsets(actor.company_id(), &[offset_id])
                 .await?
             {
+                if offset.purpose() != OffsetPurpose::Barter {
+                    return Err(rule("offset_reason_required", OFFSET_REASON_REQUIRED));
+                }
                 labels.offsets.insert(offset.id(), offset);
             }
             let mut changes = Changes::default();

@@ -7,6 +7,9 @@
 -- Brazilian formats (CPF, CNPJ, UF, CEP, NCM, CFOP, e-mail, phone). A CHECK violation moves to the
 -- next candidate of that constraint's columns; a missing parent row waits for the next pass.
 -- What could not be seeded is listed in ci_gate.seed_report (status <> 'seeded').
+-- Last, a few domain invariants production data always holds are applied to the generated rows, so the
+-- new migrations' guards see data like production's: every note with an issue record is an issued NF-e
+-- with a series, and no production note exists yet (ADR 0050 N1, AC-22).
 
 \set ON_ERROR_STOP on
 
@@ -352,6 +355,28 @@ BEGIN
     EXIT WHEN NOT progress;
   END LOOP;
   UPDATE ci_gate.seed_report SET status = 'seeded' WHERE status = 'partial' AND seeded > 0;
+END
+$$;
+
+
+DO $$
+BEGIN
+  IF to_regclass('fiscal.issued_invoices') IS NOT NULL THEN
+    UPDATE fiscal.issued_invoices SET environment = 'homologation' WHERE environment IS DISTINCT FROM 'homologation';
+    IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'fiscal.invoices'::regclass AND attname = 'environment' AND NOT attisdropped) THEN
+      EXECUTE $q$
+        UPDATE fiscal.invoices i
+        SET direction = 'issued', kind = 'nfe', series = coalesce(i.series, '1'), deleted_at = NULL, environment = 'homologation'
+        WHERE EXISTS (SELECT 1 FROM fiscal.issued_invoices s WHERE s.invoice_id = i.id)
+          AND (i.direction <> 'issued' OR i.environment IS DISTINCT FROM 'homologation')
+      $q$;
+    ELSE
+      UPDATE fiscal.invoices i
+      SET direction = 'issued', kind = 'nfe', series = coalesce(i.series, '1'), deleted_at = NULL
+      WHERE EXISTS (SELECT 1 FROM fiscal.issued_invoices s WHERE s.invoice_id = i.id)
+        AND i.direction <> 'issued';
+    END IF;
+  END IF;
 END
 $$;
 
