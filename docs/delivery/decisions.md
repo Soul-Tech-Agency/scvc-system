@@ -1354,3 +1354,22 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
   - (1) The refusal names the month of the entry. Kept.
   - (2) A new account whose opening date falls in a closed month is refused now, in S1-C1, not deferred to S2-A1, because an opening balance in a closed month changes an already reconciled balance. This reverses ADR 0045 R8.3(e).
   - (3) An intercompany settlement with no account on the paying side must still lock the title's category and planting, by the title's company and date, because a category change in a closed month changes that month's result. This reverses R8.3(c), and the user treats it as a defect.
+- **Open texts delegated to the Maestro (user 2026-12-19, "pode rodar a bateria e use os textos que você recomenda").**
+  - The full e2e matrix is authorized. It runs on the dedicated server after the S1-C1 review round.
+  - Texts approved as the Maestro recommended:
+    - NF-e series change (b): "O contador da série {antiga} não passa para a nova.".
+    - Integration-key refusal: "Chaves de integração não enviam nem conciliam extratos.".
+    - OFX: "O mês {mm/aaaa} ainda não terminou." and "Não foi possível ler o extrato: {motivo}".
+    - Current, not-ended month: "O mês ainda não terminou. O extrato e o fechamento ficam para depois de {dd/mm/aaaa}.".
+    - Toasts: "Conciliado." and "Saldo informado.".
+    - S1-B:
+      - "Este mês tem lançamentos demais para conciliar de uma vez."
+      - "Escolha ao menos uma linha e um lançamento."
+      - "Escolha no máximo 50 linhas ou 50 lançamentos de cada vez."
+      - "Concilie uma linha com vários lançamentos, ou várias linhas com um lançamento."
+      - "Esta linha ou este lançamento já está conciliado."
+    - R7:
+      - "Esta conta só fecha a partir do primeiro mês escolhido nas configurações."
+      - "Sugestão: 1 lançamento"
+  - The reopen notice (subject and body) and the AC-37 reopen warning had no draft. The PO drafts them under this delegation and the Maestro approves. The WhatsApp template still needs Meta approval before it can be sent.
+  - Not texts, so still open with the user: NF-e AC-35 (A or B), paging the sem-extrato list beyond 50 (m6), #145 Saldos table and Q-8..Q-14 (negco).
