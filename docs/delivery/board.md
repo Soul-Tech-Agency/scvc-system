@@ -212,6 +212,6 @@ Security carry-overs for #129 (QA [Security], 2026-12-19):
 |---|---|---|---|---|
 | #129 S1-C1 review round (M1 PeriodClosed in shared_kernel, m1, Security guards, R9.1/R9.2 on month_closes) | backend-dev a60e56e | in progress | agent/s1c129 | re-check: QA, CR+DBA, Security |
 | NF-e AC-41 series warning text (Fast) | frontend-dev | QA APPROVED 2edd80a8; goes to main with the full verification run (e2e matrix) | agent/fe-nfe-series | frontend-qa APPROVED |
-| #145 S2b+S2c inventory: netted repost, capped cover entry (ADR 0052 A5, A7) | backend-dev (top tier) | in progress, base agent/s1-negco 5797d410 | agent/s2b-negco | backend-qa, CR, DBA, Security |
+| #145 S2b+S2c inventory: netted repost, capped cover entry (ADR 0052 A5, A7) | backend-dev (top tier) | implemented 8b390cc1 (no migration); in review: backend-qa, Security+CR; shared changes for integration: adapter cover_surplus_ticket/cover_line (needs S2a), subscribers signature, openapi | agent/s2b-negco | backend-qa, Security+CR |
 | #145 screen specs (closing choice, "Lançar entrada", Saldos sacks over kg, farm texts) | ux-ui-designer | in progress | agent/ux-negco2 | — |
 | #145 docs: spec (agent/po-negco2 b33d1ccd), ADR 0052 Amendment 1 (agent/arch-negco2 8d6b63ad) | PO, Architect | done, to merge with the #145 release | — | — |
