@@ -366,22 +366,77 @@ The closing's adjustment adds the loads' sobra `L` to a balance of `−N`, and e
 
 - **Request.** `POST /movements` gains an optional `covers_closing_id` (uuid). Allowed only on `kind = adjustment`, `direction = increase`, one line, `owner_id` null, a `Grain` product; otherwise 422 `invalid` on `covers_closing_id`. Not accepted by `/movements/batch`, its preview, or the MCP tools (unknown field there, as today). Origin `Manual`, so no change to `movements_origin_check` or `movements_origin_kind_check`. `reason` required as for any adjustment; the screen prefills (proposal) "Entrada que faltou na safra {safra}".
 - **Who.** Owner or `movement:create`, the same as any increase adjustment (which that person could already post uncapped). An integration key may send it too: the cap is a limit, not a privilege.
-- **Key.** Through `HarvestClosingDirectory.cover_line(company_id, closing_id, product_id)` → `Option<{ harvest_id, negative_quantity }>`: the closing exists in the company and its line for the product is `Cover`. Missing closing → 404; no `Cover` line for the product, or the line's harvest differs from the request's `harvest_id` → 422 `negative_cover_not_chosen` (proposal: "Este fechamento não tem saldo negativo de {produto} para cobrir com entrada."). The closing may be in force **or reopened**: after a reopening the harvest is open and nothing is bypassed, so a reopen racing the entry changes nothing.
-- **Cap, under the lock.** In `apply_lines`, the company's balance row of `(company, product, null, harvest)` is locked `FOR UPDATE` (it exists, being negative; a missing row means nothing to cover) and `remaining = min(negative_quantity, max(−quantity, 0))` is computed on the locked row:
+- **Key.** Through `HarvestClosingDirectory.cover_line(company_id, closing_id, product_id)` → `ClosingCoverLine` (A7.1, R4): the closing exists in the company and its line for the product is `Cover`. Missing closing → 404; no `Cover` line for the product, or the line's harvest differs from the request's `harvest_id` → 422 `negative_cover_not_chosen` (proposal: "Este fechamento não tem saldo negativo de {produto} para cobrir com entrada."). The closing may be in force **or reopened**: after a reopening the harvest is open and nothing is bypassed, so a reopen racing the entry changes nothing.
+- **Cap, under the lock.** In `apply_lines`, the company's balance row of `(company, product, null, harvest)` is locked `FOR UPDATE` (it exists, being negative; a missing row means nothing to cover) and `remaining = min(negative_quantity − covered, max(−quantity, 0))` is computed on the locked row, where `covered` is what this closing's cover entries for the product already put in (A7.1, R1):
   - `remaining = 0` → 422 `negative_cover_settled`, with `error.balance` (`current` = the locked balance, `resulting` = what the entry would have left);
-  - line quantity > `remaining` → 422 `negative_cover_exceeds`, with `error.field` `lines.0.quantity` and `error.balance` as above; the message carries the entry's quantity and `remaining` (which may be smaller than `−current` when the balance went deeper than the closing's line).
-  - Nothing is written on a refusal. Two cover entries at once serialize on the row lock; the second sees the smaller remainder. A concurrent confirmed decrease that deepens the negative raises `remaining` only up to the line's `negative_quantity`; the deeper part is a new negative for the next closing's choice. A concurrent close again (after a reopen) reads the balance at its own moment, the race ADR 0032 D8 already accepts.
+  - line quantity > `remaining` → 422 `negative_cover_exceeds`, with `error.field` `lines.0.quantity` and `error.balance` as above; the message carries the entry's quantity and `remaining` (which may be smaller than `−current` when the balance went deeper than the closing's line or part of the line was already covered); who sees the figure and how it is rounded: A7.1, R2 and R3.
+  - Nothing is written on a refusal. Two cover entries at once serialize on the row lock; the second sees the smaller remainder and the larger `covered`. A confirmed decrease that deepens the negative never raises `remaining` above `negative_quantity − covered`; the deeper part is a new negative for the next closing's choice. A concurrent close again (after a reopen) reads the balance at its own moment, the race ADR 0032 D8 already accepts.
 - **Refusal texts (pt-BR proposals; the designer drafts the final words, the user sees them).** Quantities in sacas of 60 kg with two decimals, as the closing screens show them:
   - `negative_cover_exceeds`: "A entrada de {quantidade} sc passa do que falta cobrir do saldo negativo de {produto} na safra {safra}: {restante} sc. Lance no máximo {restante} sc."
   - `negative_cover_settled`: "O saldo negativo de {produto} na safra {safra} já foi coberto. Não há mais entrada a lançar por este fechamento."
   - `negative_cover_not_chosen` (unchanged proposal): "Este fechamento não tem saldo negativo de {produto} para cobrir com entrada."
   - The form avoids most refusals: the quantity is prefilled with `remaining` and the screen blocks a larger number before sending (same text as `negative_cover_exceeds`); the server check is the authority.
 - **Effects.** An increase `Adjustment` of the company's own stock: `finance` ignores it (no purchase, no sale, no result); the stored closing, its `total_result` and `HarvestClosed` are untouched; the balance moves toward 0 (value 0 while it stays at or below zero, ADR 0013 A2). It is a manual adjustment, so its reversal is a manual reversal (refused while the harvest is closed, ADR 0032 D3.4, unchanged).
-- **Audit.** The movement's `inventory.movement.register` record carries `after.covers_closing_id` and `after.negative_cover_remaining` (the locked `remaining` before the entry). The close's `finance.harvest_closing.create` record carries each product's `negative_choice`.
+- **Audit.** The movement stores `covers_closing_id` (A7.1, M-I6); its `inventory.movement.register` record also carries `after.covers_closing_id` and `after.negative_cover_remaining` (the locked `remaining` before the entry). The close's `finance.harvest_closing.create` record carries each product's `negative_choice`.
 - **Screens.** The stored closing shows per `Cover` line "A cobrir com entrada: {negative} sc" (history) and the live "Falta cobrir: {remaining} sc" (A8), with "Lançar entrada" while `remaining > 0` for the owner or `movement:create`; it opens the adjustment form prefilled (product, harvest, company stock, quantity = remaining, `covers_closing_id`). Texts by the designer.
 - **The existing paths stay as they are**, uncapped: a purchase, a correction from a producer, a plain increase adjustment and an imported scale ticket keep posting into a closed harvest.
 
-**Migration.** None for A7 (origin `Manual`, no new column; the link to the closing lives in the audit record). A2's column is M-F1 (A9).
+**Migration.** M-I6 (A7.1, R1), additive. A2's column is M-F1 (A9).
+
+### A7.1 Rulings after backend-qa (2026-12-19, before the S2b/S2c fix round)
+
+**R1. The cap tracks what was already covered (option (a)).** The formula of the first text, `min(N, max(−live, 0))`, let the cover entries add up to more than the line's negative: the line says N, the balance later goes to −2N, a first cover of N leaves −N and the cap is still N, so a second cover of N passes (2N in total). That does not fit the user's words: "capped at the remaining negative balance", "so the negative can actually be covered", and Q-16's "the remaining negative" all speak of the negative the closing's line chose to cover, and what remains of it once some was covered. Option (b) (keep the formula and call the deeper part intended) is rejected: it turns the exception into an open door for any later negative, which the condition "nothing else in the closed season is unlocked" rules out. A deeper negative left by later movements is a new negative for the next closing's choice (A6), or for the uncapped existing paths.
+
+- **The rule:** `remaining = min(N − covered, max(−live, 0))`, floored at 0, where `N` is the line's `negative_quantity` and `covered` = the sum of the line quantities of this closing's cover entries for the product that are **not reversed**. A reversed cover entry (possible only after a reopen, ADR 0032 D3.4) gives its quantity back, because its grain is out again.
+- **The link is stored**, not only audited. **M-I6** (inventory, additive), two files after every inventory migration on `main` and after D3's (`20261217100100`):
+
+`20261219100000_add_movements_covers_closing_id.up.sql`
+
+```sql
+SET LOCAL lock_timeout = '5s';
+
+ALTER TABLE inventory.movements
+  ADD COLUMN covers_closing_id UUID,
+  ADD CONSTRAINT movements_covers_closing_shape
+    CHECK (covers_closing_id IS NULL OR (origin = 'manual' AND kind = 'adjustment')) NOT VALID;
+```
+
+and its down: `ALTER TABLE inventory.movements DROP CONSTRAINT movements_covers_closing_shape, DROP COLUMN covers_closing_id;` (safe before the first cover entry; after it, roll forward only, the link is history).
+
+`20261219100100_validate_movements_covers_closing_id.up.sql`
+
+```sql
+-- no-transaction
+CREATE INDEX CONCURRENTLY IF NOT EXISTS movements_covers_closing_idx
+  ON inventory.movements (company_id, covers_closing_id) WHERE covers_closing_id IS NOT NULL;
+ALTER TABLE inventory.movements VALIDATE CONSTRAINT movements_covers_closing_shape;
+```
+
+(each statement autocommits under `-- no-transaction`, the finance `20261216130100` pattern; down: `DROP INDEX CONCURRENTLY IF EXISTS inventory.movements_covers_closing_idx;`). A nullable column with no default is a catalog change; every existing row gets `NULL` and passes the check; nothing is dropped, narrowed or rewritten, so no production row changes. No foreign key to `finance` (module boundary); the closing is checked through the port when the entry is written. `covers_closing_id` is set only by the cover path (A7) and never changed afterwards.
+
+- **The sum under the same lock.** In `apply_lines`, for a line with `covers_closing_id`, in this order inside the transaction: (1) lock the company's balance row `(company, product, NULL, harvest)` `FOR UPDATE`; (2) then read
+
+```sql
+SELECT COALESCE(SUM(l.quantity), 0)
+FROM inventory.movements m
+JOIN inventory.movement_lines l ON l.company_id = m.company_id AND l.movement_id = m.id
+WHERE m.company_id = $1 AND m.covers_closing_id = $2
+  AND l.product_id = $3 AND l.owner_id IS NULL AND l.harvest_id = $4
+  AND NOT EXISTS (SELECT 1 FROM inventory.movements r
+                  WHERE r.company_id = m.company_id AND r.origin = 'reversal' AND r.origin_id = m.id);
+```
+
+(column names as in the current schema; the developer adapts them to the real ones); (3) compute `remaining` and refuse or write. Every cover entry of the closing and product, and every reversal of one, writes that same balance row, so they all serialize on its lock; under READ COMMITTED the statement in (2) runs after the lock is granted and sees every one committed before it. No extra lock and no advisory lock.
+- **The live "Falta cobrir" of A3** uses the same formula. `finance` cannot read `inventory`'s tables, so `StockDirectory` gains `covered_by_closing(company_id, closing_id, product_id, harvest_id) → i64` (the sum above, without the lock, for display only); A3's figure becomes `min(N − covered, max(−live, 0))`, floored at 0. The adapter lives in `app/` (integration task).
+- Tests added to A10: the backend-qa case (N, the balance goes to −2N, a cover of N, then a second cover above 0 → `negative_cover_settled`); a cover, its reversal after a reopen, then a new cover of N accepted; two concurrent covers whose sum passes `N − covered` → one refused; M-I6 up on rows, the check validated, the index present, down.
+
+**R2. Who sees the remaining figure (F1, QA [Security], approved by the Maestro under the user's delegation of the texts).** The `negative_cover_exceeds` message shows `{restante}` and `error.balance` carries numbers only for the owner or a member with `stock_balance:read` (the rule of ADR 0013 D9 for any balance). Without it: `error.balance` is omitted and the text is "A entrada de {quantidade} sc passa do que falta cobrir do saldo negativo de {produto} na safra {safra}." (the entry's own quantity is the caller's, so it stays). `negative_cover_settled` carries no number and is the same for both.
+
+**R3. Rounding (F2).** `{restante}` in sacas is rounded **down** to 0,01 sc, so "Lance no máximo {restante} sc" is always accepted when typed. When the excess (`quantity − remaining`) is below 0,01 sc, so that both figures would print the same in sacas, both `{quantidade}` and `{restante}` are shown in kg (with the kg unit) so the message never contradicts itself. Same rule for the R2 variant (only `{quantidade}`, in kg in that case).
+
+**R4. `ClosingCoverLine` (accepted form of the port answer).** `HarvestClosingDirectory.cover_line` answers the three-way enum built in S2b instead of A7's `Option`: `ClosingNotFound` → 404; `NotCover` (no `Cover` line for the product) → 422 `negative_cover_not_chosen`; `Cover { harvest_id, negative_quantity }` → the cap of R1 (a request whose `harvest_id` differs from the line's is also `negative_cover_not_chosen`). The three cases keep the 404 and the 422 apart without a second read.
+
+**R5. A netted repost with no harvest (F3).** When a reposted sobra ticket of A5 comes without a harvest (the event's `harvest_id` absent), inventory picks **the closing's harvest first** (the one `cover_surplus_ticket` returns) before the usual harvest pick by date; A5's condition 2 (same harvest and product) is then checked against that harvest. A ticket the closing's harvest cannot take falls back to the normal pick and to `Never`.
 
 ### A8. API changes (additive; old clients keep working)
 
