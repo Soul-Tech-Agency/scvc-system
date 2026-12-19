@@ -925,7 +925,7 @@ R4.1 writes the offset as `[±H[.MM]]` and reads `.MM` as minutes. The OFX spec 
 
 ## Revision 7 (2026-12-19): the S1-B contract questions
 
-**Input:** S1-B as built (`agent/s1b129` ac74e02e) and its notes in `backend/crates/finance/docs/period-close.md`, "How it is built (slice 1, S1-B)". The dev's questions are where the fragment or this text say nothing, or say something different from the code. This is a contract revision with no review round. Every change is additive. Where R7 differs from the text above or from the fragment, R7 wins. The fragment (`0045-period-close.openapi.yaml`) is brought to R7 in the next change to it (R7.6). Until then, S1-B's `openapi.json` follows R7.
+**Input:** S1-B as built (`agent/s1b129` ac74e02e) and its notes in `backend/crates/finance/docs/period-close.md`, "How it is built (slice 1, S1-B)". The dev's questions are where the fragment or this text say nothing, or say something different from the code. This is a contract revision with no review round. Every change is additive. Where R7 differs from the text above or from the fragment, R7 wins. The fragment (`0045-period-close.openapi.yaml`) carries R7 from version 0.3.0 (R7.6).
 
 ### R7.1 `SystemRow.counterpart_account_id` (transfer rows); nothing for intercompany
 
@@ -959,6 +959,8 @@ Confirmed as built. D6.2 said "deletes its `statement_match_transactions` rows a
 - **Docs.** `backend/crates/finance/docs/period-close.md`, S1-B notes: add the `counterpart_account_id` line and the `can_close.month` rule.
 
 ### R7.6 The fragment and the designer's screen specs
+
+The four fragment rows are **done** (fragment 0.3.0). The screen spec rows are open, for the designer.
 
 | File | Change |
 |---|---|
