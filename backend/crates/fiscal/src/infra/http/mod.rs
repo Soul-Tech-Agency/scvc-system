@@ -978,6 +978,76 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn a_series_change_through_the_api_asks_the_last_number_again_and_unlocks_the_counter(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        ready_to_issue(&api).await;
+
+        let (status, changed) = api
+            .owner(
+                Method::PATCH,
+                "/fiscal-profile",
+                Some(json!({ "series": 2 })),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{changed}");
+        assert_eq!(changed["data"]["series"], 2);
+        assert_eq!(changed["data"]["next_number"], Value::Null);
+        assert_eq!(changed["data"]["next_production_number"], Value::Null);
+        assert_eq!(changed["data"]["next_number_locked"], false);
+        assert_eq!(changed["data"]["next_production_number_locked"], false);
+        let (status, refused) = api
+            .owner(
+                Method::POST,
+                "/invoices/issue",
+                Some(json!({ "sale_id": api.sale_id })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        assert_eq!(refused["error"]["code"], "nfe_data_pending");
+        let (status, refused) = api
+            .owner(
+                Method::POST,
+                "/fiscal-profile/environment",
+                Some(json!({ "environment": "production" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        assert_eq!(refused["error"]["code"], "production_number_missing");
+
+        let (status, filled) = api
+            .owner(
+                Method::PATCH,
+                "/fiscal-profile",
+                Some(json!({ "last_homologation_number": 40 })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{filled}");
+        assert_eq!(filled["data"]["next_number"], 41);
+        assert_eq!(filled["data"]["next_number_locked"], false);
+        let id = issued_id(&api).await;
+        let (_, note) = api
+            .owner(Method::GET, &format!("/invoices/{id}"), None)
+            .await;
+        assert_eq!(note["data"]["series"], "2");
+        assert_eq!(note["data"]["number"], "41");
+        let (_, after) = api.owner(Method::GET, "/fiscal-profile", None).await;
+        assert_eq!(after["data"]["next_number"], 42);
+        assert_eq!(after["data"]["next_number_locked"], true);
+        let (status, locked_again) = api
+            .owner(
+                Method::PATCH,
+                "/fiscal-profile",
+                Some(json!({ "last_homologation_number": 50 })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{locked_again}");
+        assert_eq!(locked_again["error"]["code"], "next_number_locked");
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn without_a_rule_for_the_scope_the_note_is_refused_with_the_missing_rule(pool: PgPool) {
         let api = api(&pool).await;
         api.ready().await;

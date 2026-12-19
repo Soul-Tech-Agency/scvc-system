@@ -5,10 +5,10 @@ use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::issuing::{
-    Fingerprinted, IssuingDeps, PrepareInput, PrepareMode, PreviewOperation, VehicleInput,
-    VehicleSource, already_invoiced, check_plates, note_vehicles, prepare, preview_document,
-    priced_sale, read_fingerprint, ready_profile, registered_action, sale_conflict,
-    same_as_preview, sign_and_send_detached, today, typed_vehicles,
+    Fingerprinted, IssuingDeps, PREVIEW_CHANGED, PrepareInput, PrepareMode, PreviewOperation,
+    VehicleInput, VehicleSource, already_invoiced, check_plates, note_vehicles, prepare,
+    preview_document, priced_sale, read_fingerprint, ready_profile, registered_action,
+    sale_conflict, same_as_preview, sign_and_send_detached, today, typed_vehicles,
 };
 use crate::application::repositories::traits::invoice_repository::{
     ACTIVE_SALE_CONFLICT, RULE_CHANGED_CONFLICT,
@@ -135,12 +135,19 @@ impl IssueInvoiceUseCase {
                     return Ok(IssueInvoiceResponse { data });
                 }
                 Err(RepositoryError::Conflict(name))
-                    if name != ACTIVE_SALE_CONFLICT
-                        && name != RULE_CHANGED_CONFLICT
-                        && attempt < ATTEMPTS =>
+                    if name != ACTIVE_SALE_CONFLICT && name != RULE_CHANGED_CONFLICT =>
                 {
-                    attempt += 1;
                     prepared.profile = ready_profile(deps, company_id, now).await?;
+                    if prepared.profile.series() != Some(prepared.document.series) {
+                        return Err(UseCaseError::Conflict {
+                            code: "invoice_preview_changed",
+                            message: PREVIEW_CHANGED.to_string(),
+                        });
+                    }
+                    if attempt >= ATTEMPTS {
+                        return Err(RepositoryError::Conflict(name).into());
+                    }
+                    attempt += 1;
                 }
                 Err(error) => return Err(sale_conflict(error)),
             }
@@ -1318,6 +1325,77 @@ pub(crate) mod tests {
                 .iter()
                 .all(|call| !matches!(call, Call::Sign { .. }))
         );
+    }
+
+    #[tokio::test]
+    async fn a_series_changed_during_the_issue_takes_no_number_of_either_series() {
+        let world = world(ids(), |_| Options::default());
+        world.invoices.series_changed_during_the_issue(2);
+
+        match world.issue().await {
+            Err(UseCaseError::Conflict { code, message }) => {
+                assert_eq!(code, "invoice_preview_changed");
+                assert_eq!(
+                    message,
+                    "A nota mudou depois da prévia. Gere uma nova prévia."
+                );
+            }
+            other => panic!("expected a conflict, got {:?}", other.map(|i| i.id())),
+        }
+        assert!(world.invoices.all().is_empty());
+        let stored = world.profiles.stored(world.company_id).unwrap();
+        assert_eq!((stored.series(), stored.next_number()), (Some(2), None));
+        assert!(
+            world
+                .gateway
+                .calls()
+                .iter()
+                .all(|call| !matches!(call, Call::Sign { .. }))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_series_changed_on_the_last_attempt_still_answers_that_the_preview_changed() {
+        let world = world(ids(), |_| Options {
+            invoices: FakeInvoiceRepository::default().losing_the_number(ATTEMPTS - 1),
+            ..Options::default()
+        });
+        world.invoices.series_changed_during_the_issue(2);
+
+        assert!(matches!(
+            world.issue().await,
+            Err(UseCaseError::Conflict {
+                code: "invoice_preview_changed",
+                ..
+            })
+        ));
+        assert_eq!(world.invoices.register_attempts(), ATTEMPTS);
+        assert!(world.invoices.all().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_counter_emptied_by_a_series_change_refuses_the_note_of_its_environment() {
+        let ids = ids();
+        let mut changed = ready_profile(ids.0);
+        changed
+            .change(crate::enterprise::entities::fiscal_profile::ProfileData {
+                series: Some(2),
+                next_number: None,
+                next_production_number: Some(5),
+                ..changed.data()
+            })
+            .unwrap();
+        let world = world(ids, |_| Options {
+            profile: Some(changed),
+            ..Options::default()
+        });
+
+        assert_eq!(
+            pending_message(world.issue().await),
+            "Falta preencher o número da última nota emitida em homologação. Preencha no Perfil fiscal."
+        );
+        assert!(world.invoices.all().is_empty());
+        assert!(world.gateway.calls().is_empty());
     }
 
     #[tokio::test]

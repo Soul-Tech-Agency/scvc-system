@@ -4,8 +4,12 @@
 # (finance_statement_match_remove: closed, delete kind physical). Revision 2 (2026-12-15): F1, F2, F5, F12, CR-12, CR-13 applied.
 # Revision 5 (2026-12-16, ADR R5): duplicates, memo_display, dropped_matches[].posted_on, the month page's account fields, owner_count,
 # reopen_preview, can_close per account, 409 period_not_closed on a repeated reopen, required fields. Nullable fields are required (sent as null).
+# Revision 7 (2026-12-19, ADR R7): SystemRow.counterpart_account_id, nullable data on the typed balance, descriptions of suggestions,
+# CanClose.month and matched_total.count.
+# Revision 8 (2026-12-19, ADR R8): nullable data on match and undo (StatementMatchResultBody), period_closed ErrorDetail fields,
+# the intercompany period_closed text.
 openapi: 3.1.0
-info: { title: ADR 0045 period close (fragment), version: 0.2.0 }
+info: { title: ADR 0045 period close (fragment), version: 0.4.0 }
 paths:
   /accounts/{id}/statements/{month}:
     post:
@@ -53,13 +57,22 @@ paths:
       operationId: finance_statement_balance_set
       description: >-
         Types the balance printed on the statement for the month's last day, when the file has no ledger balance of that day (AC-10).
-        Owner, bank_statement:create or bank_statement:reconcile; open period; a statement must exist.
+        Owner, bank_statement:create or bank_statement:reconcile; open period; a statement must exist. The full Reconciliation in data
+        only for a caller with transaction:read and account:read (or the owner); otherwise data is null (F1, ADR R7.2).
       parameters: [ { $ref: '#/components/parameters/AccountId' }, { $ref: '#/components/parameters/Month' } ]
       requestBody:
         required: true
         content: { application/json: { schema: { type: object, required: [balance_cents], properties: { balance_cents: { type: integer, format: int64 } } }, example: { balance_cents: 11880000 } } }
       responses:
-        "200": { description: The reconciliation (same body as GET)., content: { application/json: { schema: { $ref: '#/components/schemas/ReconciliationResponse' } } } }
+        "200":
+          description: The reconciliation (same body as GET), or data null without transaction:read and account:read.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { oneOf: [ { $ref: '#/components/schemas/Reconciliation' }, { type: 'null' } ], description: "null without transaction:read and account:read" }
         "404": { description: "not_found (no statement for the month)" }
         "422": { description: "invalid (balance_cents over the cap; or the file already has the balance of the last day: field balance_cents); period_closed" }
   /accounts/{id}/reconciliations/{month}:
@@ -97,7 +110,7 @@ paths:
                 transaction_ids: { type: array, minItems: 1, maxItems: 50, items: { type: string, format: uuid } }
             example: { line_ids: [ 0c000000-0000-4000-8000-000000000001 ], transaction_ids: [ 0d000000-0000-4000-8000-000000000001, 0d000000-0000-4000-8000-000000000002 ] }
       responses:
-        "201": { description: The reconciliation after the match., content: { application/json: { schema: { $ref: '#/components/schemas/ReconciliationResponse' } } } }
+        "201": { description: "The reconciliation after the match; data is null when it could not be read after the committed write (busy, too large): refetch GET reconciliation (ADR R8.1)", content: { application/json: { schema: { $ref: '#/components/schemas/StatementMatchResultBody' } } } }
         "409": { description: already_matched }
         "422":
           description: "match_totals_differ; invalid (n:m, empty side, id of another statement/account/month or removed); period_closed"
@@ -113,7 +126,7 @@ paths:
         - { $ref: '#/components/parameters/Month' }
         - { name: match_id, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
-        "200": { description: The reconciliation after the undo., content: { application/json: { schema: { $ref: '#/components/schemas/ReconciliationResponse' } } } }
+        "200": { description: "The reconciliation after the undo; data is null when it could not be read after the committed write (busy, too large): refetch GET reconciliation (ADR R8.1)", content: { application/json: { schema: { $ref: '#/components/schemas/StatementMatchResultBody' } } } }
         "404": { description: "not_found (no such match)" }
         "422": { description: period_closed }
   /accounts/{id}/close-settings:
@@ -281,11 +294,11 @@ components:
         amount_cents: { $ref: '#/components/schemas/Money' }
         memo: { type: string, description: "as received (R4.1: only the safety cleaning, NFC, at most 255 characters); personal data; never logged" }
         memo_display: { type: string, description: "R4.1: memo without trailing whitespace and hyphens and without leading whitespace; computed on read; what the screens show" }
-        suggestions: { type: array, maxItems: 10, items: { type: string, format: uuid }, description: "candidate transaction ids when 2 or more (no automatic match); empty otherwise" }
+        suggestions: { type: array, maxItems: 10, items: { type: string, format: uuid }, description: "candidate transaction ids of a line with no automatic match (2 or more candidates, or one candidate also wanted by another line), closest date first; empty when it has none (ADR R7.4)" }
         suggestions_truncated: { type: boolean, description: more than 10 candidates }
     SystemRow:
       type: object
-      required: [transaction_id, occurred_on, amount_cents, origin, description, partner_name, counterpart_account_name, category_name, title_id]
+      required: [transaction_id, occurred_on, amount_cents, origin, description, partner_name, counterpart_account_id, counterpart_account_name, category_name, title_id]
       properties:
         transaction_id: { type: string, format: uuid }
         occurred_on: { type: string, format: date }
@@ -293,6 +306,7 @@ components:
         origin: { type: string, enum: [manual, settlement, transfer, intercompany] }
         description: { type: string }
         partner_name: { type: [string, 'null'] }
+        counterpart_account_id: { type: [string, 'null'], format: uuid, description: "transfer rows: the other side's account, also when removed; null otherwise, intercompany included (ADR R7.1)" }
         counterpart_account_name: { type: [string, 'null'] }
         category_name: { type: [string, 'null'] }
         title_id: { type: [string, 'null'], format: uuid }
@@ -326,7 +340,7 @@ components:
         reason: { type: [string, 'null'], enum: [period_not_reconciled, statement_missing, statement_balance_missing, period_close_order, first_close_month_missing, period_not_ended, period_already_closed, null] }
         differences: { type: [integer, 'null'], description: "for period_not_reconciled: items in both falta lists" }
         difference_cents: { type: [integer, 'null'], format: int64 }
-        month: { type: [string, 'null'], description: "for period_close_order: the month to close first" }
+        month: { type: [string, 'null'], description: "for period_close_order: the account's next month to close (the month after its last live close, or first_close_month when it has none); null when M is before the first month (ADR R7.4)" }
     LiveClose:
       type: object
       description: The live close of (account, month), for "Fechada em {data} por {nome}".
@@ -371,7 +385,7 @@ components:
             version: { type: integer }
         balances: { $ref: '#/components/schemas/Balances' }
         matched: { type: array, items: { $ref: '#/components/schemas/Match' } }
-        matched_total: { $ref: '#/components/schemas/ListTotal' }
+        matched_total: { $ref: '#/components/schemas/ListTotal', description: "count: the matched statement lines; total_cents: their signed sum, equal to their transactions' sum (ADR R7.4)" }
         missing_in_system: { type: array, items: { $ref: '#/components/schemas/StatementLine' } }
         missing_in_system_total: { $ref: '#/components/schemas/ListTotal' }
         missing_in_statement: { type: array, items: { $ref: '#/components/schemas/SystemRow' } }
@@ -381,6 +395,11 @@ components:
         reopen_preview: { oneOf: [ { $ref: '#/components/schemas/ReopenedMonths' }, { type: 'null' } ], description: "null unless state is closed" }
         owner_count: { type: integer, minimum: 1, description: "owners of the company (a count, no names): 1 switches the reopen dialogs' line to \"Fica registrado quem reabriu e o motivo.\"" }
     ReconciliationResponse: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/Reconciliation' } } }
+    StatementMatchResultBody:
+      type: object
+      required: [data]
+      properties:
+        data: { oneOf: [ { $ref: '#/components/schemas/Reconciliation' }, { type: 'null' } ], description: "null when the read after the committed match or undo is refused by the busy gate or is too large; the write stands and the client refetches GET reconciliation (ADR R8.1)" }
     StatementUploadResponse:
       type: object
       required: [data, replaced, lines_read, auto_matched, duplicates, dropped_matches]
@@ -497,12 +516,15 @@ components:
     ErrorDetailAdditions:
       description: >-
         Optional fields ErrorDetail gains (shared_kernel); each is present only with the codes that use it, so none is required.
-        period_closed carries scope, month and, for scope account, account_id.
+        period_closed (422) carries scope, month and, for scope account, account_id (UseCaseError::PeriodClosed, ADR R8.2). month is the month
+        being written; for an opening_balance or opening_on change, the account's last closed month (ADR R8.3 a). An intercompany write answers
+        scope intercompany with month and no account_id, and the text "O mês {MM/AAAA} está fechado na empresa {nome}. Lançamentos entre
+        empresas precisam do mês aberto nas duas." (ADR R8.4).
       type: object
       properties:
-        scope: { type: string, enum: [account, month, intercompany] }
-        month: { type: string }
-        account_id: { type: string, format: uuid }
+        scope: { type: string, enum: [account, month, intercompany], description: "period_closed: what is closed" }
+        month: { type: string, pattern: '^\d{4}-\d{2}$', description: "period_closed: the refused month, yyyy-MM (ADR R8.3 a); also period_close_order and statement_incomplete_period" }
+        account_id: { type: string, format: uuid, description: "period_closed with scope account only" }
         open_accounts: { type: array, items: { type: object, required: [id, name], properties: { id: { type: string, format: uuid }, name: { type: string } } } }
         differences: { type: integer }
         difference_cents: { type: integer, format: int64 }

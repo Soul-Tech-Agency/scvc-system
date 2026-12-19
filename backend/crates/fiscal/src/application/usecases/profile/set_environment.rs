@@ -213,6 +213,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn production_is_refused_after_a_series_change_emptied_its_counter() {
+        let company_id = Uuid::now_v7();
+        let profiles = Arc::new(FakeFiscalProfileRepository::with(vec![ready_profile(
+            company_id,
+        )]));
+        profiles.change_series(company_id, 2);
+
+        match usecase(profiles.clone(), company_id)
+            .handle(&owner(company_id), production())
+            .await
+        {
+            Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
+                assert_eq!(code, "production_number_missing");
+                assert_eq!(
+                    message,
+                    "Falta preencher o número da última nota emitida em produção. Preencha no Perfil fiscal antes de passar para produção."
+                );
+            }
+            other => panic!("expected production_number_missing, got {:?}", other.err()),
+        }
+        assert_eq!(
+            profiles.stored(company_id).unwrap().environment(),
+            NfeEnvironment::Homologation
+        );
+    }
+
+    #[tokio::test]
     async fn refuses_an_unknown_environment_and_a_member() {
         let company_id = Uuid::now_v7();
         let profiles = Arc::new(FakeFiscalProfileRepository::with(vec![ready_profile(

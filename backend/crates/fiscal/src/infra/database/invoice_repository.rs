@@ -924,15 +924,17 @@ impl InvoiceRepository for PgInvoiceRepository {
         &self,
         company_id: Uuid,
         environment: NfeEnvironment,
+        series: i32,
     ) -> Result<bool, RepositoryError> {
         Ok(sqlx::query_scalar(
             "SELECT EXISTS (
                SELECT 1 FROM fiscal.invoices i
                JOIN fiscal.issued_invoices s ON s.invoice_id = i.id
-               WHERE i.company_id = $1 AND s.environment = $2)",
+               WHERE i.company_id = $1 AND s.environment = $2 AND i.series = $3::text)",
         )
         .bind(company_id)
         .bind(environment.as_str())
+        .bind(series)
         .fetch_one(&self.pool)
         .await?)
     }
@@ -1043,12 +1045,12 @@ impl InvoiceRepository for PgInvoiceRepository {
         let (statement, counter) = match invoice.issue().map(|issue| issue.environment) {
             Some(NfeEnvironment::Production) => (
                 "UPDATE fiscal.profiles SET next_production_number = next_production_number + 1
-                 WHERE company_id = $1 AND next_production_number = $2",
+                 WHERE company_id = $1 AND next_production_number = $2 AND series::text = $3",
                 "fiscal.profiles.next_production_number",
             ),
             Some(NfeEnvironment::Homologation) => (
                 "UPDATE fiscal.profiles SET next_number = next_number + 1
-                 WHERE company_id = $1 AND next_number = $2",
+                 WHERE company_id = $1 AND next_number = $2 AND series::text = $3",
                 "fiscal.profiles.next_number",
             ),
             None => {
@@ -1060,6 +1062,7 @@ impl InvoiceRepository for PgInvoiceRepository {
         let taken = sqlx::query(statement)
             .bind(invoice.company_id())
             .bind(number)
+            .bind(invoice.series())
             .execute(&mut *tx)
             .await?;
         if taken.rows_affected() != 1 {
@@ -1545,7 +1548,7 @@ mod tests {
         assert!(
             setup
                 .repository
-                .has_issued(setup.company_id, NfeEnvironment::Homologation)
+                .has_issued(setup.company_id, NfeEnvironment::Homologation, 1)
                 .await
                 .unwrap()
         );
@@ -2262,6 +2265,50 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn a_series_changed_between_reading_and_numbering_makes_the_note_conflict(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let profiles = PgFiscalProfileRepository::new(pool.clone());
+        let read = profiles.find(setup.company_id).await.unwrap().unwrap();
+        let (_, number) = read.numbering(NfeEnvironment::Homologation).unwrap();
+        let mut owner_set = read.clone();
+        owner_set
+            .change(ProfileData {
+                series: Some(2),
+                next_number: Some(number),
+                ..read.data()
+            })
+            .unwrap();
+        profiles
+            .save_update(
+                &owner_set,
+                CounterChanges {
+                    homologation: false,
+                    production: false,
+                },
+                &action(setup.company_id),
+            )
+            .await
+            .unwrap();
+        let note = in_environment(&setup, number, NfeEnvironment::Homologation);
+
+        let refused = setup
+            .repository
+            .register_issued(&note, number, &action(note.id()))
+            .await;
+
+        assert!(
+            matches!(&refused, Err(RepositoryError::Conflict(name)) if name == "fiscal.profiles.next_number"),
+            "{refused:?}"
+        );
+        assert_eq!(issued_count(&pool, setup.company_id).await, 0);
+        let stored = profiles.find(setup.company_id).await.unwrap().unwrap();
+        assert_eq!(
+            (stored.series(), stored.next_number()),
+            (Some(2), Some(number))
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn n1_cannot_be_reverted_once_production_numbering_is_in_use(pool: PgPool) {
         let setup = setup(&pool).await;
         let production = in_environment(&setup, 1, NfeEnvironment::Production);
@@ -2333,14 +2380,14 @@ mod tests {
         assert!(
             setup
                 .repository
-                .has_issued(setup.company_id, NfeEnvironment::Production)
+                .has_issued(setup.company_id, NfeEnvironment::Production, 1)
                 .await
                 .unwrap()
         );
         assert!(
             !setup
                 .repository
-                .has_issued(setup.company_id, NfeEnvironment::Homologation)
+                .has_issued(setup.company_id, NfeEnvironment::Homologation, 1)
                 .await
                 .unwrap()
         );
@@ -2371,7 +2418,11 @@ mod tests {
         .unwrap();
 
         profiles
-            .save(&changed, &action(setup.company_id))
+            .save_update(
+                &changed,
+                CounterChanges::default(),
+                &action(setup.company_id),
+            )
             .await
             .unwrap();
 
@@ -2555,7 +2606,7 @@ mod tests {
         assert!(
             !setup
                 .repository
-                .has_issued(setup.company_id, NfeEnvironment::Homologation)
+                .has_issued(setup.company_id, NfeEnvironment::Homologation, 1)
                 .await
                 .unwrap()
         );
@@ -2576,7 +2627,11 @@ mod tests {
         let stored = profiles.find(setup.company_id).await.unwrap().unwrap();
 
         profiles
-            .save(&with_counters(&stored, 500, 77), &action(setup.company_id))
+            .save_update(
+                &with_counters(&stored, 500, 77),
+                CounterChanges::default(),
+                &action(setup.company_id),
+            )
             .await
             .unwrap();
 
@@ -2613,7 +2668,11 @@ mod tests {
         let stored = profiles.find(other.company_id).await.unwrap().unwrap();
 
         profiles
-            .save(&with_counters(&stored, 500, 77), &action(other.company_id))
+            .save_update(
+                &with_counters(&stored, 500, 77),
+                CounterChanges::default(),
+                &action(other.company_id),
+            )
             .await
             .unwrap();
 
@@ -2621,7 +2680,7 @@ mod tests {
             assert!(
                 !other
                     .repository
-                    .has_issued(other.company_id, environment)
+                    .has_issued(other.company_id, environment, 1)
                     .await
                     .unwrap()
             );

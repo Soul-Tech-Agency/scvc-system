@@ -43,6 +43,7 @@ Desktop, a company that already has a profile and a certificate, still in homolo
 |   CEP [18000-000]  Rua [______________]  Número [___] ...       |
 |   Série                                                          |
 |   [ 1 ]                                                          |
+|   (warning only while the typed series differs; see below)       |
 |   Homologação                                                    |
 |   Número da última nota emitida nesta série                      |
 |   [ 12 ]   A próxima nota será a nº 13.                          |
@@ -109,11 +110,32 @@ A certificate that expires within 30 days does not change the block; the certifi
 
 - **The last number of each environment** is typed by the owner, who gives the number of the last note the company issued elsewhere, so the sequence goes on without repeating or skipping one (`nfe-number-voiding.md` AC-25). The screen shows the next number as he types (the live line); the API stores L + 1. The two environments are independent: the owner fills homologation and production on their own, and homologation notes issue with production empty (only the note's own environment counts).
 - **Locked after the first note of that environment** (AC-20, AC-27): the field becomes `LabeledValue` "Próximo número: {n}", with no input. The profile's answer says it per environment: `next_number_locked` (homologation) and `next_production_number_locked` (production), true once a note of that environment was issued, so the page shows the field locked without trying a save. The API stays the authority: a change after the first note (for example, a note issued while the page was open) is refused with `next_number_locked` ("O próximo número é controlado pelo sistema depois da primeira nota emitida.", 422): the form shows it under that environment's field, reads the profile again, and shows the field locked. The old call `GET /invoices?direction=issued&per_page=1` is removed from this page: it counted both environments.
-- **Série** has no helper "Quase sempre é 1." (it suggested 1) and starts empty. It can be changed at any time, as the module says; the page does not warn. The limit 0 to 889 is checked on the value typed at save; a stored series of 890 to 999 is not designed yet (Q-28 (nfe)): until the user decides, the field shows what the API returns and the 422 message on save.
+- **Série** has no helper "Quase sempre é 1." (it suggested 1) and starts empty. It can be changed at any time, as the module says; changing a stored series shows the warning of "Changing the series" below. The limit 0 to 889 is checked on the value typed at save; a stored series of 890 to 999 is not designed yet (Q-28 (nfe)): until the user decides, the field shows what the API returns and the 422 message on save.
 - **Only the owner** sees and edits these fields (the page is owner only).
 - **Empty on screen is empty:** a profile saved before the rule that holds a series (even a 1 filled by the old default) shows it as stored; a missing value is an empty input, never 1.
 - **No fiscal data is invented:** no field offers a default for the regime, the IE, or any code.
 - A company with a **CPF** (a farm of a rural producer) sees the same form; only the labels of the document and of the name change (AC-10 of `tax-rules.md`).
+
+#### Changing the series (AC-34, AC-35, AC-41; decision C2 (a), 2026-12-18)
+
+A counter belongs to its series. When the owner types in "Série" a value different from a **stored, non-empty** series, the page treats it as a series change:
+
+| Moment | What the screen does |
+|---|---|
+| The typed series differs from the stored one (on each keystroke, no waiting for blur) | the warning below appears right under "Série"; both counter fields (homologation and production) become empty, editable "Número da última nota emitida nesta série" inputs with the hint "nenhuma nota emitida ainda nesta série", **even those that were locked** (the `LabeledValue` "Próximo número: {n}" is replaced by the input); nothing from the old counters is copied or suggested |
+| The typed series equals the stored one again | the warning disappears; the stored counters and their locks come back as they were (what was typed in the counters meanwhile is discarded); nothing was saved |
+| The stored series is empty (first time) | **not a change**: no warning; the counters are kept as they are |
+| The "Série" field is emptied while a series is stored | not a change: an empty field is not sent (see "Salvar"), so no warning and the stored counters stay (proposed; see Open points) |
+| The typed value is above 889 | the warning stays and the error "Informe uma série de 0 a 889." shows too, under the field |
+| "Salvar" | sends `series` and the typed counters in the same `PATCH`; the API empties both counters in that save (AC-34) and the typed ones set their environment. After the save the warning is gone (the new series is the stored one), each environment with an empty counter shows the input and the hint, and the page keeps the counters editable until the first note of that environment on the new series (AC-35, `next_number_locked` per environment) |
+
+**The warning:** `Alert`, variant `warning` (icon `TriangleAlert`; never color alone), no title, one sentence, placed **between the "Série" input and the first environment `fieldset`**, so it is read after the field that caused it and before the fields it empties. It is a polite live region (`role="status"`, `aria-live="polite"`), always in the DOM and filled when it applies, so the reader announces it once when it appears and not on each keystroke (the text only changes if the stored series does). The "Série" input points to it with `aria-describedby` (together with its error, when there is one). Focus never moves: the owner keeps typing in "Série". At 360 px it is full width, the same sentence.
+
+Text (approved by the Maestro under the user's delegation of 2026-12-19): "Ao mudar a série, informe o número da última nota emitida na nova série em cada ambiente. O contador da série {antiga} não passa para a nova." (`{antiga}` is the stored series.)
+
+The counter fields keep their live line "A próxima nota será a nº {L + 1}." and their errors. In production, whether the save without the production number is refused (AC-39, Q-30) and whether a number below one the system already holds is refused (AC-40, Q-31) are open and **not designed**: until the user decides, the form sends what is typed and shows the API's message under the field.
+
+**A counter at the limit (AC-38):** when the counter of an environment is at 1.000.000.000 (the number 999.999.999 was issued), that environment's `LabeledValue` shows, in place of "Próximo número: 1.000.000.000", the text "A série chegou ao último número. Mude a série para continuar emitindo." (**proposed**), with the icon `TriangleAlert` in the warning color and the text in the normal foreground color (contrast), as plain text inside the environment's `fieldset` (no input, no button). It is per environment: the other may still show its next number. The block of the status at the top does not change. When the owner types a new series, the field becomes an input as above. This is the same case as the API's 422 `series_exhausted` at issue ("A série chegou ao último número. Mude a série no perfil fiscal.", as today); the screen's sentence replaces "no perfil fiscal" because the owner is already there.
 
 ### Certificado digital
 
@@ -163,6 +185,8 @@ Once in production the section shows the badge, the sentence "As notas vão para
 | 422 `invalid` | the API's message under the field in `field`; a field of the address opens nothing (the address is not collapsible here) and takes focus |
 | 422 `invalid` on `series` | under "Série": "Informe uma série de 0 a 889." (approved) |
 | 422 `invalid` on a last number | under that environment's field: "Informe um número de 0 a 999.999.998." (approved) |
+| Series typed different from the stored one | the warning under "Série" and the two counters empty and editable (see "Changing the series") |
+| A counter at 1.000.000.000 | in that environment: "A série chegou ao último número. Mude a série para continuar emitindo." (proposed) |
 | 422 `next_number_locked` | under the last-number field of the environment that was changed: the API's message; the page reads the profile again and shows that field locked as "Próximo número: {n}" |
 | 422 `production_number_missing` | in the dialog of the switch, as described above |
 | 403 on a save | `ForbiddenState`/toast as below: only the owner sets the series and the numbers |
@@ -185,6 +209,7 @@ Once in production the section shows the badge, the sentence "As notas vão para
 - The disabled "Passar para produção" keeps its reason as visible text tied to the button with `aria-describedby`. The confirmation field is labelled, and the word to type is in the label.
 - Each last-number field is in a `fieldset` with its `legend` ("Homologação", "Produção"); the live line and the hint are tied to the input with `aria-describedby`; an error is under the field with `aria-invalid`, and the first invalid field takes focus on save. The locked value is plain text ("Próximo número: 13"), not a disabled input.
 - The environment badge always carries its word ("Homologação", "Produção").
+- The series warning is a polite status tied to "Série" with `aria-describedby`; it is announced once, takes no focus, and the swap of a locked value for an input happens while focus stays in "Série". The exhausted-series text is plain text with an icon, read in place of "Próximo número".
 - After saving, focus stays on the button; after the environment changes, focus goes to the section's heading and a polite status says "Ambiente: Produção."
 
 ## Acceptance criteria covered
@@ -197,7 +222,7 @@ From `docs/product/features/tax-rules.md`:
 
 From `docs/product/features/certificate-expiry-warning.md`: the page shows the certificate's expiry and its badge (the feature leaves "showing the expiry on screen" to the designer); AC-8 (only owners): the page and the menu item are owner only.
 
-From `docs/product/features/nfe-number-voiding.md`: AC-20 (each counter locks after the first note of its environment), AC-21 (the production next number before confirming), AC-24 (a first save without series or numbers), AC-25 (the typed last number, the live line, the two errors), AC-27 (owner only; the locked "Próximo número: {n}"), AC-28 (a stored value is shown as stored), AC-29 (an empty value is shown empty, never 1), AC-31 (the switch refused with the production number empty). Not designed yet: AC-33 (stored series 890 to 999, Q-28) and the empty series at the switch (Q-29).
+From `docs/product/features/nfe-number-voiding.md`: AC-20 (each counter locks after the first note of its environment), AC-21 (the production next number before confirming), AC-24 (a first save without series or numbers), AC-25 (the typed last number, the live line, the two errors), AC-27 (owner only; the locked "Próximo número: {n}"), AC-28 (a stored value is shown as stored), AC-29 (an empty value is shown empty, never 1), AC-31 (the switch refused with the production number empty), AC-34 and AC-35 (a series change empties both counters on screen and they are editable again), AC-38 (the exhausted-series text), AC-41 (the warning and the restore). AC-36, AC-37, AC-42 have no screen of their own. Not designed yet: AC-33 (stored series 890 to 999, Q-28), the empty series at the switch (Q-29), AC-39 (Q-30), and AC-40 (Q-31).
 
 Derived from the module: a new profile starts in `Homologation`; only the owner switches to `Production`, and only with a complete profile, a valid certificate, and the production number filled; the certificate never goes back in a response; each environment's next number changes only before the first note issued in it.
 
@@ -208,4 +233,5 @@ Derived from the module: a new profile starts in `Homologation`; only the owner 
 - A clerk with `invoice:create` cannot read the profile (owner only), so they do not know the environment or the certificate's validity before issuing; the API has no status route for them (Q53), and the refusal `fiscal_profile_incomplete` carries the instruction.
 - Q-28 and Q-29 (nfe) are open (see above). Whether the status block should say "falta a série / o número" while they are empty is not in the docs: options (a) no, the refusals at issue say it, (b) yes, an `info` line under "O que falta:". Recommendation: (b), because the owner reads the block first.
 - Whether an owner may empty a field he filled (send `null`) is not in the docs; today the form sends only what is typed.
+- Emptying "Série" while a series is stored: treated as no change, because an empty field is not sent. Options: (a) as is; (b) refuse an empty series on save with a message. Recommendation: (a) until the user decides whether an owner may clear a field (see the point above).
 - The exact fields of the tax rules are not here: they are the accountant's (`tax-rule-form.md`, Q51).

@@ -1,6 +1,6 @@
 # ADR 0045: Bank reconciliation and period close (#129, slices 1, 2 and 2b)
 
-**Status:** **proposed, Revision 5 (2026-12-16)**: contract gaps found by the frontend build closed in the fragment (R5); Revision 4 (2026-12-15): the Sicredi OFX sample folded into D5 (R4.1, R4.2) and every user question answered (R4.3); round 2 approved (QA [Security]) and approved with changes (DBA, Code Reviewer), text items folded in Revision 3; Revisions 1 to 3 kept as record. Software Architect (arch-close). Track **Full** (money, locks across five modules, an upload of personal data, owner-only actions). Reviews next: Database Architect (D4, D12), Code Reviewer, QA [Security] (D5, D9, D10).
+**Status:** **proposed, Revision 8 (2026-12-19)**: the S1-C1 contract rulings and the intercompany refusal text (R8); Revision 7 (2026-12-19): the S1-B contract questions answered (R7); Revision 6 (2026-12-19): the text aligned with what S1-A built and approved (R6); Revision 5 (2026-12-16): contract gaps found by the frontend build closed in the fragment (R5); Revision 4 (2026-12-15): the Sicredi OFX sample folded into D5 (R4.1, R4.2) and every user question answered (R4.3); round 2 approved (QA [Security]) and approved with changes (DBA, Code Reviewer), text items folded in Revision 3; Revisions 1 to 3 kept as record. Software Architect (arch-close). Track **Full** (money, locks across five modules, an upload of personal data, owner-only actions). Reviews next: Database Architect (D4, D12), Code Reviewer, QA [Security] (D5, D9, D10).
 **Spec:** `docs/product/features/period-close.md` (decisions 1 to 6 of 2026-12-10, Q-1..Q-20 of 2026-12-14, AC-1..AC-41). **Rules:** `backend/crates/finance/docs/period-close.md`; `crates/{fiscal,inventory,payroll}/docs/period-close.md`; `crates/weighing/docs/stock.md` ("A closed month"); `crates/farming/docs/applications.md`; `crates/finance/docs/withholdings.md` (`held_period_closed`); `crates/finance/docs/intercompany-payments.md`.
 **Screens:** `frontend/docs/design/screens/finance/{reconciliation,period-close-months,period-close-month,period-close-dialogs,period-lock}.md`.
 **Contract fragment:** `docs/adr/0045-period-close.openapi.yaml`.
@@ -98,10 +98,12 @@ All tables are in the `finance` schema. Each table has `company_id`, and each is
 - `POST /accounts/{id}/statements/{yyyy-MM}`, `multipart/form-data`, one part `file`. The route body limit is **2 MiB + 64 KiB**, raised on that route only (`app/docs/middleware.md`).
 - Who may call it (owner or `bank_statement:create`), and that the caller is not an integration key, are both checked **before** the body is read. An integration key gets 403 whatever its permissions: an upload through a key is out of scope.
 - The part is read up to 2 MiB. Beyond that: `statement_invalid` with "o arquivo passa de 2 MB", and nothing is stored.
-- `month` must be a month that has already ended (in Brasília); the current or a future month answers `statement_invalid` with "o mês ainda não terminou". The account must be live, of the company, and `with_statement`; otherwise `statement_not_expected` (422, "Esta conta está marcada como sem extrato.").
+- `month` must be a month that has already ended (in Brasília); the current or a future month answers `period_not_ended` (422, D9) with "O mês {MM/AAAA} ainda não terminou." (R6.1). The account must be live, of the company, and `with_statement`; otherwise `statement_not_expected` (422, "Esta conta está marcada como sem extrato.").
 - (account, M) must not be closed: `period_closed`.
 
 ### D5.2 Parser (`finance::enterprise::statement::ofx`, pure, no I/O)
+
+The libraries named below (`encoding_rs`, `quick-xml`, proptest) were not used: S1-A built its own reader and decoders. See R6.2.
 
 - **Encoding.** It reads the OFX 1.x SGML header (`OFXHEADER:100`, `ENCODING`, `CHARSET`) or an OFX 2.x XML prolog. It decodes `USASCII`/`1252`/`ISO-8859-1` with `encoding_rs` and `UTF-8` as is; any other charset answers `statement_invalid`, "codificação não suportada".
 - **XML.** An OFX 2.x body is parsed with `quick-xml` with no DTD, no entity expansion and no external fetch; a `<!DOCTYPE` or `<!ENTITY` is refused. SGML is read by a small tokenizer of its own (tags without closing are allowed).
@@ -596,14 +598,14 @@ The D6.2 invalidation runs inside a transaction write, which is already guarded.
 | F2 | Matching buckets the lines and transactions by signed amount, then by date, and compares only within ±3 days. Each line lists at most 10 suggestions (`suggestions_truncated: true` beyond). If the candidate pairs exceed 50 000, the answer is 422 `reconciliation_too_large`. The month detail runs the same function in count-only mode (counts and difference, no lists). A per-company semaphore of 2 covers both GETs (reconciliation, month detail); a third concurrent request waits up to 5 s, then answers 503 |
 | F5 | After normalization an empty `BANKID`, `BRANCHID` or `ACCTID` is refused (`statement_invalid`). Identity is tried as an **exact** digit match first; a check-digit variant is accepted only if **exactly one** live account of the company matches it. `with_statement` is allowed only for accounts with bank details (`bank`); `cash` and `card` are always `without_statement` |
 | F6 | `retain_until` uses the kernel's `retention::COUNTING` (`FromNextJanuaryFirst`, CTN art. 173 I): 1 January of the year after M, plus 5 years. This is **Q-25** again, now with that recommendation. The retention job deletes batches of 100 in a loop, within a 60 s budget per run |
-| F7 | The reopen reason is validated: trimmed, 10 to 200 characters. Control characters, line breaks and the `Cf`/`Zl`/`Zp` categories are refused (422 `invalid`, "O motivo tem caracteres inválidos."). When rendered, the e-mail is HTML-escaped and the WhatsApp text uses the scale texts' cleaning. `weighing` never reads the reason. The WhatsApp carries the reason, as Q-14 decided. `origin/main` already has `lettre` 0.11.26 and `serde_json` 1.0.157: no bump; every S1 branch merges current `origin/main` before S1-N (R3.4) |
+| F7 | (Escaping restated in R6.4.) The reopen reason is validated: trimmed, 10 to 200 characters. Control characters, line breaks and the `Cf`/`Zl`/`Zp` categories are refused (422 `invalid`, "O motivo tem caracteres inválidos."). When rendered, the e-mail is HTML-escaped and the WhatsApp text uses the scale texts' cleaning. `weighing` never reads the reason. The WhatsApp carries the reason, as Q-14 decided. `origin/main` already has `lettre` 0.11.26 and `serde_json` 1.0.157: no bump; every S1 branch merges current `origin/main` before S1-N (R3.4) |
 | F8 | An intercompany write maps **every** `PeriodClosed` (account horizon, month, either company) to `scope = intercompany` with `month` only. Both sides return the same body. Residual risk, recorded: from the refusal, a user of company A learns that some period of a linked company in that month is closed. Both companies have the same owner (ADR 0025), so this is accepted |
 | F9 | `auth`: `KEY_FORBIDDEN_PERMISSION_PREFIXES` gains `bank_statement:`. Owner-only usecases call `actor.caller().require_user()?` **and** `actor.require_owner()?`, since `System` passes `is_owner`. Whether only an owner may grant `bank_statement:*` is **Q-32** (recommended: yes, through `OWNER_GRANTED_PERMISSIONS`) |
 | F10 | The upload route joins `app`'s "Uploads at once" limiter (`app/docs/middleware.md` item 11, with `POST /invoices` and the payroll uploads). The parse runs in `tokio::task::spawn_blocking` |
 | F11 | Every `line_id` resolves through `bank_statement_lines` joined to the statement, filtered by `company_id`, `account_id` and `month`. `transaction_ids` resolve in one query, filtered by company, account, `occurred_on` in M and live. A foreign id and a missing id answer the same 422 `invalid` ("Lançamento ou linha não encontrado neste mês."). A cross-company test covers it |
 | F12 | `history[].reason` is omitted for the assistant **and** for integration keys |
 | F13 | Partner name review (#91): a statement memo that matches a purged partner's name is listed with the label "Guarda obrigatória por lei", never anonymized; the legal basis (keeping bank records, CTN art. 173 I and 195) goes in `crates/finance/docs/period-close.md`. **Export:** memos are written as text through the kernel's CSV formula guard (`export::csv`, `FORMULA_STARTS`) |
-| Parser | A `<!DOCTYPE>`, or any entity except the 5 predefined ones, is `statement_invalid`. No serde mapping on XML: it is read as events. SGML depth is counted by open aggregate tags (`<STMTTRN>`…`</STMTTRN>`), and a leaf without a closing tag does not count. An amount that overflows `i64` cents is `statement_invalid` ("valor inválido na linha {n}"). The `cargo fuzz` and proptest runs are part of S1-A1's QA |
+| Parser | (Entities restated in R6.4; proptest replaced in R6.2.) A `<!DOCTYPE>`, or any entity except the 5 predefined ones, is `statement_invalid`. No serde mapping on XML: it is read as events. SGML depth is counted by open aggregate tags (`<STMTTRN>`…`</STMTTRN>`), and a leaf without a closing tag does not count. An amount that overflows `i64` cents is `statement_invalid` ("valor inválido na linha {n}"). The `cargo fuzz` and proptest runs are part of S1-A1's QA |
 
 ### R2.10 Payroll and fiscal writer catalogs (CR-2, CR-3, CR-4)
 
@@ -788,7 +790,7 @@ What the sample shows, and the rule the parser follows for each point:
 | Header | OFX 1.02 SGML: `OFXHEADER:100`, `DATA:OFXSGML`, `VERSION:102`, `ENCODING:USASCII`, `CHARSET:1252`, `COMPRESSION:NONE`; LF line ends; a blank line before `<OFX>` | The header lines are `KEY:VALUE` up to the first blank line, with LF or CRLF. `OFXHEADER:100` and `DATA:OFXSGML` are required, and `VERSION` must be `1xx`. `COMPRESSION` other than `NONE` is refused. A file starting with `<?xml` is OFX 2.x (D5.2's XML path). Anything else is `statement_invalid`, "o arquivo não é um OFX" |
 | Tags | every tag closed (`<CODE>0</CODE>`), although SGML allows open leaves | The SGML reader accepts both closed and open leaf tags with the same result. Aggregates (`<STMTTRN>`, `<BANKACCTFROM>`, `<LEDGERBAL>`…) must be closed. Depth counts aggregates only (R2.9 Parser) |
 | Charset | `CHARSET:1252` with `ENCODING:USASCII` (bytes above 0x7F mean Windows-1252) | The accepted list: `CHARSET` `1252` or `ISO-8859-1` (both decoded as Windows-1252 with `encoding_rs::WINDOWS_1252`, the WHATWG superset); `ENCODING:UTF-8` with `CHARSET` `NONE` or `UTF-8` (strict UTF-8, where an invalid sequence is refused). Every other charset or encoding answers `statement_invalid`, "codificação não suportada ({charset})". The charset name in the message comes from a fixed list of known names, otherwise it reads "desconhecida", so file text is never echoed. Decoding produces UTF-8 before any tag is read |
-| Dates | `DTPOSTED`, `DTSTART`, `DTEND`, `DTSERVER` as `20260727000000[-3:GMT]`; `DTASOF` `20260731000000` with no offset | The format is `YYYYMMDD[HHMMSS[.XXX]][ [±H[.MM][:NAME]] ]`. **The business date is the date in Brasília** (America/Sao_Paulo). With an offset, the instant is converted to Brasília and its date taken; for `-3` this is the written date. **Without an offset, the digits are read as Brasília local time.** This departs from the OFX default of GMT, on purpose: Sicredi's `DTASOF` means the 31st, not the 30th at 21:00. An impossible date (`20260230`), or an offset outside −12..+14, is `statement_invalid`, "data inválida na linha {n}" |
+| Dates | `DTPOSTED`, `DTSTART`, `DTEND`, `DTSERVER` as `20260727000000[-3:GMT]`; `DTASOF` `20260731000000` with no offset | The format is `YYYYMMDD[HHMMSS[.XXX]][ [±H[.MM][:NAME]] ]` (fractional hours: R6.3). **The business date is the date in Brasília** (America/Sao_Paulo). With an offset, the instant is converted to Brasília and its date taken; for `-3` this is the written date. **Without an offset, the digits are read as Brasília local time.** This departs from the OFX default of GMT, on purpose: Sicredi's `DTASOF` means the 31st, not the 30th at 21:00. An impossible date (`20260230`), or an offset outside −12..+14, is `statement_invalid`, "data inválida na linha {n}" |
 | Period | `DTSTART 20260701000000[-3:GMT]`, `DTEND 20260731000000[-3:GMT]` | They are compared **by date**, so `DTEND` at 00:00 of M's last day covers M (D5.4). `DTEND` on the 30th of a 31-day month is `statement_incomplete_period` |
 | Ledger balance | `BALAMT 395` (no decimals), `DTASOF` the month's last day | The balance used is the ledger balance (`ledger`) when `DTASOF`'s date (rule above) is M's last day (D5.4): R$ 395,00 for 07/2026 |
 | Amounts | `BALAMT` `395`; `TRNAMT` `-52.00` (2 decimals, minus for debits) | One grammar for both: optional sign, digits, and optionally `.` or `,` followed by 1 or 2 digits. So `395` is 39 500 cents, `395.5` is 39 550, and `-52.00` is −5 200. Refused (`statement_invalid`, "valor inválido na linha {n}"): thousands separators (`1.234,56`), 3 or more decimals, no digits, overflow of the R$ 100 bilhões cap. **The sign comes from `TRNAMT`, never from `TRNTYPE`**, which is read and ignored. A zero `TRNAMT` is skipped and counted (D5.2) |
@@ -893,6 +895,124 @@ Every field that is always present is in `required`, nullable ones included (sen
 | `period-close-dialogs.md` (dialogs 2, 3, 5) | the summary line reads `balances` of the account row (or of the reconciliation); "Fechada em … por …" reads `close`; "Isto também reabre" reads `reopen_preview`; the one-owner line reads `owner_count` |
 | `period-close-month.md` | the row's disabled reasons come from `accounts[].can_close`; "Configurar fechamento" sends `close_settings_version` from the row |
 | `period-close-months.md`, `period-close-month.md` | **Permission to open:** owner or `account:read` (R5.3, pending Q-36 (fech.)); `bank_statement:*` only adds the actions |
+
+## Revision 6 (2026-12-19): the text aligned with S1-A
+
+**Input:** S1-A as built and approved (`agent/ofx129` 5aa476a7, review round with QA, Code Reviewer, DBA and QA [Security]). Its notes are in `backend/crates/finance/docs/period-close.md`, "Reading the OFX (slice 1, S1-A)", on that branch. This is a text revision with no review round. It records where the code departs from the text above. The earlier text stays as written; where it differs, R6 wins.
+
+### R6.1 An unended month is `period_not_ended`
+
+D5.1 said `statement_invalid`, "o mês ainda não terminou". D9 and R2.14 say `period_not_ended`, and the code follows them: 422 `period_not_ended`, "O mês {MM/AAAA} ainda não terminou.". D5.1 is corrected in place. Nothing else changes.
+
+### R6.2 In-house reader instead of `quick-xml`, `encoding_rs` and proptest (recorded deviation)
+
+D5.2, R2.9 Parser, R4.1 Charset, R4.2 P17 and the slice tables name `quick-xml`, `encoding_rs` and proptest. S1-A adds none of them:
+
+- **Reader.** `enterprise::statement::ofx` has its own SGML and XML tokenizer. XML is read as events, with no DTD and no entity expansion, as D5.2 asks. A `<!DOCTYPE>` and any other `<!…>` declaration are refused; comments and processing instructions are skipped. In SGML, an element is an aggregate only when its name is in the reader's list of OFX aggregates; any other element with no value is an empty leaf.
+- **Decoders.** Windows-1252 (also used for `ISO-8859-1`, as R4.1 says) is a 32-entry table over Latin-1, which gives the same result as `encoding_rs::WINDOWS_1252`. UTF-8 is decoded strictly. The accepted list and the messages of R4.1 are unchanged.
+- **P17.** In place of proptest, a deterministic in-crate mutator (a seeded xorshift generator) makes arbitrary bytes, byte flips, deletions, insertions of markup bytes, truncations and duplicated slices, seeded with the sample and its open-leaf and CRLF forms. The `cargo fuzz` target is kept (`crates/finance/fuzz`). The goal of P17 is the same: never a panic, never an allocation beyond the input's bound.
+
+Reason: fewer dependencies on an input parser that faces uploads, and every limit of D5.2 is enforced in one place. The limits, errors and tests P1 to P16 are unchanged.
+
+### R6.3 Fractional-hour offsets are refused
+
+R4.1 writes the offset as `[±H[.MM]]` and reads `.MM` as minutes. The OFX spec writes fractional hours (`[+5.5:IST]`). The code reads `±H` or `±H.MM` with exactly two digits taken as minutes, within −12..+14 hours. Any other fraction is refused as "data inválida na linha {n}", so `[+5.5:IST]` is refused. A two-digit fraction is read as minutes, so a spec-style `+5.50` would read as 5:50, not 5:30. Neither case occurs in BRT files (`[-3:GMT]`, no fraction), so this is harmless for the banks in scope. A bank with a fractional offset would need a change here.
+
+### R6.4 Entities and escaping, stated precisely
+
+- **Entities in the OFX (R2.9 Parser).** Accepted and decoded: the 5 predefined entities (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`) and numeric character references, decimal or hex (`&#231;` and `&#xE7;` are both "ç"). No other entity is accepted. In XML, any other `&` (an unknown entity or a bare `&`) is `statement_invalid`. In SGML, where a bare `&` may appear in bank text, an unknown or bare `&` is kept as a literal `&`. A decoded character then goes through the same cleaning as any other text (control, `Cf`, `Zl`, `Zp` removed, NFC).
+- **E-mail (R2.9 F7).** S1-A has no reopen and no e-mail code. The notification module's SMTP gateway sends `text/plain` UTF-8 only, so the reason is sent as text and nothing is HTML-escaped; the reason's validation already refuses line breaks and control characters, so it cannot add a header or a line. If an HTML part is ever added, the slice that adds it escapes `&`, `<`, `>`, `"` and `'` in every user text it interpolates (the reason, account and user names), at render time in that gateway. The WhatsApp rule of F7 is unchanged.
+
+## Revision 7 (2026-12-19): the S1-B contract questions
+
+**Input:** S1-B as built (`agent/s1b129` ac74e02e) and its notes in `backend/crates/finance/docs/period-close.md`, "How it is built (slice 1, S1-B)". The dev's questions are where the fragment or this text say nothing, or say something different from the code. This is a contract revision with no review round. Every change is additive. Where R7 differs from the text above or from the fragment, R7 wins. The fragment (`0045-period-close.openapi.yaml`) carries R7 from version 0.3.0 (R7.6).
+
+### R7.1 `SystemRow.counterpart_account_id` (transfer rows); nothing for intercompany
+
+- **Added:** `counterpart_account_id` (uuid, nullable, in `required` per R5.4) beside `counterpart_account_name`. On a `transfer` row it is the account of the transfer's other side, even when that account was removed. It is the same value `GET /transactions` already gives, under the same name. On every other origin it is null. AC-7 asks for a link to the transfer, and R5.1's rule applies: the screen does not build that link from another call. The caller already holds `account:read` (F1), so the id of another account of the same company shows nothing new.
+- **Intercompany: nothing added.** The row is the `Out` of an intercompany payment on an offered account (D6.1). `main` has no detail route for an intercompany payment, and the other side is another company's account, so `counterpart_account_id` and `counterpart_account_name` stay null on these rows. The row shows no link; its origin line "Pagamento entre companhias" is all it carries. When a detail route exists, the contract gains a nullable `intercompany_payment_id` on `SystemRow`, an additive change.
+
+### R7.2 The typed balance answers `data: null` without both reads (F1)
+
+Confirmed as built. `PUT …/statements/{month}/balance` follows the upload's F1 rule. The 200 answer is `{ data: Reconciliation | null }`, and `data` is the full reconciliation only for the owner or a caller with `transaction:read` **and** `account:read`. A member with only `bank_statement:create`, or with `bank_statement:reconcile` but without both reads, may type the balance and gets `data: null`. They see the success toast "Saldo informado." and no figures. The route's callers are the owner, `bank_statement:create` and `bank_statement:reconcile`, as the fragment says. D10's row "Upload or replace, type the balance" is read that way for the typed balance: the fragment wins (R5). The GET, match and undo answers keep a non-null `data`: their callers already need both reads.
+
+### R7.3 A change after matching drops the whole match (AC-9 over D6.2's wording)
+
+Confirmed as built. D6.2 said "deletes its `statement_match_transactions` rows and the matches left without a transaction". It is replaced by: **every match that holds a changed or removed transaction is deleted whole**, with the exclusions of that transaction. On a 1:n match, removing only one transaction's row would leave a stored match with unequal signed totals. That breaks D6.2's equal-totals rule, and it breaks AC-9 ("the match is dropped and both sides return to the lists"). With the whole match gone, its lines and the other transactions return to the lists, where they may match again automatically. The change test also covers `direction`, as D6.2 lists it (Code Reviewer, S1-B). Today an existing `Transaction` never changes direction (the entity keeps it on a correction). The test is a guard against a future writer that does. The rest of D6.2 stands. The check runs in `PgUnitOfWork::commit`, under `FOR UPDATE`, open periods only, and writes no audit of its own. Every write of `finance.transactions` goes through it. The company purge is the one exception, and it deletes the matches with the company.
+
+### R7.4 Details the text left open
+
+| Detail | Answer |
+|---|---|
+| `matched_total.count` | **Confirmed: it counts the matched statement lines**, and `total_cents` is their signed sum. Every match has equal totals (D6.2, R7.3), so this also equals the sum of its transactions. With it, `matched_total.count + missing_in_system_total.count` = the statement's `line_count`, the same unit as the "falta" list beside it ("Conciliados ({n} · {total})") |
+| Account `state` precedence | **Corrected (Code Reviewer, S1-B): `closed` > `reopened` > `reconciled` > `open`.** `closed`: a live close of (account, M). `reopened`: no live close, and the newest close of M is reopened. `reconciled`: `with_statement`, a statement, both "falta" lists empty and `difference_cents` 0. `open`: anything else. The reason is R2.13: above the 20-account cap the month detail still gives the stored `closed`/`reopened` state and cannot compute `reconciled`. With `reconciled` above `reopened`, one account would read `reopened` above the cap and `reconciled` below it. Stored states win; the computed one comes only below them. A reopened account that is ready to close again stays `reopened`, and readiness shows through `can_close.ok`. That field already drives the close button and its reason line, and the client never computes it. A `without_statement` account is never `reconciled`, because its counted balance is typed at the close. The reconciliation and the month page's `accounts[].state` use the same rule |
+| `StatementLine.suggestions` | **Confirmed as built; the fragment's "when 2 or more" is wrong.** A line with no automatic match lists its candidates (at most 10, closest date first) whenever it has any, as D6.2 says ("with two or more candidates on either side, nothing matches, and L gets `suggestions`"). That happens when it has 2 or more candidates, **or** when its one candidate is also wanted by another line (no mutual uniqueness). Then each of those lines lists that transaction. `suggestions` is empty only for a line with no candidate. The screen's "Sugestão: {n} lançamentos" gains a singular (R7.6) |
+| A manual match on an automatically matched item | **Confirmed.** Automatic matches are not stored (D6.2), so "already matched" means "in a stored manual match": that is the only 409 `already_matched`. A manual match may take a line or transaction that the last read showed as automatically matched. Manual matches leave the pool first, so that automatic match dissolves and its other side returns to the lists. The screen never offers this, because automatically matched rows sit in "Conciliados" without checkboxes. It happens only for a stale page, and then the request still needs equal totals and the period open. A resent request is refused by `already_matched`, so it stays idempotent |
+| `can_close.month` for `period_close_order` | **Corrected.** When M is after the first month and (account, M−1) has no live close, `month` is **the account's next month to close**: the month after its last live close, or `first_close_month` when it has none. Closes are taken in order (Q-7) and a reopen reopens every later close of the account (D7.1). So the live closes always run with no gap from `first_close_month`, and that month is the earliest open one. It equals M−1 only when M−1 is the next month to close. M−1 would send the owner to a month that is blocked too, one month at a time. When M is before `first_close_month`, `month` is **null** (confirmed): no close makes M closable. The same `month` goes in `ErrorDetail.month` of the close route's 422 `period_close_order` (S1-C) |
+
+### R7.5 Code changes for S1-B
+
+- **R7.1.** `SystemEntry` gains `counterpart_account_id: Option<Uuid>`. The system-side query selects `other.account_id` (as `oa.id`, joined as today). `SystemRowData` serializes it as nullable and required. The fakes and the tests that build a `SystemEntry` set it.
+- **R7.4 state.** `CloseFacts::state` tests `reopened` before `reconciled` (`enterprise/statement/close_check.rs:112-122`), and its tests follow.
+- **R7.3 `direction`.** The invalidation's change test also compares `direction` (`infra/database/unit_of_work.rs` `invalidate_matches`).
+- **R7.4 `can_close.month`.** The usecase computes the next month to close from `loaded.period.closes`, not `month − 1`. `CloseFacts` carries it, and `CloseBlock::PeriodCloseOrder { month }` takes it.
+- **Docs.** `backend/crates/finance/docs/period-close.md`, S1-B notes: add the `counterpart_account_id` line and the `can_close.month` rule.
+
+### R7.6 The fragment and the designer's screen specs
+
+The four fragment rows are **done** (fragment 0.3.0). The screen spec rows are open, for the designer.
+
+| File | Change |
+|---|---|
+| `0045-period-close.openapi.yaml`, `SystemRow` | add `counterpart_account_id: { type: [string, 'null'], format: uuid, description: "transfer rows: the other side's account, also when removed; null otherwise" }` to `properties` and `required` |
+| `0045-period-close.openapi.yaml`, `/statements/{month}/balance` 200 | `data` nullable (`oneOf: [Reconciliation, null]`, as `StatementUploadResponse.data`); the description states the F1 rule of R7.2 |
+| `0045-period-close.openapi.yaml`, `StatementLine.suggestions` | description: "candidate transaction ids of a line with no automatic match (2 or more candidates, or one candidate also wanted by another line), closest date first; empty when it has none" |
+| `0045-period-close.openapi.yaml`, `CanClose.month`, `ListTotal` | `month`: "for period_close_order: the account's next month to close; null when M is before the first month". `matched_total.count`: "matched statement lines" |
+| `period-close-month.md:79` | Reaberta's button: "Fechar" (owner) when `can_close.ok`, else "Conciliar" or "Conferir saldo"; for others when `can_close.ok`, the line "Falta o dono fechar." (R7.4 state) |
+| `reconciliation.md:58` | the transfer's link opens the extrato of `counterpart_account_id`; an intercompany row has no link (R7.1) |
+| `reconciliation.md:60` | "n is always 2 or more, so no singular" becomes the singular "Sugestão: 1 lançamento" for a line whose one candidate is also suggested to another line (*proposed*) |
+| `reconciliation.md:46`, `period-close-month.md:81` | `period_close_order` with `month` null (M before the first month) needs a reason line: "Esta conta só fecha a partir do primeiro mês escolhido nas configurações." (*proposed*), with "Configurar fechamento" for the owner. Today neither spec has a text for it |
+| `reconciliation.md` (state "Saldo informado") | a caller without both reads gets `data: null`: the toast only, then the page the dialog opened from, as in "Upload without the full permissions" |
+
+## Revision 8 (2026-12-19): the S1-C1 contract rulings
+
+**Input:** S1-C1 as built (`agent/s1c129` 0d416ae9), its code review and its Database Architect review, and one user decision of 2026-12-19 (R8.4). This is a contract revision with no review round. Where R8 differs from the text above or from the fragment, R8 wins. The fragment carries R8 from version 0.4.0.
+
+### R8.1 Match and undo answer a nullable `data` (amends R7.2)
+
+- The manual match (`POST …/matches`, 201) and the undo (`DELETE …/matches/{match_id}`, 200) answer `StatementMatchResultBody`: `{ data: Reconciliation | null }`. `data` is in `required` and is sent as null (R5.4).
+- `data` is null when the read after the committed write cannot be served: the busy gate refuses it (the per-company semaphore of F2), or the reconciliation is too large (`reconciliation_too_large`). The write stays committed and the status stays 201 or 200.
+- On `data: null` the client refetches `GET …/reconciliations/{month}`. That read answers 503 or 422 by its own rules.
+- **Reason.** A committed write never becomes an error. If it did, the client would retry: a retried match hits 409 `already_matched`, and a retried undo is a double undo.
+- This amends R7.2's last sentence for match and undo only. `GET …/reconciliations/{month}` keeps a non-null `data`. The callers of match and undo still need both reads (F1); a null `data` is never a permission answer.
+
+### R8.2 `period_closed` carries D9's fields (integration change)
+
+- D9 gives `period_closed` the fields `scope`, `month` and, for `scope = account`, `account_id`. S1-C1 refuses with the generic `UseCaseError`, which has no place for them.
+- **Integration change (`shared_kernel` and `app`, one integration task):** a new variant `UseCaseError::PeriodClosed { message, scope, month, account_id }`, where `scope` is `account`, `month` or `intercompany`, `month` is the refused month, and `account_id` is `Option<Uuid>`. The HTTP mapping (`http.rs`) answers 422 `period_closed` and fills `ErrorDetail.scope`, `ErrorDetail.month` (`yyyy-MM`) and `ErrorDetail.account_id` (only for `scope = account`; absent otherwise).
+- Every writer's refusal builds this variant, whether it comes from `period_lock::commit` or from a trigger (R8.3 f).
+- **Order.** It lands before S1-C2 writes any close: until then no month can be closed, so no user sees the generic body.
+
+### R8.3 Rulings from the S1-C1 code review and DBA review
+
+Accepted as built or as stated here:
+
+| Item | Ruling |
+|---|---|
+| (a) The month named in the refusal | The refusal names **the month being written**, not the last closed month that covers it under the horizon (R2.1). One exception: a change of `opening_balance` or `opening_on` names **the account's last closed month**, since that is the balance it would move |
+| (b) Lock order inside the transactions trigger | The period key of the row's month, then `finance.accounts … FOR SHARE`, then the horizon probe. This clarifies R2.1 ("the trigger takes that `FOR SHARE` itself before its probe") and is the same order as the closer: period key, then the account row lock. No cycle |
+| (c) Q-34 and intercompany | The category/planting check of a paid title ignores an intercompany settlement with no account on the paying side: no balance of that company moves, so no close of it is touched. The offering side stays locked by the transactions trigger (D7.5) |
+| (d) Undos | The undo paths are covered by the architecture test of the writer catalog plus the locked settlement remove (estorno). No separate refusal test per undo |
+| (e) A new account whose `opening_on` falls in a month with a month close (AC-15) | Deferred to **S2-A1**, with a new migration: the `finance.accounts` INSERT trigger refuses an `opening_on` in a month with a live month close. S1-C1 does not cover this case |
+| (f) Writers that bypass `period_lock::commit` | Any writer that bypasses `period_lock::commit` (the trigger refuses it) must still answer 422 `period_closed`, never 409. The mapping is central, to `UseCaseError::PeriodClosed` (R8.2), never per writer |
+
+### R8.4 The intercompany refusal names the closed company (user, 2026-12-19)
+
+- **Decided by the user (2026-12-19).** The `period_closed` text of an intercompany write is: "O mês {MM/AAAA} está fechado na empresa {nome}. Lançamentos entre empresas precisam do mês aberto nas duas."
+  - `{MM/AAAA}` is the closed month; `{nome}` is the name of the company whose month (or account horizon) is closed.
+  - It replaces "O período está fechado em uma das companhias." in D7.5.
+- The body carries `scope = intercompany` and `month` (`yyyy-MM`, the same closed month); `account_id` stays absent, as F8 says. Both sides of the payment get the same body.
+- **F8 amended.** D7.5 kept the company unnamed so the other company's state would not leak. The user chose to name it. Both companies have the same owner (ADR 0025), and the user accepted that the refusal names the linked company. F8's residual risk is recorded as grown by that name.
 
 ## Questions for the user (pt-BR, Revision 2: one list)
 
