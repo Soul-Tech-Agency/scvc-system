@@ -1,6 +1,6 @@
 # ADR 0045: Bank reconciliation and period close (#129, slices 1, 2 and 2b)
 
-**Status:** **proposed, Revision 7 (2026-12-19)**: the S1-B contract questions answered (R7); Revision 6 (2026-12-19): the text aligned with what S1-A built and approved (R6); Revision 5 (2026-12-16): contract gaps found by the frontend build closed in the fragment (R5); Revision 4 (2026-12-15): the Sicredi OFX sample folded into D5 (R4.1, R4.2) and every user question answered (R4.3); round 2 approved (QA [Security]) and approved with changes (DBA, Code Reviewer), text items folded in Revision 3; Revisions 1 to 3 kept as record. Software Architect (arch-close). Track **Full** (money, locks across five modules, an upload of personal data, owner-only actions). Reviews next: Database Architect (D4, D12), Code Reviewer, QA [Security] (D5, D9, D10).
+**Status:** **proposed, Revision 8 (2026-12-19)**: the S1-C1 contract rulings and the intercompany refusal text (R8); Revision 7 (2026-12-19): the S1-B contract questions answered (R7); Revision 6 (2026-12-19): the text aligned with what S1-A built and approved (R6); Revision 5 (2026-12-16): contract gaps found by the frontend build closed in the fragment (R5); Revision 4 (2026-12-15): the Sicredi OFX sample folded into D5 (R4.1, R4.2) and every user question answered (R4.3); round 2 approved (QA [Security]) and approved with changes (DBA, Code Reviewer), text items folded in Revision 3; Revisions 1 to 3 kept as record. Software Architect (arch-close). Track **Full** (money, locks across five modules, an upload of personal data, owner-only actions). Reviews next: Database Architect (D4, D12), Code Reviewer, QA [Security] (D5, D9, D10).
 **Spec:** `docs/product/features/period-close.md` (decisions 1 to 6 of 2026-12-10, Q-1..Q-20 of 2026-12-14, AC-1..AC-41). **Rules:** `backend/crates/finance/docs/period-close.md`; `crates/{fiscal,inventory,payroll}/docs/period-close.md`; `crates/weighing/docs/stock.md` ("A closed month"); `crates/farming/docs/applications.md`; `crates/finance/docs/withholdings.md` (`held_period_closed`); `crates/finance/docs/intercompany-payments.md`.
 **Screens:** `frontend/docs/design/screens/finance/{reconciliation,period-close-months,period-close-month,period-close-dialogs,period-lock}.md`.
 **Contract fragment:** `docs/adr/0045-period-close.openapi.yaml`.
@@ -973,6 +973,46 @@ The four fragment rows are **done** (fragment 0.3.0). The screen spec rows are o
 | `reconciliation.md:60` | "n is always 2 or more, so no singular" becomes the singular "Sugestão: 1 lançamento" for a line whose one candidate is also suggested to another line (*proposed*) |
 | `reconciliation.md:46`, `period-close-month.md:81` | `period_close_order` with `month` null (M before the first month) needs a reason line: "Esta conta só fecha a partir do primeiro mês escolhido nas configurações." (*proposed*), with "Configurar fechamento" for the owner. Today neither spec has a text for it |
 | `reconciliation.md` (state "Saldo informado") | a caller without both reads gets `data: null`: the toast only, then the page the dialog opened from, as in "Upload without the full permissions" |
+
+## Revision 8 (2026-12-19): the S1-C1 contract rulings
+
+**Input:** S1-C1 as built (`agent/s1c129` 0d416ae9), its code review and its Database Architect review, and one user decision of 2026-12-19 (R8.4). This is a contract revision with no review round. Where R8 differs from the text above or from the fragment, R8 wins. The fragment carries R8 from version 0.4.0.
+
+### R8.1 Match and undo answer a nullable `data` (amends R7.2)
+
+- The manual match (`POST …/matches`, 201) and the undo (`DELETE …/matches/{match_id}`, 200) answer `StatementMatchResultBody`: `{ data: Reconciliation | null }`. `data` is in `required` and is sent as null (R5.4).
+- `data` is null when the read after the committed write cannot be served: the busy gate refuses it (the per-company semaphore of F2), or the reconciliation is too large (`reconciliation_too_large`). The write stays committed and the status stays 201 or 200.
+- On `data: null` the client refetches `GET …/reconciliations/{month}`. That read answers 503 or 422 by its own rules.
+- **Reason.** A committed write never becomes an error. If it did, the client would retry: a retried match hits 409 `already_matched`, and a retried undo is a double undo.
+- This amends R7.2's last sentence for match and undo only. `GET …/reconciliations/{month}` keeps a non-null `data`. The callers of match and undo still need both reads (F1); a null `data` is never a permission answer.
+
+### R8.2 `period_closed` carries D9's fields (integration change)
+
+- D9 gives `period_closed` the fields `scope`, `month` and, for `scope = account`, `account_id`. S1-C1 refuses with the generic `UseCaseError`, which has no place for them.
+- **Integration change (`shared_kernel` and `app`, one integration task):** a new variant `UseCaseError::PeriodClosed { message, scope, month, account_id }`, where `scope` is `account`, `month` or `intercompany`, `month` is the refused month, and `account_id` is `Option<Uuid>`. The HTTP mapping (`http.rs`) answers 422 `period_closed` and fills `ErrorDetail.scope`, `ErrorDetail.month` (`yyyy-MM`) and `ErrorDetail.account_id` (only for `scope = account`; absent otherwise).
+- Every writer's refusal builds this variant, whether it comes from `period_lock::commit` or from a trigger (R8.3 f).
+- **Order.** It lands before S1-C2 writes any close: until then no month can be closed, so no user sees the generic body.
+
+### R8.3 Rulings from the S1-C1 code review and DBA review
+
+Accepted as built or as stated here:
+
+| Item | Ruling |
+|---|---|
+| (a) The month named in the refusal | The refusal names **the month being written**, not the last closed month that covers it under the horizon (R2.1). One exception: a change of `opening_balance` or `opening_on` names **the account's last closed month**, since that is the balance it would move |
+| (b) Lock order inside the transactions trigger | The period key of the row's month, then `finance.accounts … FOR SHARE`, then the horizon probe. This clarifies R2.1 ("the trigger takes that `FOR SHARE` itself before its probe") and is the same order as the closer: period key, then the account row lock. No cycle |
+| (c) Q-34 and intercompany | The category/planting check of a paid title ignores an intercompany settlement with no account on the paying side: no balance of that company moves, so no close of it is touched. The offering side stays locked by the transactions trigger (D7.5) |
+| (d) Undos | The undo paths are covered by the architecture test of the writer catalog plus the locked settlement remove (estorno). No separate refusal test per undo |
+| (e) A new account whose `opening_on` falls in a month with a month close (AC-15) | Deferred to **S2-A1**, with a new migration: the `finance.accounts` INSERT trigger refuses an `opening_on` in a month with a live month close. S1-C1 does not cover this case |
+| (f) Writers that bypass `period_lock::commit` | Any writer that bypasses `period_lock::commit` (the trigger refuses it) must still answer 422 `period_closed`, never 409. The mapping is central, to `UseCaseError::PeriodClosed` (R8.2), never per writer |
+
+### R8.4 The intercompany refusal names the closed company (user, 2026-12-19)
+
+- **Decided by the user (2026-12-19).** The `period_closed` text of an intercompany write is: "O mês {MM/AAAA} está fechado na empresa {nome}. Lançamentos entre empresas precisam do mês aberto nas duas."
+  - `{MM/AAAA}` is the closed month; `{nome}` is the name of the company whose month (or account horizon) is closed.
+  - It replaces "O período está fechado em uma das companhias." in D7.5.
+- The body carries `scope = intercompany` and `month` (`yyyy-MM`, the same closed month); `account_id` stays absent, as F8 says. Both sides of the payment get the same body.
+- **F8 amended.** D7.5 kept the company unnamed so the other company's state would not leak. The user chose to name it. Both companies have the same owner (ADR 0025), and the user accepted that the refusal names the linked company. F8's residual risk is recorded as grown by that name.
 
 ## Questions for the user (pt-BR, Revision 2: one list)
 
