@@ -346,4 +346,78 @@ mod tests {
         ));
         assert!(setup.gateway.sent().is_empty());
     }
+
+    #[tokio::test]
+    async fn a_failed_send_keeps_the_reason_out_of_the_error_and_the_retry_sends_only_the_rest() {
+        let company_id = Uuid::now_v7();
+        let ana = ana();
+        let directory =
+            FakeRecipientDirectory::default().with_members(company_id, vec![owner(&ana)]);
+        let repository = Arc::new(FakeDeliveryRepository::default());
+        let failing = Arc::new(FakeMessageGateway::failing_after(1));
+        let actor = Actor::system(None, company_id);
+        let first = request(ana.user_id);
+        let inbox_entry = first.inbox;
+        let directory = Arc::new(directory);
+
+        let error = SendAccountPeriodReopenedUseCase::new(
+            repository.clone(),
+            directory.clone(),
+            failing.clone(),
+            APP_NAME.to_string(),
+        )
+        .handle(&actor, first)
+        .await
+        .err()
+        .unwrap();
+
+        for shown in [error.to_string(), format!("{error:?}")] {
+            assert!(!shown.contains("energia"), "{shown}");
+            assert!(!shown.contains("reabriu"), "{shown}");
+        }
+        assert_eq!(failing.sent().len(), 1);
+        assert!(!repository.inbox_has(&inbox_entry));
+
+        let healthy = Arc::new(FakeMessageGateway::default());
+        let retried = SendAccountPeriodReopenedUseCase::new(
+            repository.clone(),
+            directory,
+            healthy.clone(),
+            APP_NAME.to_string(),
+        )
+        .handle(
+            &actor,
+            SendAccountPeriodReopenedRequest {
+                inbox: inbox_entry,
+                ..request(ana.user_id)
+            },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(retried.data.len(), 1);
+        assert_eq!(healthy.sent()[0].channel, Channel::WhatsApp);
+        assert_eq!(repository.all().len(), 2);
+        assert!(repository.inbox_has(&inbox_entry));
+    }
+
+    #[tokio::test]
+    async fn the_deliveries_returned_never_show_the_reason() {
+        let company_id = Uuid::now_v7();
+        let ana = ana();
+        let setup =
+            setup(FakeRecipientDirectory::default().with_members(company_id, vec![owner(&ana)]));
+
+        let deliveries = setup
+            .usecase
+            .handle(&Actor::system(None, company_id), request(ana.user_id))
+            .await
+            .unwrap()
+            .data;
+
+        for delivery in &deliveries {
+            assert!(!format!("{delivery:?}").contains("energia"));
+        }
+        assert!(!format!("{:?}", request(ana.user_id).reason).contains("energia"));
+    }
 }

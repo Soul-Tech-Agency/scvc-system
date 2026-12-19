@@ -1994,4 +1994,68 @@ mod tests {
 
         assert!(!format!("{content:?}").contains("energia"));
     }
+
+    #[test]
+    fn the_reopen_reason_is_cut_at_200_characters_with_an_ellipsis() {
+        let at_limit = "a".repeat(200);
+        let over_limit = "b".repeat(201);
+        let build = |reason: &str| Content::AccountPeriodReopened {
+            account_name: None,
+            reopened_by_name: "Ana".to_string(),
+            months: vec![month(2026, 10)],
+            company_months: Vec::new(),
+            reason: Personal::new(reason),
+        };
+
+        let kept = whatsapp_text(&build(&at_limit));
+        let cut = whatsapp_text(&build(&over_limit));
+
+        assert!(kept.contains(&format!("«{at_limit}»")), "{kept}");
+        let expected = format!("«{}…»", "b".repeat(199));
+        assert!(cut.contains(&expected), "{cut}");
+    }
+
+    #[test]
+    fn the_reopen_reason_collapses_whitespace_and_drops_zero_width_characters() {
+        let content = Content::AccountPeriodReopened {
+            account_name: Some("  Caixa \n geral ".to_string()),
+            reopened_by_name: "Ana".to_string(),
+            months: vec![month(2026, 10)],
+            company_months: Vec::new(),
+            reason: Personal::new("  Nota\u{200b}   lançada \u{2066}errada  "),
+        };
+
+        let (subject, body) = email(&content);
+
+        assert_eq!(subject, "Conta Caixa geral reaberta em 10/2026");
+        assert!(body.contains("Motivo: «Nota lançada errada»."), "{body}");
+    }
+
+    #[test]
+    fn the_reopen_notice_with_a_blank_account_name_says_an_account() {
+        let (subject, body) = email(&reopened(
+            Some(" \u{200b} "),
+            vec![month(2026, 10)],
+            Vec::new(),
+        ));
+
+        assert_eq!(subject, "Conta reaberta em 10/2026");
+        assert!(body.starts_with("Ana reabriu uma conta em"), "{body}");
+    }
+
+    #[test]
+    fn the_reopen_notice_does_not_repeat_months_across_a_year_change() {
+        let (_, body) = email(&reopened(
+            None,
+            vec![month(2027, 1), month(2026, 12)],
+            vec![month(2027, 1), month(2026, 12), month(2026, 12)],
+        ));
+
+        assert!(
+            body.contains(
+                "em 12/2026 e 01/2027. Com isso, os meses 12/2026 e 01/2027 também foram reabertos"
+            ),
+            "{body}"
+        );
+    }
 }
