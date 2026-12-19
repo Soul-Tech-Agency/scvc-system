@@ -150,9 +150,11 @@ impl UpdateProfileUseCase {
 
         let before = profile_json(&profile);
         let current = profile.data();
-        let series_changed = numbering
-            .series
-            .is_some_and(|series| current.series != Some(series));
+        let series_changed = numbering.series.is_some_and(|series| {
+            current
+                .series
+                .is_some_and(|stored_series| stored_series != series)
+        });
         let data = ProfileData {
             legal_name: request.legal_name.unwrap_or(current.legal_name),
             trade_name: request.trade_name.unwrap_or(current.trade_name),
@@ -738,6 +740,43 @@ mod tests {
 
         assert_eq!(updated.next_number(), None);
         assert_eq!(updated.next_production_number(), Some(71));
+    }
+
+    #[tokio::test]
+    async fn filling_the_series_for_the_first_time_keeps_the_counters_typed_before() {
+        let company_id = Uuid::now_v7();
+        let mut stored = profile(company_id);
+        stored
+            .change(ProfileData {
+                series: None,
+                next_number: Some(40),
+                next_production_number: Some(9),
+                ..stored.data()
+            })
+            .unwrap();
+        let setup = setup(vec![stored], vec![], company_id);
+
+        let updated = setup
+            .usecase
+            .handle(
+                &owner(company_id),
+                UpdateProfileRequest {
+                    series: Some(3),
+                    ..UpdateProfileRequest::default()
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(
+            (
+                updated.series(),
+                updated.next_number(),
+                updated.next_production_number()
+            ),
+            (Some(3), Some(40), Some(9))
+        );
     }
 
     #[tokio::test]

@@ -135,11 +135,8 @@ impl IssueInvoiceUseCase {
                     return Ok(IssueInvoiceResponse { data });
                 }
                 Err(RepositoryError::Conflict(name))
-                    if name != ACTIVE_SALE_CONFLICT
-                        && name != RULE_CHANGED_CONFLICT
-                        && attempt < ATTEMPTS =>
+                    if name != ACTIVE_SALE_CONFLICT && name != RULE_CHANGED_CONFLICT =>
                 {
-                    attempt += 1;
                     prepared.profile = ready_profile(deps, company_id, now).await?;
                     if prepared.profile.series() != Some(prepared.document.series) {
                         return Err(UseCaseError::Conflict {
@@ -147,6 +144,10 @@ impl IssueInvoiceUseCase {
                             message: PREVIEW_CHANGED.to_string(),
                         });
                     }
+                    if attempt >= ATTEMPTS {
+                        return Err(RepositoryError::Conflict(name).into());
+                    }
+                    attempt += 1;
                 }
                 Err(error) => return Err(sale_conflict(error)),
             }
@@ -1351,6 +1352,25 @@ pub(crate) mod tests {
                 .iter()
                 .all(|call| !matches!(call, Call::Sign { .. }))
         );
+    }
+
+    #[tokio::test]
+    async fn a_series_changed_on_the_last_attempt_still_answers_that_the_preview_changed() {
+        let world = world(ids(), |_| Options {
+            invoices: FakeInvoiceRepository::default().losing_the_number(ATTEMPTS - 1),
+            ..Options::default()
+        });
+        world.invoices.series_changed_during_the_issue(2);
+
+        assert!(matches!(
+            world.issue().await,
+            Err(UseCaseError::Conflict {
+                code: "invoice_preview_changed",
+                ..
+            })
+        ));
+        assert_eq!(world.invoices.register_attempts(), ATTEMPTS);
+        assert!(world.invoices.all().is_empty());
     }
 
     #[tokio::test]

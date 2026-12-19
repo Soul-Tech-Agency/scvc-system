@@ -132,6 +132,7 @@ impl PgFiscalProfileRepository {
         &self,
         profile: &FiscalProfile,
         changes: CounterChanges,
+        numbering: bool,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let address = profile.address();
@@ -200,8 +201,9 @@ impl PgFiscalProfileRepository {
                state = EXCLUDED.state,
                zip = EXCLUDED.zip,
                environment = EXCLUDED.environment,
-               series = EXCLUDED.series,
+               series = CASE WHEN $19 THEN EXCLUDED.series ELSE fiscal.profiles.series END,
                next_number = CASE
+                 WHEN NOT $19 THEN fiscal.profiles.next_number
                  WHEN fiscal.profiles.series IS NOT DISTINCT FROM EXCLUDED.series
                   AND fiscal.profiles.next_number IS NOT NULL
                   AND EXISTS (
@@ -213,6 +215,7 @@ impl PgFiscalProfileRepository {
                  ELSE EXCLUDED.next_number
                END,
                next_production_number = CASE
+                 WHEN NOT $19 THEN fiscal.profiles.next_production_number
                  WHEN fiscal.profiles.series IS NOT DISTINCT FROM EXCLUDED.series
                   AND fiscal.profiles.next_production_number IS NOT NULL
                   AND EXISTS (
@@ -243,6 +246,7 @@ impl PgFiscalProfileRepository {
         .bind(profile.next_number())
         .bind(profile.updated_at())
         .bind(profile.next_production_number())
+        .bind(numbering)
         .execute(&mut *tx)
         .await?;
         if let Some(certificate) = profile.certificate() {
@@ -338,7 +342,8 @@ impl FiscalProfileRepository for PgFiscalProfileRepository {
         profile: &FiscalProfile,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
-        self.write(profile, CounterChanges::default(), action).await
+        self.write(profile, CounterChanges::default(), false, action)
+            .await
     }
 
     async fn save_update(
@@ -347,7 +352,7 @@ impl FiscalProfileRepository for PgFiscalProfileRepository {
         changes: CounterChanges,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
-        self.write(profile, changes, action).await
+        self.write(profile, changes, true, action).await
     }
 
     async fn warn(
@@ -688,6 +693,46 @@ mod tests {
                 .next_number(),
             Some(31)
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_stale_save_after_a_series_change_keeps_the_new_series_and_counters(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgFiscalProfileRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let stale = profile(company_id);
+        repository.save(&stale, &action(company_id)).await.unwrap();
+        let mut changed = stale.clone();
+        changed.change(numbering(2, None, Some(51))).unwrap();
+        repository
+            .save_update(
+                &changed,
+                CounterChanges {
+                    homologation: true,
+                    production: true,
+                },
+                &action(company_id),
+            )
+            .await
+            .unwrap();
+
+        let mut with_certificate = stale;
+        with_certificate.set_certificate(certificate(90));
+        repository
+            .save(&with_certificate, &action(company_id))
+            .await
+            .unwrap();
+
+        let found = repository.find(company_id).await.unwrap().unwrap();
+        assert_eq!(
+            (
+                found.series(),
+                found.next_number(),
+                found.next_production_number()
+            ),
+            (Some(2), None, Some(51))
+        );
+        assert!(found.certificate().is_some());
     }
 
     #[sqlx::test(migrations = false)]

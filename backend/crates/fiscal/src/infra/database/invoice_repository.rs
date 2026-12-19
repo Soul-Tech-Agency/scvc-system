@@ -2418,7 +2418,11 @@ mod tests {
         .unwrap();
 
         profiles
-            .save(&changed, &action(setup.company_id))
+            .save_update(
+                &changed,
+                CounterChanges::default(),
+                &action(setup.company_id),
+            )
             .await
             .unwrap();
 
@@ -2623,7 +2627,11 @@ mod tests {
         let stored = profiles.find(setup.company_id).await.unwrap().unwrap();
 
         profiles
-            .save(&with_counters(&stored, 500, 77), &action(setup.company_id))
+            .save_update(
+                &with_counters(&stored, 500, 77),
+                CounterChanges::default(),
+                &action(setup.company_id),
+            )
             .await
             .unwrap();
 
@@ -2660,7 +2668,11 @@ mod tests {
         let stored = profiles.find(other.company_id).await.unwrap().unwrap();
 
         profiles
-            .save(&with_counters(&stored, 500, 77), &action(other.company_id))
+            .save_update(
+                &with_counters(&stored, 500, 77),
+                CounterChanges::default(),
+                &action(other.company_id),
+            )
             .await
             .unwrap();
 
