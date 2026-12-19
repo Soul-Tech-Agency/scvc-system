@@ -1394,3 +1394,11 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
   - After a harvest is closed with "Cobrir com entrada", the missing inbound entry can be posted directly into that closed harvest, for that product only, capped at the remaining negative. It is a "Lançar entrada" button on the closing's line, posting an increase adjustment capped under a lock.
   - Nothing else in the closed harvest is unlocked. The paths that already accept entries into a closed harvest today stay as they are.
   - Canonical record: ADR 0052 Amendment 1, A7 (agent/arch-negco2).
+- **#145 screen points decided by the Maestro (texts and design were delegated by the user on 2026-12-19; each can be reversed):**
+  - The "Lançar entrada" quantity is typed in kg, as in the movement form, with the sacas shown under it.
+  - A reopened closing shows no button.
+  - "Lançar entrada" is a dialog on the closing page.
+  - The non-owner N34 variant is approved.
+  - The closing choice ships before "Lançar entrada" (S2c), as ADR 0052 A11 allows.
+  - A closed-month refusal of the entry shows the API's #129 period_closed text.
+  - The designer's texts N9, N19, N25, N27-N35 and N39-N50 are approved (agent/ux-negco2).
