@@ -10,6 +10,7 @@ use super::*;
 use crate::application::repositories::fakes::bank_statement_repository::{
     FakeBankStatementRepository, FakeMatch,
 };
+use crate::application::usecases::bank_statement::RECONCILE;
 use crate::application::usecases::bank_statement::set_balance::{
     SetStatementBalanceRequest, SetStatementBalanceResponse, SetStatementBalanceUseCase,
 };
@@ -637,4 +638,114 @@ async fn the_audit_carries_no_memo_fitid_or_file_digits() {
         assert!(!json.contains(secret), "{secret}");
     }
     assert!(action.personal_fields.is_empty());
+}
+
+#[tokio::test]
+async fn a_reconciler_without_the_upload_permission_cannot_upload() {
+    let bench = Bench::new();
+    let refused = bench
+        .upload_sample(&bench.member(&[RECONCILE, "account:read"]))
+        .await
+        .unwrap_err();
+    assert!(matches!(refused, UseCaseError::Forbidden(UPLOAD)));
+    assert_eq!(bench.writes(), 0);
+}
+
+#[tokio::test]
+async fn refuses_a_future_month_before_looking_at_the_account() {
+    let bench = Bench::new();
+    let next_year = (first_day(today()) + chrono::Months::new(12))
+        .format("%Y-%m-%d")
+        .to_string();
+    let refused = bench
+        .upload_to(
+            &bench.owner(),
+            Uuid::now_v7(),
+            &next_year,
+            sample().into_bytes(),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(code(&refused), "period_not_ended");
+    assert_eq!(bench.writes(), 0);
+}
+
+#[tokio::test]
+async fn refuses_a_file_over_2_mb_without_reading_it() {
+    let bench = Bench::new();
+    let mut bytes = sample().into_bytes();
+    bytes.resize(2 * 1024 * 1024 + 1, b' ');
+    let refused = bench.upload(&bench.owner(), bytes).await.unwrap_err();
+    assert_eq!(code(&refused), "statement_invalid");
+    assert_eq!(
+        refused.to_string(),
+        "Não foi possível ler o extrato: o arquivo passa de 2 MB."
+    );
+    assert_eq!(bench.writes(), 0);
+}
+
+#[tokio::test]
+async fn an_unreadable_file_message_carries_no_content_of_the_file() {
+    let bench = Bench::new();
+    let refused = bench
+        .upload(
+            &bench.owner(),
+            edited("<TRNAMT>-52.00", "<TRNAMT>CESTA-52.00"),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(code(&refused), "statement_invalid");
+    for secret in ["CESTA", "22948916623", "101234567"] {
+        assert!(!refused.to_string().contains(secret), "{secret}");
+    }
+}
+
+#[tokio::test]
+async fn the_replace_audit_holds_the_before_and_after_without_content() {
+    let bench = Bench::new();
+    bench.upload_sample(&bench.owner()).await.unwrap();
+    let first_sha = bench.stored().sha256().to_vec();
+    let fresh = edited(
+        TRANSACTION,
+        &format!("{TRANSACTION}{}", transaction("B1", "20260728", "8.00")),
+    );
+    bench.upload(&bench.owner(), fresh).await.unwrap();
+    let action = bench.last_action();
+    assert_eq!(action.action, "finance.bank_statement.replace");
+    let before = action.before.as_ref().unwrap();
+    let after = action.after.as_ref().unwrap();
+    assert_eq!(before["line_count"], 1);
+    assert_eq!(after["line_count"], 2);
+    assert_eq!(after["replaced"], true);
+    assert_eq!(before["sha256"].as_str().unwrap(), hex::encode(first_sha));
+    let json = serde_json::to_string(&action).unwrap();
+    for secret in ["CESTA", "22948916623", "B1", "101234567"] {
+        assert!(!json.contains(secret), "{secret}");
+    }
+    assert!(action.personal_fields.is_empty());
+}
+
+#[tokio::test]
+async fn the_same_file_again_does_not_audit_or_write() {
+    let bench = Bench::new();
+    bench.upload_sample(&bench.owner()).await.unwrap();
+    let writes = bench.writes();
+    bench.upload_sample(&bench.owner()).await.unwrap();
+    assert_eq!(bench.writes(), writes);
+    assert_eq!(bench.last_action().action, "finance.bank_statement.upload");
+}
+
+#[tokio::test]
+async fn a_replace_with_the_ledger_of_the_last_day_drops_the_typed_balance() {
+    let bench = Bench::new();
+    bench.stored_without_ledger().await;
+    bench.set_balance(&bench.owner(), 777).await.unwrap();
+    assert_eq!(bench.stored().typed().unwrap().amount, 777);
+    let response = bench.upload_sample(&bench.owner()).await.unwrap();
+    assert!(response.data.replaced);
+    assert_eq!(response.data.statement.typed(), None);
+    assert_eq!(
+        response.data.statement.compared_balance().unwrap().0,
+        39_500
+    );
 }

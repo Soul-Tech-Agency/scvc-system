@@ -596,3 +596,370 @@ async fn only_one_live_close_per_account_and_month(pool: PgPool) {
     .unwrap_err();
     assert!(second.as_database_error().unwrap().is_unique_violation());
 }
+
+#[sqlx::test(migrations = false)]
+async fn reads_are_scoped_to_the_company(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let statement = pg.statement(SAMPLE);
+    pg.repository
+        .create(&statement, SAMPLE, &action(statement.id()))
+        .await
+        .unwrap();
+    let other = Uuid::now_v7();
+    assert!(
+        pg.repository
+            .account(other, pg.account.id())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        pg.repository
+            .find(other, pg.account.id(), date("2026-07-01"))
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(pg.repository.bank_accounts(other).await.unwrap().is_empty());
+    let own = pg.repository.bank_accounts(pg.company_id).await.unwrap();
+    assert_eq!(own.len(), 1);
+    assert_eq!(own[0].0, pg.account.id());
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_write_for_an_account_of_another_company_is_refused_writing_nothing(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let foreign = BankStatement::read(
+        StatementUpload {
+            company_id: Uuid::now_v7(),
+            account_id: pg.account.id(),
+            month: date("2026-07-01"),
+            sha256: [1; 32],
+            size_bytes: SAMPLE.len(),
+            uploaded_by: Uuid::now_v7(),
+            uploaded_at: shared_kernel::now(),
+        },
+        parse(SAMPLE).unwrap(),
+    )
+    .unwrap();
+    let refused = pg
+        .repository
+        .create(&foreign, SAMPLE, &action(foreign.id()))
+        .await;
+    assert!(refused.is_err());
+    for table in [
+        "bank_statements",
+        "bank_statement_files",
+        "bank_statement_lines",
+    ] {
+        let rows: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT count(*) FROM finance.{table}"
+        )))
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(rows, 0, "{table}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "defect: account_period_closes is missing from PURGE_ORDER and nothing sets finance.purging_company"]
+async fn the_company_purge_succeeds_when_the_company_has_account_closes(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let statement = pg.statement(SAMPLE);
+    pg.repository
+        .create(&statement, SAMPLE, &action(statement.id()))
+        .await
+        .unwrap();
+    pg.close("2026-06-01").await;
+    let purged = PgCompanyDataRepository::new(pool.clone())
+        .purge(
+            pg.company_id,
+            &action(pg.company_id),
+            &inbox("finance.company_purged"),
+        )
+        .await
+        .unwrap();
+    assert!(purged);
+    for table in ["account_period_closes", "bank_statements", "accounts"] {
+        assert_eq!(pg.count(table).await, 0, "{table}");
+    }
+}
+
+async fn waits_for_a_lock_then_refuses(pool: PgPool, blocker: &str) {
+    let pg = Pg::new(&pool).await;
+    let statement = pg.statement(SAMPLE);
+    let mut holder = pool.begin().await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(blocker.to_string()))
+        .bind(crate::infra::database::period_lock::period_key(
+            pg.company_id,
+            date("2026-07-01"),
+        ))
+        .bind(pg.account.id())
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    let repository = PgBankStatementRepository::new(pool.clone());
+    let pending = statement.clone();
+    let write = tokio::spawn(async move {
+        repository
+            .create(&pending, SAMPLE, &action(pending.id()))
+            .await
+    });
+    let mut waiting = 0_i64;
+    for _ in 0..500 {
+        waiting = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        if waiting > 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert!(waiting > 0, "the write did not wait for the lock");
+    sqlx::query(
+        "INSERT INTO finance.account_period_closes
+           (id, company_id, account_id, month, closed_by, closed_at, system_balance,
+            compared_balance, compared_source, matched_lines)
+         VALUES ($1, $2, $3, '2026-07-01', $4, now(), 0, 0, 'counted', 0)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(pg.company_id)
+    .bind(pg.account.id())
+    .bind(Uuid::now_v7())
+    .execute(&mut *holder)
+    .await
+    .unwrap();
+    holder.commit().await.unwrap();
+    assert_eq!(write.await.unwrap().unwrap(), StatementWrite::PeriodClosed);
+    assert_eq!(pg.count("bank_statements").await, 0);
+    assert_eq!(pg.count("bank_statement_files").await, 0);
+    assert_eq!(pg.count("bank_statement_lines").await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_upload_waits_for_a_closing_period_key_and_then_sees_the_close(pool: PgPool) {
+    waits_for_a_lock_then_refuses(
+        pool,
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0)), $2::uuid IS NOT NULL",
+    )
+    .await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_upload_waits_for_a_closing_account_row_and_then_sees_the_close(pool: PgPool) {
+    waits_for_a_lock_then_refuses(
+        pool,
+        "SELECT id, $1::text IS NOT NULL FROM finance.accounts WHERE id = $2 FOR NO KEY UPDATE",
+    )
+    .await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_schema_refuses_rows_that_break_the_statement_checks(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let statement = pg.statement(SAMPLE);
+    pg.repository
+        .create(&statement, SAMPLE, &action(statement.id()))
+        .await
+        .unwrap();
+    let id = statement.id();
+    let company = pg.company_id;
+    let attempts: Vec<(&str, String)> = vec![
+        (
+            "file of zero bytes",
+            format!(
+                "INSERT INTO finance.bank_statement_files (id, company_id, content, sha256, size_bytes)
+                 VALUES (gen_random_uuid(), '{company}', ''::bytea, decode(repeat('00', 32), 'hex'), 0)"
+            ),
+        ),
+        (
+            "file over 2 MiB",
+            format!(
+                "INSERT INTO finance.bank_statement_files (id, company_id, content, sha256, size_bytes)
+                 VALUES (gen_random_uuid(), '{company}', repeat('a', 2097153)::bytea, decode(repeat('00', 32), 'hex'), 2097153)"
+            ),
+        ),
+        (
+            "size that differs from the content",
+            format!(
+                "INSERT INTO finance.bank_statement_files (id, company_id, content, sha256, size_bytes)
+                 VALUES (gen_random_uuid(), '{company}', 'abc'::bytea, decode(repeat('00', 32), 'hex'), 4)"
+            ),
+        ),
+        (
+            "sha256 of 31 bytes",
+            format!(
+                "INSERT INTO finance.bank_statement_files (id, company_id, content, sha256, size_bytes)
+                 VALUES (gen_random_uuid(), '{company}', 'abc'::bytea, decode(repeat('00', 31), 'hex'), 3)"
+            ),
+        ),
+        (
+            "month that is not the 1st",
+            format!("UPDATE finance.bank_statements SET month = '2026-07-02' WHERE id = '{id}'"),
+        ),
+        (
+            "period that ends before it starts",
+            format!(
+                "UPDATE finance.bank_statements SET period_end = period_start - 1 WHERE id = '{id}'"
+            ),
+        ),
+        (
+            "typed balance without who typed it",
+            format!("UPDATE finance.bank_statements SET typed_balance = 5 WHERE id = '{id}'"),
+        ),
+        (
+            "ledger balance without its date",
+            format!(
+                "UPDATE finance.bank_statements SET ledger_balance = 5, ledger_balance_on = NULL WHERE id = '{id}'"
+            ),
+        ),
+        (
+            "format csv",
+            format!("UPDATE finance.bank_statements SET format = 'csv' WHERE id = '{id}'"),
+        ),
+        (
+            "negative line count",
+            format!("UPDATE finance.bank_statements SET line_count_file = -1 WHERE id = '{id}'"),
+        ),
+        (
+            "line of zero cents",
+            format!(
+                "UPDATE finance.bank_statement_lines SET amount = 0 WHERE statement_id = '{id}'"
+            ),
+        ),
+        (
+            "line without fitid",
+            format!(
+                "UPDATE finance.bank_statement_lines SET fitid = '' WHERE statement_id = '{id}'"
+            ),
+        ),
+        (
+            "fitid of 256 characters",
+            format!(
+                "UPDATE finance.bank_statement_lines SET fitid = repeat('x', 256) WHERE statement_id = '{id}'"
+            ),
+        ),
+        (
+            "memo of 256 characters",
+            format!(
+                "UPDATE finance.bank_statement_lines SET memo = repeat('x', 256) WHERE statement_id = '{id}'"
+            ),
+        ),
+        (
+            "line of another company's statement",
+            format!(
+                "INSERT INTO finance.bank_statement_lines
+                   (id, company_id, statement_id, position, posted_on, amount, fitid, memo)
+                 VALUES (gen_random_uuid(), gen_random_uuid(), '{id}', 9, '2026-07-01', 1, 'x', '')"
+            ),
+        ),
+        (
+            "statement pointing at the file of another company",
+            format!(
+                "UPDATE finance.bank_statements SET company_id = gen_random_uuid() WHERE id = '{id}'"
+            ),
+        ),
+        (
+            "second statement of the same account and month",
+            format!(
+                "INSERT INTO finance.bank_statements
+                   (id, company_id, account_id, month, format, file_id, period_start, period_end,
+                    line_count_file, uploaded_by, uploaded_at, retain_until)
+                 SELECT gen_random_uuid(), company_id, account_id, month, format, file_id, period_start,
+                        period_end, 0, uploaded_by, uploaded_at, retain_until
+                 FROM finance.bank_statements WHERE id = '{id}'"
+            ),
+        ),
+        (
+            "close month that is not the 1st",
+            format!(
+                "INSERT INTO finance.account_period_closes
+                   (id, company_id, account_id, month, closed_by, closed_at, system_balance,
+                    compared_balance, compared_source, matched_lines)
+                 VALUES (gen_random_uuid(), '{company}', '{}', '2026-07-05', gen_random_uuid(), now(), 0, 0, 'counted', 0)",
+                pg.account.id()
+            ),
+        ),
+        (
+            "close with an unknown source",
+            format!(
+                "INSERT INTO finance.account_period_closes
+                   (id, company_id, account_id, month, closed_by, closed_at, system_balance,
+                    compared_balance, compared_source, matched_lines)
+                 VALUES (gen_random_uuid(), '{company}', '{}', '2026-07-01', gen_random_uuid(), now(), 0, 0, 'guess', 0)",
+                pg.account.id()
+            ),
+        ),
+        (
+            "close of an account of another company",
+            format!(
+                "INSERT INTO finance.account_period_closes
+                   (id, company_id, account_id, month, closed_by, closed_at, system_balance,
+                    compared_balance, compared_source, matched_lines)
+                 VALUES (gen_random_uuid(), gen_random_uuid(), '{}', '2026-07-01', gen_random_uuid(), now(), 0, 0, 'counted', 0)",
+                pg.account.id()
+            ),
+        ),
+        (
+            "half-filled reopen fields",
+            format!(
+                "INSERT INTO finance.account_period_closes
+                   (id, company_id, account_id, month, closed_by, closed_at, system_balance,
+                    compared_balance, compared_source, matched_lines, reopened_by)
+                 VALUES (gen_random_uuid(), '{company}', '{}', '2026-07-01', gen_random_uuid(), now(), 0, 0, 'counted', 0, gen_random_uuid())",
+                pg.account.id()
+            ),
+        ),
+        (
+            "reopen reason of 9 characters",
+            format!(
+                "INSERT INTO finance.account_period_closes
+                   (id, company_id, account_id, month, closed_by, closed_at, system_balance,
+                    compared_balance, compared_source, matched_lines, reopened_by, reopened_at,
+                    reopen_reason, reopen_cause)
+                 VALUES (gen_random_uuid(), '{company}', '{}', '2026-07-01', gen_random_uuid(), now(), 0, 0, 'counted', 0,
+                         gen_random_uuid(), now(), '123456789', 'account')",
+                pg.account.id()
+            ),
+        ),
+        (
+            "close settings with a month that is not the 1st",
+            format!(
+                "INSERT INTO finance.account_close_settings
+                   (account_id, company_id, statement_mode, first_close_month, updated_by, updated_at)
+                 VALUES ('{}', '{company}', 'with_statement', '2026-07-15', gen_random_uuid(), now())",
+                pg.account.id()
+            ),
+        ),
+        (
+            "close settings with an unknown mode",
+            format!(
+                "INSERT INTO finance.account_close_settings
+                   (account_id, company_id, statement_mode, updated_by, updated_at)
+                 VALUES ('{}', '{company}', 'both', gen_random_uuid(), now())",
+                pg.account.id()
+            ),
+        ),
+    ];
+    for (what, sql) in attempts {
+        let refused = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .execute(&pool)
+            .await
+            .err()
+            .and_then(|error| {
+                error
+                    .as_database_error()
+                    .and_then(|database| database.code().map(|code| code.into_owned()))
+            });
+        assert!(
+            matches!(refused.as_deref(), Some("23514" | "23503" | "23505")),
+            "{what}: {refused:?}"
+        );
+    }
+    assert_eq!(pg.stored().await, statement);
+}

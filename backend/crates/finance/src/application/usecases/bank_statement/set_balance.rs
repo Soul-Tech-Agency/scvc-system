@@ -179,4 +179,52 @@ mod tests {
         ));
         assert_eq!(bench.writes(), 1);
     }
+
+    #[tokio::test]
+    async fn refuses_a_balance_above_the_money_cap_writing_nothing() {
+        let bench = Bench::new();
+        bench.stored_without_ledger().await;
+        let refused = bench
+            .set_balance(&bench.owner(), 100_000_000_001 * 100)
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            refused,
+            UseCaseError::Domain(shared_kernel::DomainError::Invalid {
+                field: "balance_cents",
+                ..
+            })
+        ));
+        assert_eq!(bench.writes(), 1);
+        assert_eq!(bench.stored().typed(), None);
+    }
+
+    #[tokio::test]
+    async fn audits_the_typed_balance_with_before_and_after_and_no_file_content() {
+        let bench = Bench::new();
+        bench.stored_without_ledger().await;
+        bench.set_balance(&bench.owner(), 100).await.unwrap();
+        bench.set_balance(&bench.owner(), 250).await.unwrap();
+        let action = bench.last_action();
+        assert_eq!(action.action, "finance.bank_statement.balance");
+        assert_eq!(action.before.as_ref().unwrap()["typed_balance"], 100);
+        assert_eq!(action.after.as_ref().unwrap()["typed_balance"], 250);
+        let json = serde_json::to_string(&action).unwrap();
+        for secret in ["CESTA", "22948916623", "101234567"] {
+            assert!(!json.contains(secret), "{secret}");
+        }
+        assert!(action.personal_fields.is_empty());
+    }
+
+    #[tokio::test]
+    async fn records_who_typed_the_balance() {
+        let bench = Bench::new();
+        bench.stored_without_ledger().await;
+        let actor = bench.member(&[UPLOAD]);
+        let response = bench.set_balance(&actor, 5).await.unwrap();
+        assert_eq!(
+            Some(response.data.typed().unwrap().by),
+            actor.caller().user_id()
+        );
+    }
 }

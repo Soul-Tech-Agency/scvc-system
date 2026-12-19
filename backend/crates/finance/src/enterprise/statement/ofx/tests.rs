@@ -544,3 +544,210 @@ fn p17_never_panics_on_mutations_of_the_sample() {
         }
     }
 }
+
+fn xml_sample() -> String {
+    let body = sample();
+    let body = &body[body.find("<OFX>").unwrap()..];
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<?OFX OFXHEADER=\"200\" VERSION=\"220\"?>\n{body}"
+    )
+}
+
+#[test]
+fn reads_an_ofx_2_file_decoding_the_predefined_entities_and_character_references() {
+    let xml = xml_sample().replace(
+        "CESTA DE RELACIONAMENTO-          ",
+        "A &amp; B &lt;C&gt; &#231;&#xE7;",
+    );
+    let statement = parse(xml.as_bytes()).unwrap();
+    assert_eq!(statement.lines[0].memo, "A & B <C> çç");
+}
+
+#[test]
+fn refuses_an_undefined_or_nested_entity_in_an_ofx_2_file_without_expanding_it() {
+    for memo in [
+        "&lol;",
+        "&lol1;&lol1;",
+        "&amp",
+        "&#99999999999;",
+        "&#xD800;",
+    ] {
+        let xml = xml_sample().replace("CESTA DE RELACIONAMENTO-          ", memo);
+        assert_eq!(parse(xml.as_bytes()), Err(Unreadable::Malformed), "{memo}");
+    }
+}
+
+#[test]
+fn refuses_an_entity_declaration_in_any_position_of_an_ofx_2_file() {
+    let xml = xml_sample().replacen("<?OFX", "<!ENTITY lol \"lol\"><?OFX", 1);
+    assert_eq!(parse(xml.as_bytes()), Err(Unreadable::Malformed));
+}
+
+#[test]
+fn refuses_an_ofx_2_prolog_with_an_unsupported_encoding_or_invalid_utf_8() {
+    let utf16 = xml_sample().replacen("UTF-8", "UTF-16", 1);
+    assert_eq!(
+        parse(utf16.as_bytes()),
+        Err(Unreadable::UnsupportedEncoding(Some("UTF-16")))
+    );
+    let unknown = xml_sample().replacen("UTF-8", "CESTA-1", 1);
+    assert_eq!(
+        parse(unknown.as_bytes()),
+        Err(Unreadable::UnsupportedEncoding(None))
+    );
+    let mut bytes = xml_sample().into_bytes();
+    let at = bytes
+        .windows(5)
+        .position(|window| window == b"CESTA")
+        .unwrap();
+    bytes[at] = 0xC7;
+    assert_eq!(parse(&bytes), Err(Unreadable::BadEncoding));
+}
+
+#[test]
+fn refuses_non_ascii_digits_and_signs_in_amounts_naming_only_the_line() {
+    for amount in ["\u{2212}52.00", "５２.00", "-52.00\u{200B}x", "٥٢.00"] {
+        let refused = parse(&edited("-52.00", amount)).unwrap_err();
+        assert!(matches!(refused, Unreadable::InvalidAmount(_)), "{amount}");
+    }
+}
+
+#[test]
+fn takes_the_ledger_date_in_brasilia_when_utc_is_already_the_next_day() {
+    let statement = parse(&edited(
+        "<DTASOF>20260731000000",
+        "<DTASOF>20260801020000[0:GMT]",
+    ))
+    .unwrap();
+    assert_eq!(statement.ledger.unwrap().as_of, day("2026-07-31"));
+    let later = parse(&edited(
+        "<DTASOF>20260731000000",
+        "<DTASOF>20260801030000[0:GMT]",
+    ))
+    .unwrap();
+    assert_eq!(later.ledger.unwrap().as_of, day("2026-08-01"));
+}
+
+#[test]
+fn cuts_a_multibyte_memo_on_a_character_boundary() {
+    let long = "ç".repeat(300);
+    let utf8 = utf8_seed(&sample()).replace("CESTA DE RELACIONAMENTO-          ", &long);
+    let statement = parse(utf8.as_bytes()).unwrap();
+    assert_eq!(statement.lines[0].memo.chars().count(), 255);
+    assert!(statement.lines[0].memo.chars().all(|c| c == 'ç'));
+}
+
+#[test]
+fn a_zero_amount_never_conflicts_with_a_later_line_of_the_same_fitid() {
+    let zero = TRANSACTION.replace("-52.00", "0.00");
+    let statement = parse(&edited(TRANSACTION, &format!("{zero}{TRANSACTION}"))).unwrap();
+    assert_eq!(statement.zero_amounts, 1);
+    assert_eq!(statement.lines.len(), 1);
+    assert_eq!(statement.transactions_in_file, 2);
+    assert_eq!(statement.lines[0].position, 1);
+}
+
+#[test]
+fn reads_the_memo_of_a_name_only_transaction_and_ignores_a_blank_memo() {
+    let blank = TRANSACTION.replace(
+        "<MEMO>CESTA DE RELACIONAMENTO-          </MEMO>",
+        "<MEMO>   </MEMO>\n<NAME>TARIFA</NAME>",
+    );
+    let statement = parse(&edited(TRANSACTION, &blank)).unwrap();
+    assert_eq!(statement.lines[0].memo, "TARIFA");
+}
+
+#[test]
+fn refuses_a_file_with_text_between_tags_or_a_second_root() {
+    assert_eq!(
+        parse(&edited("<BANKID>748", "stray<BANKID>748")),
+        Err(Unreadable::Malformed)
+    );
+    let second = format!("{}<OFX>\n<X>1</X>\n</OFX>", sample());
+    assert_eq!(parse(second.as_bytes()), Err(Unreadable::NotOfx));
+}
+
+#[test]
+fn refuses_a_header_that_never_ends_or_has_too_many_lines() {
+    let many = format!("OFXHEADER:100\n{}\n<OFX></OFX>", "X:1\n".repeat(40));
+    assert_eq!(parse(many.as_bytes()), Err(Unreadable::NotOfx));
+    assert_eq!(
+        parse(b"OFXHEADER:100\nDATA:OFXSGML\nVERSION:102"),
+        Err(Unreadable::NotOfx)
+    );
+}
+
+#[test]
+fn a_utf_8_byte_order_mark_and_leading_blank_lines_are_tolerated() {
+    let mut bytes = vec![0xEF, 0xBB, 0xBF, b'\r', b'\n', b' '];
+    bytes.extend_from_slice(SAMPLE);
+    assert_eq!(parse(&bytes).unwrap(), parse(SAMPLE).unwrap());
+}
+
+#[test]
+fn a_utf_16_file_is_not_an_ofx() {
+    let mut bytes = vec![0xFF, 0xFE];
+    for unit in String::from_utf8_lossy(SAMPLE).encode_utf16() {
+        bytes.extend_from_slice(&unit.to_le_bytes());
+    }
+    assert_eq!(parse(&bytes), Err(Unreadable::NotOfx));
+}
+
+#[test]
+fn the_period_may_end_the_day_after_the_month_or_start_before_it() {
+    let statement = parse(&edited("<DTEND>20260731000000", "<DTEND>20260801000000")).unwrap();
+    assert_eq!(statement.period_end, day("2026-08-01"));
+    let early = parse(&edited("<DTSTART>20260701", "<DTSTART>20260620")).unwrap();
+    assert_eq!(early.period_start, day("2026-06-20"));
+}
+
+#[test]
+fn the_fitid_dedupe_ignores_surrounding_blanks_and_hidden_characters() {
+    let padded = TRANSACTION.replace("<FITID>22948916623", "<FITID> 2294\u{200B}8916623 ");
+    let text = utf8_seed(&sample()).replacen(TRANSACTION, &format!("{TRANSACTION}{padded}"), 1);
+    let statement = parse(text.as_bytes()).unwrap();
+    assert_eq!(statement.lines.len(), 1);
+    assert_eq!(statement.duplicates, 1);
+}
+
+fn utf8_seed(text: &str) -> String {
+    text.replace("ENCODING:USASCII", "ENCODING:UTF-8")
+        .replace("CHARSET:1252", "CHARSET:NONE")
+}
+
+fn char_mutated(seed: &str, noise: &mut Noise) -> String {
+    const PIECES: [&str; 14] = [
+        "ç", "日本", "\u{202E}", "😀", "&", "&#", "<", ">", "[", "]", ".", "-", "\r\n", "é;",
+    ];
+    let mut text = seed.to_string();
+    for _ in 0..=noise.below(6) {
+        let mut at = noise.below(text.len() + 1);
+        while !text.is_char_boundary(at) {
+            at -= 1;
+        }
+        if noise.below(3) == 0 {
+            let mut to = (at + noise.below(24)).min(text.len());
+            while !text.is_char_boundary(to) {
+                to += 1;
+            }
+            text.replace_range(at..to, "");
+        } else {
+            text.insert_str(at, PIECES[noise.below(PIECES.len())]);
+        }
+    }
+    text
+}
+
+#[test]
+fn p17_never_panics_on_multibyte_mutations_of_utf_8_and_xml_files() {
+    let sgml = utf8_seed(&sample());
+    let xml = xml_sample();
+    let seeds = [sgml.clone(), open_leaves(&sgml), xml];
+    let mut noise = Noise(0xA5A5_5A5A_1234_8765);
+    for round in 0..6_000 {
+        let text = char_mutated(&seeds[round % seeds.len()], &mut noise);
+        if let Ok(statement) = parse(text.as_bytes()) {
+            bounded(text.as_bytes(), &statement);
+        }
+    }
+}

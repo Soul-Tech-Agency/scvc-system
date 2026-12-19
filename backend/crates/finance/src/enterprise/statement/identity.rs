@@ -249,4 +249,61 @@ mod tests {
             Err(Unreadable::NoAccount)
         );
     }
+
+    #[test]
+    #[ignore = "defect: a check digit that differs from the account's is accepted when only one account matches"]
+    fn refuses_a_file_whose_check_digit_differs_from_the_only_account() {
+        let accounts = [account("0101", "23456-8")];
+        assert_eq!(
+            same_account(
+                &file("748", Some("0101"), "234567"),
+                accounts[0].0,
+                &accounts
+            ),
+            Ok(Identity::WrongAccount)
+        );
+        assert_eq!(
+            same_account(&file("748", None, "1234567"), accounts[0].0, &accounts),
+            Ok(Identity::WrongAccount)
+        );
+    }
+
+    #[test]
+    fn refuses_a_file_of_a_company_account_that_is_not_the_target() {
+        let accounts = [account("0101", "23456-7"), account("0101", "99999-9")];
+        assert_eq!(
+            same_account(
+                &file("748", Some("0101"), "999999"),
+                accounts[0].0,
+                &accounts
+            ),
+            Ok(Identity::WrongAccount)
+        );
+    }
+
+    #[test]
+    fn refuses_a_target_that_is_not_a_bank_account_of_the_company() {
+        let accounts = [account("0101", "23456-7")];
+        assert_eq!(
+            same_account(
+                &file("748", Some("0101"), "234567"),
+                Uuid::now_v7(),
+                &accounts
+            ),
+            Ok(Identity::WrongAccount)
+        );
+    }
+
+    #[test]
+    fn ignores_leading_zeros_and_punctuation_on_both_sides() {
+        let accounts = [account("00101", "0023456-7")];
+        assert_eq!(
+            same_account(
+                &file("0748", Some("0101"), "000234.567"),
+                accounts[0].0,
+                &accounts
+            ),
+            Ok(Identity::Matches)
+        );
+    }
 }
