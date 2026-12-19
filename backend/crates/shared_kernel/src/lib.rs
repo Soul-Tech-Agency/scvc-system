@@ -25,4 +25,4 @@ pub use clock::now;
 pub use error::{DomainError, RepositoryError, StockShortfall, UseCaseError};
 pub use pagination::{Page, PageMeta, PageRequest};
 #[cfg(feature = "postgres")]
-pub use postgres::{CONTENTION, contention, inbox, outbox};
+pub use postgres::{CONTENTION, contention, inbox, outbox, period_lock};

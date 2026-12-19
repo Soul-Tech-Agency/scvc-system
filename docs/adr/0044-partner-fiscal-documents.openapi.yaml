@@ -1,0 +1,347 @@
+# OpenAPI 3.1 fragment for ADR 0044 (partner fiscal documents, contract documents, merge), for the backend, MSW and the frontend.
+# Synthetic ids. Texts marked "proposed" go to the PO/designer. Assistant classes and pt-BR labels: x-assistant.
+# No field, value or ordering anywhere means "principal", "primary" or "default" (D-11). Revision 2: ADR 0044 "Revision 2".
+# Every party_partner_document_* operation refuses an employee partner (as the partner operations do); the MCP never sees an employee's documents.
+openapi: 3.1.0
+info: { title: ADR 0044 partner documents (fragment), version: 0.1.0 }
+tags:
+  - { name: party, description: Documentos fiscais do parceiro, unificação }
+  - { name: fiscal, description: Destinatário da nota }
+  - { name: finance, description: Documentos do contrato, da baixa e da fixação }
+paths:
+  /partners/{id}/documents:
+    get:
+      operationId: party_partner_document_list
+      x-assistant: { class: read, label: Listar documentos fiscais do parceiro }
+      tags: [party]
+      description: Active documents (with `include_removed=true`, removed too), ordered by unit_name then document. Permission partner:read.
+      parameters:
+        - { $ref: '#/components/parameters/PartnerId' }
+        - { name: include_removed, in: query, required: false, schema: { type: boolean } }
+      responses:
+        '200':
+          description: Documents.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties: { data: { type: array, items: { $ref: '#/components/schemas/PartnerDocument' } } }
+              example:
+                data:
+                  - { id: "0e000000-0000-4000-8000-000000000001", partner_id: "0e000000-0000-4000-8000-000000000100", unit_name: "Unidade Norte", document: "11222333000181", kind: cnpj, state_registration: "9012345678", address: { street: "Rod. PR-092", number: "s/n", complement: null, district: "Zona rural", city: "Cidade A", city_code: "4104402", state: "PR", zip: "86390000" }, fiscal_missing_fields: [], removed_at: null, version: 0 }
+                  - { id: "0e000000-0000-4000-8000-000000000002", partner_id: "0e000000-0000-4000-8000-000000000100", unit_name: "Unidade Sul", document: "11222333000262", kind: cnpj, state_registration: "9087654321", address: null, fiscal_missing_fields: [address], removed_at: null, version: 0 }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    post:
+      operationId: party_partner_document_register
+      x-assistant: { class: write_pt, label: Adicionar documento fiscal ao parceiro }
+      tags: [party]
+      description: Permission partner:update. Rules ADR 0044 D2.
+      parameters: [ { $ref: '#/components/parameters/PartnerId' } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/PartnerDocumentInput' } } }
+      responses:
+        '201': { description: The document., content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/PartnerDocument' } } } } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { description: "`invalid` on document/state_registration/address/unit_name; `document_root_mismatch` (\"O CNPJ deve ter a mesma raiz (8 primeiros dígitos) do parceiro.\"); `document_taken` (another partner or document has it; details: partner_id only); `partner_documents_not_open` (a second document before slice 3-B is in production); `state_registration_taken` (\"Este CPF já tem um documento com esta inscrição estadual.\")", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /partners/{id}/documents/{document_id}:
+    patch:
+      operationId: party_partner_document_update
+      x-assistant: { class: write_pt, label: Atualizar documento fiscal do parceiro }
+      tags: [party]
+      description: Permission partner:update; under version. Same rules as register. 404 `not_found` when the document is not this partner's or is of another company.
+      parameters: [ { $ref: '#/components/parameters/PartnerId' }, { $ref: '#/components/parameters/DocumentId' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/PartnerDocumentInput' }
+                - { type: object, required: [version], properties: { version: { type: integer } } }
+      responses:
+        '200': { description: The document. }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: party_partner_document_remove
+      x-assistant: { class: write_pt, delete: soft, label: Remover documento fiscal do parceiro }
+      tags: [party]
+      description: Soft remove. 404 `not_found` when the document is not this partner's or is of another company. 422 `document_in_use` ("Este documento está em uso no contrato {nº}." / "...na nota em processamento.").
+      parameters: [ { $ref: '#/components/parameters/PartnerId' }, { $ref: '#/components/parameters/DocumentId' } ]
+      responses:
+        '204': { description: Removed. }
+        '422': { $ref: '#/components/responses/Error' }
+  /invoices/issue/preview:
+    post:
+      operationId: fiscal_invoice_issue_preview
+      tags: [fiscal]
+      description: >-
+        As built (FX1: basis, part), plus `recipient_document_id`. Answers `recipient_document` (the chosen one, or the only active one
+        of the buyer, shown prefilled) and `suggested_recipient_document_id` (from the ticket's alias, never applied). With two or more
+        documents and none sent: 422 `recipient_document_required` ("Escolha o CNPJ do comprador para esta nota."), details: documents[] as { id, unit_name, masked }.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                recipient_document_id: { type: [string, 'null'], format: uuid }
+      responses:
+        '200':
+          description: Added fields only.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      recipient_document: { $ref: '#/components/schemas/DocumentRef' }
+                      suggested_recipient_document_id: { type: [string, 'null'], format: uuid }
+        '422': { description: "`recipient_document_required`; `recipient_not_allowed_on_contract` (the document is not allowed on every contract of the sale; details: contract_numbers); `invalid` on recipient_document_id (not an active document of the sale's buyer)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /invoices/issue:
+    post:
+      operationId: fiscal_invoice_issue
+      tags: [fiscal]
+      description: Same rule as the preview; the issued note stores recipient_partner_id and recipient_document_id.
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { recipient_document_id: { type: [string, 'null'], format: uuid } } } } }
+      responses: { '422': { $ref: '#/components/responses/Error' } }
+  /contracts:
+    post:
+      operationId: finance_contract_register
+      tags: [finance]
+      description: 'From slice 3-C: `document_ids` (the partner''s documents allowed, all equal, empty = any). `additional_buyer_ids` is no longer accepted (400 bad_request).'
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { document_ids: { type: array, maxItems: 50, uniqueItems: true, items: { type: string, format: uuid } } } } } }
+      responses: { '422': { description: "`invalid` on document_ids[i] (not an active document of the contract's partner)" } }
+  /contracts/{id}:
+    get:
+      operationId: finance_contract_get
+      tags: [finance]
+      description: 'From slice 3-C: `partner` and `documents[]` (ordered by unit_name then document); no `buyers[].principal`, no `additional_buyers_count`.'
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200':
+          description: Changed fields only.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      partner: { type: object, properties: { id: { type: string, format: uuid }, name: { type: string } } }
+                      documents: { type: array, items: { $ref: '#/components/schemas/DocumentRef' } }
+    patch:
+      operationId: finance_contract_update
+      tags: [finance]
+      description: Same `document_ids` rule as register, under version.
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses: { '422': { $ref: '#/components/responses/Error' } }
+  /settlements:
+    post:
+      operationId: finance_settlement_register
+      tags: [finance]
+      description: 'Plus optional `partner_document_id` ("Qual CNPJ pagou/recebeu"; null = "Não informado"). Must be an active document of the title''s partner (`invalid`).'
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { partner_document_id: { type: [string, 'null'], format: uuid } } } } }
+      responses: { '422': { $ref: '#/components/responses/Error' } }
+  /fixations:
+    post:
+      operationId: finance_fixation_register
+      tags: [finance]
+      description: 'Plus optional `partner_document_id` ("Qual CNPJ fixou"; null = "Não informado"), a document of the contract''s partner.'
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { partner_document_id: { type: [string, 'null'], format: uuid } } } } }
+      responses: { '422': { $ref: '#/components/responses/Error' } }
+  /participant-aliases/{id}:
+    patch:
+      operationId: weighing_participant_alias_update
+      tags: [party]
+      description: Plus optional `partner_document_id` (a document of the alias's resulting partner); a suggestion only.
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { partner_document_id: { type: [string, 'null'], format: uuid } } } } }
+      responses: { '422': { $ref: '#/components/responses/Error' } }
+  /partners:
+    get:
+      operationId: party_partner_list
+      tags: [party]
+      description: 'As built, plus `documents_count` per partner (the screen shows "{n} documentos" above 1) and, when the search matched a document, `matched_document: { id, unit_name, masked }`.'
+      responses: { '200': { description: Added fields only. } }
+  /partners/{id}:
+    get:
+      operationId: party_partner_get
+      tags: [party]
+      description: As built, plus `documents[]` (PartnerDocument, active, ordered by unit_name then document). `document`/`state_registration` stay as the old mirror (ADR 0044 R2.1).
+      parameters: [ { $ref: '#/components/parameters/PartnerId' } ]
+      responses: { '200': { description: Added field only. } }
+  /partner-merges/preview:
+    post:
+      operationId: party_partner_merge_preview
+      x-assistant: { class: full_read, label: Prévia de unificação de parceiros }
+      tags: [party]
+      description: Owner only (checked by the API); an allow-listed POST that writes nothing, so the assistant may call it through the privacy filter. Same root required; CPF partners never merge. Answers what moves per module, the group's totals before/after, blocking conflicts, open tickets and processing notes of the sources, rows kept on the source (history). Documents only masked (L-6).
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/MergeRequest' } } }
+      responses:
+        '200':
+          description: The plan.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties: { data: { $ref: '#/components/schemas/MergePlan' } }
+              example:
+                data:
+                  target: { id: "0e000000-0000-4000-8000-000000000100", name: "Cliente B Alimentos Ltda" }
+                  sources: [ { id: "0e000000-0000-4000-8000-000000000101", name: "Cliente B Alimentos Ltda", documents: [ { id: "0e000000-0000-4000-8000-000000000002", unit_name: "Unidade Sul", masked: "11.222.***/0002-**" } ] } ]
+                  moves: [ { module: finance, kind: titles, count: 4, amount: 18000000 }, { module: inventory, kind: stock_balances, count: 1, quantity: 0 } ]
+                  stamped: [ { module: finance, kind: settlements, count: 3, document: { id: "0e000000-0000-4000-8000-000000000002", unit_name: "Unidade Sul", masked: "11.222.***/0002-**" } } ]
+                  blocking: []
+                  totals_equal: true
+                  preview_fingerprint: "sha256:synthetic"
+        '403': { $ref: '#/components/responses/Error' }
+        '422': { description: "`merge_root_mismatch`; `merge_cpf_partner`; `invalid` (a source removed, already merged, equal to the target, of another company)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /partner-merges:
+    post:
+      operationId: party_partner_merge_apply
+      x-assistant: { class: closed, label: Unificar parceiros }
+      tags: [party]
+      description: Owner only, on the screen; 403 for an assistant token at the API gate. Same body as the preview plus `preview_fingerprint`; the server takes the group's advisory keys, recomputes the plan hash and answers 409 `preview_stale` when it differs; 422 `partner_merge_in_progress` while any partner of the group is in a merge not applied, undone or finalized. Runs only after "pode aplicar" for the group in production.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/MergeRequest' }
+                - { type: object, required: [preview_fingerprint], properties: { preview_fingerprint: { type: string } } }
+      responses:
+        '201': { description: "The merge record (id, merged_at, merged_by)." }
+        '409': { $ref: '#/components/responses/Error' }
+  /partner-merges/{id}/undo:
+    post:
+      operationId: party_partner_merge_undo
+      x-assistant: { class: closed, delete: '-', label: Desfazer unificação de parceiros }
+      tags: [party]
+      description: >-
+        Owner only; 403 for an assistant token. Refused 422 `partner_merge_in_progress` until every module reported the merge applied.
+        Without `assignments`, answers 422 `merge_has_later_records` with details.later_records[] (records made on the target after the merge,
+        late events, document conflicts, money links, stock that can't be reversed). `assignments` must equal the server's recomputed list
+        exactly, each partner_id in {target} ∪ sources, else 422 `merge_undo_assignments_mismatch` with the recomputed list. Nothing is deleted.
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                assignments:
+                  type: array
+                  items:
+                    type: object
+                    required: [module, kind, id, partner_id]
+                    properties:
+                      module: { type: string }
+                      kind: { type: string }
+                      id: { type: string, format: uuid }
+                      partner_id: { type: string, format: uuid }
+      responses:
+        '200': { description: The merge record with undone_at. }
+        '422': { $ref: '#/components/responses/Error' }
+  /partner-merges/{id}/finalize:
+    post:
+      operationId: party_partner_merge_finalize
+      x-assistant: { class: closed, label: Tornar unificação definitiva }
+      tags: [party]
+      description: Owner only; 403 for an assistant token. Makes the merge non-undoable, which allows purging its partners (ADR 0044 R2.4). Refused 422 `partner_merge_in_progress` until every module reported it applied.
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200': { description: The merge record with its status. }
+        '422': { $ref: '#/components/responses/Error' }
+components:
+  parameters:
+    PartnerId: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    DocumentId: { name: document_id, in: path, required: true, schema: { type: string, format: uuid } }
+  responses:
+    Error:
+      description: Error envelope (backend/docs/http.md).
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: object, required: [code, message], properties: { code: { type: string }, message: { type: string }, field: { type: [string, 'null'] }, details: { type: [object, 'null'] } } }
+    Address:
+      type: [object, 'null']
+      properties:
+        street: { type: string }
+        number: { type: string }
+        complement: { type: [string, 'null'] }
+        district: { type: string }
+        city: { type: string }
+        city_code: { type: string }
+        state: { type: string }
+        zip: { type: string }
+    PartnerDocumentInput:
+      type: object
+      additionalProperties: false
+      required: [document]
+      properties:
+        unit_name: { type: [string, 'null'], maxLength: 200 }
+        document: { type: string, description: CPF (11) or CNPJ (14, alphanumeric allowed), digits only. }
+        state_registration: { type: [string, 'null'], description: 'Digits or "ISENTO".' }
+        address: { $ref: '#/components/schemas/Address' }
+    PartnerDocument:
+      type: object
+      required: [id, partner_id, unit_name, document, kind, state_registration, address, fiscal_missing_fields, removed_at, version]
+      properties:
+        id: { type: string, format: uuid }
+        partner_id: { type: string, format: uuid }
+        unit_name: { type: [string, 'null'] }
+        document: { type: string }
+        kind: { type: string, enum: [cpf, cnpj] }
+        state_registration: { type: [string, 'null'] }
+        address: { $ref: '#/components/schemas/Address' }
+        fiscal_missing_fields: { type: array, items: { type: string, enum: [address, state_registration] } }
+        removed_at: { type: [string, 'null'], format: date-time }
+        version: { type: integer }
+    DocumentRef:
+      type: [object, 'null']
+      properties:
+        id: { type: string, format: uuid }
+        document: { type: string }
+        unit_name: { type: [string, 'null'] }
+        state_registration: { type: [string, 'null'] }
+    MergeRequest:
+      type: object
+      additionalProperties: false
+      required: [target_partner_id, source_partner_ids]
+      properties:
+        target_partner_id: { type: string, format: uuid }
+        source_partner_ids: { type: array, minItems: 1, maxItems: 10, uniqueItems: true, items: { type: string, format: uuid } }
+    MergePlan:
+      type: object
+      required: [target, sources, moves, stamped, blocking, totals_equal, preview_fingerprint]
+      properties:
+        target: { type: object }
+        sources: { type: array, items: { type: object } }
+        moves: { type: array, items: { type: object } }
+        stamped: { type: array, items: { type: object }, description: Rows that get a document because the source had exactly one (D-17). }
+        blocking: { type: array, items: { type: object, properties: { code: { type: string }, detail: { type: string } } } }
+        totals_equal: { type: boolean }
+        preview_fingerprint: { type: string }
