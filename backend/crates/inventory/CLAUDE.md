@@ -90,4 +90,3 @@ Each topic file lists the tables of its subject.
    - What keeps the way open: movements stay immutable, with their real dates; `TransferPurpose` values are only ever added; and `finance` changes nothing for a transfer purpose it doesn't handle (step 6 of Applying a movement in `crates/finance/docs/stock-and-pricing.md`).
    - In the backlog: `docs/product/backlog.md` (at the repository root).
    - The technical loss (quebra técnica) on third parties' grain is deferred and will be decided with the storage fee (user, 2026-11-27).
-2. **A closing's refused tickets with the company's negative kept (#145, Q-13 (negco), asked 2026-12-18):** when the owner chooses "Cobrir com entrada" for the company's negative and the harvest also has refused own-stock tickets, their repost would be refused (a ticket never takes the company below zero). Build nothing for it until answered; see A harvest's sobra técnica in `docs/tickets-and-purchases.md`.
