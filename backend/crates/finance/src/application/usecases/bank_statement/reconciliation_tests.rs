@@ -758,3 +758,84 @@ async fn an_upload_stays_stored_when_the_month_is_too_large_to_reconcile() {
     assert!(response.data.reconciliation.is_none());
     assert_eq!(bench.statements(), 1);
 }
+
+#[tokio::test]
+async fn an_account_without_statement_reads_without_one_and_may_close_after_the_first_month() {
+    use crate::enterprise::entities::account::Account;
+    use crate::enterprise::value_objects::account_kind::AccountKind;
+    use crate::enterprise::value_objects::statement_mode::StatementMode;
+
+    let bench = Bench::new();
+    let cash = Account::new(
+        bench.company_id,
+        "Caixa",
+        AccountKind::Cash,
+        None,
+        0,
+        date("2026-01-01"),
+    )
+    .unwrap();
+    bench.add_account(cash.clone(), StatementMode::WithoutStatement);
+    let cash_id = cash.id();
+    bench
+        .repository
+        .with(|state| state.first_months.push((cash_id, date(JULY))));
+    let view = GetReconciliationUseCase::new(bench.reader())
+        .handle(
+            &bench.owner(),
+            GetReconciliationRequest {
+                account_id: cash.id(),
+                month: date(JULY),
+            },
+        )
+        .await
+        .unwrap()
+        .data;
+    assert!(view.statement.is_none());
+    assert_eq!(view.statement_mode, StatementMode::WithoutStatement);
+    assert_eq!(view.balances.statement, None);
+    assert_eq!(view.balances.difference, None);
+    assert_eq!(view.state, AccountState::Open);
+    assert_eq!(view.can_close, Ok(()));
+}
+
+#[tokio::test]
+async fn a_match_with_a_repeated_id_counts_the_item_once() {
+    let bench = with_sample().await;
+    let fee = bench.add_entry(entry("2026-07-01", -5_200));
+    let line = bench.line_id();
+    bench
+        .create_match(&bench.owner(), vec![line, line], vec![fee, fee])
+        .await
+        .unwrap();
+    assert_eq!(bench.matches()[0].line_ids.len(), 1);
+    assert_eq!(bench.matches()[0].transaction_ids.len(), 1);
+}
+
+#[tokio::test]
+async fn undoing_an_automatic_match_audits_the_pair_without_content() {
+    let bench = with_sample().await;
+    bench.add_entry(entry("2026-07-27", -5_200));
+    bench
+        .remove_match(&bench.owner(), bench.line_id())
+        .await
+        .unwrap();
+    let action = bench.last_action();
+    assert_eq!(action.action, "finance.statement_match.remove");
+    assert_eq!(action.entity_id, bench.line_id());
+    assert_eq!(action.after.as_ref().unwrap()["excluded"], true);
+    assert_eq!(action.after.as_ref().unwrap()["total"], -5_200);
+    assert_text_is_absent(&action, &["CESTA", "22948916623", "101234567"]);
+    assert!(action.personal_fields.is_empty());
+}
+
+#[tokio::test]
+async fn a_reconciled_account_reopened_earlier_reads_as_reconciled_not_reopened() {
+    let bench = with_sample().await;
+    bench.first_month(JULY);
+    bench.add_entry(entry("2026-06-30", 44_700));
+    bench.add_entry(entry("2026-07-27", -5_200));
+    bench.live_close(JULY, true);
+    let view = bench.read(&bench.owner()).await.unwrap().data;
+    assert_eq!(view.state, AccountState::Reconciled);
+}

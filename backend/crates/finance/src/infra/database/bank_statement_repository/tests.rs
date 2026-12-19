@@ -1638,4 +1638,178 @@ mod reconciliation {
         assert_eq!(ledger.matches().await[0].id, match_id);
         assert_eq!(ledger.exclusions().await.len(), 1);
     }
+
+    async fn wait_until_blocked(pool: &PgPool) {
+        for _ in 0..500 {
+            let waiting: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_stat_activity
+                 WHERE datname = current_database() AND wait_event_type = 'Lock'",
+            )
+            .fetch_one(pool)
+            .await
+            .unwrap();
+            if waiting > 0 {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("the write did not wait for the lock");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_change_waits_for_a_match_in_flight_and_then_drops_it(pool: PgPool) {
+        let ledger = Ledger::new(&pool).await;
+        let fee = ledger
+            .transaction(CashDirection::Out, 5_200, "2026-07-27")
+            .await;
+        let line = ledger.line("22948916623");
+        let mut holder = pool.begin().await.unwrap();
+        sqlx::query("SELECT id FROM finance.transactions WHERE id = $1 FOR SHARE")
+            .bind(fee.id())
+            .execute(&mut *holder)
+            .await
+            .unwrap();
+        let corrected = ledger.corrected(&fee, 5_000, "2026-07-27", "Tarifa");
+        let unit_of_work = ledger.pg.unit_of_work();
+        let change = tokio::spawn(async move {
+            let mut changes = Changes::audited(action(corrected.id()));
+            changes.transactions.push(Stored::Changed(corrected));
+            unit_of_work.commit(changes).await
+        });
+        wait_until_blocked(&pool).await;
+        let match_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO finance.statement_matches
+               (id, company_id, statement_id, account_id, month, created_by, created_at)
+             VALUES ($1, $2, $3, $4, '2026-07-01', $5, now())",
+        )
+        .bind(match_id)
+        .bind(ledger.pg.company_id)
+        .bind(ledger.statement.id())
+        .bind(ledger.pg.account.id())
+        .bind(Uuid::now_v7())
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO finance.statement_match_lines (match_id, line_id, company_id)
+             VALUES ($1, $2, $3)",
+        )
+        .bind(match_id)
+        .bind(line.id)
+        .bind(ledger.pg.company_id)
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO finance.statement_match_transactions (match_id, transaction_id, company_id)
+             VALUES ($1, $2, $3)",
+        )
+        .bind(match_id)
+        .bind(fee.id())
+        .bind(ledger.pg.company_id)
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+        holder.commit().await.unwrap();
+        assert!(change.await.unwrap().unwrap());
+        assert!(ledger.matches().await.is_empty());
+        assert_eq!(ledger.pg.count("statement_match_transactions").await, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_match_waits_for_a_change_in_flight_and_then_conflicts(pool: PgPool) {
+        let ledger = Ledger::new(&pool).await;
+        let fee = ledger
+            .transaction(CashDirection::Out, 5_200, "2026-07-27")
+            .await;
+        let line = ledger.line("22948916623");
+        let mut holder = pool.begin().await.unwrap();
+        sqlx::query("UPDATE finance.transactions SET amount = 5000 WHERE id = $1")
+            .bind(fee.id())
+            .execute(&mut *holder)
+            .await
+            .unwrap();
+        let repository = PgBankStatementRepository::new(pool.clone());
+        let statement = ledger.statement.clone();
+        let new = NewMatch {
+            id: Uuid::now_v7(),
+            created_by: Uuid::now_v7(),
+            created_at: shared_kernel::now(),
+            lines: vec![line],
+            transactions: vec![Pick {
+                id: fee.id(),
+                amount: fee.signed_amount(),
+            }],
+        };
+        let write = tokio::spawn(async move {
+            repository
+                .create_match(&statement, &new, &action(new.id))
+                .await
+        });
+        wait_until_blocked(&pool).await;
+        holder.commit().await.unwrap();
+        assert!(matches!(
+            write.await.unwrap(),
+            Err(RepositoryError::Conflict(_))
+        ));
+        assert!(ledger.matches().await.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_system_side_ignores_other_accounts_removed_rows_and_other_months(pool: PgPool) {
+        let ledger = Ledger::new(&pool).await;
+        let kept = ledger
+            .transaction(CashDirection::Out, 100, "2026-07-31")
+            .await;
+        ledger
+            .transaction(CashDirection::Out, 200, "2026-08-01")
+            .await;
+        ledger
+            .transaction(CashDirection::Out, 300, "2026-06-30")
+            .await;
+        let mut removed = ledger
+            .transaction(CashDirection::Out, 400, "2026-07-15")
+            .await;
+        removed.remove();
+        ledger.change(removed).await;
+        let entries = ledger
+            .pg
+            .repository
+            .system_side(
+                ledger.pg.company_id,
+                ledger.pg.account.id(),
+                date("2026-07-01"),
+                10,
+            )
+            .await
+            .unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].id, kept.id());
+        assert_eq!(entries[0].amount, -100);
+        let other = ledger
+            .pg
+            .repository
+            .system_side(
+                Uuid::now_v7(),
+                ledger.pg.account.id(),
+                date("2026-07-01"),
+                10,
+            )
+            .await
+            .unwrap();
+        assert!(other.is_empty());
+        let limited = ledger
+            .pg
+            .repository
+            .system_side(
+                ledger.pg.company_id,
+                ledger.pg.account.id(),
+                date("2026-07-01"),
+                0,
+            )
+            .await
+            .unwrap();
+        assert!(limited.is_empty());
+    }
 }

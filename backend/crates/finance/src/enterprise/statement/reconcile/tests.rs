@@ -521,3 +521,83 @@ fn the_totals_of_the_three_lists_add_up_to_the_inputs() {
         );
     }
 }
+
+#[test]
+fn matches_at_exactly_three_days_in_both_directions_and_not_at_four() {
+    for offset in [7, 13] {
+        let result = reconcile(
+            &[line(1, 10, 500)],
+            &[transaction(2, offset, 500)],
+            &[],
+            &[],
+        )
+        .unwrap();
+        assert_eq!(result.matched.len(), 1, "{offset}");
+    }
+    for offset in [6, 14] {
+        let result = reconcile(
+            &[line(1, 10, 500)],
+            &[transaction(2, offset, 500)],
+            &[],
+            &[],
+        )
+        .unwrap();
+        assert!(result.matched.is_empty(), "{offset}");
+        assert_eq!(result.differences(), 2);
+    }
+}
+
+#[test]
+fn repeated_ids_count_once() {
+    let result = reconcile(
+        &[line(1, 10, 500), line(1, 10, 500)],
+        &[transaction(2, 10, 500), transaction(2, 10, 500)],
+        &[],
+        &[],
+    )
+    .unwrap();
+    assert_eq!(result.matched.len(), 1);
+    assert_eq!(result.matched_total.count, 1);
+    assert_eq!(result.matched_total.total, 500);
+}
+
+#[test]
+fn the_largest_realistic_month_is_reconciled() {
+    let lines: Vec<PoolLine> = (0..5_000u128)
+        .map(|index| line(index + 1, (index % 28) as u64, 1_000 + index as i64))
+        .collect();
+    let transactions: Vec<PoolTransaction> = (0..MAX_SYSTEM_ROWS as u128)
+        .map(|index| {
+            transaction(
+                100_000 + index,
+                (index % 28) as u64,
+                1_000 + (index % 5_000) as i64,
+            )
+        })
+        .collect();
+    let result = reconcile(&lines, &transactions, &[], &[]).unwrap();
+    assert_eq!(
+        result.matched.len() + result.missing_in_system.len(),
+        lines.len()
+    );
+    assert_eq!(
+        result.matched_total.count + result.missing_in_system_total.count,
+        lines.len()
+    );
+}
+
+#[test]
+fn a_manual_match_wins_over_an_automatic_pair_of_its_items() {
+    let result = reconcile(
+        &[line(1, 10, 500), line(2, 10, 500)],
+        &[transaction(3, 10, 500)],
+        &[manual(9, &[1], &[3])],
+        &[],
+    )
+    .unwrap();
+    assert_eq!(result.matched.len(), 1);
+    assert_eq!(result.matched[0].kind.as_str(), "manual");
+    assert_eq!(result.missing_in_system.len(), 1);
+    assert_eq!(result.missing_in_system[0].line_id, id(2));
+    assert!(result.missing_in_system[0].suggestions.is_empty());
+}

@@ -1271,6 +1271,8 @@ mod sharing_tests;
 #[cfg(test)]
 mod shortfall_charge_tests;
 #[cfg(test)]
+mod statement_http_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod title_from_fiscal_note_tests;
