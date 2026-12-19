@@ -86,3 +86,11 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Caixa / a receber / a pagar a produtores / grão de terceiros | `cash` / `receivable` / `producer_payables` / `third_party` |
 | Folga (entre o prazo do comprador e o do produtor) | `slack_days` |
 | Dia útil | Monday to Friday, except the national holidays (see Terms in `docs/receiving-capacity.md`) |
+| Extrato / linha do extrato | `BankStatement` / `StatementLine` (names proposed, `docs/period-close.md`) |
+| Conciliação / conciliado / desfazer conciliação | `StatementMatch` / a matched line / unmatch |
+| No extrato, falta no sistema / no sistema, falta no extrato | a line with no match / a live transaction of the month with no match |
+| Conta sem extrato / com extrato | the account's statement setting (caixa, cartão, contas virtuais) |
+| Saldo contado | the balance the owner types to close an account without a statement |
+| Conta fechada no mês / reabrir a conta | `AccountPeriodClose` / reopen (with a reason) |
+| Mês fechado no financeiro / reabrir mês / fechar mês | `MonthClose` / month reopen / month close again; not the time sheet's "mês fechado" (`staff`) |
+| Alterado após o fechamento | the mark a SEFAZ cancellation leaves on a closed month |
