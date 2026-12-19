@@ -103,7 +103,7 @@ The month a purchase's withholdings count in: the month the producer's NF was is
 | competence | the first day of the month; per purchase, so all its taxes move together; set at `register`, resolved again while the purchase is unpriced, used when it is priced |
 | competence_source | `fiscal_invoice`, `access_key`, `document`, or `purchased_on` (see Resolving it) |
 | competence_pending | the resolved month while a move to it is not made (see Moves); `None` otherwise |
-| competence_pending_reason | `held_leaving_settled`, `held_entering_settled`, `emptying_settled_month`, `held_installments`, or `awaiting_recompute`; set exactly when `competence_pending` is |
+| competence_pending_reason | `held_leaving_settled`, `held_entering_settled`, `emptying_settled_month`, `held_installments`, or `awaiting_recompute`; set exactly when `competence_pending` is. Decided, not built (#129 slice 2): `held_period_closed`, "Mês fechado" (*proposed*), a move into or out of a closed month, in every mode, forced included; applied only when the owner runs the recompute after the reopen, never by the reopen itself (Q-30 (fech.)) (see Funrural in `docs/period-close.md`, which also refuses the register, pricing, tax change and undo of a purchase whose competence is a closed month) |
 | competence_warnings | each a code with its months, e.g. `notes_in_different_months` (see Resolving it) |
 
 ### Resolving it

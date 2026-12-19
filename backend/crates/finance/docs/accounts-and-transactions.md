@@ -18,6 +18,8 @@
 
 The balance is never stored: it is `opening_balance` plus the account's transactions not removed, computed in `get` and `list`.
 
+Decided, not built (#129): an account may be closed per month; while it has a closed month, no transaction, transfer side or settlement of it dated up to the end of its last closed month (earlier months included, Q-31) is created, changed or removed, its `opening_balance` and `opening_on` don't change, and no account opens in a closed month (`period_closed`; see The finance lock in `docs/period-close.md`).
+
 ### Transaction
 
 Money in or out of an account.
