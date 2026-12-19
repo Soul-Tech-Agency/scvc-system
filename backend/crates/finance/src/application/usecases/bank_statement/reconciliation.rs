@@ -5,7 +5,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::read_gate::ReadGate;
+use super::read_gate::{ReadGate, is_busy};
 use super::{ACCOUNT_READ, RECONCILE, TRANSACTION_READ, UPLOAD, require_person};
 use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::ports::owner_count::OwnerCount;
@@ -186,6 +186,10 @@ impl ReconciliationReader {
                 code: "reconciliation_too_large",
                 ..
             })) => None,
+            Err(error) if is_busy(&error) => {
+                tracing::debug!("the reconciliation after a statement write waited too long");
+                None
+            }
             Err(error) => {
                 tracing::warn!(error = %error, "the reconciliation after a statement write failed");
                 None

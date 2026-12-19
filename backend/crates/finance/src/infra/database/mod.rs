@@ -190,6 +190,8 @@ mod offset_purpose_migration_tests;
 #[cfg(test)]
 mod partner_contract_tests;
 #[cfg(test)]
+mod period_lock_tests;
+#[cfg(test)]
 mod qa_74_s2_settled_tests;
 #[cfg(test)]
 mod qa_salary_amount_tests;

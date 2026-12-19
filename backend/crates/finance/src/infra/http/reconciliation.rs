@@ -390,6 +390,20 @@ impl StatementReconciliationBody {
     }
 }
 
+#[derive(Debug, Serialize, ToSchema)]
+pub struct StatementMatchResultBody {
+    #[schema(required = true)]
+    data: Option<StatementReconciliationData>,
+}
+
+impl StatementMatchResultBody {
+    fn of(view: Option<&ReconciliationView>) -> Self {
+        Self {
+            data: view.map(StatementReconciliationData::of),
+        }
+    }
+}
+
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreateStatementMatchBody {
@@ -455,7 +469,7 @@ pub async fn get(
     ),
     request_body = CreateStatementMatchBody,
     responses(
-        (status = 201, description = "The reconciliation after the manual match", body = StatementReconciliationBody),
+        (status = 201, description = "The reconciliation after the manual match; `data` is null when it could not be read after the write (busy, too large)", body = StatementMatchResultBody),
         (status = 400, description = "A malformed month or body (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `bank_statement:reconcile`, `transaction:read` or `account:read`; an integration key; the assistant (`forbidden`)", body = ErrorBody),
@@ -489,7 +503,7 @@ pub async fn create_match(
     {
         Ok(response) => (
             StatusCode::CREATED,
-            Json(StatementReconciliationBody::of(&response.data)),
+            Json(StatementMatchResultBody::of(response.data.as_ref())),
         )
             .into_response(),
         Err(error) => refused(error),
@@ -508,7 +522,7 @@ pub async fn create_match(
         ("match_id" = Uuid, Path, description = "A manual match's id, or the line's id of an automatic match"),
     ),
     responses(
-        (status = 200, description = "The reconciliation after the undo; an automatic pair is not proposed again while the statement lasts", body = StatementReconciliationBody),
+        (status = 200, description = "The reconciliation after the undo; an automatic pair is not proposed again while the statement lasts; `data` is null when it could not be read after the write (busy, too large)", body = StatementMatchResultBody),
         (status = 400, description = "A malformed month or id (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `bank_statement:reconcile`, `transaction:read` or `account:read`; an integration key; the assistant (`forbidden`)", body = ErrorBody),
@@ -538,7 +552,7 @@ pub async fn remove_match(
         )
         .await
     {
-        Ok(response) => Json(StatementReconciliationBody::of(&response.data)).into_response(),
+        Ok(response) => Json(StatementMatchResultBody::of(response.data.as_ref())).into_response(),
         Err(error) => refused(error),
     }
 }

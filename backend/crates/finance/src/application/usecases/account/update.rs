@@ -7,8 +7,10 @@ use uuid::Uuid;
 use super::{BankInput, NAME_IN_USE, PERSONAL_FIELDS, account_json};
 use crate::application::repositories::traits::account_repository::AccountView;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::period_lock;
 use crate::application::usecases::{Repositories, conflict};
 use crate::enterprise::value_objects::account_kind::AccountKind;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 
 const OWNER_ONLY: &str =
     "Só o dono pode corrigir o saldo inicial ou a data de abertura de uma conta com lançamentos.";
@@ -91,6 +93,16 @@ impl UpdateAccountUseCase {
                 message: OWNER_ONLY.to_string(),
             });
         }
+        if opening_changed
+            && let Some(last) = self
+                .repositories
+                .accounts
+                .closed_through(actor.company_id(), &[account.id()])
+                .await?
+                .get(&account.id())
+        {
+            return Err(period_lock::account_closed(account.name(), *last));
+        }
         capped_money("opening_balance", opening_balance)?;
         account.reshape(kind, bank, opening_balance, opening_on)?;
         if view.has_transactions {
@@ -110,8 +122,14 @@ impl UpdateAccountUseCase {
             .after(account_json(&account))
             .personal_fields(PERSONAL_FIELDS);
         let mut changes = Changes::audited(action);
+        if opening_changed {
+            changes.periods.extend([
+                PeriodTouch::account(actor.company_id(), account.id(), view.account.opening_on()),
+                PeriodTouch::account(actor.company_id(), account.id(), account.opening_on()),
+            ]);
+        }
         changes.accounts.push(Stored::Changed(account.clone()));
-        self.repositories.unit_of_work.commit(changes).await?;
+        period_lock::commit(&self.repositories, changes).await?;
 
         Ok(UpdateAccountResponse {
             data: AccountView {

@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use super::{account_not_offered, commit_error, side_purged, title_has_settlements};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::period_lock::{first_closed, intercompany_closed};
 use crate::application::usecases::sharing::{SHARED_ACCOUNT_USE, Sharing, both_companies};
 use crate::enterprise::entities::intercompany_payment::PaymentSide;
 
@@ -157,6 +158,9 @@ impl RemoveIntercompanyPaymentUseCase {
             transactions: vec![Stored::Changed(transaction)],
             ..Changes::default()
         };
+        if first_closed(repositories, &changes).await?.is_some() {
+            return Err(intercompany_closed());
+        }
         repositories
             .unit_of_work
             .commit(changes)

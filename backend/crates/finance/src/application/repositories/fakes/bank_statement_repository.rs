@@ -33,7 +33,14 @@ pub struct FakeEntry {
 }
 
 #[derive(Default)]
+pub struct AfterWrite {
+    pub written: tokio::sync::Notify,
+    pub resume: tokio::sync::Notify,
+}
+
+#[derive(Default)]
 pub struct FakeStatementState {
+    pub after_write: Option<std::sync::Arc<AfterWrite>>,
     pub accounts: Vec<StatementAccount>,
     pub statements: Vec<(BankStatement, Vec<u8>)>,
     pub closed: Vec<(Uuid, NaiveDate)>,
@@ -59,6 +66,16 @@ impl FakeBankStatementRepository {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         change(&mut state)
+    }
+}
+
+impl FakeBankStatementRepository {
+    async fn paused<T>(&self, result: Result<T, RepositoryError>) -> Result<T, RepositoryError> {
+        if let Some(pause) = self.with(|state| state.after_write.clone()) {
+            pause.written.notify_one();
+            pause.resume.notified().await;
+        }
+        result
     }
 }
 
@@ -409,7 +426,7 @@ impl BankStatementRepository for FakeBankStatementRepository {
         new: &NewMatch,
         action: &ActionPerformed,
     ) -> Result<StatementWrite<MatchWrite>, RepositoryError> {
-        self.with(|state| {
+        let result = self.with(|state| {
             if state.closed(statement) {
                 return Ok(StatementWrite::PeriodClosed);
             }
@@ -435,7 +452,8 @@ impl BankStatementRepository for FakeBankStatementRepository {
             state.actions.push(action.clone());
             state.writes += 1;
             Ok(StatementWrite::Done(MatchWrite::Written))
-        })
+        });
+        self.paused(result).await
     }
 
     async fn remove_match(
@@ -444,7 +462,7 @@ impl BankStatementRepository for FakeBankStatementRepository {
         match_id: Uuid,
         action: &ActionPerformed,
     ) -> Result<StatementWrite<bool>, RepositoryError> {
-        self.with(|state| {
+        let result = self.with(|state| {
             if state.closed(statement) {
                 return Ok(StatementWrite::PeriodClosed);
             }
@@ -458,7 +476,8 @@ impl BankStatementRepository for FakeBankStatementRepository {
             state.actions.push(action.clone());
             state.writes += 1;
             Ok(StatementWrite::Done(true))
-        })
+        });
+        self.paused(result).await
     }
 
     async fn exclude(
@@ -467,7 +486,7 @@ impl BankStatementRepository for FakeBankStatementRepository {
         exclusion: &NewExclusion,
         action: &ActionPerformed,
     ) -> Result<StatementWrite<MatchWrite>, RepositoryError> {
-        self.with(|state| {
+        let result = self.with(|state| {
             if state.closed(statement) {
                 return Ok(StatementWrite::PeriodClosed);
             }
@@ -489,6 +508,7 @@ impl BankStatementRepository for FakeBankStatementRepository {
             state.actions.push(action.clone());
             state.writes += 1;
             Ok(StatementWrite::Done(MatchWrite::Written))
-        })
+        });
+        self.paused(result).await
     }
 }

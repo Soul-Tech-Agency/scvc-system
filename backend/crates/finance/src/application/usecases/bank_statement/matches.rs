@@ -26,7 +26,7 @@ pub struct CreateMatchRequest {
 
 #[derive(Debug)]
 pub struct CreateMatchResponse {
-    pub data: ReconciliationView,
+    pub data: Option<ReconciliationView>,
 }
 
 pub struct RemoveMatchRequest {
@@ -37,7 +37,7 @@ pub struct RemoveMatchRequest {
 
 #[derive(Debug)]
 pub struct RemoveMatchResponse {
-    pub data: ReconciliationView,
+    pub data: Option<ReconciliationView>,
 }
 
 struct Scope {
@@ -253,8 +253,8 @@ impl CreateMatchUseCase {
         }
         let data = self
             .reader
-            .read(actor.company_id(), &scope.found, scope.month)
-            .await?;
+            .read_after_write(actor.company_id(), &scope.found, scope.month)
+            .await;
         Ok(CreateMatchResponse { data })
     }
 }
@@ -358,8 +358,8 @@ impl RemoveMatchUseCase {
         }
         let data = self
             .reader
-            .read(actor.company_id(), &scope.found, scope.month)
-            .await?;
+            .read_after_write(actor.company_id(), &scope.found, scope.month)
+            .await;
         Ok(RemoveMatchResponse { data })
     }
 }

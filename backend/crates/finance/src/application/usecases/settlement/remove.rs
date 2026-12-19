@@ -6,6 +6,7 @@ use uuid::Uuid;
 use super::settlement_json;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::barter::reverse_offset;
+use crate::application::usecases::period_lock;
 use crate::application::usecases::{Labels, Repositories, rule};
 use crate::enterprise::entities::settlement::{Settlement, settlement_intercompany};
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
@@ -67,7 +68,7 @@ impl RemoveSettlementUseCase {
                 .extend(titles.into_iter().map(Stored::Changed));
             let mut settlement = stored;
             settlement.remove();
-            self.repositories.unit_of_work.commit(changes).await?;
+            period_lock::commit(&self.repositories, changes).await?;
             return Ok(RemoveSettlementResponse {
                 data: settlement,
                 labels,
@@ -115,7 +116,7 @@ impl RemoveSettlementUseCase {
             transaction.remove();
             changes.transactions.push(Stored::Changed(transaction));
         }
-        self.repositories.unit_of_work.commit(changes).await?;
+        period_lock::commit(&self.repositories, changes).await?;
 
         Ok(RemoveSettlementResponse {
             data: settlement,

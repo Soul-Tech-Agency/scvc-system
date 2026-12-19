@@ -5,6 +5,7 @@ use uuid::Uuid;
 use super::transaction_json;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::intercompany::transaction_from_payment;
+use crate::application::usecases::period_lock;
 use crate::application::usecases::{Repositories, rule};
 use crate::enterprise::entities::transaction::Transaction;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
@@ -79,7 +80,7 @@ impl RemoveTransactionUseCase {
             }
             changes.transactions.push(Stored::Changed(side));
         }
-        self.repositories.unit_of_work.commit(changes).await?;
+        period_lock::commit(&self.repositories, changes).await?;
 
         Ok(RemoveTransactionResponse { data })
     }

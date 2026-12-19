@@ -97,6 +97,7 @@ pub mod paid_days;
 pub mod payment_modality;
 pub mod payment_terms;
 pub mod period;
+pub mod period_touch;
 pub mod pricing;
 pub mod quality_limit;
 pub mod service_pricing;

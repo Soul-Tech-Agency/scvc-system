@@ -8,6 +8,7 @@ use uuid::Uuid;
 use super::{account_not_offered, before_opening, commit_error, payable_only, title_own_account};
 use crate::application::repositories::traits::sharing_repository::{OfferState, PaymentView};
 use crate::application::repositories::traits::unit_of_work::{Changes, OfferUse, Stored};
+use crate::application::usecases::period_lock::{first_closed, intercompany_closed};
 use crate::application::usecases::settlement::settlement_json;
 use crate::application::usecases::sharing::{SHARED_ACCOUNT_USE, Sharing, both_companies};
 use crate::application::usecases::system_category_of;
@@ -263,6 +264,9 @@ impl RegisterIntercompanyPaymentUseCase {
             transactions: vec![Stored::New(transaction)],
             ..Changes::default()
         };
+        if first_closed(repositories, &changes).await?.is_some() {
+            return Err(intercompany_closed());
+        }
         repositories
             .unit_of_work
             .commit(changes)

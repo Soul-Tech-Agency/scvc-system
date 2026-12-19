@@ -18,6 +18,7 @@ use crate::application::repositories::traits::shareholder_repository::{
 use crate::application::repositories::traits::sharing_repository::OFFER_TARGET_GONE;
 use crate::application::repositories::traits::unit_of_work::{
     Changes, SALARY_MONTH_CHANGED, SalaryMonthGuard, Stored, TITLE_HAS_OFFSET_HISTORY, UnitOfWork,
+    period_closed_conflict,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
     SettledPayable, settled_event, settled_payables,
@@ -29,6 +30,7 @@ use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
+use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodTouch};
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 use crate::enterprise::value_objects::waiver_shortfall::ShortfallChargeStatus;
@@ -641,6 +643,66 @@ fn apply_service(state: &mut State, service: ServiceChanges, actions: &mut Vec<A
     }
 }
 
+fn check_periods(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
+    for change in &changes.accounts {
+        if let Stored::Changed(account) = change
+            && let Some(stored) = state
+                .accounts
+                .iter()
+                .find(|stored| stored.id() == account.id())
+            && (stored.opening_balance() != account.opening_balance()
+                || stored.opening_on() != account.opening_on())
+            && let Some(close) = state
+                .period_closes
+                .iter()
+                .filter(|close| close.account_id == account.id())
+                .max_by_key(|close| close.month)
+        {
+            return Err(period_closed_conflict(ClosedPeriod {
+                account_id: account.id(),
+                month: close.month,
+            }));
+        }
+    }
+    let mut touches: Vec<PeriodTouch> = changes.periods.clone();
+    for change in &changes.transactions {
+        let transaction = change.entity();
+        touches.push(PeriodTouch::account(
+            transaction.company_id(),
+            transaction.account_id(),
+            transaction.occurred_on(),
+        ));
+        if let Stored::Changed(_) = change
+            && let Some(stored) = state
+                .transactions
+                .iter()
+                .find(|stored| stored.id() == transaction.id())
+        {
+            touches.push(PeriodTouch::account(
+                stored.company_id(),
+                stored.account_id(),
+                stored.occurred_on(),
+            ));
+        }
+    }
+    touches.sort_by_key(|touch| (touch.month, touch.account_id));
+    for touch in touches {
+        if let Some(account_id) = touch.account_id
+            && state.period_closes.iter().any(|close| {
+                close.company_id == touch.company_id
+                    && close.account_id == account_id
+                    && close.month >= touch.month
+            })
+        {
+            return Err(period_closed_conflict(ClosedPeriod {
+                account_id,
+                month: touch.month,
+            }));
+        }
+    }
+    Ok(())
+}
+
 fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
     check_intercompany(state, changes)?;
     check_sharing(state, changes)?;
@@ -979,6 +1041,7 @@ impl UnitOfWork for FakeFinance {
             return Ok(false);
         }
         changes.check_salary_month_disjoint()?;
+        check_periods(&state, &changes)?;
         if changes
             .service
             .contracts
@@ -1048,6 +1111,7 @@ impl UnitOfWork for FakeFinance {
         let derived = (!settled.is_empty()).then(|| changes.clone());
 
         let Changes {
+            periods: _,
             sharing_links,
             account_offers,
             offer_uses: _,

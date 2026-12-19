@@ -179,6 +179,23 @@ impl AccountRepository for PgAccountRepository {
         Ok(rows.into_iter().collect())
     }
 
+    async fn closed_through(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, NaiveDate>, RepositoryError> {
+        let rows: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
+            "SELECT account_id, max(month) FROM finance.account_period_closes
+             WHERE company_id = $1 AND account_id = ANY($2) AND reopened_at IS NULL
+             GROUP BY account_id",
+        )
+        .bind(company_id)
+        .bind(ids)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().collect())
+    }
+
     async fn has_transactions(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError> {
         Ok(sqlx::query_scalar(
             "SELECT EXISTS (

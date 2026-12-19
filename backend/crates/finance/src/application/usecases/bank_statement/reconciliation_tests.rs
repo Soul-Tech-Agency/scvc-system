@@ -396,7 +396,8 @@ async fn matches_one_line_to_several_transactions_recording_who_and_when() {
         .create_match(&actor, vec![bench.line_id()], vec![first, second])
         .await
         .unwrap()
-        .data;
+        .data
+        .unwrap();
 
     let stored = bench.matches();
     assert_eq!(stored.len(), 1);
@@ -429,7 +430,8 @@ async fn matches_several_lines_to_one_transaction() {
         .create_match(&bench.owner(), lines, vec![total])
         .await
         .unwrap()
-        .data;
+        .data
+        .unwrap();
 
     assert_eq!(view.matched[0].lines.len(), 2);
     assert!(view.missing_in_system.is_empty());
@@ -637,7 +639,8 @@ async fn undoing_a_manual_match_returns_both_sides_to_the_lists() {
         .remove_match(&bench.reconciler(&[]), match_id)
         .await
         .unwrap()
-        .data;
+        .data
+        .unwrap();
 
     assert!(bench.matches().is_empty());
     assert_eq!(view.missing_in_system.len(), 1);
@@ -650,7 +653,12 @@ async fn undoing_an_automatic_match_excludes_the_pair_for_good() {
     let fee = bench.add_entry(entry("2026-07-27", -5_200));
     let line = bench.line_id();
 
-    let view = bench.remove_match(&bench.owner(), line).await.unwrap().data;
+    let view = bench
+        .remove_match(&bench.owner(), line)
+        .await
+        .unwrap()
+        .data
+        .unwrap();
 
     assert_eq!(
         bench.exclusions(),
@@ -893,6 +901,7 @@ mod gate {
     use bytes::Bytes;
 
     use super::*;
+    use crate::application::repositories::fakes::bank_statement_repository::AfterWrite;
     use crate::application::usecases::bank_statement::read_gate::{ReadPermit, is_busy};
     use crate::application::usecases::bank_statement::reconciliation::ReconciliationReader;
     use crate::application::usecases::bank_statement::set_balance::{
@@ -983,6 +992,80 @@ mod gate {
         }
         assert!(bench.matches().is_empty());
         assert!(bench.exclusions().is_empty());
+    }
+
+    async fn busy_after_write<T: Send + 'static>(
+        bench: &Bench,
+        reader: &ReconciliationReader,
+        write: impl std::future::Future<Output = Result<T, UseCaseError>> + Send + 'static,
+    ) -> T {
+        let pause = Arc::new(AfterWrite::default());
+        bench
+            .repository
+            .with(|state| state.after_write = Some(pause.clone()));
+        let task = tokio::spawn(write);
+        pause.written.notified().await;
+        let mut permits = Vec::new();
+        for _ in 0..2 {
+            permits.push(reader.gate().enter(bench.company_id).await.unwrap());
+        }
+        pause.resume.notify_one();
+        task.await.unwrap().unwrap()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_match_whose_read_after_write_waits_too_long_answers_no_data() {
+        let bench = with_sample().await;
+        let fee = bench.add_entry(entry("2026-07-27", -5_200));
+        let reader = bench.reader();
+        let usecase = CreateMatchUseCase::new(reader.clone());
+        let (owner, request) = (
+            bench.owner(),
+            CreateMatchRequest {
+                account_id: bench.account.id(),
+                month: date(JULY),
+                line_ids: vec![bench.line_id()],
+                transaction_ids: vec![fee],
+            },
+        );
+
+        let response = busy_after_write(&bench, &reader, async move {
+            usecase.handle(&owner, request).await
+        })
+        .await;
+
+        assert!(response.data.is_none());
+        assert_eq!(bench.matches().len(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_undo_whose_read_after_write_waits_too_long_answers_no_data() {
+        let bench = with_sample().await;
+        let fee = bench.add_entry(entry("2026-07-27", -5_200));
+        let reader = bench.reader();
+        let usecase = RemoveMatchUseCase::new(reader.clone());
+        let (owner, request) = (
+            bench.owner(),
+            RemoveMatchRequest {
+                account_id: bench.account.id(),
+                month: date(JULY),
+                match_id: bench.line_id(),
+            },
+        );
+
+        let response = busy_after_write(&bench, &reader, async move {
+            usecase.handle(&owner, request).await
+        })
+        .await;
+
+        assert!(response.data.is_none());
+        assert_eq!(
+            bench.exclusions(),
+            vec![Exclusion {
+                line_id: bench.line_id(),
+                transaction_id: fee
+            }]
+        );
     }
 
     #[tokio::test(start_paused = true)]

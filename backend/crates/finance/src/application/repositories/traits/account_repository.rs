@@ -50,6 +50,13 @@ pub trait AccountRepository: Send + Sync {
         id: Uuid,
     ) -> Result<Option<NaiveDate>, RepositoryError>;
 
+    /// ADR 0045 R2.1: the last live closed month of each of these accounts that has one.
+    async fn closed_through(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, NaiveDate>, RepositoryError>;
+
     async fn name_taken(
         &self,
         company_id: Uuid,

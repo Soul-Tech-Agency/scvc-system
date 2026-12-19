@@ -26,6 +26,9 @@ pub mod intercompany;
 pub mod movement;
 pub mod not_charged;
 pub mod partner_contract;
+pub mod period_lock;
+#[cfg(test)]
+mod period_lock_tests;
 pub mod producer_withholding;
 pub mod purchase;
 pub mod purchase_withholding;

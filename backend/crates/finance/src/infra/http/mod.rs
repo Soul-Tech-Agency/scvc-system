@@ -689,6 +689,7 @@ pub struct DocumentsApiDoc;
         reconciliation::ReconciliationStatementData,
         reconciliation::StatementReconciliationData,
         reconciliation::StatementReconciliationBody,
+        reconciliation::StatementMatchResultBody,
         reconciliation::CreateStatementMatchBody,
     )),
     modifiers(&ActiveCompanyHeader)

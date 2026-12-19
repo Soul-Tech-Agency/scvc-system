@@ -11,8 +11,9 @@ mod tests;
 use shared_kernel::{RepositoryError, UseCaseError};
 
 use crate::application::repositories::traits::unit_of_work::{
-    OFFER_GONE, PAYMENT_GONE, PAYMENT_SETTLED,
+    OFFER_GONE, PAYMENT_GONE, PAYMENT_SETTLED, closed_period_of,
 };
+use crate::application::usecases::period_lock::intercompany_closed;
 use crate::application::usecases::{invalid, rule};
 
 pub const ACCOUNT_NOT_OFFERED: &str = "Esta conta não está disponível para esta companhia.";
@@ -66,7 +67,9 @@ fn is_conflict(error: &RepositoryError, name: &str) -> bool {
 }
 
 fn commit_error(error: RepositoryError) -> UseCaseError {
-    if is_conflict(&error, OFFER_GONE) {
+    if closed_period_of(&error).is_some() {
+        intercompany_closed()
+    } else if is_conflict(&error, OFFER_GONE) {
         account_not_offered()
     } else if is_conflict(&error, PAYMENT_GONE) {
         UseCaseError::NotFound("intercompany_payment")

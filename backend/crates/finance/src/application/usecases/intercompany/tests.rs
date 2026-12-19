@@ -406,3 +406,73 @@ async fn a_paying_company_without_a_name_is_an_internal_error_and_writes_nothing
     assert_eq!(kit.store.commits(), commits);
     assert!(kit.store.state().transactions.is_empty());
 }
+
+fn period_closed(result: &Result<impl std::fmt::Debug, UseCaseError>) -> Option<String> {
+    match result {
+        Err(UseCaseError::Domain(DomainError::Rule { code, message }))
+            if *code == "period_closed" =>
+        {
+            Some(message.clone())
+        }
+        _ => None,
+    }
+}
+
+#[tokio::test]
+async fn a_payment_on_a_locked_date_of_the_offered_account_is_refused_with_the_same_text() {
+    let kit = Kit::new().await;
+    let title = kit.title(kit.grain, TitleKind::Payable);
+    kit.store
+        .close_period(kit.farm, kit.card, date("2026-11-01"));
+    let commits = kit.store.commits();
+
+    let refused = kit
+        .register(&kit.owner_in(kit.grain), kit.request(title.id(), kit.card))
+        .await;
+
+    assert_eq!(
+        period_closed(&refused).as_deref(),
+        Some("O período está fechado em uma das companhias.")
+    );
+    assert_eq!(kit.store.commits(), commits);
+    assert!(kit.store.state().intercompany_payments.is_empty());
+}
+
+#[tokio::test]
+async fn a_payment_after_the_offered_account_s_last_closed_month_passes() {
+    let kit = Kit::new().await;
+    let title = kit.title(kit.grain, TitleKind::Payable);
+    kit.store
+        .close_period(kit.farm, kit.card, date("2026-10-01"));
+
+    kit.register(&kit.owner_in(kit.grain), kit.request(title.id(), kit.card))
+        .await
+        .unwrap();
+
+    assert_eq!(kit.store.state().intercompany_payments.len(), 1);
+}
+
+#[tokio::test]
+async fn a_reversal_on_a_locked_date_is_refused_and_keeps_the_payment() {
+    let kit = Kit::new().await;
+    let title = kit.title(kit.grain, TitleKind::Payable);
+    let view = kit
+        .register(&kit.owner_in(kit.grain), kit.request(title.id(), kit.card))
+        .await
+        .unwrap();
+    kit.store
+        .close_period(kit.farm, kit.card, date("2026-11-01"));
+
+    let refused = RemoveIntercompanyPaymentUseCase::new(kit.sharing.clone())
+        .handle(
+            &kit.owner_in(kit.grain),
+            RemoveIntercompanyPaymentRequest { id: view.id },
+        )
+        .await;
+
+    assert_eq!(
+        period_closed(&refused).as_deref(),
+        Some("O período está fechado em uma das companhias.")
+    );
+    assert!(!kit.store.state().intercompany_payments[0].is_reversed());
+}

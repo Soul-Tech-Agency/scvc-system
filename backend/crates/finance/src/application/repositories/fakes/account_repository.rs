@@ -100,6 +100,24 @@ impl AccountRepository for FakeFinance {
             .collect())
     }
 
+    async fn closed_through(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, NaiveDate>, RepositoryError> {
+        let state = self.state();
+        let mut closed: HashMap<Uuid, NaiveDate> = HashMap::new();
+        for close in state
+            .period_closes
+            .iter()
+            .filter(|close| close.company_id == company_id && ids.contains(&close.account_id))
+        {
+            let month = closed.entry(close.account_id).or_insert(close.month);
+            *month = (*month).max(close.month);
+        }
+        Ok(closed)
+    }
+
     async fn has_transactions(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError> {
         Ok(self.state().transactions.iter().any(|transaction| {
             transaction.company_id() == company_id && transaction.account_id() == id

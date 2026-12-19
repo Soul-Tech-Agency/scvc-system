@@ -71,8 +71,17 @@ use crate::enterprise::entities::transaction::Transaction;
 use crate::enterprise::entities::withdrawal::Withdrawal;
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FakeClose {
+    pub company_id: Uuid,
+    pub account_id: Uuid,
+    pub month: chrono::NaiveDate,
+}
+
 #[derive(Default)]
 pub struct State {
+    /// ADR 0045: the live account closes.
+    pub period_closes: Vec<FakeClose>,
     pub accounts: Vec<Account>,
     pub transactions: Vec<Transaction>,
     pub categories: Vec<Category>,
@@ -171,6 +180,14 @@ impl FakeFinance {
 
     pub fn titles(&self) -> Vec<Title> {
         self.state().titles.clone()
+    }
+
+    pub fn close_period(&self, company_id: Uuid, account_id: Uuid, month: chrono::NaiveDate) {
+        self.state().period_closes.push(FakeClose {
+            company_id,
+            account_id,
+            month: crate::enterprise::value_objects::calendar::first_of_month(month),
+        });
     }
 
     pub fn live_titles(&self) -> Vec<Title> {

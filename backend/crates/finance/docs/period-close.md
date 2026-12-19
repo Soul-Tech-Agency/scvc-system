@@ -93,6 +93,49 @@ On a locked (account, date), every write that would create, change, or remove a 
 
 **Stays free (AC-17, Q-22 (fech.)):** reading; attaching a comprovante or document to a settlement or title (a nota fiscal document that would move a Funrural competence: see Funrural); a title's description; titles with no settlement on a locked date (create, amounts, due dates, installments); contracts and fixations; the cancellation of a sale or withdrawal without a settlement; anything on an open date.
 
+### How the lock is built (slice 1, S1-C1)
+
+- **Layers (ADR 0045 D3, R2.1).** (1) `usecases::period_lock::commit` reads the touched (account, date) pairs of a write (every transaction row, new and stored position, plus `Changes.periods`) against `AccountRepository::closed_through` and answers 422 `period_closed` before committing. (2) `PgUnitOfWork::commit` first adds the stored month of every changed transaction, takes `share_periods` on every touched month (step −1, before the inbox and every other lock), then probes the horizon under the keys and refuses with the conflict `finance.period_closed:account:<id>:<yyyy-mm>`, which the usecase maps to the same 422. (3) The triggers `transactions_period_guard` and `accounts_period_guard` (SQLSTATE `SC001`, detail `account:<id>:<yyyy-mm>`) take the key, then the account row `FOR SHARE`, then probe; the unit of work maps `SC001` to the same conflict.
+- **`PeriodTouch { company_id, month, account_id }`** (`enterprise::value_objects::period_touch`): with an account, the horizon probe `month >= date_trunc('month', date)` over live closes. A touch without an account (the month close) comes with S2-A1, with `month_closes`.
+- **The month in the message** is the month of the date written: a write dated 08/2026 under a horizon ending 10/2026 reads "A conta {conta} está fechada em 08/2026." An `opening_balance` or `opening_on` change names the account's last closed month.
+- **Intercompany** (R2.9 F8): any refusal reads "O período está fechado em uma das companhias." (`period_closed`), for both companies.
+- **The trigger's UPDATE columns** (R2.7): `account_id`, `direction`, `amount`, `occurred_on`, `deleted_at`, `category_id`, `planting_id`, `origin`, `origin_id`, `company_id`; `description` stays free. `TRUNCATE` is refused (`SC002`). The only bypass is a `DELETE` under the company purge's `finance.purging_company` (`authorize_purge`, same transaction); close and reopen never set it.
+- **`finance.period_key(company_id, month)`** gives the kernel's `period_key` text.
+
+### Writer catalog (AC-15, AC-28)
+
+Every writer of `finance.transactions` and `finance.accounts`, with its rule. Tests are in `application/usecases/period_lock_tests.rs` (fakes), `application/usecases/intercompany/tests.rs`, `infra/database/period_lock_tests.rs` (Postgres) and the statement tests named.
+
+| Writer | Rule | Refusal test |
+|---|---|---|
+| Manual transaction `register` | locked on its date | `a_manual_transaction_on_a_closed_month_is_refused_with_the_account_text`, `a_manual_transaction_before_the_first_closed_month_is_refused_too` |
+| Manual transaction `update` | locked on the stored and the new date and account | `moving_a_manual_transaction_into_a_closed_month_is_refused`, `moving_a_manual_transaction_out_of_a_closed_month_is_refused`, `changing_the_amount_of_a_manual_transaction_in_a_closed_month_is_refused` |
+| Manual transaction `remove` | locked | `removing_a_manual_transaction_in_a_closed_month_is_refused` |
+| Transfer `register` | locked when either side's account is locked for the date | `a_transfer_into_a_closed_account_is_refused` |
+| Transfer `update` (both sides) | locked, either side | `correcting_a_transfer_with_a_closed_side_is_refused` |
+| Transfer `remove` (both sides) | locked, either side | `removing_a_transfer_with_a_closed_side_is_refused` |
+| Settlement `register` | locked on `settled_on` | `a_settlement_on_a_closed_month_is_refused_and_leaves_the_title_open` |
+| Settlement `update` | locked on the stored and the new position | `correcting_a_settlement_into_a_closed_month_is_refused` |
+| Settlement `remove` (estorno) | locked | `the_estorno_of_a_settlement_in_a_closed_month_is_refused` |
+| Input purchase `register` paid at registration (`settle_paid`) | locked | `an_input_purchase_paid_from_a_closed_month_is_refused` |
+| Employee payment `register` paid at registration (`settle_paid`) | locked | `an_employee_payment_paid_from_a_closed_month_is_refused` |
+| Intercompany payment and its reversal | locked on the offered account (the month side: S2-A3) | `a_payment_on_a_locked_date_of_the_offered_account_is_refused_with_the_same_text`, `a_reversal_on_a_locked_date_is_refused_and_keeps_the_payment` |
+| Title `update` of `category_id` or `planting_id` (Q-34) | locked while a live settlement with an account is on a locked date | `the_category_of_a_title_paid_in_a_closed_month_does_not_change`, `the_planting_of_a_title_paid_in_a_closed_month_does_not_change` |
+| Undos and cancellations that remove titles: purchase reject and tax update, sale cancel and update, withdrawal cancel and update, fixation remove, service statement reverse, freight remove, brokerage, employee payment cancel, the scheduled salary's cancel (subscriber) | impossible in a closed month: they write no transaction and refuse a title with a live settlement (`title_has_settlements`); the estorno they need is settlement `remove`, locked | `only_the_catalog_s_writers_create_or_change_a_transaction`, `the_estorno_of_a_settlement_in_a_closed_month_is_refused` |
+| Every other usecase and subscriber (`MovementRegistered`, `PurchaseRejected`, the scheduled salary events, `FiscalNoteChanged`, the harvest surplus, the withholding competence, barter and not-charged offsets) | impossible: no transaction write (offsets have no account) | `only_the_catalog_s_writers_create_or_change_a_transaction`, `every_catalog_writer_commits_through_the_period_lock` |
+| `PgUnitOfWork::commit` (all of the above) and the D6.2 invalidation inside it | locked: keys first, probe under the keys, trigger behind | `the_unit_of_work_refuses_a_new_transaction_in_a_closed_month`, `the_unit_of_work_refuses_a_date_before_the_first_closed_month`, `the_unit_of_work_refuses_moving_a_transaction_out_of_a_closed_month`, `a_trigger_refusal_reaches_the_unit_of_work_as_a_closed_period` |
+| Any raw SQL (a forgotten writer) | trigger `SC001` | `the_trigger_refuses_a_raw_insert_in_a_closed_month`, `the_trigger_refuses_raw_updates_and_deletes_of_a_closed_month`, `the_trigger_refuses_truncate` |
+| Company purge | purge bypass (`authorize_purge`, `finance.purging_company` with the transaction id) | `the_company_purge_deletes_a_company_with_closes`, `the_purge_setting_of_another_company_or_transaction_opens_nothing`, `every_delete_of_the_closes_runs_in_the_authorized_purge`, `only_the_company_purge_sets_a_finance_setting_and_nothing_disables_a_trigger` |
+| A partner's LGPD purge, the statements' retention job (S1-E) | impossible: they never write `transactions` or `accounts` | `only_the_catalog_s_writers_create_or_change_a_transaction` |
+| Migrations | impossible: those before `20261219100100` ran before any close could exist; no later migration writes these tables | `no_migration_after_the_closes_writes_transactions_or_accounts` |
+| Account `update` of `opening_balance` or `opening_on` | locked while the account has a live close | `the_opening_balance_of_an_account_with_a_closed_month_is_refused`, `the_opening_date_of_an_account_with_a_closed_month_is_refused`, `the_unit_of_work_refuses_an_opening_change_of_a_closed_account`, `the_account_trigger_refuses_a_raw_opening_change_and_lets_the_name_change` |
+| Account `update` of name, kind or bank details; account `remove` | free: no balance moves | `renaming_an_account_with_a_closed_month_stays_free` |
+| Account `register` | free until S2-A1 (its `opening_on` in a closed month of the company needs `month_closes`) | none yet |
+| Account `purge` | impossible: an account with a close can't be deleted (`account_period_closes_account_fkey`) | `an_account_with_a_close_is_never_purged` |
+| Statement upload, replace, typed balance, match, undo, exclusion (R2.6) | locked (S1-A, S1-B) | `refuses_an_upload_into_a_closed_period`, `refuses_a_replace_under_a_later_closed_month`, `refuses_a_closed_period` (typed balance), `refuses_a_match_in_a_closed_period`, `refuses_an_undo_in_a_closed_period_or_by_another_company`, `refuses_every_statement_write_under_a_closed_horizon_writing_nothing` |
+
+Race tests (D13.2, R3.2): `a_close_waits_for_a_writer_holding_the_key_and_then_sees_its_row` (i), `a_writer_waits_for_a_close_holding_the_key_and_then_refuses` (ii), `a_late_key_against_a_closer_waiting_for_the_account_ends_one_of_them` (iii).
+
 ## Required accounts and the month (`MonthClose`)
 
 - **Required for M (Q-9, Q-23 (fech.)):** the accounts with `opening_on` up to M's last day that are live (or were removed after M's last day), or were removed earlier with a live transaction in M; of those, only the ones whose first month to close is M or earlier, or not chosen yet (an account with no first month blocks the month, and the screen asks to choose it). An account whose first month is after M is not required for M.
