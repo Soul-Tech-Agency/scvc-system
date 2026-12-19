@@ -31,6 +31,7 @@ mod settlement;
 mod shareholder;
 mod sharing;
 mod shortfall_charge;
+mod statement;
 mod title;
 pub mod title_from_fiscal_note;
 mod transaction;
@@ -64,6 +65,7 @@ use shared_kernel::nfe::TrustAnchors;
 
 pub use attach_targets::attach_targets_router;
 pub use sharing::sharing_router;
+pub use statement::statements_router;
 
 pub use crate::application::usecases::not_charged::token::PreviewKey as NotChargedPreviewKey;
 
@@ -658,6 +660,21 @@ pub fn documents_router(
     modifiers(&ActiveCompanyHeader)
 )]
 pub struct DocumentsApiDoc;
+
+#[derive(OpenApi)]
+#[openapi(
+    paths(statement::upload, statement::set_balance),
+    components(schemas(
+        statement::StatementUploadForm,
+        statement::DroppedMatchData,
+        statement::StatementUploadBody,
+        statement::StatementData,
+        statement::StatementBody,
+        statement::StatementBalanceBody,
+    )),
+    modifiers(&ActiveCompanyHeader)
+)]
+pub struct StatementsApiDoc;
 
 #[derive(OpenApi)]
 #[openapi(

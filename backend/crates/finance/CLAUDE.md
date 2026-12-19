@@ -83,6 +83,7 @@ shared_account:use
 service_contract:create  service_contract:read  service_contract:update  service_contract:delete
 service_statement:create  service_statement:read  service_statement:delete
 shareholder_account:read  shareholder_account:post
+bank_statement:create  bank_statement:reconcile
 ```
 
 Their notes (owner-granted, what grants nothing on what, decided but not built): `docs/routes-and-permissions.md`.

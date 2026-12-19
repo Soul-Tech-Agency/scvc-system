@@ -68,9 +68,15 @@ pub use infra::database::ticket_links::ticket_commercial_links;
 pub use infra::events::{fiscal_note_subscriber, subscribers, withholding_competence_subscriber};
 pub use infra::http::title_from_fiscal_note::{FiscalNoteTitlesApiDoc, fiscal_note_titles_router};
 pub use infra::http::{
-    ApiDoc, DocumentsApiDoc, NotChargedPreviewKey, attach_targets_router, documents_router,
-    not_charged_router, router, service_contracts_router, shareholder_router, sharing_router,
+    ApiDoc, DocumentsApiDoc, NotChargedPreviewKey, StatementsApiDoc, attach_targets_router,
+    documents_router, not_charged_router, router, service_contracts_router, shareholder_router,
+    sharing_router, statements_router,
 };
+
+#[doc(hidden)]
+pub fn parse_statement_for_fuzzing(bytes: &[u8]) -> bool {
+    enterprise::statement::ofx::parse(bytes).is_ok()
+}
 
 /// The daily "Expired documents" job (ADR 0016 Decision 4, H2), run by `app` as `System`
 /// under its advisory lock at 03:00 Brasília (slice S3). `today` is Brasília's date.
@@ -164,6 +170,8 @@ pub const PERMISSIONS: &[&str] = &[
     "service_statement:delete",
     "shareholder_account:read",
     "shareholder_account:post",
+    "bank_statement:create",
+    "bank_statement:reconcile",
 ];
 
 /// ADR 0025 D1.2, ADR 0042 D8.1: only an owner grants these (party's member register and update; integration
@@ -268,6 +276,8 @@ mod tests {
                 "service_statement:delete",
                 "shareholder_account:read",
                 "shareholder_account:post",
+                "bank_statement:create",
+                "bank_statement:reconcile",
             ]
         );
     }

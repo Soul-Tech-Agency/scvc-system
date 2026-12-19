@@ -1,4 +1,5 @@
 pub mod account_repository;
+pub mod bank_statement_repository;
 pub mod board_price_repository;
 pub mod brokerage_repository;
 pub mod category_repository;

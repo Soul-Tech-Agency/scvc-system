@@ -1,5 +1,6 @@
 pub mod account_repository;
 pub mod allocations;
+pub mod bank_statement_repository;
 pub mod board_price_repository;
 pub mod brokerage_repository;
 pub mod category_repository;
@@ -24,6 +25,7 @@ pub mod monthly_withholding_repository;
 pub mod partner_contract_attachment_repository;
 pub mod partner_contract_repository;
 pub mod payroll_queries;
+pub mod period_lock;
 pub mod purchase_repository;
 pub mod purchase_withholding_repository;
 #[cfg(test)]
