@@ -133,6 +133,7 @@ pub fn router(
             partners.clone(),
             memberships,
             companies,
+            harvest_closings.clone(),
         )
         .with_limits(limits),
         list_movements: ListMovementsUseCase::new(

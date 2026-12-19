@@ -162,7 +162,9 @@ impl RegisterPurchaseTransferUseCase {
             Registration::Unavailable(entity) => {
                 self.reject(actor, &request, unavailable_code(entity)).await
             }
-            Registration::InsufficientStock(_) | Registration::NegativeUnconfirmed(_) => {
+            Registration::InsufficientStock(_)
+            | Registration::NegativeUnconfirmed(_)
+            | Registration::CoverRefused(..) => {
                 self.reject(actor, &request, INSUFFICIENT_STOCK).await
             }
             Registration::Overflow(..) => self.reject(actor, &request, INVALID).await,

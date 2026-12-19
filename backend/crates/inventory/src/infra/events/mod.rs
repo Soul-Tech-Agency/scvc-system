@@ -12,6 +12,7 @@ use std::sync::Arc;
 use shared_kernel::events::EventSubscriber;
 use sqlx::PgPool;
 
+use crate::application::ports::harvest_closing_directory::HarvestClosingDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::usecases::company_stock::purge::PurgeCompanyStockUseCase;
 use crate::application::usecases::movement::Outcome;
@@ -48,6 +49,7 @@ fn outcome_name(outcome: &Outcome) -> &'static str {
 pub fn subscribers(
     pool: PgPool,
     partners: Arc<dyn PartnerDirectory>,
+    harvest_closings: Arc<dyn HarvestClosingDirectory>,
 ) -> Vec<Arc<dyn EventSubscriber>> {
     let movements = Arc::new(PgMovementRepository::new(pool.clone()));
     let products = Arc::new(PgProductRepository::new(pool.clone()));
@@ -63,6 +65,7 @@ pub fn subscribers(
                 harvests.clone(),
                 balances.clone(),
                 partners.clone(),
+                harvest_closings,
             ),
         )),
         Arc::new(TicketStockReversalRequestedSubscriber::new(
@@ -102,11 +105,16 @@ pub fn subscribers(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::application::ports::fakes::harvest_closing_directory::FakeHarvestClosingDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
 
     fn registered() -> Vec<Arc<dyn EventSubscriber>> {
         let pool = PgPool::connect_lazy("postgres://nobody@localhost:1/none").unwrap();
-        subscribers(pool, Arc::new(FakePartnerDirectory::default()))
+        subscribers(
+            pool,
+            Arc::new(FakePartnerDirectory::default()),
+            Arc::new(FakeHarvestClosingDirectory::default()),
+        )
     }
 
     #[tokio::test]
@@ -222,7 +230,11 @@ mod tests {
             }
             let partners = FakePartnerDirectory::default().with(company_id, joao, "João da Silva");
             World {
-                subscribers: subscribers(pool.clone(), Arc::new(partners)),
+                subscribers: subscribers(
+                    pool.clone(),
+                    Arc::new(partners),
+                    Arc::new(FakeHarvestClosingDirectory::default()),
+                ),
                 pool,
                 company_id,
                 joao,

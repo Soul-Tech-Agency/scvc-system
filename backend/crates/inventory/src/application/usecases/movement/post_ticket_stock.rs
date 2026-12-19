@@ -13,6 +13,9 @@ use super::{
     PRODUCT_UNIT_NOT_KILOGRAM, brasilia_date, movement_action, movement_registered, not_after_now,
     unavailable_code,
 };
+use crate::application::ports::harvest_closing_directory::{
+    CoverSurplusTicket, HarvestClosingDirectory,
+};
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::movement_repository::{
@@ -24,6 +27,7 @@ use crate::application::usecases::require_system;
 use crate::enterprise::entities::movement::{Movement, MovementDraft, MovementLine};
 use crate::enterprise::entities::product::Product;
 use crate::enterprise::stock_policy;
+use crate::enterprise::value_objects::movement::closing_cover::NettedSurplus;
 use crate::enterprise::value_objects::movement::line_cost::LineCost;
 use crate::enterprise::value_objects::movement::origin::MovementOrigin;
 use crate::enterprise::value_objects::product::measurement_unit::MeasurementUnit;
@@ -50,6 +54,7 @@ pub struct PostTicketStockUseCase {
     harvest_repository: Arc<dyn HarvestRepository>,
     stock_balance_repository: Arc<dyn StockBalanceRepository>,
     partner_directory: Arc<dyn PartnerDirectory>,
+    harvest_closings: Arc<dyn HarvestClosingDirectory>,
 }
 
 enum Harvest {
@@ -65,6 +70,7 @@ impl PostTicketStockUseCase {
         harvest_repository: Arc<dyn HarvestRepository>,
         stock_balance_repository: Arc<dyn StockBalanceRepository>,
         partner_directory: Arc<dyn PartnerDirectory>,
+        harvest_closings: Arc<dyn HarvestClosingDirectory>,
     ) -> Self {
         Self {
             movement_repository,
@@ -72,6 +78,7 @@ impl PostTicketStockUseCase {
             harvest_repository,
             stock_balance_repository,
             partner_directory,
+            harvest_closings,
         }
     }
 
@@ -104,7 +111,11 @@ impl PostTicketStockUseCase {
             return self.reject(actor, &request, OWNER_NOT_FOUND).await;
         }
         let occurred_at = not_after_now(request.occurred_at);
-        let harvest_id = match self.harvest(actor, &product, &request, occurred_at).await? {
+        let cover = self.cover_surplus(company_id, &product, &request).await?;
+        let harvest_id = match self
+            .harvest(actor, &product, &request, occurred_at, cover)
+            .await?
+        {
             Harvest::Chosen(harvest_id) => harvest_id,
             Harvest::NotFound => return self.reject(actor, &request, HARVEST_NOT_FOUND).await,
             Harvest::InsufficientStock => {
@@ -144,6 +155,11 @@ impl PostTicketStockUseCase {
         }) else {
             return self.reject(actor, &request, INVALID).await;
         };
+        let movement = movement.netting_surplus(
+            cover
+                .filter(|cover| harvest_id == Some(cover.harvest_id))
+                .map(|cover| NettedSurplus::new(cover.closing_id)),
+        );
 
         let category = product.category().category();
         let records = |saved: &[Movement], negatives: &[NegativeBalance]| MovementRecords {
@@ -166,6 +182,7 @@ impl PostTicketStockUseCase {
                                 movement_id: movement.id(),
                                 negative_balance: NegativeBalance::of(negatives, movement.id())
                                     .first()
+                                    .filter(|_| request.owner_id.is_some())
                                     .map(|negative| TicketNegativeBalance {
                                         harvest_id: negative.harvest_id,
                                         quantity: negative.quantity,
@@ -192,7 +209,9 @@ impl PostTicketStockUseCase {
             Registration::Unavailable(entity) => {
                 self.reject(actor, &request, unavailable_code(entity)).await
             }
-            Registration::InsufficientStock(_) | Registration::NegativeUnconfirmed(_) => {
+            Registration::InsufficientStock(_)
+            | Registration::NegativeUnconfirmed(_)
+            | Registration::CoverRefused(..) => {
                 self.reject(actor, &request, INSUFFICIENT_STOCK).await
             }
             Registration::Overflow(..) => self.reject(actor, &request, INVALID).await,
@@ -202,12 +221,41 @@ impl PostTicketStockUseCase {
         }
     }
 
+    /// ADR 0052 A5, steps 1 and 2: the "Cobrir com entrada" closing that stored
+    /// this outbound load of the company's own grain, when the load still fits
+    /// the quantity it stored and names its harvest or none.
+    async fn cover_surplus(
+        &self,
+        company_id: Uuid,
+        product: &Product,
+        request: &PostTicketStockRequest,
+    ) -> Result<Option<CoverSurplusTicket>, UseCaseError> {
+        if request.kind != TicketStockKind::Exit
+            || request.owner_id.is_some()
+            || !product.is_grain()
+        {
+            return Ok(None);
+        }
+        Ok(self
+            .harvest_closings
+            .cover_surplus_ticket(company_id, request.ticket_id)
+            .await?
+            .filter(|cover| {
+                cover.product_id == product.id()
+                    && request.quantity_grams <= cover.quantity
+                    && request
+                        .harvest_id
+                        .is_none_or(|harvest_id| harvest_id == cover.harvest_id)
+            }))
+    }
+
     async fn harvest(
         &self,
         actor: &Actor,
         product: &Product,
         request: &PostTicketStockRequest,
         occurred_at: DateTime<Utc>,
+        cover: Option<CoverSurplusTicket>,
     ) -> Result<Harvest, UseCaseError> {
         let Some(crop) = product.category().grain_crop() else {
             return Ok(Harvest::Chosen(None));
@@ -258,7 +306,10 @@ impl PostTicketStockUseCase {
             return Ok(Harvest::Chosen(None));
         }
         if !stock_policy::balance_may_go_negative(request.owner_id) {
-            return Ok(Harvest::InsufficientStock);
+            return Ok(match cover {
+                Some(cover) => Harvest::Chosen(Some(cover.harvest_id)),
+                None => Harvest::InsufficientStock,
+            });
         }
         let has_some =
             |harvest_id: Option<Uuid>| balances.get(&harvest_id).copied().unwrap_or_default() > 0;
@@ -305,7 +356,9 @@ mod tests {
     use shared_kernel::events::MovementRegistered;
 
     use super::*;
+    use crate::application::ports::fakes::harvest_closing_directory::FakeHarvestClosingDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
+    use crate::application::ports::harvest_closing_directory::CoverSurplusTicket;
     use crate::application::repositories::fakes::harvest_repository::FakeHarvestRepository;
     use crate::application::repositories::fakes::movement_repository::FakeMovementRepository;
     use crate::application::repositories::fakes::product_repository::FakeProductRepository;
@@ -384,6 +437,7 @@ mod tests {
             ])),
             movements.clone(),
             Arc::new(FakePartnerDirectory::default().with(company_id, joao, "João")),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         );
         Scale {
             company_id,
@@ -1008,6 +1062,7 @@ mod tests {
             Arc::new(FakeHarvestRepository::default()),
             movements.clone(),
             Arc::new(FakePartnerDirectory::default().with(scale.company_id, scale.joao, "João")),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         );
 
         let outcome = usecase
@@ -1047,6 +1102,7 @@ mod tests {
             Arc::new(FakeHarvestRepository::with(vec![scale.current.clone()])),
             movements.clone(),
             Arc::new(FakePartnerDirectory::default().with(scale.company_id, scale.joao, "João")),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         );
         (movements, usecase)
     }
@@ -1134,6 +1190,7 @@ mod tests {
                     scale.joao,
                     "João",
                 )),
+                Arc::new(FakeHarvestClosingDirectory::default()),
             );
             let request = PostTicketStockRequest {
                 harvest_id: Some(scale.current.id()),
@@ -1157,5 +1214,310 @@ mod tests {
             assert!(movements.stored().is_empty());
             assert!(movements.actions().is_empty());
         }
+    }
+
+    const NEGATIVE: i64 = 24_414_000;
+    const LOAD: i64 = 3_000_000;
+
+    struct Netting {
+        company_id: Uuid,
+        soybean: Product,
+        old: HarvestEntity,
+        current: HarvestEntity,
+        tickets: [Uuid; 2],
+        buyer: Uuid,
+        movements: Arc<FakeMovementRepository>,
+        usecase: PostTicketStockUseCase,
+    }
+
+    struct NettingSetup {
+        adjusted: bool,
+        stored_quantity: i64,
+        posted_before: bool,
+        other_product: bool,
+    }
+
+    impl Default for NettingSetup {
+        fn default() -> Self {
+            Self {
+                adjusted: true,
+                stored_quantity: LOAD,
+                posted_before: false,
+                other_product: false,
+            }
+        }
+    }
+
+    fn own_movement(
+        company_id: Uuid,
+        kind: MovementKind,
+        origin: MovementOrigin,
+        line: MovementLine,
+    ) -> Movement {
+        Movement::new(MovementDraft {
+            company_id,
+            kind,
+            origin,
+            transfer_purpose: None,
+            reason: (kind == MovementKind::Adjustment)
+                .then(|| "Sobra técnica do fechamento da safra Soja 2025/26".to_string()),
+            counterparty_id: None,
+            used_in_harvest_id: None,
+            occurred_at: Utc::now(),
+            lines: vec![line],
+        })
+        .unwrap()
+    }
+
+    fn netting(setup: NettingSetup) -> Netting {
+        let company_id = Uuid::now_v7();
+        let soybean = soybean(company_id);
+        let old = harvest(
+            company_id,
+            "Soja 2024/25",
+            Crop::Soybean,
+            "2024-09-01",
+            "2025-04-30",
+        );
+        let current = harvest(
+            company_id,
+            "Soja 2025/26",
+            Crop::Soybean,
+            "2025-09-01",
+            "2026-04-30",
+        );
+        let closing_id = Uuid::now_v7();
+        let tickets = [Uuid::now_v7(), Uuid::now_v7()];
+        let line = |quantity| {
+            MovementLine::new(
+                company_id,
+                soybean.id(),
+                None,
+                Some(current.id()),
+                quantity,
+                LineCost::Known(0),
+            )
+        };
+        let key = (company_id, soybean.id(), None, Some(current.id()));
+        let mut movements = FakeMovementRepository::default()
+            .with_products(std::slice::from_ref(&soybean))
+            .with_harvests(&[old.clone(), current.clone()]);
+        if setup.adjusted {
+            movements = movements
+                .with_balance(key, -NEGATIVE + 2 * LOAD, 0)
+                .with_movement(own_movement(
+                    company_id,
+                    MovementKind::Adjustment,
+                    MovementOrigin::HarvestClosing(closing_id),
+                    line(2 * LOAD),
+                ));
+        } else {
+            movements = movements.with_balance(key, -NEGATIVE, 0);
+        }
+        if setup.posted_before {
+            movements = movements.with_movement(own_movement(
+                company_id,
+                MovementKind::Exit,
+                MovementOrigin::Ticket(tickets[0]),
+                line(-LOAD),
+            ));
+        }
+        let movements = Arc::new(movements);
+        let product_id = if setup.other_product {
+            Uuid::now_v7()
+        } else {
+            soybean.id()
+        };
+        let closings = tickets.iter().fold(
+            FakeHarvestClosingDirectory::default(),
+            |closings, ticket_id| {
+                closings.with_surplus_ticket(
+                    company_id,
+                    *ticket_id,
+                    CoverSurplusTicket {
+                        closing_id,
+                        product_id,
+                        harvest_id: current.id(),
+                        quantity: setup.stored_quantity,
+                    },
+                )
+            },
+        );
+        let usecase = PostTicketStockUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![soybean.clone()])),
+            Arc::new(FakeHarvestRepository::with(vec![
+                old.clone(),
+                current.clone(),
+            ])),
+            movements.clone(),
+            Arc::new(FakePartnerDirectory::default()),
+            Arc::new(closings),
+        );
+        Netting {
+            company_id,
+            soybean,
+            old,
+            current,
+            tickets,
+            buyer: Uuid::now_v7(),
+            movements,
+            usecase,
+        }
+    }
+
+    fn repost(
+        netting: &Netting,
+        ticket_id: Uuid,
+        harvest_id: Option<Uuid>,
+    ) -> PostTicketStockRequest {
+        PostTicketStockRequest {
+            ticket_id,
+            kind: TicketStockKind::Exit,
+            product_id: netting.soybean.id(),
+            owner_id: None,
+            counterparty_id: Some(netting.buyer),
+            harvest_id,
+            quantity_grams: LOAD,
+            occurred_at: at("2026-03-01T12:00:00Z"),
+            inbox: inbox("inventory.TicketStockRequested"),
+        }
+    }
+
+    async fn post_netted(netting: &Netting, request: PostTicketStockRequest) -> Outcome {
+        netting
+            .usecase
+            .handle(&system(netting.company_id), request)
+            .await
+            .unwrap()
+            .data
+    }
+
+    fn company_balance(netting: &Netting) -> i64 {
+        netting
+            .movements
+            .balance((
+                netting.company_id,
+                netting.soybean.id(),
+                None,
+                Some(netting.current.id()),
+            ))
+            .0
+    }
+
+    #[tokio::test]
+    async fn the_loads_of_a_cover_closing_are_reposted_as_sales_and_the_company_keeps_the_same_negative()
+     {
+        let netting = netting(NettingSetup::default());
+
+        let named = post_netted(
+            &netting,
+            repost(&netting, netting.tickets[0], Some(netting.current.id())),
+        )
+        .await;
+        let unnamed = post_netted(&netting, repost(&netting, netting.tickets[1], None)).await;
+
+        for outcome in [named, unnamed] {
+            let Outcome::Registered(movements) = outcome else {
+                panic!("expected a sale, got {outcome:?}");
+            };
+            assert_eq!(movements[0].kind(), MovementKind::Exit);
+            assert_eq!(movements[0].counterparty_id(), Some(netting.buyer));
+            assert_eq!(
+                movements[0].lines()[0].harvest_id(),
+                Some(netting.current.id())
+            );
+        }
+        assert_eq!(company_balance(&netting), -NEGATIVE);
+    }
+
+    #[tokio::test]
+    async fn a_netted_repost_carries_no_negative_balance_in_its_answer() {
+        let netting = netting(NettingSetup::default());
+        post_netted(&netting, repost(&netting, netting.tickets[0], None)).await;
+        post_netted(&netting, repost(&netting, netting.tickets[1], None)).await;
+
+        let posted: TicketStockPosted = decode(netting.movements.events().last().unwrap());
+
+        assert_eq!(posted.negative_balance, None);
+        assert_eq!(company_balance(&netting), -NEGATIVE);
+    }
+
+    async fn assert_refused(netting: &Netting, request: PostTicketStockRequest) {
+        let before = company_balance(netting);
+
+        let outcome = post_netted(netting, request).await;
+
+        assert_eq!(outcome, Outcome::Rejected("insufficient_stock"));
+        assert_eq!(company_balance(netting), before);
+    }
+
+    #[tokio::test]
+    async fn a_company_load_outside_every_cover_closing_stays_refused() {
+        let netting = netting(NettingSetup::default());
+        assert_refused(&netting, repost(&netting, Uuid::now_v7(), None)).await;
+    }
+
+    #[tokio::test]
+    async fn a_load_the_closing_stored_for_another_product_stays_refused() {
+        let netting = netting(NettingSetup {
+            other_product: true,
+            ..NettingSetup::default()
+        });
+        assert_refused(&netting, repost(&netting, netting.tickets[0], None)).await;
+    }
+
+    #[tokio::test]
+    async fn a_load_heavier_than_the_closing_stored_stays_refused() {
+        let netting = netting(NettingSetup {
+            stored_quantity: LOAD - 1,
+            ..NettingSetup::default()
+        });
+        assert_refused(
+            &netting,
+            repost(&netting, netting.tickets[0], Some(netting.current.id())),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_load_posted_before_never_nets_again() {
+        let netting = netting(NettingSetup {
+            posted_before: true,
+            ..NettingSetup::default()
+        });
+        assert_refused(
+            &netting,
+            repost(&netting, netting.tickets[0], Some(netting.current.id())),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_load_of_a_closing_whose_adjustment_is_not_in_the_stock_stays_refused() {
+        let netting = netting(NettingSetup {
+            adjusted: false,
+            ..NettingSetup::default()
+        });
+
+        assert_refused(
+            &netting,
+            repost(&netting, netting.tickets[0], Some(netting.current.id())),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_load_naming_another_harvest_stays_refused() {
+        let netting = netting(NettingSetup::default());
+
+        let outcome = post_netted(
+            &netting,
+            repost(&netting, netting.tickets[0], Some(netting.old.id())),
+        )
+        .await;
+
+        assert_eq!(outcome, Outcome::Rejected("insufficient_stock"));
+        assert_eq!(company_balance(&netting), -NEGATIVE + 2 * LOAD);
     }
 }

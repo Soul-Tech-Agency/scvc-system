@@ -3,6 +3,7 @@ use shared_kernel::DomainError;
 use shared_kernel::value_objects::{MovementKind, TransferPurpose};
 use uuid::Uuid;
 
+use crate::enterprise::value_objects::movement::closing_cover::{NegativeCover, NettedSurplus};
 use crate::enterprise::value_objects::movement::line_cost::LineCost;
 use crate::enterprise::value_objects::movement::origin::{MovementOrigin, OriginKind};
 use crate::enterprise::value_objects::text::REASON;
@@ -158,6 +159,8 @@ pub struct Movement {
     /// reversal is registered; never stored, so `false` on a restored movement.
     reverses_manual: bool,
     reversed_origin: Option<OriginKind>,
+    netted_surplus: Option<NettedSurplus>,
+    negative_cover: Option<NegativeCover>,
 }
 
 fn invalid(field: &'static str, message: &str) -> DomainError {
@@ -185,6 +188,8 @@ impl Movement {
             negative_balance_confirmed: false,
             reverses_manual: false,
             reversed_origin: None,
+            netted_surplus: None,
+            negative_cover: None,
         };
         movement.check()?;
         if movement.occurred_at > movement.created_at {
@@ -210,6 +215,8 @@ impl Movement {
             negative_balance_confirmed: false,
             reverses_manual: false,
             reversed_origin: None,
+            netted_surplus: None,
+            negative_cover: None,
         };
         movement.check()?;
         if !movement.costs_are_known() {
@@ -327,6 +334,28 @@ impl Movement {
 
     pub fn negative_balance_confirmed(&self) -> bool {
         self.negative_balance_confirmed
+    }
+
+    pub fn netting_surplus(self, netted: Option<NettedSurplus>) -> Self {
+        Self {
+            netted_surplus: netted,
+            ..self
+        }
+    }
+
+    pub fn netted_surplus(&self) -> Option<NettedSurplus> {
+        self.netted_surplus
+    }
+
+    pub fn covering_negative(self, cover: Option<NegativeCover>) -> Self {
+        Self {
+            negative_cover: cover,
+            ..self
+        }
+    }
+
+    pub fn negative_cover(&self) -> Option<NegativeCover> {
+        self.negative_cover
     }
 
     pub fn reason(&self) -> Option<&str> {

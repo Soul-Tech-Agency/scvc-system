@@ -120,7 +120,9 @@ impl ReverseTicketStockUseCase {
                 data: Outcome::Registered(saved),
             }),
             Registration::Unavailable(_) => self.reject(actor, &request, PRODUCT_NOT_FOUND).await,
-            Registration::InsufficientStock(_) | Registration::NegativeUnconfirmed(_) => {
+            Registration::InsufficientStock(_)
+            | Registration::NegativeUnconfirmed(_)
+            | Registration::CoverRefused(..) => {
                 self.reject(actor, &request, INSUFFICIENT_STOCK).await
             }
             Registration::Overflow(..) => self.reject(actor, &request, INVALID).await,

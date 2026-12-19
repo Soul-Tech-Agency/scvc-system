@@ -12,6 +12,9 @@ use super::{
     movement_batch_action, movement_labels, movement_registered, registered, single,
 };
 use crate::application::ports::company_directory::CompanyDirectory;
+use crate::application::ports::harvest_closing_directory::{
+    ClosingCoverLine, HarvestClosingDirectory,
+};
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
@@ -24,6 +27,7 @@ use crate::application::usecases::{Labels, rule};
 use crate::enterprise::entities::movement::{Movement, MovementDraft, MovementLine};
 use crate::enterprise::entities::product::Product;
 use crate::enterprise::value_objects::movement::adjustment_direction::AdjustmentDirection;
+use crate::enterprise::value_objects::movement::closing_cover::{CoverRefusal, NegativeCover};
 use crate::enterprise::value_objects::movement::line_cost::LineCost;
 use crate::enterprise::value_objects::movement::origin::MovementOrigin;
 
@@ -46,6 +50,7 @@ pub struct RegisterMovementRequest {
     pub occurred_at: Option<DateTime<Utc>>,
     pub lines: Vec<MovementLineInput>,
     pub confirm_negative_balance: bool,
+    pub covers_closing_id: Option<Uuid>,
 }
 
 pub struct RegisterMovementResponse {
@@ -66,6 +71,7 @@ pub struct RegisterMovementUseCase {
     partner_directory: Arc<dyn PartnerDirectory>,
     membership_directory: Arc<dyn MembershipDirectory>,
     company_directory: Arc<dyn CompanyDirectory>,
+    harvest_closings: Arc<dyn HarvestClosingDirectory>,
     limits: BatchLimits,
 }
 
@@ -157,6 +163,27 @@ const COMPANY_NEGATIVE_IN_HARVEST: &str = "O estoque da companhia não tem essa 
 const COMPANY_NEGATIVE_WITHOUT_HARVEST: &str = "O estoque da companhia não tem essa quantidade no saldo sem safra. Se lançar assim, o saldo dele fica negativo.";
 
 pub const MAX_BATCH: usize = 50;
+pub const NEGATIVE_COVER_NOT_CHOSEN: &str = "negative_cover_not_chosen";
+pub const NEGATIVE_COVER_SETTLED: &str = "negative_cover_settled";
+pub const NEGATIVE_COVER_EXCEEDS: &str = "negative_cover_exceeds";
+const COVERS_CLOSING_ID: &str = "covers_closing_id";
+const SACK_GRAMS: i128 = 60_000;
+
+/// A quantity in grams as sacas of 60 kg with two decimals, in pt-BR
+/// ("406,90"), rounded half up.
+fn sacks(grams: i64) -> String {
+    let hundredths = (i128::from(grams).abs() * 100 + SACK_GRAMS / 2) / SACK_GRAMS;
+    let digits = (hundredths / 100).to_string();
+    let mut whole = String::new();
+    for (position, digit) in digits.chars().enumerate() {
+        if position > 0 && (digits.len() - position).is_multiple_of(3) {
+            whole.push('.');
+        }
+        whole.push(digit);
+    }
+    let sign = if grams < 0 { "-" } else { "" };
+    format!("{sign}{whole},{:02}", hundredths % 100)
+}
 const CONTENTION: &str = "contention";
 
 pub struct RegisterMovementsResponse {
@@ -269,10 +296,24 @@ fn stock_shortfall(
     message: &str,
     shortfall: Shortfall,
 ) -> UseCaseError {
+    stock_shortfall_at(
+        actor,
+        product,
+        (code, message, quantity_field(shortfall.line)),
+        shortfall,
+    )
+}
+
+fn stock_shortfall_at(
+    actor: &Actor,
+    product: Option<&Product>,
+    (code, message, field): (&'static str, &str, &'static str),
+    shortfall: Shortfall,
+) -> UseCaseError {
     UseCaseError::StockShortfall {
         code,
         message: message.to_string(),
-        field: quantity_field(shortfall.line),
+        field,
         shortfall: Box::new(StockShortfall {
             index: shortfall.index,
             line: shortfall.line,
@@ -301,6 +342,7 @@ impl RegisterMovementUseCase {
         partner_directory: Arc<dyn PartnerDirectory>,
         membership_directory: Arc<dyn MembershipDirectory>,
         company_directory: Arc<dyn CompanyDirectory>,
+        harvest_closings: Arc<dyn HarvestClosingDirectory>,
     ) -> Self {
         Self {
             movement_repository,
@@ -309,6 +351,7 @@ impl RegisterMovementUseCase {
             partner_directory,
             membership_directory,
             company_directory,
+            harvest_closings,
             limits: BatchLimits::default(),
         }
     }
@@ -326,7 +369,17 @@ impl RegisterMovementUseCase {
         actor.require("movement:create")?;
         let kind = request.kind;
         let requested = request.confirm_negative_balance;
+        let covers = request.covers_closing_id;
         let (movement, product) = self.prepare(actor, request, requested).await?;
+        let movement = match covers {
+            Some(closing_id) => {
+                let cover = self
+                    .negative_cover(actor.company_id(), closing_id, &movement, &product)
+                    .await?;
+                movement.covering_negative(Some(cover))
+            }
+            None => movement,
+        };
         let takes_from_company = movement
             .lines()
             .iter()
@@ -368,6 +421,16 @@ impl RegisterMovementUseCase {
                     registration,
                     false,
                 ));
+            }
+            Registration::CoverRefused(shortfall, refused) => {
+                return Err(self
+                    .cover_refusal(
+                        actor,
+                        &product,
+                        (movement.first_line().quantity(), shortfall),
+                        refused,
+                    )
+                    .await?);
             }
             other => registered(other).map_err(|error| own_stock_message(error, own_stock))?,
         };
@@ -539,6 +602,13 @@ impl RegisterMovementUseCase {
         let mut movements = Vec::with_capacity(requests.len());
         let mut products = Vec::with_capacity(requests.len());
         for (index, request) in requests.into_iter().enumerate() {
+            if request.covers_closing_id.is_some() {
+                return Err(invalid(
+                    COVERS_CLOSING_ID,
+                    "A entrada que cobre o saldo negativo de um fechamento é lançada sozinha, não em lote.",
+                )
+                .at_index(index));
+            }
             let confirm = request.confirm_negative_balance;
             let (movement, product) = self
                 .prepare(actor, request, confirm)
@@ -750,6 +820,93 @@ impl RegisterMovementUseCase {
         Ok((movement, product))
     }
 
+    /// ADR 0052 A7: the closing's "Cobrir com entrada" line this increase
+    /// adjustment of the company's own grain covers, in its harvest.
+    async fn negative_cover(
+        &self,
+        company_id: Uuid,
+        closing_id: Uuid,
+        movement: &Movement,
+        product: &Product,
+    ) -> Result<NegativeCover, UseCaseError> {
+        let line = movement.first_line();
+        if movement.kind() != MovementKind::Adjustment
+            || line.quantity() <= 0
+            || line.owner_id().is_some()
+            || !product.is_grain()
+        {
+            return Err(invalid(
+                COVERS_CLOSING_ID,
+                "Só um ajuste de «Aumentar o saldo» do estoque da companhia, de um grão, cobre o saldo negativo de um fechamento.",
+            ));
+        }
+        match self
+            .harvest_closings
+            .cover_line(company_id, closing_id, product.id())
+            .await?
+        {
+            ClosingCoverLine::ClosingNotFound => Err(UseCaseError::NotFound("harvest_closing")),
+            ClosingCoverLine::Cover {
+                harvest_id,
+                negative_quantity,
+            } if line.harvest_id() == Some(harvest_id) => {
+                Ok(NegativeCover::new(closing_id, negative_quantity))
+            }
+            ClosingCoverLine::Cover { .. } | ClosingCoverLine::NotCover => Err(rule(
+                NEGATIVE_COVER_NOT_CHOSEN,
+                &format!(
+                    "Este fechamento não tem saldo negativo de {} para cobrir com entrada.",
+                    product.name()
+                ),
+            )),
+        }
+    }
+
+    async fn cover_refusal(
+        &self,
+        actor: &Actor,
+        product: &Product,
+        (quantity, shortfall): (i64, Shortfall),
+        refused: CoverRefusal,
+    ) -> Result<UseCaseError, UseCaseError> {
+        let harvest = match shortfall.harvest_id {
+            Some(harvest_id) => self
+                .harvest_repository
+                .find_by_id(actor.company_id(), harvest_id)
+                .await?
+                .map(|harvest| harvest.name().to_string())
+                .unwrap_or_default(),
+            None => String::new(),
+        };
+        let (code, message, field) = match refused {
+            CoverRefusal::Settled => (
+                NEGATIVE_COVER_SETTLED,
+                format!(
+                    "O saldo negativo de {} na safra {harvest} já foi coberto. Não há mais entrada a lançar por este fechamento.",
+                    product.name()
+                ),
+                COVERS_CLOSING_ID,
+            ),
+            CoverRefusal::Exceeds { remaining } => (
+                NEGATIVE_COVER_EXCEEDS,
+                format!(
+                    "A entrada de {} sc passa do que falta cobrir do saldo negativo de {} na safra {harvest}: {} sc. Lance no máximo {} sc.",
+                    sacks(quantity),
+                    product.name(),
+                    sacks(remaining),
+                    sacks(remaining)
+                ),
+                quantity_field(shortfall.line),
+            ),
+        };
+        Ok(stock_shortfall_at(
+            actor,
+            Some(product),
+            (code, &message, field),
+            shortfall,
+        ))
+    }
+
     async fn check_destination_company(
         &self,
         actor: &Actor,
@@ -831,6 +988,7 @@ mod tests {
 
     use super::*;
     use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
+    use crate::application::ports::fakes::harvest_closing_directory::FakeHarvestClosingDirectory;
     use crate::application::ports::fakes::membership_directory::FakeMembershipDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
     use crate::application::repositories::fakes::harvest_repository::FakeHarvestRepository;
@@ -858,7 +1016,19 @@ mod tests {
         usecase: RegisterMovementUseCase,
     }
 
+    type Closings = (FakeHarvestClosingDirectory, Option<i64>);
+
     fn world_with(same_owner: bool, member_of_other: bool) -> World {
+        world_built(same_owner, member_of_other, |_, _, _| {
+            (FakeHarvestClosingDirectory::default(), None)
+        })
+    }
+
+    fn world_built(
+        same_owner: bool,
+        member_of_other: bool,
+        closings: impl FnOnce(Uuid, &Product, &Harvest) -> Closings,
+    ) -> World {
         let company_id = Uuid::now_v7();
         let other_company = Uuid::now_v7();
         let actor = member(company_id, &["movement:create"]);
@@ -876,12 +1046,21 @@ mod tests {
         );
         let joao = Uuid::now_v7();
         let maria = Uuid::now_v7();
-        let movements = Arc::new(FakeMovementRepository::default().with_products(&[
+        let (closings, own_balance) = closings(company_id, &soybean, &harvest);
+        let mut movements = FakeMovementRepository::default().with_products(&[
             soybean.clone(),
             diesel.clone(),
             other_soybean.clone(),
             other_diesel.clone(),
-        ]));
+        ]);
+        if let Some(quantity) = own_balance {
+            movements = movements.with_balance(
+                (company_id, soybean.id(), None, Some(harvest.id())),
+                quantity,
+                0,
+            );
+        }
+        let movements = Arc::new(movements);
         let mut memberships = FakeMembershipDirectory::default();
         if member_of_other {
             memberships =
@@ -916,6 +1095,7 @@ mod tests {
             ),
             Arc::new(memberships),
             Arc::new(companies),
+            Arc::new(closings),
         );
         World {
             company_id,
@@ -960,6 +1140,7 @@ mod tests {
             occurred_at: None,
             lines,
             confirm_negative_balance: false,
+            covers_closing_id: None,
         }
     }
 
@@ -2135,6 +2316,7 @@ mod tests {
                 "movement:create",
             )),
             Arc::new(FakeCompanyDirectory::default().with(world.company_id, "11222333000181")),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         );
 
         assert!(matches!(
@@ -2175,6 +2357,7 @@ mod tests {
             Arc::new(FakePartnerDirectory::default()),
             Arc::new(FakeMembershipDirectory::default()),
             Arc::new(FakeCompanyDirectory::default()),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         );
         (movements, usecase)
     }
@@ -2238,6 +2421,7 @@ mod tests {
             Arc::new(FakePartnerDirectory::default()),
             Arc::new(FakeMembershipDirectory::default()),
             Arc::new(FakeCompanyDirectory::default()),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         );
         (movements, usecase)
     }
@@ -3105,6 +3289,7 @@ mod tests {
             Arc::new(FakePartnerDirectory::default().with(world.company_id, world.joao, "João")),
             Arc::new(FakeMembershipDirectory::default()),
             Arc::new(FakeCompanyDirectory::default()),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         )
         .with_limits(BatchLimits {
             lock_timeout: std::time::Duration::from_millis(5),
@@ -3149,5 +3334,416 @@ mod tests {
                 "{result:?}"
             );
         }
+    }
+
+    const COVER_NEGATIVE: i64 = 24_414_000;
+
+    struct Covered {
+        world: World,
+        closing_id: Uuid,
+    }
+
+    fn covered_at(balance: i64) -> Covered {
+        let closing_id = Uuid::now_v7();
+        let world = world_built(true, true, |company_id, soybean, harvest| {
+            (
+                FakeHarvestClosingDirectory::default().with_cover_line(
+                    company_id,
+                    closing_id,
+                    soybean.id(),
+                    harvest.id(),
+                    COVER_NEGATIVE,
+                ),
+                Some(balance),
+            )
+        });
+        Covered { world, closing_id }
+    }
+
+    fn cover_request(covered: &Covered, quantity: i64) -> RegisterMovementRequest {
+        let world = &covered.world;
+        RegisterMovementRequest {
+            direction: Some(AdjustmentDirection::Increase),
+            reason: Some("Entrada que faltou na safra Soja 2025/26".to_string()),
+            covers_closing_id: Some(covered.closing_id),
+            ..request(
+                MovementKind::Adjustment,
+                vec![MovementLineInput {
+                    harvest_id: Some(world.harvest.id()),
+                    ..line(&world.soybean, quantity)
+                }],
+            )
+        }
+    }
+
+    fn company_soybean(world: &World) -> (Uuid, Uuid, Option<Uuid>, Option<Uuid>) {
+        (
+            world.company_id,
+            world.soybean.id(),
+            None,
+            Some(world.harvest.id()),
+        )
+    }
+
+    fn cover_refusal(
+        result: Result<Movement, UseCaseError>,
+    ) -> (&'static str, String, &'static str, StockShortfall) {
+        match result {
+            Err(UseCaseError::StockShortfall {
+                code,
+                message,
+                field,
+                shortfall,
+                ..
+            }) => (code, message, field, *shortfall),
+            other => panic!("expected a cover refusal, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_cover_entry_equal_to_the_remaining_negative_is_accepted_and_leaves_zero() {
+        let covered = covered_at(-COVER_NEGATIVE);
+        let world = &covered.world;
+
+        register(world, cover_request(&covered, COVER_NEGATIVE))
+            .await
+            .unwrap();
+
+        assert_eq!(world.movements.balance(company_soybean(world)), (0, 0));
+        let after = world.movements.actions()[0].after.clone().unwrap();
+        assert_eq!(
+            after["covers_closing_id"],
+            serde_json::json!(covered.closing_id)
+        );
+        assert_eq!(after["negative_cover_remaining"], COVER_NEGATIVE);
+    }
+
+    #[tokio::test]
+    async fn a_cover_entry_below_the_remaining_negative_brings_the_balance_toward_zero() {
+        let covered = covered_at(-COVER_NEGATIVE);
+        let world = &covered.world;
+
+        register(world, cover_request(&covered, 6_000_000))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            world.movements.balance(company_soybean(world)).0,
+            -COVER_NEGATIVE + 6_000_000
+        );
+    }
+
+    #[tokio::test]
+    async fn a_cover_entry_above_the_remaining_negative_is_refused_whole_with_the_numbers() {
+        let covered = covered_at(-COVER_NEGATIVE);
+        let world = &covered.world;
+
+        let (code, message, field, balance) =
+            cover_refusal(register(world, cover_request(&covered, COVER_NEGATIVE + 60_000)).await);
+
+        assert_eq!(code, "negative_cover_exceeds");
+        assert_eq!(
+            message,
+            "A entrada de 407,90 sc passa do que falta cobrir do saldo negativo de Soja na safra Soja 2025/26: 406,90 sc. Lance no máximo 406,90 sc."
+        );
+        assert_eq!(field, "lines.0.quantity");
+        assert_eq!(
+            (balance.current, balance.resulting),
+            (-COVER_NEGATIVE, 60_000)
+        );
+        assert_eq!(balance.harvest_id, Some(world.harvest.id()));
+        assert!(world.movements.stored().is_empty());
+        assert!(world.movements.actions().is_empty());
+        assert_eq!(
+            world.movements.balance(company_soybean(world)).0,
+            -COVER_NEGATIVE
+        );
+    }
+
+    #[tokio::test]
+    async fn the_remaining_negative_shrinks_with_the_entries_already_posted() {
+        let covered = covered_at(-COVER_NEGATIVE);
+        let world = &covered.world;
+        register(world, cover_request(&covered, 20_000_000))
+            .await
+            .unwrap();
+
+        let (code, message, _, _) =
+            cover_refusal(register(world, cover_request(&covered, 4_500_000)).await);
+
+        assert_eq!(code, "negative_cover_exceeds");
+        assert!(
+            message.ends_with(": 73,57 sc. Lance no máximo 73,57 sc."),
+            "{message}"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_remaining_negative_never_passes_the_closing_line() {
+        let covered = covered_at(-2 * COVER_NEGATIVE);
+        let world = &covered.world;
+
+        let (code, _, _, _) =
+            cover_refusal(register(world, cover_request(&covered, COVER_NEGATIVE + 1)).await);
+
+        assert_eq!(code, "negative_cover_exceeds");
+        assert!(world.movements.stored().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_cover_entry_after_the_negative_was_covered_is_refused_as_settled() {
+        let covered = covered_at(0);
+        let world = &covered.world;
+
+        let (code, message, field, balance) =
+            cover_refusal(register(world, cover_request(&covered, 60_000)).await);
+
+        assert_eq!(code, "negative_cover_settled");
+        assert_eq!(
+            message,
+            "O saldo negativo de Soja na safra Soja 2025/26 já foi coberto. Não há mais entrada a lançar por este fechamento."
+        );
+        assert_eq!(field, "covers_closing_id");
+        assert_eq!((balance.current, balance.resulting), (0, 60_000));
+        assert!(world.movements.stored().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_closing_without_a_cover_line_for_the_product_is_refused() {
+        let closing_id = Uuid::now_v7();
+        let world = world_built(true, true, |company_id, _, _| {
+            (
+                FakeHarvestClosingDirectory::default().with_closing(company_id, closing_id),
+                Some(-COVER_NEGATIVE),
+            )
+        });
+        let covered = Covered { world, closing_id };
+
+        let result = register(&covered.world, cover_request(&covered, 60_000)).await;
+
+        assert_eq!(
+            rule_of(result),
+            (
+                "negative_cover_not_chosen",
+                "Este fechamento não tem saldo negativo de Soja para cobrir com entrada."
+                    .to_string()
+            )
+        );
+        assert!(covered.world.movements.stored().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_cover_entry_into_another_harvest_than_the_closings_is_refused() {
+        let covered = covered_at(-COVER_NEGATIVE);
+        let world = &covered.world;
+        let mut request = cover_request(&covered, 60_000);
+        request.lines[0].harvest_id = None;
+
+        let (code, _) = rule_of(register(world, request).await);
+
+        assert_eq!(code, "negative_cover_not_chosen");
+        assert!(world.movements.stored().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_closing_of_another_company_or_none_is_not_found() {
+        let closing_id = Uuid::now_v7();
+        let world = world_built(true, true, |_, soybean, harvest| {
+            (
+                FakeHarvestClosingDirectory::default().with_cover_line(
+                    Uuid::now_v7(),
+                    closing_id,
+                    soybean.id(),
+                    harvest.id(),
+                    COVER_NEGATIVE,
+                ),
+                Some(-COVER_NEGATIVE),
+            )
+        });
+        let covered = Covered { world, closing_id };
+
+        let result = register(&covered.world, cover_request(&covered, 60_000)).await;
+
+        assert!(
+            matches!(result, Err(UseCaseError::NotFound("harvest_closing"))),
+            "{result:?}"
+        );
+        assert!(covered.world.movements.stored().is_empty());
+    }
+
+    #[tokio::test]
+    async fn only_an_increase_of_the_company_grain_stock_covers_a_closing() {
+        let covered = covered_at(-COVER_NEGATIVE);
+        let world = &covered.world;
+        let decrease = RegisterMovementRequest {
+            direction: Some(AdjustmentDirection::Decrease),
+            confirm_negative_balance: true,
+            ..cover_request(&covered, 60_000)
+        };
+        let mut partner = cover_request(&covered, 60_000);
+        partner.lines[0].owner_id = Some(world.joao);
+        let entry = RegisterMovementRequest {
+            kind: MovementKind::Entry,
+            direction: None,
+            reason: None,
+            ..cover_request(&covered, 60_000)
+        };
+        let diesel = RegisterMovementRequest {
+            lines: vec![MovementLineInput {
+                cost: Some(0),
+                ..line(&world.diesel, 1_000)
+            }],
+            ..cover_request(&covered, 60_000)
+        };
+
+        for request in [decrease, partner, entry, diesel] {
+            assert_eq!(field_of(world, request).await, "covers_closing_id");
+        }
+        assert!(world.movements.stored().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_cover_entry_needs_movement_create() {
+        let covered = covered_at(-COVER_NEGATIVE);
+        let world = &covered.world;
+
+        let result = world
+            .usecase
+            .handle(
+                &member(world.company_id, &["stock_balance:read"]),
+                cover_request(&covered, 60_000),
+            )
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Forbidden("movement:create"))
+        ));
+        assert!(world.movements.stored().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_integration_key_may_post_a_cover_entry_within_the_cap() {
+        let covered = covered_at(-COVER_NEGATIVE);
+        let world = &covered.world;
+
+        world
+            .usecase
+            .handle(
+                &integration(world.company_id, &["movement:create"]),
+                cover_request(&covered, COVER_NEGATIVE),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(world.movements.balance(company_soybean(world)), (0, 0));
+    }
+
+    #[tokio::test]
+    async fn the_batch_and_its_preview_reject_covers_closing_id() {
+        let covered = covered_at(-COVER_NEGATIVE);
+        let world = &covered.world;
+        let rejected = |error: UseCaseError| match error {
+            UseCaseError::AtIndex { index, error } => match *error {
+                UseCaseError::Domain(DomainError::Invalid { field, .. }) => (index, field),
+                other => panic!("expected invalid, got {other:?}"),
+            },
+            other => panic!("expected an indexed error, got {other:?}"),
+        };
+
+        let batch = world
+            .usecase
+            .handle_batch(&world.actor, vec![cover_request(&covered, 60_000)], None)
+            .await
+            .err()
+            .unwrap();
+        let preview = world
+            .usecase
+            .check_batch(&world.actor, vec![cover_request(&covered, 60_000)])
+            .await
+            .err()
+            .unwrap();
+
+        assert_eq!(rejected(batch), (0, "covers_closing_id"));
+        assert_eq!(rejected(preview), (0, "covers_closing_id"));
+        assert!(world.movements.stored().is_empty());
+    }
+
+    #[test]
+    fn sacks_are_written_in_pt_br_with_two_decimals() {
+        assert_eq!(sacks(24_414_000), "406,90");
+        assert_eq!(sacks(60_000_000_000), "1.000.000,00");
+        assert_eq!(sacks(299), "0,00");
+        assert_eq!(sacks(300), "0,01");
+    }
+
+    #[tokio::test]
+    async fn a_cover_entry_unlocks_nothing_else_and_its_reversal_stays_refused_in_the_closed_harvest()
+     {
+        use crate::application::usecases::movement::reverse::{
+            ReverseMovementRequest, ReverseMovementUseCase,
+        };
+        let covered = covered_at(-COVER_NEGATIVE);
+        let world = &covered.world;
+        let entry = register(world, cover_request(&covered, 6_000_000))
+            .await
+            .unwrap();
+        let reverse = ReverseMovementUseCase::new(
+            world.movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![world.soybean.clone()])),
+            Arc::new(FakeHarvestRepository::with(vec![world.harvest.clone()])),
+            Arc::new(FakePartnerDirectory::default()),
+            Arc::new(
+                FakeHarvestClosingDirectory::default().closed(world.company_id, world.harvest.id()),
+            ),
+        );
+
+        let result = reverse
+            .handle(
+                &world.actor,
+                ReverseMovementRequest {
+                    id: entry.id(),
+                    reason: None,
+                    confirm_negative_balance: true,
+                },
+            )
+            .await;
+
+        assert!(
+            matches!(
+                result,
+                Err(UseCaseError::Refused {
+                    code: "harvest_closing_in_force",
+                    ..
+                })
+            ),
+            "{:?}",
+            result.err()
+        );
+        assert_eq!(
+            world.movements.balance(company_soybean(world)).0,
+            -COVER_NEGATIVE + 6_000_000
+        );
+    }
+
+    #[tokio::test]
+    async fn an_increase_without_covers_closing_id_stays_uncapped() {
+        let covered = covered_at(-COVER_NEGATIVE);
+        let world = &covered.world;
+
+        register(
+            world,
+            RegisterMovementRequest {
+                covers_closing_id: None,
+                ..cover_request(&covered, 2 * COVER_NEGATIVE)
+            },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            world.movements.balance(company_soybean(world)).0,
+            COVER_NEGATIVE
+        );
     }
 }

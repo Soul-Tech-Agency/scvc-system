@@ -143,7 +143,9 @@ impl RegisterInputPurchaseEntriesUseCase {
             {
                 Registration::Registered(saved, _) => Outcome::Registered(saved),
                 Registration::AlreadyProcessed => Outcome::Duplicate,
-                Registration::InsufficientStock(_) | Registration::NegativeUnconfirmed(_) => {
+                Registration::InsufficientStock(_)
+                | Registration::NegativeUnconfirmed(_)
+                | Registration::CoverRefused(..) => {
                     return Err(insufficient_stock());
                 }
                 Registration::Overflow(..) => return Err(invalid_items()),

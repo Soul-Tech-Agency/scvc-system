@@ -537,7 +537,56 @@ async fn shortfall(
     })
 }
 
-type Applied = (Vec<Vec<i64>>, Vec<NegativeBalance>, Vec<LineBalance>);
+type Applied = (
+    Vec<Vec<i64>>,
+    Vec<NegativeBalance>,
+    Vec<LineBalance>,
+    Vec<Option<i64>>,
+);
+
+/// ADR 0052 A5, step 3, under the balance row's lock: inventory holds the
+/// closing's adjustment of the line's product and harvest, and the ticket has
+/// no earlier stock movement.
+async fn netting_holds(
+    conn: &mut PgConnection,
+    key: Key,
+    movement: &Movement,
+    closing_id: Uuid,
+) -> Result<bool, RepositoryError> {
+    sqlx::query(
+        "SELECT 1 FROM inventory.stock_balances
+         WHERE company_id = $1 AND product_id = $2
+           AND owner_id IS NOT DISTINCT FROM $3 AND harvest_id IS NOT DISTINCT FROM $4
+         FOR UPDATE",
+    )
+    .bind(key.0)
+    .bind(key.1)
+    .bind(key.2)
+    .bind(key.3)
+    .execute(&mut *conn)
+    .await?;
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (
+                  SELECT 1 FROM inventory.movements m
+                  JOIN inventory.movement_lines l ON l.movement_id = m.id
+                  WHERE m.company_id = $1 AND m.kind = 'adjustment'
+                    AND m.origin = 'harvest_closing' AND m.origin_id = $5
+                    AND l.company_id = $1 AND l.product_id = $2 AND l.owner_id IS NULL
+                    AND l.harvest_id IS NOT DISTINCT FROM $4 AND l.quantity > 0)
+                AND NOT EXISTS (
+                  SELECT 1 FROM inventory.movements
+                  WHERE company_id = $1 AND origin = 'ticket' AND origin_id = $6 AND id <> $7)",
+    )
+    .bind(key.0)
+    .bind(key.1)
+    .bind(key.2)
+    .bind(key.3)
+    .bind(closing_id)
+    .bind(movement.origin().id())
+    .bind(movement.id())
+    .fetch_one(&mut *conn)
+    .await?)
+}
 
 async fn apply_lines(
     conn: &mut PgConnection,
@@ -565,14 +614,22 @@ async fn apply_lines(
     let mut from_origin = Vec::new();
     let mut negatives = Vec::new();
     let mut balances = Vec::new();
+    let mut remainders: Vec<Option<i64>> = vec![None; movements.len()];
     for (key, index, number) in order {
         let movement = &movements[index];
         let line = &movement.lines()[number];
-        let policy = stock_policy::negative_policy(
+        let mut policy = stock_policy::negative_policy(
             movement,
             number,
             grains.contains(&(line.company_id(), line.product_id())),
         );
+        if let Some(netted) = movement.netted_surplus()
+            && policy == NegativePolicy::Always
+            && line.owner_id().is_none()
+            && !netting_holds(conn, key, movement, netted.closing_id()).await?
+        {
+            policy = NegativePolicy::Never;
+        }
         let confirmed =
             movement.negative_balance_confirmed() || confirmation == Confirmation::Assume;
         let below_zero = policy == NegativePolicy::Always
@@ -642,6 +699,15 @@ async fn apply_lines(
             });
             costs[index][number] = -taken;
         } else {
+            if let Some(cover) = movement.negative_cover()
+                && line.owner_id().is_none()
+            {
+                let locked = shortfall(conn, key, index, number, line.quantity()).await?;
+                match cover.admit(line.quantity(), locked.current) {
+                    Ok(remaining) => remainders[index] = Some(remaining),
+                    Err(refusal) => return Ok(Err(Registration::CoverRefused(locked, refusal))),
+                }
+            }
             let added = match line.cost() {
                 LineCost::Known(cost) => cost,
                 LineCost::FromOrigin => {
@@ -674,7 +740,7 @@ async fn apply_lines(
         costs[index][number] = cost;
     }
     balances.sort_by_key(|balance| (balance.index, balance.line));
-    Ok(Ok((costs, negatives, balances)))
+    Ok(Ok((costs, negatives, balances, remainders)))
 }
 
 pub(super) type Staged = (Vec<Movement>, Vec<NegativeBalance>, Vec<LineBalance>);
@@ -692,7 +758,7 @@ pub(super) async fn stage(
         Err(entity) => return Ok(Err(Registration::Unavailable(entity))),
     };
     insert_headers(conn, movements).await?;
-    let (costs, negatives, balances) =
+    let (costs, negatives, balances, remainders) =
         match apply_lines(conn, movements, &grains, confirmation).await? {
             Ok(applied) => applied,
             Err(refused) => return Ok(Err(refused)),
@@ -700,7 +766,18 @@ pub(super) async fn stage(
     let settled = movements
         .iter()
         .zip(&costs)
-        .map(|(movement, costs)| movement.clone().settle(costs).map_err(corrupt))
+        .zip(&remainders)
+        .map(|((movement, costs), remaining)| {
+            let cover = movement
+                .negative_cover()
+                .zip(*remaining)
+                .map(|(cover, remaining)| cover.with_remaining(remaining));
+            movement
+                .clone()
+                .settle(costs)
+                .map(|settled| settled.covering_negative(cover))
+                .map_err(corrupt)
+        })
         .collect::<Result<Vec<_>, _>>()?;
     insert_lines(conn, &settled).await?;
 
@@ -955,6 +1032,9 @@ mod tests {
     use crate::enterprise::entities::harvest::Harvest;
     use crate::enterprise::entities::movement::MovementDraft;
     use crate::enterprise::entities::product::Product;
+    use crate::enterprise::value_objects::movement::closing_cover::{
+        CoverRefusal, NegativeCover, NettedSurplus,
+    };
     use crate::enterprise::value_objects::period::Period;
     use crate::infra::database::harvest_repository::PgHarvestRepository;
     use crate::infra::database::product_repository::PgProductRepository;
@@ -4843,5 +4923,245 @@ mod tests {
             quantity_check(&pool).await,
             (PARTNER_CHECK.to_string(), true)
         );
+    }
+
+    async fn grain_balance(pool: &PgPool, product: &Product, harvest_id: Uuid) -> i64 {
+        sqlx::query_scalar(
+            "SELECT quantity FROM inventory.stock_balances
+             WHERE company_id = $1 AND product_id = $2 AND owner_id IS NULL AND harvest_id = $3",
+        )
+        .bind(product.company_id())
+        .bind(product.id())
+        .bind(harvest_id)
+        .fetch_optional(pool)
+        .await
+        .unwrap()
+        .unwrap_or_default()
+    }
+
+    async fn company_grain_at(
+        pool: &PgPool,
+        balance: i64,
+    ) -> (Product, Harvest, PgMovementRepository) {
+        let soybean = soybean(Uuid::now_v7());
+        let harvest = soybean_harvest(soybean.company_id());
+        stored(pool, &[&soybean]).await;
+        stored_harvest(pool, &harvest).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        let sale = movement(
+            MovementKind::Exit,
+            MovementOrigin::Manual,
+            vec![grain_line(&soybean, None, Some(harvest.id()), -balance)],
+        )
+        .confirming_negative_balance(true);
+        settled(&repository, &sale).await;
+        (soybean, harvest, repository)
+    }
+
+    fn closing_adjustment(
+        product: &Product,
+        harvest: &Harvest,
+        closing_id: Uuid,
+        quantity: i64,
+    ) -> Movement {
+        movement(
+            MovementKind::Adjustment,
+            MovementOrigin::HarvestClosing(closing_id),
+            vec![grain_line(product, None, Some(harvest.id()), quantity)],
+        )
+    }
+
+    fn netted_exit(
+        product: &Product,
+        harvest: &Harvest,
+        ticket_id: Uuid,
+        closing_id: Uuid,
+        quantity: i64,
+    ) -> Movement {
+        movement(
+            MovementKind::Exit,
+            MovementOrigin::Ticket(ticket_id),
+            vec![grain_line(product, None, Some(harvest.id()), -quantity)],
+        )
+        .netting_surplus(Some(NettedSurplus::new(closing_id)))
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_cover_closing_nets_its_reposted_loads_and_the_company_keeps_the_same_negative(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let (soybean, harvest, repository) = company_grain_at(&pool, 24_414_000).await;
+        let closing_id = Uuid::now_v7();
+        settled(
+            &repository,
+            &closing_adjustment(&soybean, &harvest, closing_id, 6_000_000),
+        )
+        .await;
+
+        for _ in 0..2 {
+            let exit = netted_exit(&soybean, &harvest, Uuid::now_v7(), closing_id, 3_000_000);
+            settled(&repository, &exit).await;
+        }
+
+        assert_eq!(
+            grain_balance(&pool, &soybean, harvest.id()).await,
+            -24_414_000
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_netted_load_without_the_closing_adjustment_in_the_stock_is_refused(pool: PgPool) {
+        migrate(&pool).await;
+        let (soybean, harvest, repository) = company_grain_at(&pool, 24_414_000).await;
+        let elsewhere = closing_adjustment(&soybean, &harvest, Uuid::now_v7(), 6_000_000);
+        settled(&repository, &elsewhere).await;
+
+        let refused = register(
+            &repository,
+            &netted_exit(
+                &soybean,
+                &harvest,
+                Uuid::now_v7(),
+                Uuid::now_v7(),
+                3_000_000,
+            ),
+        )
+        .await;
+
+        assert!(
+            matches!(refused, Registration::InsufficientStock(_)),
+            "{refused:?}"
+        );
+        assert_eq!(
+            grain_balance(&pool, &soybean, harvest.id()).await,
+            -18_414_000
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_load_reverted_and_posted_again_never_nets_twice(pool: PgPool) {
+        migrate(&pool).await;
+        let (soybean, harvest, repository) = company_grain_at(&pool, 24_414_000).await;
+        let closing_id = Uuid::now_v7();
+        settled(
+            &repository,
+            &closing_adjustment(&soybean, &harvest, closing_id, 6_000_000),
+        )
+        .await;
+        let ticket_id = Uuid::now_v7();
+        let first = settled(
+            &repository,
+            &netted_exit(&soybean, &harvest, ticket_id, closing_id, 3_000_000),
+        )
+        .await;
+        settled(
+            &repository,
+            &Movement::reversal(&first, shared_kernel::now()).unwrap(),
+        )
+        .await;
+
+        let again = register(
+            &repository,
+            &netted_exit(&soybean, &harvest, ticket_id, closing_id, 3_000_000),
+        )
+        .await;
+
+        assert!(
+            matches!(again, Registration::InsufficientStock(_)),
+            "{again:?}"
+        );
+        assert_eq!(
+            grain_balance(&pool, &soybean, harvest.id()).await,
+            -18_414_000
+        );
+    }
+
+    fn cover_entry(
+        product: &Product,
+        harvest: &Harvest,
+        cover: NegativeCover,
+        quantity: i64,
+    ) -> Movement {
+        movement(
+            MovementKind::Adjustment,
+            MovementOrigin::Manual,
+            vec![grain_line(product, None, Some(harvest.id()), quantity)],
+        )
+        .covering_negative(Some(cover))
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn simultaneous_cover_entries_never_pass_the_remaining_negative(pool: PgPool) {
+        migrate(&pool).await;
+        let (soybean, harvest, repository) = company_grain_at(&pool, 1_000_000).await;
+        let repository = std::sync::Arc::new(repository);
+        let cover = NegativeCover::new(Uuid::now_v7(), 1_000_000);
+
+        let results = exits_at_once(
+            &repository,
+            (0..4)
+                .map(|_| cover_entry(&soybean, &harvest, cover, 300_000))
+                .collect(),
+        )
+        .await;
+
+        let remainders: Vec<Option<i64>> = results
+            .iter()
+            .filter_map(|result| match result {
+                Registration::Registered(saved, _) => Some(
+                    saved[0]
+                        .negative_cover()
+                        .and_then(|cover| cover.remaining()),
+                ),
+                _ => None,
+            })
+            .collect();
+        let refused: Vec<&Registration> = results
+            .iter()
+            .filter(|result| !matches!(result, Registration::Registered(..)))
+            .collect();
+        assert_eq!(remainders.len(), 3);
+        let mut remainders = remainders;
+        remainders.sort();
+        assert_eq!(remainders, [Some(400_000), Some(700_000), Some(1_000_000)]);
+        assert!(
+            matches!(
+                refused[..],
+                [Registration::CoverRefused(
+                    Shortfall {
+                        current: -100_000,
+                        resulting: 200_000,
+                        ..
+                    },
+                    CoverRefusal::Exceeds { remaining: 100_000 }
+                )]
+            ),
+            "{refused:?}"
+        );
+        assert_eq!(grain_balance(&pool, &soybean, harvest.id()).await, -100_000);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_cover_entry_into_a_covered_balance_is_refused_as_settled(pool: PgPool) {
+        migrate(&pool).await;
+        let (soybean, harvest, repository) = company_grain_at(&pool, 1_000_000).await;
+        let cover = NegativeCover::new(Uuid::now_v7(), 1_000_000);
+        settled(
+            &repository,
+            &cover_entry(&soybean, &harvest, cover, 1_000_000),
+        )
+        .await;
+
+        let refused = register(&repository, &cover_entry(&soybean, &harvest, cover, 1)).await;
+
+        assert!(
+            matches!(
+                refused,
+                Registration::CoverRefused(Shortfall { current: 0, .. }, CoverRefusal::Settled)
+            ),
+            "{refused:?}"
+        );
+        assert_eq!(grain_balance(&pool, &soybean, harvest.id()).await, 0);
     }
 }

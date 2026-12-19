@@ -235,7 +235,8 @@ impl GrainDebtRepository for PgGrainDebtRepository {
         {
             Ok(staged) => staged,
             Err(Registration::InsufficientStock(shortfall))
-            | Err(Registration::NegativeUnconfirmed(shortfall)) => {
+            | Err(Registration::NegativeUnconfirmed(shortfall))
+            | Err(Registration::CoverRefused(shortfall, _)) => {
                 return Ok(ChargeOutcome::InsufficientStock(shortfall));
             }
             Err(Registration::Overflow(_, line)) => return Ok(ChargeOutcome::Overflow(line)),

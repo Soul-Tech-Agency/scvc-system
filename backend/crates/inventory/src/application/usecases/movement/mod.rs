@@ -114,6 +114,10 @@ fn movement_batch_action(
         after["negative_balance_confirmed"] = json!(true);
     }
     after["negative_balances"] = negative_balances_json(&own);
+    if let Some(cover) = movement.negative_cover() {
+        after["covers_closing_id"] = json!(cover.closing_id());
+        after["negative_cover_remaining"] = json!(cover.remaining());
+    }
     ActionPerformed::new(
         actor,
         &format!("inventory.movement.{usecase}"),
@@ -231,9 +235,9 @@ fn registered(
 ) -> Result<(Vec<Movement>, Vec<NegativeBalance>), UseCaseError> {
     match registration {
         Registration::Registered(movements, negatives) => Ok((movements, negatives)),
-        Registration::InsufficientStock(_) | Registration::NegativeUnconfirmed(_) => {
-            Err(insufficient_stock())
-        }
+        Registration::InsufficientStock(_)
+        | Registration::NegativeUnconfirmed(_)
+        | Registration::CoverRefused(..) => Err(insufficient_stock()),
         Registration::Overflow(_, line) => Err(balance_overflow(line)),
         Registration::Unavailable(entity) => Err(UseCaseError::NotFound(entity)),
         Registration::AlreadyProcessed => Err(unexpected(

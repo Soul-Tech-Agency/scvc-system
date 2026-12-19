@@ -178,9 +178,9 @@ impl RegisterHarvestSurplusUseCase {
                 self.reject(actor, &request, unavailable_code(entity)).await
             }
             Registration::Overflow(..) => self.reject(actor, &request, INVALID).await,
-            Registration::InsufficientStock(_) | Registration::NegativeUnconfirmed(_) => {
-                Err(insufficient_stock())
-            }
+            Registration::InsufficientStock(_)
+            | Registration::NegativeUnconfirmed(_)
+            | Registration::CoverRefused(..) => Err(insufficient_stock()),
             Registration::AlreadyProcessed => Ok(RegisterHarvestSurplusResponse {
                 data: Outcome::Duplicate,
             }),

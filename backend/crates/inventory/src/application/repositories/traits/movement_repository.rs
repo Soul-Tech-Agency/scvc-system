@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use super::scope::{HarvestScope, OwnerScope};
 use crate::enterprise::entities::movement::Movement;
+use crate::enterprise::value_objects::movement::closing_cover::CoverRefusal;
 use crate::enterprise::value_objects::movement::origin::{MovementOrigin, OriginKind};
 use crate::enterprise::value_objects::period::Period;
 
@@ -68,6 +69,7 @@ pub enum Registration {
     Registered(Vec<Movement>, Vec<NegativeBalance>),
     InsufficientStock(Shortfall),
     NegativeUnconfirmed(Shortfall),
+    CoverRefused(Shortfall, CoverRefusal),
     Overflow(usize, usize),
     Unavailable(&'static str),
     AlreadyProcessed,

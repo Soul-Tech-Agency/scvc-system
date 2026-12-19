@@ -147,14 +147,19 @@ impl FakeMovementRepository {
             .filter(|product| product.is_grain())
             .map(|product| product.id())
             .collect();
+        let stored = self.movements.lock().unwrap().clone();
         let mut settled = Vec::new();
         let mut negatives = Vec::new();
         let mut lines = Vec::new();
         for (index, movement) in movements.iter().enumerate() {
+            let netting = movement
+                .netted_surplus()
+                .is_some_and(|netted| Self::netting_holds(&stored, movement, netted.closing_id()));
+            let mut remaining = None;
             let costs = match Self::apply(
                 &mut balances,
                 &grains,
-                index,
+                (index, netting, &mut remaining),
                 movement,
                 &mut negatives,
                 confirmation,
@@ -163,11 +168,16 @@ impl FakeMovementRepository {
                 Ok(costs) => costs,
                 Err(refused) => return Ok(Err(refused)),
             };
+            let cover = movement
+                .negative_cover()
+                .zip(remaining)
+                .map(|(cover, remaining)| cover.with_remaining(remaining));
             settled.push(
                 movement
                     .clone()
                     .settle(&costs)
-                    .map_err(|error| RepositoryError::Unexpected(Box::new(error)))?,
+                    .map_err(|error| RepositoryError::Unexpected(Box::new(error)))?
+                    .covering_negative(cover),
             );
         }
         Ok(Ok((balances, settled, negatives, lines)))
@@ -180,10 +190,31 @@ impl FakeMovementRepository {
         }
     }
 
+    fn netting_holds(stored: &[Movement], movement: &Movement, closing_id: Uuid) -> bool {
+        let Some(line) = movement.lines().first() else {
+            return false;
+        };
+        let adjusted = stored.iter().any(|candidate| {
+            candidate.kind() == MovementKind::Adjustment
+                && candidate.origin() == MovementOrigin::HarvestClosing(closing_id)
+                && candidate.lines().iter().any(|adjusted| {
+                    adjusted.company_id() == line.company_id()
+                        && adjusted.product_id() == line.product_id()
+                        && adjusted.owner_id().is_none()
+                        && adjusted.harvest_id() == line.harvest_id()
+                        && adjusted.quantity() > 0
+                })
+        });
+        let posted = stored
+            .iter()
+            .any(|candidate| candidate.origin() == movement.origin());
+        adjusted && !posted
+    }
+
     fn apply(
         balances: &mut HashMap<BalanceKey, (i64, i64)>,
         grains: &HashSet<Uuid>,
-        index: usize,
+        (index, netting, remaining): (usize, bool, &mut Option<i64>),
         movement: &Movement,
         negatives: &mut Vec<NegativeBalance>,
         confirmation: Confirmation,
@@ -193,11 +224,18 @@ impl FakeMovementRepository {
         let mut origin_cost = 0;
         for (number, line) in movement.lines().iter().enumerate() {
             let balance = balances.entry(line.balance_key()).or_insert((0, 0));
-            let policy = stock_policy::negative_policy(
+            let mut policy = stock_policy::negative_policy(
                 movement,
                 number,
                 grains.contains(&line.product_id()),
             );
+            if movement.netted_surplus().is_some()
+                && policy == NegativePolicy::Always
+                && line.owner_id().is_none()
+                && !netting
+            {
+                policy = NegativePolicy::Never;
+            }
             let (company_id, product_id, owner_id, harvest_id) = line.balance_key();
             let shortfall = Shortfall {
                 index,
@@ -292,6 +330,14 @@ impl FakeMovementRepository {
                 origin_cost = taken;
                 costs.push(-taken);
             } else {
+                if let Some(cover) = movement.negative_cover()
+                    && owner_id.is_none()
+                {
+                    match cover.admit(line.quantity(), balance.0) {
+                        Ok(left) => *remaining = Some(left),
+                        Err(refusal) => return Err(Registration::CoverRefused(shortfall, refusal)),
+                    }
+                }
                 let added = match line.cost() {
                     LineCost::Known(cost) => cost,
                     LineCost::FromOrigin => origin_cost,

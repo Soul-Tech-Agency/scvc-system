@@ -119,6 +119,14 @@ pub struct RegisterMovementBody {
     lines: Vec<MovementLineBody>,
     #[serde(default)]
     confirm_negative_balance: Option<bool>,
+    /// ADR 0052 A7: the harvest closing (in force or reopened) whose "Cobrir com entrada" line
+    /// this entry covers. Only on `POST /movements`, with `kind` `adjustment`, `direction`
+    /// `increase`, one line of the company's own stock (`owner_id` null) of a `grain` product in
+    /// the closing's harvest; otherwise 422 `invalid` on `covers_closing_id` (also on
+    /// `/movements/batch` and its preview). The quantity must not pass what is left of the
+    /// closing's negative, checked under a lock.
+    #[serde(default)]
+    covers_closing_id: Option<Uuid>,
 }
 
 /// ADR 0032 D5: the optional body of `POST /movements/{id}/reverse`; no body,
@@ -287,6 +295,7 @@ fn request_of(body: RegisterMovementBody) -> RegisterMovementRequest {
         used_in_harvest_id: body.used_in_harvest_id,
         occurred_at: body.occurred_at,
         confirm_negative_balance: body.confirm_negative_balance.unwrap_or(false),
+        covers_closing_id: body.covers_closing_id,
         lines: body
             .lines
             .into_iter()
@@ -483,16 +492,16 @@ pub struct MovementListQuery {
     security(("session" = []), ("integration_key" = [])),
     request_body(
         content = RegisterMovementBody,
-        description = "One movement of kind `entry`, `exit`, `transfer`, `adjustment`, or `loss` (never `reversal`). `lines` holds one line, or two for a transfer (the origin, then the destination). Each `quantity` is positive, in the product's smallest unit (grams, milliliters, or units): the kind and, for an adjustment, `direction` give the sign. `cost`, in cents, is typed only on an entry or an increase of a product outside grain (0 is valid); the system computes it everywhere else. The origin line is always in the active company; a destination line with another `company_id` is a transfer between companies of the same owner, without `transfer_purpose`, and only for a user with `movement:create` in both companies. `transfer_purpose` is `correction` or `sale` (a `purchase` only comes from finance). `occurred_at` defaults to now and cannot be in the future. An `exit`, a `transfer` with purpose `correction` inside the company (its origin line), or an `adjustment` with direction `decrease` that would leave a partner's balance (any product), or the company's own balance of a `grain` product, below zero needs `confirm_negative_balance: true` (the balance then goes negative); an integration key or an assistant connection cannot confirm it on a correction, a decrease, or any movement that takes from the company's own stock (the assistant confirms those through its stock batch)"
+        description = "One movement of kind `entry`, `exit`, `transfer`, `adjustment`, or `loss` (never `reversal`). `lines` holds one line, or two for a transfer (the origin, then the destination). Each `quantity` is positive, in the product's smallest unit (grams, milliliters, or units): the kind and, for an adjustment, `direction` give the sign. `cost`, in cents, is typed only on an entry or an increase of a product outside grain (0 is valid); the system computes it everywhere else. The origin line is always in the active company; a destination line with another `company_id` is a transfer between companies of the same owner, without `transfer_purpose`, and only for a user with `movement:create` in both companies. `transfer_purpose` is `correction` or `sale` (a `purchase` only comes from finance). `occurred_at` defaults to now and cannot be in the future. An `exit`, a `transfer` with purpose `correction` inside the company (its origin line), or an `adjustment` with direction `decrease` that would leave a partner's balance (any product), or the company's own balance of a `grain` product, below zero needs `confirm_negative_balance: true` (the balance then goes negative); an integration key or an assistant connection cannot confirm it on a correction, a decrease, or any movement that takes from the company's own stock (the assistant confirms those through its stock batch). `covers_closing_id` (ADR 0052 A7) makes an `adjustment` `increase` of the company's own `grain` stock the entry that covers a harvest closing's \"Cobrir com entrada\" line, into that closed harvest, capped at what is left of its negative"
     ),
     responses(
         (status = 201, description = "The movement with its lines, their costs, and the names of what they move; `negative_balances` lists the balances it left below zero (a partner's balance), empty when none; each `quantity` is the balance after the movement, in the product's smallest unit (grams, milliliters, or units), for the owner or a member with `stock_balance:read`, and `null` otherwise (the entry still says that the balance went below zero)", body = RegisteredMovementBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `movement:create` here or in the destination company, a destination company that does not exist, or a transfer between companies by an integration key (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "A product, harvest, or partner does not exist there (`not_found`)", body = ErrorBody),
+        (status = 404, description = "A product, harvest, or partner does not exist there, or no harvest closing `covers_closing_id` in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The movement was registered at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A balance would go negative where that is not allowed (`insufficient_stock`: the company's own stock of a product outside `grain`, any flow that never goes below zero (a ticket, a loss, a `sale` origin, a transfer to another company, …), with or without the flag, or the company's own stock taken by an integration key or an assistant connection), an exit, a correction, or a decrease of a partner's balance, or of the company's own `grain` balance, beyond it without `confirm_negative_balance: true` (`negative_balance_unconfirmed`); both carry `error.balance` with the balance key and, for the owner or a member with `stock_balance:read`, its `current` and `resulting` quantities (otherwise null), the companies have different owners (`companies_not_same_owner`), or invalid data (`invalid`, with `field`, such as `lines.0.quantity`, `transfer_purpose`, or `reason`)", body = ErrorBody),
+        (status = 422, description = "A balance would go negative where that is not allowed (`insufficient_stock`: the company's own stock of a product outside `grain`, any flow that never goes below zero (a ticket, a loss, a `sale` origin, a transfer to another company, …), with or without the flag, or the company's own stock taken by an integration key or an assistant connection), an exit, a correction, or a decrease of a partner's balance, or of the company's own `grain` balance, beyond it without `confirm_negative_balance: true` (`negative_balance_unconfirmed`); both carry `error.balance` with the balance key and, for the owner or a member with `stock_balance:read`, its `current` and `resulting` quantities (otherwise null), the companies have different owners (`companies_not_same_owner`), a `covers_closing_id` whose closing has no \"Cobrir com entrada\" line for the product in the line's harvest (`negative_cover_not_chosen`), a cover entry above what is left of the closing's negative (`negative_cover_exceeds`, `field` `lines.0.quantity`) or with nothing left (`negative_cover_settled`, `field` `covers_closing_id`), both with `error.balance` as the locked balance and what the entry would leave, nothing written, or invalid data (`invalid`, with `field`, such as `lines.0.quantity`, `transfer_purpose`, `reason`, or `covers_closing_id` when the movement is not an `adjustment` `increase` of the company's own `grain` stock)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -534,7 +543,7 @@ pub async fn register(
         (status = 403, description = "Missing `movement:create`, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "A product, harvest, or partner does not exist there (`not_found`, with `index`)", body = ErrorBody),
         (status = 409, description = "Another operation holds these balances (`contention`: a lock not obtained in time, a deadlock, or the request deadline); nothing was written, try again", body = ErrorBody),
-        (status = 422, description = "The first refused item's error of `POST /movements`, with `index` (`insufficient_stock` and `negative_balance_unconfirmed` also with `balance`), or 0 or more than 50 movements (`invalid`, field `movements`); nothing was written", body = ErrorBody),
+        (status = 422, description = "The first refused item's error of `POST /movements`, with `index` (`insufficient_stock` and `negative_balance_unconfirmed` also with `balance`), 0 or more than 50 movements (`invalid`, field `movements`), or an item with `covers_closing_id` (`invalid`, field `covers_closing_id`, with `index`: a cover entry is posted alone on `POST /movements`); nothing was written", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -592,7 +601,7 @@ pub async fn register_batch(
         (status = 403, description = "Missing `movement:create`, a read-only assistant connection, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "A product, harvest, or partner does not exist there (`not_found`, with `index`)", body = ErrorBody),
         (status = 409, description = "Another operation holds these balances (`contention`); nothing was written", body = ErrorBody),
-        (status = 422, description = "What the write would answer, with `index`: `insufficient_stock` with `balance` (the company's stock outside `grain` and the flows that never go below zero), `invalid` (for example a `reason` over 200 characters), or 0 or more than 50 movements", body = ErrorBody),
+        (status = 422, description = "What the write would answer, with `index`: `insufficient_stock` with `balance` (the company's stock outside `grain` and the flows that never go below zero), `invalid` (for example a `reason` over 200 characters, or `covers_closing_id` on any item), or 0 or more than 50 movements", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

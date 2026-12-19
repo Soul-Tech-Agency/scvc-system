@@ -25,7 +25,9 @@ fn within_company(movement: &Movement) -> bool {
 
 /// ADR 0031 D1 and ADR 0052 D1: how a decreasing line may take its balance
 /// below zero. The company's own stock follows the partner's answer only for
-/// a `Grain` product, capped at `OnConfirmation`.
+/// a `Grain` product, capped at `OnConfirmation`, except a ticket exit a
+/// "Cobrir com entrada" closing nets against its adjustment (ADR 0052 A5; the
+/// repository checks the closing's adjustment and the first posting).
 pub fn negative_policy(movement: &Movement, number: usize, grain: bool) -> NegativePolicy {
     let Some(line) = movement.lines().get(number) else {
         return NegativePolicy::Never;
@@ -34,6 +36,9 @@ pub fn negative_policy(movement: &Movement, number: usize, grain: bool) -> Negat
         return NegativePolicy::Never;
     }
     if reversed_origin(movement) == Some(OriginKind::TicketResidue) && line.owner_id().is_none() {
+        return NegativePolicy::Always;
+    }
+    if nets_a_cover_surplus(movement, grain) && line.owner_id().is_none() {
         return NegativePolicy::Always;
     }
     let policy = partner_policy(movement, number);
@@ -46,6 +51,13 @@ pub fn negative_policy(movement: &Movement, number: usize, grain: bool) -> Negat
             NegativePolicy::Never
         }
     }
+}
+
+fn nets_a_cover_surplus(movement: &Movement, grain: bool) -> bool {
+    grain
+        && movement.netted_surplus().is_some()
+        && movement.kind() == MovementKind::Exit
+        && movement.origin().kind() == OriginKind::Ticket
 }
 
 fn reversed_origin(movement: &Movement) -> Option<OriginKind> {
@@ -94,6 +106,7 @@ mod tests {
 
     use super::*;
     use crate::enterprise::entities::movement::{MovementDraft, MovementLine};
+    use crate::enterprise::value_objects::movement::closing_cover::NettedSurplus;
     use crate::enterprise::value_objects::movement::line_cost::LineCost;
     use crate::enterprise::value_objects::movement::origin::MovementOrigin;
 
@@ -351,6 +364,66 @@ mod tests {
             )),
             NegativePolicy::Never
         );
+    }
+
+    fn netted(movement: Movement) -> Movement {
+        movement.netting_surplus(Some(NettedSurplus::new(Uuid::now_v7())))
+    }
+
+    #[test]
+    fn a_ticket_exit_a_cover_closing_nets_takes_the_company_grain_below_zero_always() {
+        let exit = netted(movement(
+            MovementKind::Exit,
+            MovementOrigin::Ticket(Uuid::now_v7()),
+            None,
+            None,
+        ));
+
+        assert_eq!(negative_policy(&exit, 0, true), NegativePolicy::Always);
+    }
+
+    #[test]
+    fn a_company_ticket_exit_without_the_netting_keeps_never() {
+        let exit = movement(
+            MovementKind::Exit,
+            MovementOrigin::Ticket(Uuid::now_v7()),
+            None,
+            None,
+        );
+
+        assert_eq!(negative_policy(&exit, 0, true), NegativePolicy::Never);
+    }
+
+    #[test]
+    fn the_netting_applies_only_to_a_ticket_exit_of_grain() {
+        let outside_grain = netted(movement(
+            MovementKind::Exit,
+            MovementOrigin::Ticket(Uuid::now_v7()),
+            None,
+            None,
+        ));
+        let manual = netted(movement(
+            MovementKind::Exit,
+            MovementOrigin::Manual,
+            None,
+            None,
+        ));
+        let loss = netted(movement(
+            MovementKind::Loss,
+            MovementOrigin::Manual,
+            None,
+            None,
+        ));
+
+        assert_eq!(
+            negative_policy(&outside_grain, 0, false),
+            NegativePolicy::Never
+        );
+        assert_eq!(
+            negative_policy(&manual, 0, true),
+            NegativePolicy::OnConfirmation
+        );
+        assert_eq!(negative_policy(&loss, 0, true), NegativePolicy::Never);
     }
 }
 
