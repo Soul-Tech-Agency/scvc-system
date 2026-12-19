@@ -24,7 +24,7 @@ They hold for every text, current and future.
 
 1. **"Não cobrado" is the record or status name; "Não cobrar" is the action** (button, dialog, permission). Always written with the capital N.
 2. **"antes", not "primeiro",** when a text asks for a prior action: "Estorne o Não cobrado antes.", "Feche 10/2026 desta conta antes." ("Primeiro mês a fechar" is a label, not a request for a prior action, and stays).
-3. **"mês", not "período",** in every text of the period close: "O mês está fechado em uma das companhias."
+3. **"mês", not "período",** in every text of the period close: "O mês {MM/AAAA} está fechado na empresa {nome}. Lançamentos entre empresas precisam do mês aberto nas duas."
 4. **Quotes inside a text the user reads are curly, “ ”,** never « » (the docs' straight quotes only delimit a text in a spec).
 5. **Every text with a number {n} has a singular form:** "1 diferença" / "3 diferenças", "1 ticket" / "3 tickets", "1 lançamento lido" / "5 lançamentos lidos".
 

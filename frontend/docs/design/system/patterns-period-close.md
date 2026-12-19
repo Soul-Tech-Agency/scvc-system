@@ -29,7 +29,7 @@ A month that was reopened and closed again is "Fechado no financeiro". A mark ne
 |---|---|---|
 | account | "A conta {conta} está fechada em {mm/aaaa}. Para lançar ou corrigir nesse mês, o dono precisa reabrir a conta." | approved (AC-16) |
 | month | "O mês {mm/aaaa} está fechado no financeiro. Para lançar ou corrigir nesse mês, o dono precisa reabrir o mês." | approved (AC-16) |
-| two companies | "O mês está fechado em uma das companhias." | approved (API text) |
+| two companies | "O mês {MM/AAAA} está fechado na empresa {nome}. Lançamentos entre empresas precisam do mês aberto nas duas." | approved (API text; the user's own, 2026-12-19) |
 | inline, row action | "Mês fechado" (month) or "Conta fechada" (account) as the second line of the disabled item | S |
 | link, owner only | "Ir para o fechamento" to `/financeiro/fechamento/{aaaa-mm}`; for a non-owner the sentence already says who reopens | S |
 
@@ -57,4 +57,4 @@ A month that was reopened and closed again is "Fechado no financeiro". A mark ne
 
 **Personal data.** Statement memos carry third parties' names and CPFs. They are shown only in the lists of the reconciliation and to members who may read it. They never go in a toast, a title, a breadcrumb, a `document.title`, a live-region announcement, or an `aria-label` of a control outside its row. An announcement names the date and the amount ("Conciliada a linha de 12/11, R$ 1.200,00").
 
-**Standard strings.** Success toasts: "Extrato enviado." · "Extrato substituído." · "Conciliado." · "Conciliação desfeita." · "Conta fechada." · "Conta fechada. O mês {mm/aaaa} também foi fechado." · "Conta reaberta." · "Mês fechado." · "Mês reaberto." · "Saldo informado." · "Configuração salva." (main texts, approved: "Conta fechada.", "Conta fechada. O mês {mm/aaaa} também foi fechado.", "Mês fechado.", "Mês reaberto."; the rest are S).
+**Standard strings.** Success toasts: "Extrato enviado." · "Extrato substituído." · "Conciliado." · "Conciliação desfeita." · "Conta fechada." · "Conta fechada. O mês {mm/aaaa} também foi fechado." · "Conta reaberta." · "Mês fechado." · "Mês reaberto." · "Saldo informado." · "Configuração salva." (main texts, approved: "Conta fechada.", "Conta fechada. O mês {mm/aaaa} também foi fechado.", "Mês fechado.", "Mês reaberto."; "Conciliado." and "Saldo informado." approved by the Maestro under the user's delegation of 2026-12-19; the rest are S).
