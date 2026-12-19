@@ -419,11 +419,11 @@ async fn invalidate_matches(
     let moved: Vec<Uuid> = sqlx::query_scalar(
         "SELECT t.id
          FROM finance.transactions t
-         JOIN UNNEST($2::uuid[], $3::uuid[], $4::int8[], $5::date[], $6::bool[])
-           AS n (id, account_id, amount, occurred_on, removed) ON n.id = t.id
+         JOIN UNNEST($2::uuid[], $3::uuid[], $4::int8[], $5::date[], $6::bool[], $7::text[])
+           AS n (id, account_id, amount, occurred_on, removed, direction) ON n.id = t.id
          WHERE t.company_id = $1 AND t.deleted_at IS NULL
            AND (t.account_id <> n.account_id OR t.amount <> n.amount
-                OR t.occurred_on <> n.occurred_on OR n.removed)
+                OR t.occurred_on <> n.occurred_on OR t.direction <> n.direction OR n.removed)
          ORDER BY t.id
          FOR UPDATE OF t",
     )
@@ -436,6 +436,12 @@ async fn invalidate_matches(
         changed
             .iter()
             .map(|t| t.deleted_at().is_some())
+            .collect::<Vec<_>>(),
+    )
+    .bind(
+        changed
+            .iter()
+            .map(|t| t.direction().as_str())
             .collect::<Vec<_>>(),
     )
     .fetch_all(&mut *conn)

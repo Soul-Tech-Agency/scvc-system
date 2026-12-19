@@ -54,6 +54,7 @@ pub struct CloseFacts {
     pub first_close_month: Option<NaiveDate>,
     pub live_close: bool,
     pub previous_closed: bool,
+    pub next_to_close: Option<NaiveDate>,
     pub has_statement: bool,
     pub statement_balance: Option<i64>,
     pub system_balance: i64,
@@ -88,7 +89,7 @@ impl CloseFacts {
         }
         if self.month > first && !self.previous_closed {
             return Err(CloseBlock::PeriodCloseOrder {
-                month: self.month.checked_sub_months(chrono::Months::new(1)),
+                month: self.next_to_close.or(Some(first)),
             });
         }
         if self.mode == StatementMode::WithoutStatement {
@@ -112,10 +113,10 @@ impl CloseFacts {
     pub fn state(&self, reopened: bool) -> AccountState {
         if self.live_close {
             AccountState::Closed
-        } else if self.reconciled() {
-            AccountState::Reconciled
         } else if reopened {
             AccountState::Reopened
+        } else if self.reconciled() {
+            AccountState::Reconciled
         } else {
             AccountState::Open
         }
@@ -138,6 +139,7 @@ mod tests {
             first_close_month: Some(day("2026-07-01")),
             live_close: false,
             previous_closed: false,
+            next_to_close: None,
             has_statement: true,
             statement_balance: Some(39_500),
             system_balance: 39_500,
@@ -150,6 +152,13 @@ mod tests {
         let facts = reconciled_july();
         assert_eq!(facts.check(), Ok(()));
         assert_eq!(facts.state(false), AccountState::Reconciled);
+    }
+
+    #[test]
+    fn a_reopened_month_reads_reopened_even_when_reconciled() {
+        let facts = reconciled_july();
+        assert_eq!(facts.state(true), AccountState::Reopened);
+        assert_eq!(facts.check(), Ok(()));
     }
 
     #[test]
@@ -196,6 +205,16 @@ mod tests {
         };
         assert_eq!(
             later.check(),
+            Err(CloseBlock::PeriodCloseOrder {
+                month: Some(day("2026-05-01"))
+            })
+        );
+        let partly = CloseFacts {
+            next_to_close: Some(day("2026-06-01")),
+            ..later
+        };
+        assert_eq!(
+            partly.check(),
             Err(CloseBlock::PeriodCloseOrder {
                 month: Some(day("2026-06-01"))
             })

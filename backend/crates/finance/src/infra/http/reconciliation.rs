@@ -1,7 +1,3 @@
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
-
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -10,7 +6,6 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::Actor;
 use shared_kernel::http::{ApiJson, ApiPath, ErrorBody, error_response};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -19,6 +14,7 @@ use super::statement::{StatementsState, month};
 use crate::application::usecases::bank_statement::matches::{
     CreateMatchRequest, CreateMatchUseCase, RemoveMatchRequest, RemoveMatchUseCase,
 };
+use crate::application::usecases::bank_statement::read_gate::is_busy;
 use crate::application::usecases::bank_statement::reconciliation::{
     GetReconciliationRequest, GetReconciliationUseCase, LineRow, MatchRow, ReconciliationView,
     SystemRow,
@@ -27,39 +23,20 @@ use crate::enterprise::statement::close_check::CloseBlock;
 use crate::enterprise::statement::ofx::fields::memo_display;
 use crate::enterprise::statement::reconcile::ListTotal;
 
-const READS_AT_ONCE: usize = 2;
-const READ_WAIT: Duration = Duration::from_secs(5);
-
-#[derive(Default)]
-pub struct ReadGate {
-    companies: Mutex<HashMap<Uuid, Arc<Semaphore>>>,
-}
-
-impl ReadGate {
-    pub async fn enter(&self, company_id: Uuid) -> Option<OwnedSemaphorePermit> {
-        let semaphore = {
-            let mut companies = self
-                .companies
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            companies
-                .entry(company_id)
-                .or_insert_with(|| Arc::new(Semaphore::new(READS_AT_ONCE)))
-                .clone()
-        };
-        tokio::time::timeout(READ_WAIT, semaphore.acquire_owned())
-            .await
-            .ok()?
-            .ok()
-    }
-}
-
 fn busy() -> Response {
     error_response(
         StatusCode::SERVICE_UNAVAILABLE,
         "timeout",
         "A requisição demorou demais. Tente novamente em instantes.",
     )
+}
+
+fn refused(error: shared_kernel::UseCaseError) -> Response {
+    if is_busy(&error) {
+        busy()
+    } else {
+        error.into_response()
+    }
 }
 
 fn yyyy_mm(month: NaiveDate) -> String {
@@ -110,6 +87,9 @@ pub struct SystemRowData {
     description: String,
     #[schema(required = true)]
     partner_name: Option<String>,
+    /// Transfer rows: the other side's account, also when removed; null otherwise
+    #[schema(required = true)]
+    counterpart_account_id: Option<Uuid>,
     #[schema(required = true)]
     counterpart_account_name: Option<String>,
     #[schema(required = true)]
@@ -127,6 +107,7 @@ impl SystemRowData {
             origin: row.entry.origin.as_str(),
             description: row.entry.description.clone(),
             partner_name: row.partner_name.clone(),
+            counterpart_account_id: row.entry.counterpart_account_id,
             counterpart_account_name: row.entry.counterpart_account_name.clone(),
             category_name: row.entry.category_name.clone(),
             title_id: row.entry.title_id,
@@ -202,7 +183,7 @@ pub struct CanCloseData {
     differences: Option<usize>,
     #[schema(required = true)]
     difference_cents: Option<i64>,
-    /// For `period_close_order`: the month to close first, `yyyy-MM`
+    /// For `period_close_order`: the account's next month to close, `yyyy-MM`; null when the month is before the first month to close
     #[schema(required = true)]
     month: Option<String>,
 }
@@ -436,7 +417,7 @@ pub struct CreateStatementMatchBody {
         (status = 404, description = "No such live account in the company (`not_found`)", body = ErrorBody),
         (status = 422, description = "`reconciliation_too_large` (over 10.000 system rows or 50.000 candidate pairs), `period_not_ended`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
-        (status = 503, description = "Two reads of this company already running for 5 s (`timeout`)", body = ErrorBody),
+        (status = 503, description = "Two reconciliation reads of this company already running for 5 s (`timeout`)", body = ErrorBody),
     )
 )]
 pub async fn get(
@@ -446,9 +427,6 @@ pub async fn get(
 ) -> Response {
     let Some(month) = month(&month_text) else {
         return bad_request();
-    };
-    let Some(_permit) = statements.gate.enter(actor.company_id()).await else {
-        return busy();
     };
     match GetReconciliationUseCase::new(statements.reader.clone())
         .handle(
@@ -461,7 +439,7 @@ pub async fn get(
         .await
     {
         Ok(response) => Json(StatementReconciliationBody::of(&response.data)).into_response(),
-        Err(error) => error.into_response(),
+        Err(error) => refused(error),
     }
 }
 
@@ -485,6 +463,7 @@ pub async fn get(
         (status = 409, description = "A line or transaction already in a manual match (`already_matched`), or one changed meanwhile (`conflict`)", body = ErrorBody),
         (status = 422, description = "`match_totals_differ`; `invalid` (an empty side, more than 50 ids on a side, n:m, or an id that is not a line of this statement or a live transaction of the account in the month); `period_closed`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+        (status = 503, description = "Two reconciliation reads of this company already running for 5 s (`timeout`)", body = ErrorBody),
     )
 )]
 pub async fn create_match(
@@ -513,7 +492,7 @@ pub async fn create_match(
             Json(StatementReconciliationBody::of(&response.data)),
         )
             .into_response(),
-        Err(error) => error.into_response(),
+        Err(error) => refused(error),
     }
 }
 
@@ -537,6 +516,7 @@ pub async fn create_match(
         (status = 409, description = "The pair changed meanwhile (`conflict`)", body = ErrorBody),
         (status = 422, description = "`period_closed`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+        (status = 503, description = "Two reconciliation reads of this company already running for 5 s (`timeout`)", body = ErrorBody),
     )
 )]
 pub async fn remove_match(
@@ -559,26 +539,13 @@ pub async fn remove_match(
         .await
     {
         Ok(response) => Json(StatementReconciliationBody::of(&response.data)).into_response(),
-        Err(error) => error.into_response(),
+        Err(error) => refused(error),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[tokio::test(start_paused = true)]
-    async fn a_third_read_of_a_company_waits_then_gives_up() {
-        let gate = ReadGate::default();
-        let company_id = Uuid::now_v7();
-        let first = gate.enter(company_id).await;
-        let second = gate.enter(company_id).await;
-        assert!(first.is_some() && second.is_some());
-        assert!(gate.enter(company_id).await.is_none());
-        assert!(gate.enter(Uuid::now_v7()).await.is_some());
-        drop(first);
-        assert!(gate.enter(company_id).await.is_some());
-    }
 
     fn keys(value: &serde_json::Value) -> Vec<String> {
         let mut keys: Vec<String> = value.as_object().unwrap().keys().cloned().collect();
@@ -614,6 +581,7 @@ mod tests {
                         origin: SystemOrigin::Transfer,
                         description: "Transferência".to_string(),
                         category_name: None,
+                        counterpart_account_id: Some(Uuid::nil()),
                         counterpart_account_name: Some("Caixa".to_string()),
                         title_id: None,
                         partner_id: None,
@@ -718,6 +686,7 @@ mod tests {
                 "origin",
                 "description",
                 "partner_name",
+                "counterpart_account_id",
                 "counterpart_account_name",
                 "category_name",
                 "title_id",
@@ -726,6 +695,14 @@ mod tests {
         assert_eq!(data["missing_in_statement"][0]["origin"], "transfer");
         assert_eq!(data["month"], "2026-07");
         assert!(data["close"].is_null() && data["reopen_preview"].is_null());
+    }
+
+    #[test]
+    fn a_busy_gate_answers_503_timeout() {
+        let response = refused(crate::application::usecases::bank_statement::read_gate::busy());
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let other = refused(shared_kernel::UseCaseError::NotFound("account"));
+        assert_eq!(other.status(), StatusCode::NOT_FOUND);
     }
 
     #[test]

@@ -392,6 +392,12 @@ impl BankStatementRepository for FakeBankStatementRepository {
                     .iter()
                     .find(|(account, _)| *account == account_id)
                     .map(|(_, first)| *first),
+                last_live_close: state
+                    .closes
+                    .iter()
+                    .filter(|(account, close)| *account == account_id && !close.reopened)
+                    .map(|(_, close)| close.month)
+                    .max(),
                 closes,
             }
         }))

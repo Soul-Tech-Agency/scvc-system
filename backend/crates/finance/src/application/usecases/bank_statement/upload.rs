@@ -129,14 +129,14 @@ impl UploadStatementUseCase {
         actor: &Actor,
         found: &StatementAccount,
         mut response: UploadStatementResponse,
-    ) -> Result<UploadStatementResponse, UseCaseError> {
+    ) -> UploadStatementResponse {
         let view = self
             .reader
             .read_after_write(actor.company_id(), found, response.data.statement.month())
-            .await?;
+            .await;
         response.data.auto_matched = view.as_ref().map_or(0, |view| view.automatic_matches);
         response.data.reconciliation = view.filter(|_| sees_reconciliation(actor));
-        Ok(response)
+        response
     }
 
     pub fn authorize(
@@ -220,9 +220,9 @@ impl UploadStatementUseCase {
             .as_ref()
             .filter(|current| *current.sha256() == sha256)
         {
-            return self
+            return Ok(self
                 .summarized(actor, &found, replay(current, duplicates))
-                .await;
+                .await);
         }
         let fresh = BankStatement::read(
             StatementUpload {
@@ -252,9 +252,9 @@ impl UploadStatementUseCase {
                             .find(actor.company_id(), account.id(), permit.month)
                             .await?;
                         if let Some(raced) = raced.filter(|raced| *raced.sha256() == sha256) {
-                            return self
+                            return Ok(self
                                 .summarized(actor, &found, replay(&raced, duplicates))
-                                .await;
+                                .await);
                         }
                         return Err(RepositoryError::Conflict(constraint).into());
                     }
@@ -287,7 +287,7 @@ impl UploadStatementUseCase {
             },
             created: !replaced,
         };
-        self.summarized(actor, &found, response).await
+        Ok(self.summarized(actor, &found, response).await)
     }
 }
 

@@ -17,7 +17,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::contract_attachment::{Throughput, Upload, bad_request, ended, next_part, too_slow};
-use super::reconciliation::{self, ReadGate, StatementReconciliationData};
+use super::reconciliation::{self, StatementReconciliationData};
 use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::ports::owner_count::OwnerCount;
 use crate::application::ports::partner_directory::PartnerDirectory;
@@ -38,7 +38,6 @@ const FILE_PART: &str = "file";
 
 pub struct Statements {
     pub(super) reader: Arc<ReconciliationReader>,
-    pub(super) gate: ReadGate,
 }
 
 pub(super) type StatementsState = State<Arc<Statements>>;
@@ -56,7 +55,6 @@ pub fn statements_router(
             members,
             owners,
         )),
-        gate: ReadGate::default(),
     };
     Router::new()
         .route(

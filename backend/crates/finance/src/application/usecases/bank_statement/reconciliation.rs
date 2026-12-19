@@ -5,6 +5,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::read_gate::ReadGate;
 use super::{ACCOUNT_READ, RECONCILE, TRANSACTION_READ, UPLOAD, require_person};
 use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::ports::owner_count::OwnerCount;
@@ -145,6 +146,7 @@ pub struct ReconciliationReader {
     partners: Arc<dyn PartnerDirectory>,
     members: Arc<dyn MemberDirectory>,
     owners: Arc<dyn OwnerCount>,
+    gate: Arc<ReadGate>,
 }
 
 impl ReconciliationReader {
@@ -159,6 +161,7 @@ impl ReconciliationReader {
             partners,
             members,
             owners,
+            gate: Arc::new(ReadGate::default()),
         }
     }
 
@@ -166,23 +169,41 @@ impl ReconciliationReader {
         &self.statements
     }
 
+    #[cfg(test)]
+    pub fn gate(&self) -> &Arc<ReadGate> {
+        &self.gate
+    }
+
     pub async fn read_after_write(
         &self,
         company_id: Uuid,
         found: &StatementAccount,
         month: NaiveDate,
-    ) -> Result<Option<ReconciliationView>, UseCaseError> {
+    ) -> Option<ReconciliationView> {
         match self.read(company_id, found, month).await {
-            Ok(view) => Ok(Some(view)),
+            Ok(view) => Some(view),
             Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
                 code: "reconciliation_too_large",
                 ..
-            })) => Ok(None),
-            Err(error) => Err(error),
+            })) => None,
+            Err(error) => {
+                tracing::warn!(error = %error, "the reconciliation after a statement write failed");
+                None
+            }
         }
     }
 
     pub async fn load(
+        &self,
+        company_id: Uuid,
+        account_id: Uuid,
+        month: NaiveDate,
+    ) -> Result<Loaded, UseCaseError> {
+        let _permit = self.gate.enter(company_id).await?;
+        self.load_inside(company_id, account_id, month).await
+    }
+
+    async fn load_inside(
         &self,
         company_id: Uuid,
         account_id: Uuid,
@@ -247,7 +268,8 @@ impl ReconciliationReader {
     ) -> Result<ReconciliationView, UseCaseError> {
         let month = first_day(month);
         let account = &found.account;
-        let loaded = self.load(company_id, account.id(), month).await?;
+        let _permit = self.gate.enter(company_id).await?;
+        let loaded = self.load_inside(company_id, account.id(), month).await?;
         let as_of = last_day(month);
         let system = self
             .statements
@@ -286,6 +308,10 @@ impl ReconciliationReader {
                 .closes
                 .iter()
                 .any(|close| Some(close.month) == previous && !close.reopened),
+            next_to_close: loaded
+                .period
+                .last_live_close
+                .and_then(|last| last.checked_add_months(chrono::Months::new(1))),
             has_statement: loaded.statement.is_some(),
             statement_balance,
             system_balance: system,

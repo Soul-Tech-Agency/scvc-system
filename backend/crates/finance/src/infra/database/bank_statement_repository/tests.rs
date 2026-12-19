@@ -1812,4 +1812,82 @@ mod reconciliation {
             .unwrap();
         assert!(limited.is_empty());
     }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_direction_differing_from_the_stored_row_drops_the_match(pool: PgPool) {
+        let ledger = Ledger::new(&pool).await;
+        let fee = ledger
+            .transaction(CashDirection::Out, 5_200, "2026-07-27")
+            .await;
+        ledger.matched(&[ledger.line("22948916623")], &[&fee]).await;
+        sqlx::query("UPDATE finance.transactions SET direction = 'in' WHERE id = $1")
+            .bind(fee.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+        ledger
+            .change(ledger.corrected(&fee, 5_200, "2026-07-27", "Tarifa do pacote"))
+            .await;
+        assert!(ledger.matches().await.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_transfer_row_names_the_other_side_account_even_removed(pool: PgPool) {
+        let ledger = Ledger::new(&pool).await;
+        let other = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO finance.accounts
+               (id, company_id, name, kind, opening_balance, opening_on, created_at, deleted_at)
+             VALUES ($1, $2, 'Caixa antigo', 'cash', 0, '2026-01-01', now(), now())",
+        )
+        .bind(other)
+        .bind(ledger.pg.company_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let transfer_id = Uuid::now_v7();
+        for (account_id, direction) in [(ledger.pg.account.id(), "in"), (other, "out")] {
+            sqlx::query(
+                "INSERT INTO finance.transactions
+                   (id, company_id, account_id, direction, amount, occurred_on, description,
+                    origin, origin_id, created_at)
+                 VALUES ($1, $2, $3, $4, 900, '2026-07-03', 'Transferência', 'transfer', $5, now())",
+            )
+            .bind(Uuid::now_v7())
+            .bind(ledger.pg.company_id)
+            .bind(account_id)
+            .bind(direction)
+            .bind(transfer_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let fee = ledger
+            .transaction(CashDirection::Out, 5_200, "2026-07-27")
+            .await;
+
+        let side = ledger
+            .pg
+            .repository
+            .system_side(
+                ledger.pg.company_id,
+                ledger.pg.account.id(),
+                date("2026-07-01"),
+                10,
+            )
+            .await
+            .unwrap();
+
+        let transfer = side
+            .iter()
+            .find(|entry| entry.origin == SystemOrigin::Transfer)
+            .unwrap();
+        assert_eq!(transfer.counterpart_account_id, Some(other));
+        assert_eq!(
+            transfer.counterpart_account_name.as_deref(),
+            Some("Caixa antigo")
+        );
+        let manual = side.iter().find(|entry| entry.id == fee.id()).unwrap();
+        assert_eq!(manual.counterpart_account_id, None);
+    }
 }

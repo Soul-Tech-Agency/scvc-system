@@ -72,7 +72,7 @@ impl SetStatementBalanceUseCase {
         let data = if sees_reconciliation(actor) {
             self.reader
                 .read_after_write(actor.company_id(), &found, month)
-                .await?
+                .await
         } else {
             None
         };

@@ -415,6 +415,7 @@ struct EntryRow {
     origin: String,
     description: String,
     category_name: Option<String>,
+    counterpart_account_id: Option<Uuid>,
     counterpart_account_name: Option<String>,
     title_id: Option<Uuid>,
     partner_id: Option<Uuid>,
@@ -436,6 +437,7 @@ impl EntryRow {
             origin,
             description: self.description,
             category_name: self.category_name,
+            counterpart_account_id: self.counterpart_account_id,
             counterpart_account_name: self.counterpart_account_name,
             title_id: self.title_id,
             partner_id: self.partner_id,
@@ -792,6 +794,7 @@ impl BankStatementRepository for PgBankStatementRepository {
             "SELECT t.id, t.occurred_on,
                     CASE WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END AS amount,
                     t.origin, t.description, c.name AS category_name,
+                    other.account_id AS counterpart_account_id,
                     oa.name AS counterpart_account_name, s.title_id, ti.partner_id
              FROM finance.transactions t
              LEFT JOIN finance.settlements s
@@ -915,6 +918,14 @@ impl BankStatementRepository for PgBankStatementRepository {
         .fetch_optional(&self.pool)
         .await?
         .flatten();
+        let last_live_close: Option<NaiveDate> = sqlx::query_scalar(
+            "SELECT max(month) FROM finance.account_period_closes
+             WHERE company_id = $1 AND account_id = $2 AND reopened_at IS NULL",
+        )
+        .bind(company_id)
+        .bind(account_id)
+        .fetch_one(&self.pool)
+        .await?;
         let rows: Vec<CloseRow> = sqlx::query_as(
             "SELECT id, month, closed_by, closed_at, system_balance, compared_balance,
                     compared_source, reopened_at IS NOT NULL AS reopened
@@ -930,6 +941,7 @@ impl BankStatementRepository for PgBankStatementRepository {
         .await?;
         Ok(PeriodRecord {
             first_close_month,
+            last_live_close,
             closes: rows
                 .into_iter()
                 .map(|row| CloseRecord {

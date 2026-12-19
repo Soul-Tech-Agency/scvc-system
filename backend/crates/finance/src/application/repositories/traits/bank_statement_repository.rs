@@ -56,6 +56,7 @@ pub struct SystemEntry {
     pub origin: SystemOrigin,
     pub description: String,
     pub category_name: Option<String>,
+    pub counterpart_account_id: Option<Uuid>,
     pub counterpart_account_name: Option<String>,
     pub title_id: Option<Uuid>,
     pub partner_id: Option<Uuid>,
@@ -76,6 +77,7 @@ pub struct CloseRecord {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PeriodRecord {
     pub first_close_month: Option<NaiveDate>,
+    pub last_live_close: Option<NaiveDate>,
     pub closes: Vec<CloseRecord>,
 }
 

@@ -161,13 +161,13 @@ fn total(picks: &[Pick]) -> i64 {
     picks.iter().map(|pick| pick.amount).sum()
 }
 
-fn picked_state(scope: &Scope, lines: &[Pick], transactions: &[Pick]) -> serde_json::Value {
+fn picked_state(scope: &Scope, lines: &[Pick], transaction_ids: &[Uuid]) -> serde_json::Value {
     json!({
         "account_id": scope.found.account.id(),
         "month": scope.month.format("%Y-%m").to_string(),
         "statement_id": scope.statement.id(),
         "line_ids": lines.iter().map(|pick| pick.id).collect::<Vec<_>>(),
-        "transaction_ids": transactions.iter().map(|pick| pick.id).collect::<Vec<_>>(),
+        "transaction_ids": transaction_ids,
         "total": total(lines),
     })
 }
@@ -234,7 +234,14 @@ impl CreateMatchUseCase {
             "statement_match",
             new.id,
         )
-        .after(picked_state(&scope, &new.lines, &new.transactions));
+        .after(picked_state(
+            &scope,
+            &new.lines,
+            &new.transactions
+                .iter()
+                .map(|pick| pick.id)
+                .collect::<Vec<_>>(),
+        ));
         let write = self
             .reader
             .statements()
@@ -276,21 +283,7 @@ impl RemoveMatchUseCase {
             return Ok(false);
         };
         let lines = line_picks(&scope.statement, &found.line_ids).unwrap_or_default();
-        let transactions: Vec<Pick> = found
-            .transaction_ids
-            .iter()
-            .map(|id| Pick {
-                id: *id,
-                amount: scope
-                    .loaded
-                    .entries
-                    .iter()
-                    .find(|entry| entry.id == *id)
-                    .map(|entry| entry.amount)
-                    .unwrap_or_default(),
-            })
-            .collect();
-        let mut before = picked_state(scope, &lines, &transactions);
+        let mut before = picked_state(scope, &lines, &found.transaction_ids);
         before["kind"] = json!("manual");
         let action = ActionPerformed::new(
             actor,
@@ -324,7 +317,7 @@ impl RemoveMatchUseCase {
             created_by: scope.user_id,
             created_at: shared_kernel::now(),
         };
-        let mut after = picked_state(scope, &line, &transaction);
+        let mut after = picked_state(scope, &line, &[transaction_id]);
         after["kind"] = json!("automatic");
         after["excluded"] = json!(true);
         let action = ActionPerformed::new(

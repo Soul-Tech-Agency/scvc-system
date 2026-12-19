@@ -30,6 +30,7 @@ fn entry(occurred_on: &str, amount: i64) -> SystemEntry {
         origin: SystemOrigin::Manual,
         description: "Tarifa".to_string(),
         category_name: Some("Tarifas".to_string()),
+        counterpart_account_id: None,
         counterpart_account_name: None,
         title_id: None,
         partner_id: None,
@@ -830,12 +831,202 @@ async fn undoing_an_automatic_match_audits_the_pair_without_content() {
 }
 
 #[tokio::test]
-async fn a_reconciled_account_reopened_earlier_reads_as_reconciled_not_reopened() {
+async fn a_reconciled_account_reopened_earlier_reads_as_reopened_and_may_close() {
     let bench = with_sample().await;
     bench.first_month(JULY);
     bench.add_entry(entry("2026-06-30", 44_700));
     bench.add_entry(entry("2026-07-27", -5_200));
     bench.live_close(JULY, true);
     let view = bench.read(&bench.owner()).await.unwrap().data;
-    assert_eq!(view.state, AccountState::Reconciled);
+    assert_eq!(view.state, AccountState::Reopened);
+    assert_eq!(view.can_close, Ok(()));
+}
+
+#[tokio::test]
+async fn can_close_names_the_account_next_month_to_close() {
+    let bench = with_sample().await;
+    bench.first_month("2026-04-01");
+    bench.live_close("2026-04-01", false);
+    bench.live_close("2026-05-01", false);
+    bench.live_close("2026-06-01", true);
+    let view = bench.read(&bench.owner()).await.unwrap().data;
+    assert_eq!(
+        view.can_close,
+        Err(CloseBlock::PeriodCloseOrder {
+            month: Some(date("2026-06-01"))
+        })
+    );
+}
+
+#[tokio::test]
+async fn can_close_names_the_first_month_when_nothing_is_closed() {
+    let bench = with_sample().await;
+    bench.first_month("2026-05-01");
+    let view = bench.read(&bench.owner()).await.unwrap().data;
+    assert_eq!(
+        view.can_close,
+        Err(CloseBlock::PeriodCloseOrder {
+            month: Some(date("2026-05-01"))
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_transfer_row_carries_the_other_side_account() {
+    let bench = with_sample().await;
+    let other = Uuid::now_v7();
+    bench.add_entry(SystemEntry {
+        origin: SystemOrigin::Transfer,
+        category_name: None,
+        counterpart_account_id: Some(other),
+        counterpart_account_name: Some("Caixa".to_string()),
+        ..entry("2026-07-03", 900)
+    });
+    let view = bench.read(&bench.owner()).await.unwrap().data;
+    assert_eq!(
+        view.missing_in_statement[0].entry.counterpart_account_id,
+        Some(other)
+    );
+}
+
+mod gate {
+    use bytes::Bytes;
+
+    use super::*;
+    use crate::application::usecases::bank_statement::read_gate::{ReadPermit, is_busy};
+    use crate::application::usecases::bank_statement::reconciliation::ReconciliationReader;
+    use crate::application::usecases::bank_statement::set_balance::{
+        SetStatementBalanceRequest, SetStatementBalanceUseCase,
+    };
+    use crate::application::usecases::bank_statement::upload::tests::sample;
+    use crate::application::usecases::bank_statement::upload::{
+        UploadStatementRequest, UploadStatementUseCase,
+    };
+    use std::sync::Arc;
+
+    async fn full(bench: &Bench) -> (Arc<ReconciliationReader>, Vec<ReadPermit>) {
+        let reader = bench.reader();
+        let mut permits = Vec::new();
+        for _ in 0..2 {
+            permits.push(reader.gate().enter(bench.company_id).await.unwrap());
+        }
+        (reader, permits)
+    }
+
+    fn request(bench: &Bench) -> GetReconciliationRequest {
+        GetReconciliationRequest {
+            account_id: bench.account.id(),
+            month: date(JULY),
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_caller_without_permission_is_refused_without_waiting_for_the_gate() {
+        let bench = with_sample().await;
+        let (reader, _permits) = full(&bench).await;
+        let started = tokio::time::Instant::now();
+        let refused = GetReconciliationUseCase::new(reader.clone())
+            .handle(&bench.member(&[RECONCILE]), request(&bench))
+            .await
+            .unwrap_err();
+        assert_eq!(code(&refused), "forbidden");
+        let refused = CreateMatchUseCase::new(reader)
+            .handle(
+                &bench.member(&[UPLOAD, TRANSACTION_READ, ACCOUNT_READ]),
+                CreateMatchRequest {
+                    account_id: bench.account.id(),
+                    month: date(JULY),
+                    line_ids: vec![bench.line_id()],
+                    transaction_ids: vec![Uuid::now_v7()],
+                },
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(code(&refused), "forbidden");
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_read_match_and_undo_wait_for_the_gate_then_give_up() {
+        let bench = with_sample().await;
+        let fee = bench.add_entry(entry("2026-07-27", -5_200));
+        let (reader, _permits) = full(&bench).await;
+        let read = GetReconciliationUseCase::new(reader.clone())
+            .handle(&bench.owner(), request(&bench))
+            .await
+            .unwrap_err();
+        let matched = CreateMatchUseCase::new(reader.clone())
+            .handle(
+                &bench.owner(),
+                CreateMatchRequest {
+                    account_id: bench.account.id(),
+                    month: date(JULY),
+                    line_ids: vec![bench.line_id()],
+                    transaction_ids: vec![fee],
+                },
+            )
+            .await
+            .unwrap_err();
+        let undone = RemoveMatchUseCase::new(reader)
+            .handle(
+                &bench.owner(),
+                RemoveMatchRequest {
+                    account_id: bench.account.id(),
+                    month: date(JULY),
+                    match_id: bench.line_id(),
+                },
+            )
+            .await
+            .unwrap_err();
+        for error in [read, matched, undone] {
+            assert!(is_busy(&error), "{error:?}");
+        }
+        assert!(bench.matches().is_empty());
+        assert!(bench.exclusions().is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_upload_whose_read_after_write_fails_answers_the_stored_statement_without_data() {
+        let bench = Bench::new();
+        bench.add_entry(entry("2026-07-27", -5_200));
+        let (reader, _permits) = full(&bench).await;
+        let usecase = UploadStatementUseCase::new(reader);
+        let permit = usecase
+            .authorize(&bench.owner(), bench.account.id(), date(JULY))
+            .unwrap();
+        let response = usecase
+            .handle(
+                &bench.owner(),
+                UploadStatementRequest {
+                    permit,
+                    content: Bytes::from(sample().into_bytes()),
+                },
+            )
+            .await
+            .unwrap();
+        assert!(response.created);
+        assert!(response.data.reconciliation.is_none());
+        assert_eq!(response.data.auto_matched, 0);
+        assert_eq!(bench.statements(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_typed_balance_goes_through_the_gate_and_still_saves() {
+        let bench = Bench::new();
+        bench.stored_without_ledger().await;
+        let (reader, _permits) = full(&bench).await;
+        let response = SetStatementBalanceUseCase::new(reader)
+            .handle(
+                &bench.owner(),
+                SetStatementBalanceRequest {
+                    account_id: bench.account.id(),
+                    month: date(JULY),
+                    balance_cents: 39_500,
+                },
+            )
+            .await
+            .unwrap();
+        assert!(response.data.is_none());
+        assert_eq!(bench.stored().typed().unwrap().amount, 39_500);
+    }
 }
