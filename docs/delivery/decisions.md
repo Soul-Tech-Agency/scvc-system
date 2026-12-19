@@ -1373,3 +1373,14 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
       - "Sugestão: 1 lançamento"
   - The reopen notice (subject and body) and the AC-37 reopen warning had no draft. The PO drafts them under this delegation and the Maestro approves. The WhatsApp template still needs Meta approval before it can be sent.
   - Not texts, so still open with the user: NF-e AC-35 (A or B), paging the sem-extrato list beyond 50 (m6), #145 Saldos table and Q-8..Q-14 (negco).
+- **#145 closing and period-close answers (user 2026-12-19):**
+  - (m6) The sem-extrato account's entries stay at 50 on screen, with "Ver no extrato completo". When the month has more than 50 entries, the screen shows "Mostrando 50 de {N}" next to the link.
+  - Saldos table: sacks on top and kg below on every row, partners included.
+  - Q-8 (negco) (a): the closing closes, and the negative stays in stock out of the sobra and the result. Added requirement: after the harvest is closed, the missing inbound entry can still be posted into that closed harvest for that product, up to the remaining negative, and the closed-harvest lock must not block it. If this conflicts with the lock design, the user is told before building.
+  - Q-9 (a): one line per product, one choice for the whole negative.
+  - Q-10, the user's own rule: anyone allowed to close the harvest may choose "Cobrir com entrada" and close. Only the owner may choose "Sobra técnica", because it creates result with no cash or grain coming in (same reasoning as R2-Q1 and R2-Q4). A non-owner sees "Sobra técnica" disabled, with a short reason that only the owner can choose it.
+  - Q-11 (a): no option preselected.
+  - Q-12 (a): "Fechar safra" stays disabled until every line has a choice.
+  - Q-13 (a): refused loads keep becoming a sale at the closing, and the stock keeps the same negative.
+  - Q-14 (a): the proposed N9 text is used, and N19 and N25 are adjusted the same way.
+  - "Everything else as recommended": #129 ruling (3), the intercompany title lock, uses the settlement's date. The reopen notice goes to every owner only, and the accountant would be a separate item.
