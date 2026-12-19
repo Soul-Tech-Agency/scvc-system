@@ -11,7 +11,7 @@ Rules: `backend/crates/finance/docs/harvest-position.md` (The position, The sobr
 The closing:
 
 - keeps the harvest's position as it is at the moment of the confirmation (bought, sold, averages, gain, result, coverage, and the balance of every owner as it was before the sobra) and never recomputes it;
-- finds the **sobra técnica** by itself, in the company's own loads that the stock refused for lack of balance (the grain that went out beyond the ledger), and, since #145, in the company's own negative grain balance (the section "The company's negative balance" below), and records it as an increase of the company's own stock; then the refused loads are posted again and become sales to their buyers, like any sale;
+- finds the **sobra técnica** by itself, in the company's own loads that the stock refused for lack of balance (the grain that went out beyond the ledger), and records it as an increase of the company's own stock; the company's own negative grain balance (#145) is **never** turned into sobra by itself: the page shows it apart, per product, and the owner chooses "Sobra técnica" or "Cobrir com entrada" (section "The company's negative balance" below); then the refused loads are posted again and become sales to their buyers, like any sale;
 - saves the closing as **Parcial** when some purchase or sale still has no price;
 - blocks nothing afterwards: purchases, sales, withdrawals, fixations, and tickets of the harvest are accepted as before.
 
@@ -23,7 +23,10 @@ flowchart TD
     V --> C{"A safra já foi fechada?"}
     C -->|"sim"| F["Aviso e Ver o fechamento"]
     C -->|"não"| E["Conferir os números, tirar cargas, digitar o preço da sobra"]
-    E --> B["Botão Fechar safra"]
+    E --> N{"Algum produto com saldo negativo no estoque da companhia?"}
+    N -->|"não"| B["Botão Fechar safra"]
+    N -->|"sim"| Q["Escolher por produto: Sobra técnica (só o dono) ou Cobrir com entrada"]
+    Q -->|"todos escolhidos"| B
     B --> D{"Hoje é antes do fim da safra?"}
     D -->|"sim"| G["Confirmação: A safra termina em dd/mm/aaaa. Fechar mesmo assim?"]
     D -->|"não"| H["Confirmação: Fechar a safra X?"]
@@ -102,33 +105,71 @@ A farm, or a cerealista with no refused load, has no table in "Sobra técnica":
 
 Phone (360 px): one column at 44 px. The tickets become blocks: the checkbox and "Ticket 1201" on the first line (the label is one 44 px target), "12/04/2026 08:12 · Agro Comércio" below, the quantity on the right of a third line ("250,00 sc · 15.000 kg"); the three sums as labelled pairs; "Preço da sobra" full width with the addon "por saca"; "Resultado total" as the largest figure; the bar at the bottom has "Cancelar" and "Fechar safra" side by side. The figures of the product are those of the position's phone layout.
 
-## The company's negative balance (#145, S2, AC-17 and AC-18; texts N27 to N35: PENDING RULE CHANGE)
+## The company's negative balance (#145, S2, AC-17 to AC-22; texts N27 to N35 and N39 to N46; rule of 2026-12-18, answers of 2026-12-19, ADR 0052 Amendment 1 A2 to A5)
 
-**ON HOLD (user, 2026-12-18).** The rule changed: the closing no longer turns the company's negative balance into sobra técnica by itself; the owner chooses, per line, "sobra técnica" or "cobrir com entrada". Everything below this heading, and the following paragraph (the negative joins the sobra, no checkbox, the owner cannot leave it out), describe the old rule: do not build them. This section is redesigned after the product owner writes the new rule.
+The closing **never turns the company's negative grain balance into sobra técnica by itself** (user, 2026-12-18). For each product of the harvest whose own-stock balance is below zero (`negative_quantity` above 0 in the preview; made by a confirmed manual movement, `inventory/negative-balance.md`, section 7), the page draws **one line** below the product's sobra block, with two choices for the whole negative (no split, Q-9), **nothing preselected** (Q-11):
 
-A negative own-stock balance of a grain product in the harvest (made by a confirmed manual movement, `inventory/negative-balance.md`, section 7) is **sobra técnica recorded early**: it joins the sobra, is valued at the same price, enters "Resultado total", and the adjustment brings the balance to 0. The owner cannot leave it out (it has no checkbox: it is not a load). The API's proposal already carries it; the screen reads the product's `company_stock` below zero (the figure kept in the preview) and does not need another field, **except** for the sobra's own quantity, which the API sends as `surplus_quantity` (question Q3: confirm that `surplus_quantity` already includes the negative).
+- **"Sobra técnica"**: the negative joins the product's sobra at the sobra's price, enters "Valor da sobra" and "Resultado total", and the stock records the adjustment that brings the balance to 0. **Only the owner may choose it** (the result grows with no cash or grain coming in).
+- **"Cobrir com entrada"**: the harvest closes with the negative kept in the stock, out of the sobra and the result. The stored closing keeps the line and the choice as history; the missing entry is posted later from the closing's page (`harvest-closing.md`, "A negative covered with an entry"). Whoever may close may choose it.
 
-What changes on the page:
+A product with no negative has no line and needs no choice. A product with a positive or zero company balance keeps the line "Menos o estoque da companhia na safra" and its formula as today (AC-5, AC-6). **The loads' sobra is not this choice**: refused loads are still proposed, checked or left out, and still become the sobra (with a negative balance the loads' sobra is the loads' weight; with no loads, 0; AC-17). With "Cobrir com entrada" and refused loads, the loads are still recorded as sobra and reposted as sales, and the company keeps the same negative (AC-22; the netting is the backend's, no screen text).
 
-| # | Where | New text | Old text |
+The screen reads `negative_quantity` (grams, `null` without a negative) from the preview. The preview's `surplus_quantity` is the loads' sobra only; the screen adds the negative's part when "Sobra técnica" is chosen (the sums below). Sem safra is never in a closing.
+
+What changes on the page (N27 to N35 redrafted; N39 to N46 new):
+
+| # | Where | Text | Before (the held draft or the original) |
 |---|---|---|---|
-| N27 | Description under "Sobra técnica de {produto}" | "O grão que saiu do silo da companhia além do que o estoque tinha: cargas recusadas por falta de saldo e saldo negativo do estoque da companhia." | "O grão que saiu do silo da companhia além do que o estoque tinha: cargas do estoque da companhia que o estoque recusou por falta de saldo." |
-| N28 | The sum, when `company_stock` is below zero (instead of "Menos o estoque da companhia na safra") | "Mais o estoque da companhia negativo na safra   406,90 sc   24.414 kg"; "Sobra técnica" = the loads checked + this line (AC-17: sobra = tickets − balance with the balance negative). With no load: "Cargas incluídas 0,00 sc" and the same line | "Menos o estoque da companhia na safra" (only when the balance is positive; the line is unchanged then) |
-| N29 | No refused load and no negative balance | "Nenhuma carga da companhia foi recusada por falta de saldo e o estoque da companhia não está negativo. Não há sobra técnica nesta safra." | "Nenhuma carga da companhia foi recusada por falta de saldo. Não há sobra técnica nesta safra." (also shown with no negative only) |
-| N30 | A product whose loads are all left out **and** whose balance is not negative | "Nenhuma carga incluída: não há sobra técnica." (unchanged; with a negative balance this line is never shown: the sobra is the negative) | the same, without the condition |
-| N31 | Helper under "Preço da sobra" when the sobra has no loads (only the negative) | "Começa pela lousa de agora (R$ 120,00 / sc). Entra no resultado do fechamento." | "Começa pela lousa de agora (R$ 120,00 / sc). Entra no resultado do fechamento; o dinheiro de verdade vem das vendas das cargas." (kept when there are loads) |
-| N32 | A line of the confirmation, when the negative joins the sobra | "O estoque da companhia ganha {406,90 sc} de {Milho} (sobra técnica) e o saldo negativo volta para 0,00 sc." (with loads too, the same line with the whole sobra; the line about the tickets is absent when none is included, as today) | "O estoque da companhia ganha {356,65 sc} de {Soja} (sobra técnica)." (kept when there is no negative) |
-| N35 | Sentence under the description (which loads come) | adds: "O saldo negativo do estoque da companhia entra sempre na sobra." | none |
+| N27 | Description under "Sobra técnica de {produto}" | back to the original, the loads only: "O grão que saiu do silo da companhia além do que o estoque tinha: cargas do estoque da companhia que o estoque recusou por falta de saldo." (the negative is no longer in this block) | held draft: "…cargas recusadas por falta de saldo e saldo negativo do estoque da companhia." (withdrawn) |
+| N28 | The sums, only when "Sobra técnica" is chosen for the negative (the line is absent otherwise, and "Sobra técnica" is then the loads' sobra only) | a line between "Cargas incluídas" and "Sobra técnica": "Mais o saldo negativo, como sobra   406,90 sc   24.414 kg" (with no load, "Cargas incluídas   0,00 sc   0 kg" stays above it) | held draft: "Mais o estoque da companhia negativo na safra" (always) |
+| N29 | A product with no refused load | with no negative: "Nenhuma carga da companhia foi recusada por falta de saldo. Não há sobra técnica nesta safra." (the original). With a negative: only "Nenhuma carga da companhia foi recusada por falta de saldo." (the second sentence would be false if the owner chooses "Sobra técnica") | held draft: "…e o estoque da companhia não está negativo…" (withdrawn) |
+| N30 | A product whose loads are all left out | "Nenhuma carga incluída: não há sobra técnica." Not shown when "Sobra técnica" is chosen for the negative (there is a sobra) | unchanged; the condition is new |
+| N31 | Helper under "Preço da sobra" when the sobra is only the negative (no load included) | "Começa pela lousa de agora (R$ 120,00 / sc). Entra no resultado do fechamento." (with loads: the original, "…; o dinheiro de verdade vem das vendas das cargas.") | same |
+| N32 | A line of the confirmation, when "Sobra técnica" is chosen for the negative | no loads: "O estoque da companhia ganha {406,90 sc} de {Milho} (sobra técnica) e o saldo negativo volta para 0,00 sc." With loads: "O estoque da companhia ganha {506,90 sc} de {Milho} (sobra técnica): {406,90 sc} do saldo negativo e {100,00 sc} das cargas. O saldo volta para 0,00 sc." The line about the tickets stays as today (absent when none is included) | "O estoque da companhia ganha {356,65 sc} de {Soja} (sobra técnica)." (kept when there is no negative) |
+| N33, N34 | the closing's page | `harvest-closing.md` | |
+| N35 | Sentence under the description (which loads come), only for a product with a negative | adds: "O saldo negativo do estoque da companhia fica à parte, logo abaixo: ele só entra na sobra se o dono escolher «Sobra técnica»." | held draft: "…entra sempre na sobra." (withdrawn) |
+| N39 | "Sobra técnica" for a member who is not the owner (user, 2026-12-19) | the option is **disabled** (a disabled radio, still in the reading order), with the short reason on its label line in `text-muted-foreground`: "Só o dono pode escolher." and, as its visible description in place of N41, the full sentence: "Só o dono pode escolher «Sobra técnica»: ela entra no resultado da safra sem entrada de dinheiro nem de grão." It is the same sentence as the server's 403 message (ADR 0052 A4), so the screen and the server say one thing. Not a `Tooltip` (a disabled control gets no hover or focus). The PO's variant ("Só o dono da empresa pode escolher sobra técnica, porque ela entra…", spec AC-21a) is not used | none |
+| N40 | The line's group: legend and helper | legend: "Saldo negativo de {Milho}: {406,90 sc} ({24.414,13 kg})"; helper: "Saiu mais grão do que o estoque tinha. Escolha o que fazer com ele neste fechamento." | none |
+| N41 | Option "Sobra técnica", description (owner) | "Entra na sobra e no resultado da safra, ao preço da sobra. O saldo do estoque da companhia volta para 0,00 sc." | none |
+| N42 | Option "Cobrir com entrada", description | "Não entra na sobra nem no resultado. O saldo continua negativo até você lançar a entrada que faltou." | none |
+| N43 | Why "Fechar safra" is disabled (AC-21): visible beside the bar and tied to the button | "Falta escolher o que fazer com o saldo negativo de {Milho}." (two products: "…de {Milho e Soja}."; three or more: "…de {Milho, Soja e Trigo}.") | none |
+| N44 | 422 `negative_choice_required` (a stale page), under the line's legend | the API's message: "Escolha «Sobra técnica» ou «Cobrir com entrada» para o saldo negativo de {Milho}." | none |
+| N45 | 403 `forbidden` on a close with "Sobra técnica" by a non-owner (a stale session) | an `Alert` destructive in the dialog with the API's message: "Só o dono pode escolher «Sobra técnica»: ela entra no resultado da safra sem entrada de dinheiro nem de grão."; the choice of that line is cleared, the option becomes disabled, and the member's permissions are refreshed (section 8) | none |
+| N46 | A line of the confirmation, "Cobrir com entrada" | "O saldo negativo de {Milho}, {406,90 sc}, continua no estoque da companhia e fica fora da sobra e do resultado. Lance a entrada que faltou depois, na página do fechamento." | none |
 
-Layout, a cerealista with the real case's figures, no refused load (sums only; Milho safrinha 2026):
+Layout, a cerealista with the real case's figures, no refused load, signed in as the owner, before any choice (Milho safrinha 2026). The figures block above it is `HarvestProductFigures` in `preview` mode, which draws N25 without its last sentence (the choice is right here):
 
 ```
 | Sobra técnica de Milho                                                       |
-| O grão que saiu do silo da companhia além do que o estoque tinha: cargas     |
-| recusadas por falta de saldo e saldo negativo do estoque da companhia.       |
+| O grão que saiu do silo da companhia além do que o estoque tinha: cargas do  |
+| estoque da companhia que o estoque recusou por falta de saldo.               |
+| Nenhuma carga da companhia foi recusada por falta de saldo.                  |
+|                                                                              |
+| Saldo negativo de Milho: 406,90 sc (24.414,13 kg)                            |
+| Saiu mais grão do que o estoque tinha. Escolha o que fazer com ele neste     |
+| fechamento.                                                                  |
+|   ( ) Sobra técnica                                                          |
+|       Entra na sobra e no resultado da safra, ao preço da sobra. O saldo do  |
+|       estoque da companhia volta para 0,00 sc.                               |
+|   ( ) Cobrir com entrada                                                     |
+|       Não entra na sobra nem no resultado. O saldo continua negativo até     |
+|       você lançar a entrada que faltou.                                      |
+|                                                                              |
+| Resultado total                                                              |
+| R$ 0,00                                                                      |
+|------------------------------------------------------------------------------|
+| Falta escolher o que fazer com o saldo negativo de Milho.                    |
+|                                           [ Cancelar ] [ Fechar safra ]      |
+```
+
+After "Sobra técnica" is chosen (the sums, the price and the value appear; 406,90 sc × R$ 120,00 = R$ 48.828,00, an example):
+
+```
+|   (o) Sobra técnica                                                          |
+|   ( ) Cobrir com entrada                                                     |
 |                                                                              |
 |   Cargas incluídas                                    0,00 sc          0 kg  |
-|   Mais o estoque da companhia negativo na safra     406,90 sc     24.414 kg  |
+|   Mais o saldo negativo, como sobra                 406,90 sc     24.414 kg  |
 |   Sobra técnica                                     406,90 sc     24.414 kg  |
 |                                                                              |
 | Preço da sobra  [ R$ 120,00 ] por saca                                       |
@@ -137,7 +178,25 @@ Layout, a cerealista with the real case's figures, no refused load (sums only; M
 | Valor da sobra                                               R$ 48.828,00    |
 ```
 
-(406,90 sc × R$ 120,00 = R$ 48.828,00; example only.) The close sends the product's `surplus_price_per_sack` as today (required while the sobra is above 0, never 0, #113); `excluded_ticket_ids` is `[]` when there is no load. The closing publishes `HarvestClosed` with empty `ticket_ids`, nothing is reposted, and the stock records the adjustment (status "Aguardando o estoque", then "Lançada no estoque"). A reopening shows the earlier sobra as "Sobra já lançada" and never counts it twice (AC-18, no new text).
+For a member who is not the owner, the first option reads (N39):
+
+```
+|   ( ) Sobra técnica (desativada)                Só o dono pode escolher.     |
+|       Só o dono pode escolher «Sobra técnica»: ela entra no resultado da     |
+|       safra sem entrada de dinheiro nem de grão.                             |
+|   ( ) Cobrir com entrada                                                     |
+```
+
+Behavior:
+
+- The line is a `RadioGroup` per product with a negative, required, with no `defaultValue`. "Cobrir com entrada" changes nothing in the sums; "Sobra técnica" adds N28 and, if there was no sobra before, the price field. The person may change it freely until the close.
+- "Fechar safra" is `disabled` while any line has no choice (Q-12), with N43 as visible text beside the bar, tied to the button by `aria-describedby`. The server refuses too (N44).
+- The sums, "Valor da sobra" and "Resultado total" never include the negative until "Sobra técnica" is chosen for it (AC-17).
+- A hidden polite status names the choice: "Saldo negativo de Milho: sobra técnica." or "Saldo negativo de Milho: cobrir com entrada."
+- The choices stay in the form's state only, as the checks and the prices do.
+- The close sends the choice per product in `negative_choice` (`surplus` or `cover`); a product with no negative sends none. If the balance changed since the preview, the server ignores a choice for a product no longer negative and applies the choice to the whole negative as it is then (Q-9); the page needs no text for it.
+- The price is sent as today: required while the product's sobra (loads plus a negative chosen as "Sobra técnica") is above 0, never 0 (#113); `excluded_ticket_ids` is `[]` when there is no load. With "Sobra técnica" and no load the closing publishes `HarvestClosed` with empty `ticket_ids` and nothing is reposted; with "Cobrir com entrada" and no load there is no sobra and no event. The stock's answer shows on the closing's page (status "Aguardando o estoque", then "Lançada no estoque").
+- After a reopening: a "Sobra técnica" that was recorded is "Sobra já lançada" and never counted twice (AC-18, no new text). A "Cobrir com entrada" line shows again in the new closing while the balance is still below zero, with its current quantity and **no choice preselected**; if an entry brought it to 0 or above, there is no line.
 
 ## The confirmation
 
@@ -170,7 +229,8 @@ Layout, a cerealista with the real case's figures, no refused load (sums only; M
 
 The list, with each line shown only when it applies:
 
-- **Sobra above 0, per product:** "O estoque da companhia ganha {356,65 sc} de {Soja} (sobra técnica)."
+- **Sobra above 0, per product:** "O estoque da companhia ganha {356,65 sc} de {Soja} (sobra técnica)." With a negative chosen as "Sobra técnica": N32 (above).
+- **A negative chosen as "Cobrir com entrada", per product:** N46, "O saldo negativo de {Milho}, {406,90 sc}, continua no estoque da companhia e fica fora da sobra e do resultado. Lance a entrada que faltou depois, na página do fechamento." (with refused loads too, the sobra line of the loads comes before it).
 - **Tickets taken** (included, whatever the sobra): "Os tickets {1201 e 1202} voltam para o estoque e viram vendas para os compradores." (up to three codes, then "e mais {n}"; one ticket: "O ticket 1201 volta para o estoque e vira venda para o comprador."). With tickets and a sobra of 0 (the company's balance covers them): "Os tickets {1201 e 1202} são lançados de novo e viram vendas: o estoque da companhia já cobre essas cargas." (one ticket: "O ticket 1201 é lançado de novo e vira venda: o estoque da companhia já cobre essa carga."; same cut at three codes, then "e mais {n}") These lines are absent when no load is included.
 - **Unpriced** (AC-15): "O resultado fica parcial: há {300,00 sc} vendidas sem preço." and/or "…há {200,00 sc} compradas sem preço." When the closing has more than one product, each line names its product: "O resultado fica parcial: há {300,00 sc} de {Soja} vendidas sem preço." (one product: no name, the title already says it)
 - **Always:** "Compras, vendas, retiradas e tickets da safra continuam sendo aceitos depois."
@@ -188,16 +248,17 @@ The same sentences appear in the order of the products. The dialog does not repe
 
 ## Components
 
-`PageHeader` with `Breadcrumb`, `Alert` (intro, unpriced warning, already closed, errors), `HarvestProductFigures` (`preview`), `Table` (the loads), `Checkbox`, `MoneyInput`, `Field`, `FieldLabel`, `FieldDescription`, `FieldError`, `Money`, `Quantity`, `Button`, `FormActions`, `ConfirmDialog` (`simple`), `Skeleton`, `Spinner`, `Empty`, `RequirePermission`.
+`PageHeader` with `Breadcrumb`, `Alert` (intro, unpriced warning, already closed, errors), `HarvestProductFigures` (`preview`), `Table` (the loads), `Checkbox`, `MoneyInput`, `RadioGroup` (the negative's choice), `Field`, `FieldLabel`, `FieldDescription`, `FieldError`, `Money`, `Quantity`, `Button`, `FormActions`, `ConfirmDialog` (`simple`), `Skeleton`, `Spinner`, `Empty`, `RequirePermission`.
 
 ## Fields
 
 | Label | Type and mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
 | Incluir (a checkbox per load; the header checkbox "Incluir todas as cargas de {produto}" is three-state) | `Checkbox`; the accessible name of a row is "Incluir o ticket {código}" | no | checked: every proposed load is in | none | the unchecked ones go in `products[i].excluded_ticket_ids` (the ticket ids) |
-| Preço da sobra (por saca) | `MoneyInput` with the addon "por saca" (7.1); shown only for a product whose sobra is above 0 | yes, while the sobra is above 0 | the lousa in effect now for the product (`price_per_sack` of the preview); empty when the product has no lousa | "Informe o preço da sobra por saca." · "Informe um valor maior que zero." | `products[i].surplus_price_per_sack` (cents); `i` is the product's position in the request |
+| Saldo negativo de {produto} (a radio group per product with `negative_quantity` above 0; options "Sobra técnica" and "Cobrir com entrada"; the accessible name of the group is N40's legend) | `RadioGroup`, two options, vertical, 44 px targets | yes, for each such product | none: nothing preselected | N44 (server). In the form, "Fechar safra" stays disabled with N43 instead of a message after a click. "Sobra técnica" is disabled for a member who is not the owner (N39) | `products[i].negative_choice` (`surplus` or `cover`); absent for a product with no negative |
+| Preço da sobra (por saca) | `MoneyInput` with the addon "por saca" (7.1); shown only for a product whose sobra (loads plus a negative chosen as "Sobra técnica") is above 0 | yes, while the sobra is above 0 | the lousa in effect now for the product (`price_per_sack` of the preview); empty when the product has no lousa | "Informe o preço da sobra por saca." · "Informe um valor maior que zero." | `products[i].surplus_price_per_sack` (cents); `i` is the product's position in the request |
 
-- **The sobra is computed, never typed.** Its sacas and kilos are displayed from the loads that are checked and the company's balance, as the module does: the sum of the checked loads' quantities minus the product's `company_stock`, when positive, otherwise 0 (AC-5, AC-6: 21.399 kg − 6.000 kg = 15.399 kg, 256,65 sc; leaving ticket 1202 out gives 15.000 kg, 250,00 sc). It is a preview of the API's number, and the line "Sobra técnica" is the one that changes when a box is ticked; a polite status says "Sobra de Soja: 250,00 sc." at most once per second. The closing's response has the figure the API computed, and the closing's page shows that one.
+- **The sobra is computed, never typed.** Its sacas and kilos are displayed from the loads that are checked and the company's balance, as the module does: the sum of the checked loads' quantities minus the product's `company_stock`, when positive, otherwise 0; with a negative balance, the loads' weight alone, plus the negative only when "Sobra técnica" is chosen for it (N28) (AC-5, AC-6: 21.399 kg − 6.000 kg = 15.399 kg, 256,65 sc; leaving ticket 1202 out gives 15.000 kg, 250,00 sc). It is a preview of the API's number, and the line "Sobra técnica" is the one that changes when a box is ticked; a polite status says "Sobra de Soja: 250,00 sc." at most once per second. The closing's response has the figure the API computed, and the closing's page shows that one.
 - **The value of the sobra** is `quantity in grams × price in cents ÷ 60.000`, half up, as `valueOf` does (7.1, "Value of a quantity"); a preview, replaced by the API's number after saving. It updates as the price is typed.
 - **A price changed from the lousa** shows a `link` button under the field, "Voltar para a lousa (R$ 120,00)", that puts the lousa's price back. A product with no lousa in effect has the field empty and the helper "Não há lousa de {produto} em vigor. Digite o preço da sobra." (the field is required all the same).
 - **A product whose loads are all left out** has no sobra: the price field disappears, the sums read 0, and the line "Nenhuma carga incluída: não há sobra técnica." appears. The ids of its loads still go in `excluded_ticket_ids` (the closing takes no ticket of that product).
@@ -210,9 +271,9 @@ The same sentences appear in the order of the products. The dialog does not repe
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the page | reads the preview. Opening writes nothing. When the preview answers 422 `harvest_already_closed` the page looks for the closing in force to offer the link (below). A member with `finance_report:read` also reads the harvest's closings (`per_page=1`), only to know whether the harvest was closed and reopened before (slice 2) | `GET /harvest-closings/preview?harvest_id=` → the same shape as a closing without `id`, `status`, `closed_at`, and the reopening: `harvest_id`, `harvest_name`, `harvest_starts_on`, `harvest_ends_on`, `partial`, `products` (the figures of the position, `carried_surplus_quantity` and `carried_surplus_value` for the sobra already recorded by reopened closings, `surplus_quantity`, and the lousa in effect: `board_price_id` and `price_per_sack`, both `null` without one), `owners` (the balances per owner as before the sobra, each with `owner_name` and `group`; only for the owner or a member with `stock_balance:read`), `tickets` (the proposed loads, each with `ticket_id`, `product_id`, `quantity`, `ticket_scale_code`, `second_weighing_at`, and `customer_name`, `null` without a buyer); a harvest with a closing in force answers 422 `harvest_already_closed` ("A safra Soja 2025/26 já foi fechada em 30/04/2026. Reabra o fechamento para fechar de novo."). And, with `finance_report:read`, `GET /harvest-closings?harvest_id=&per_page=1` (`finance_harvest_closing_list`). Owner or `harvest_closing:create` |
-| Fechar safra (the bar) | validates (a price above 0 for every product with a sobra), then opens the confirmation. With nothing wrong it does not call the API yet | none |
-| Fechar safra (the dialog) | closes the harvest. On 201: the dialog closes, the person goes to the closing's page (`/comercial/fechamentos-de-safra/{id}`) and a toast says "Safra fechada." | `POST /harvest-closings` with `{ harvest_id, products: [{ product_id, surplus_price_per_sack, excluded_ticket_ids }] }`: one entry for each product that had proposed loads; the price is sent when the product has a sobra; `excluded_ticket_ids` lists the unchecked ones. The API computes the position and the sobra again at that moment, saves the closing, and publishes `HarvestClosed` when it took tickets, in one transaction. Owner or `harvest_closing:create` |
+| Open the page | reads the preview. Opening writes nothing. When the preview answers 422 `harvest_already_closed` the page looks for the closing in force to offer the link (below). A member with `finance_report:read` also reads the harvest's closings (`per_page=1`), only to know whether the harvest was closed and reopened before (slice 2) | `GET /harvest-closings/preview?harvest_id=` → the same shape as a closing without `id`, `status`, `closed_at`, and the reopening: `harvest_id`, `harvest_name`, `harvest_starts_on`, `harvest_ends_on`, `partial`, `products` (the figures of the position, `carried_surplus_quantity` and `carried_surplus_value` for the sobra already recorded by reopened closings, `surplus_quantity` (the loads' sobra only), `negative_quantity` (grams, `null` without a negative balance), and the lousa in effect: `board_price_id` and `price_per_sack`, both `null` without one), `owners` (the balances per owner as before the sobra, each with `owner_name` and `group`; only for the owner or a member with `stock_balance:read`), `tickets` (the proposed loads, each with `ticket_id`, `product_id`, `quantity`, `ticket_scale_code`, `second_weighing_at`, and `customer_name`, `null` without a buyer); a harvest with a closing in force answers 422 `harvest_already_closed` ("A safra Soja 2025/26 já foi fechada em 30/04/2026. Reabra o fechamento para fechar de novo."). And, with `finance_report:read`, `GET /harvest-closings?harvest_id=&per_page=1` (`finance_harvest_closing_list`). Owner or `harvest_closing:create` |
+| Fechar safra (the bar) | disabled until every negative line has a choice (N43); validates (a price above 0 for every product with a sobra), then opens the confirmation. With nothing wrong it does not call the API yet | none |
+| Fechar safra (the dialog) | closes the harvest. On 201: the dialog closes, the person goes to the closing's page (`/comercial/fechamentos-de-safra/{id}`) and a toast says "Safra fechada." | `POST /harvest-closings` with `{ harvest_id, products: [{ product_id, surplus_price_per_sack, excluded_ticket_ids, negative_choice }] }`: one entry for each product that had proposed loads or a negative balance; the price is sent when the product has a sobra; `negative_choice` (`surplus` or `cover`) is sent for each product with a negative (ADR 0052 A2; 422 `negative_choice_required` without it, 403 `forbidden` for `surplus` by a non-owner); `excluded_ticket_ids` lists the unchecked ones. The API computes the position and the sobra again at that moment, saves the closing, and publishes `HarvestClosed` when it took tickets, in one transaction. Owner or `harvest_closing:create` |
 | Cancelar | goes back to `/comercial/posicao-da-safra?safra={id}`; nothing was saved, so it asks nothing | none |
 | Voltar para a lousa | puts the lousa's price back in the field | none |
 | Ver vendas (ou compras) sem preço | opens the list already filtered, in a new tab | none |
@@ -231,6 +292,10 @@ The closing does not stop at the click: the stock and the scale answer a moment 
 | No refused load | the line "Nenhuma carga da companhia foi recusada por falta de saldo. Não há sobra técnica nesta safra." (AC-8); the closing is saved with no sobra and nothing goes to the stock |
 | Submitting | the dialog's button "Fechando…" with `Spinner`; both buttons disabled; the dialog does not close until the API answers |
 | 422 `invalid` on `products.<i>.surplus_price_per_sack` | the dialog closes; the API's message under the price of that product, and focus on it |
+| 422 `negative_choice_required` (`error.field` `products.negative_choice`) | the dialog closes; N44 under the legend of that product's line, and focus on its group |
+| 403 `forbidden` ("Sobra técnica" by a non-owner) | N45 |
+| A negative line, no choice yet | "Fechar safra" disabled, N43 beside the bar; "Cancelar" works |
+| A negative line, a member who is not the owner | "Sobra técnica" disabled with N39; "Cobrir com entrada" works and closes the harvest |
 | 422 `invalid` on `products.<i>.excluded_ticket_ids` | an `Alert` `warning` in the dialog: "As cargas propostas mudaram. A lista foi atualizada: confira e feche de novo." The page reads the preview again and resets the checks; the price typed stays |
 | 409 `conflict` (two closings at the same moment, or the harvest changed) | an `Alert` destructive in the dialog with the API's message and the button "Ver a posição" (goes to the position, which then shows the closing if the other request won); the confirm is disabled |
 | 404 `not_found` (the harvest was removed or is another company's) | `Not found` state (6.7): title "Safra não encontrada", text "Ela pode ter sido removida. Escolha outra safra.", button "Voltar para a posição" |
@@ -251,6 +316,7 @@ The closing does not stop at the click: the stock and the scale answer a moment 
 - The sums are plain text; "Valor da sobra" and "Resultado total" update politely, at most once per second, with a hidden status that names the figure ("Resultado total: R$ 61.798,00.").
 - The dialog has a title and a description, focus goes to "Cancelar" (an `AlertDialog`) and returns to "Fechar safra" on close; the list inside is a real `ul`.
 - The links that open another tab say so ("abre em outra aba"); the unpriced warning is `role="status"`.
+- The negative's choice is a `fieldset` with a `legend` (N40), a `RadioGroup` with the arrow keys, and each option's description tied by `aria-describedby`. The disabled "Sobra técnica" keeps its reason (N39) as visible text, never in a tooltip, and stays in the reading order. N43 is visible text tied to "Fechar safra" by `aria-describedby`, so the person who cannot focus a disabled button still reads why. Sums and the choice's status update politely.
 - Errors tied to the price by `aria-describedby`, with an icon and words; the first invalid control takes focus.
 - Colors: the warning and the info are alerts with icon and words, never color alone; the figures keep the position's contrast.
 
@@ -275,7 +341,22 @@ From `docs/product/features/harvest-close.md`:
 | AC-17 (403 without `harvest_closing:create`; 404) | `ForbiddenState`, the not-found state; the "Fechar safra" button on the position is absent without the permission |
 | AC-10 to AC-12, AC-18, AC-19 | no interface of their own (the closing is a picture; a closed harvest still takes movements; the audit and the export are the API's) |
 
+From `docs/product/features/company-negative-grain-balance.md` (#145, S2):
+
+| AC | Where |
+|---|---|
+| AC-17 (the negative shown apart, never absorbed by itself) | the line with N40 to N42; the sums without it until chosen |
+| AC-18 (reopening: "Sobra já lançada"; a "Cobrir com entrada" line comes back with no choice) | the last behavior bullet |
+| AC-19 ("Sobra técnica": into the sobra, the value and the result) | N28, N32, the price field |
+| AC-20 ("Cobrir com entrada": out of the sobra and the result) | N42, N46; the stored line is on `harvest-closing.md` |
+| AC-21 (one line per product, no preselection, "Fechar safra" disabled, 422) | N43, N44, the field row |
+| AC-21a (only the owner chooses "Sobra técnica") | N39, N45 |
+| AC-22 (refused loads with "Cobrir com entrada") | no screen text; the loads stay in the table and become sales |
+| AC-23 (the entry into the closed harvest) | `harvest-closing.md` |
+
 ## Open points
+
+- **#145 S2 (2026-12-19):** the line's wording is the designer's draft for the user to see (N39 to N46); the user's own words are "Sobra técnica", "Cobrir com entrada" and "Só o dono pode escolher.".
 
 - **Settled by the module's docs** (what was open before): the preview's tickets carry `second_weighing_at` and `customer_name`; the preview and the closing carry `harvest_starts_on` and `harvest_ends_on`, so the description, the explanation of the loads, and the early-closing question need no read of the harvest (and no `harvest:read`); the preview of a harvest with a closing in force answers 422 `harvest_already_closed`, as the close does.
 - **Reopening** (slice 2) is designed on `harvest-closing.md` ("Reopening"), on the user's decision that the sobra and its sales stay. Until it ships the dialog says a closing cannot be undone; when it ships, the second text of the table in "The confirmation" replaces the first. After a reopening the preview proposes only the loads refused since (and those of a reopened closing whose sobra was `Não lançada no estoque`), and the sobra already recorded comes as "Sobra já lançada" and counts in "Resultado total".

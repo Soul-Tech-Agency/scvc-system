@@ -22,10 +22,12 @@ It is the home of the Estoque group, because "how much do I have?" is the questi
 | +--------------------------------------------------------------------------+ |
 | | Produto        Dono                  Safra         Quantidade   Valor   Custo médio [..] |
 | |--------------------------------------------------------------------------| |
-| | Soja           João da Silva         Soja 2025/26    12.500 kg     —       —      [..] |
-| |                                                    (208,33 sc)                       | |
-| | Soja           Estoque da companhia  Sem safra        3.000 kg     —       —      [..] |
-| |                                                      (50,00 sc)                      | |
+| | Soja           João da Silva         Soja 2025/26    208,33 sc     —       —      [..] |
+| |                                                    12.500 kg                         | |
+| | Soja           Estoque da companhia  Sem safra         50,00 sc     —       —      [..] |
+| |                                                      3.000 kg                        | |
+| | Milho          Estoque da companhia  Milho safrinha  −406,90 sc     —       —      [..] |
+| |                [Saldo negativo]                    −24.414,13 kg                     | |
 | | Diesel S10     Estoque da companhia  —                3.000 L  R$ 18.300,00  R$ 6,10 / L [..] |
 | | Ureia 46%      Estoque da companhia  —                    0 kg  R$ 0,00      —      [..] |   (only with the switch on)
 | +--------------------------------------------------------------------------+ |
@@ -33,7 +35,7 @@ It is the home of the Estoque group, because "how much do I have?" is the questi
 +------------------------------------------------------------------------------+
 ```
 
-Phone (360 px): the filters in a "Filtros" sheet (six of them, the switch included); list rows: the product as a link, "Dono · Safra" below in `text-muted-foreground`, the quantity (and the sacas under it) on the right, and for products that are not grain a last line "Valor R$ 18.300,00 · Custo médio R$ 6,10 / L".
+Phone (360 px): the filters in a "Filtros" sheet (six of them, the switch included); list rows: the product as a link, "Dono · Safra" below in `text-muted-foreground`, the quantity on the right (for grain, the sacas, and the kilos under them), and for products that are not grain a last line "Valor R$ 18.300,00 · Custo médio R$ 6,10 / L".
 
 ## Components
 
@@ -50,11 +52,11 @@ Phone (360 px): the filters in a "Filtros" sheet (six of them, the switch includ
 | Categoria | "Categoria: Todas" | the 14 categories (`product-form.md`), with the first option "Todas as categorias"; searchable ("Buscar categoria", texts in 6.12) | `categoria` | `category` |
 | Tipo | "Tipo: Todos" | the sub-items of the chosen category, with the first option "Todos os tipos"; searchable ("Buscar tipo"); disabled until a category is chosen, with the line "Escolha uma categoria." beside it | `tipo` | `subcategory` |
 
-**Negative balances (#72, any product of a partner since 2026-11-15; #145, the company's own grain stock since 2026-12-17):** the "Estoque da companhia" row of a grain product below zero shows the negative quantity ("−24.414,13 kg", "−406,90 sc" under it) and the same "Saldo negativo" badge; `negative=true` lists it and `negative=true&company_stock=true` lists only it. The notice text and the empty text change for the mix of owners (`negative-balance.md`, section 7, N19 and N20; the closing clause of N19 is pending the rule change) and a negative company row has no "Registrar transferência" (N21, approved as designed; the badge stays "Saldo negativo"). The list shows balances below zero with a "Saldo negativo" badge, a warning notice above the filters with the company-wide count and the button "Ver saldos negativos", and the switch "Só saldos negativos" (`negativo=sim`, API `negative=true`) in the main filter row; with it on, "Mostrar saldos zerados" is disabled. After "Ver saldos negativos" the focus goes to that switch (to the "Filtros" button on a phone). The row action "Registrar transferência" is designed and not built. See `negative-balance.md`, section 2.
+**Negative balances (#72, any product of a partner since 2026-11-15; #145, the company's own grain stock since 2026-12-17):** the "Estoque da companhia" row of a grain product below zero shows the negative quantity ("−406,90 sc", "−24.414,13 kg" under it) and the same "Saldo negativo" badge; `negative=true` lists it and `negative=true&company_stock=true` lists only it. The notice text and the empty text change for the mix of owners (`negative-balance.md`, section 7, N19 and N20; N19's closing sentence is for a cerealista only, a farm's notice ends after «Aumentar o saldo») and a negative company row has no "Registrar transferência" (N21, approved as designed; the badge stays "Saldo negativo"). The list shows balances below zero with a "Saldo negativo" badge, a warning notice above the filters with the company-wide count and the button "Ver saldos negativos", and the switch "Só saldos negativos" (`negativo=sim`, API `negative=true`) in the main filter row; with it on, "Mostrar saldos zerados" is disabled. After "Ver saldos negativos" the focus goes to that switch (to the "Filtros" button on a phone). The row action "Registrar transferência" is designed and not built. See `negative-balance.md`, section 2.
 
 No default filter. Choosing a product clears nothing else. Changing the category clears "Tipo". Every change goes back to page 1. "Dono" and "Safra" each send one parameter or the other, never both (Q17): "Estoque da companhia" sends `company_stock=true` and no `owner_id`; "Sem safra" sends `without_harvest=true` and no `harvest_id`.
 
-The order is the API's: by product name, then owner and harvest. The API hides the balances that reached zero (Q19); with the switch on they come, with the quantity in `text-muted-foreground` and written ("0 kg"), and the helper under the title says "Saldos zerados aparecem em cinza." The switch sits inline in the filter bar on desktop (inside the "Filtros" sheet on a phone), so a person who looks for a product that "disappeared" finds the reason.
+The order is the API's: by product name, then owner and harvest. The API hides the balances that reached zero (Q19); with the switch on they come, with the quantity in `text-muted-foreground` and written ("0,00 sc", "0 kg" under it for grain), and the helper under the title says "Saldos zerados aparecem em cinza." The switch sits inline in the filter bar on desktop (inside the "Filtros" sheet on a phone), so a person who looks for a product that "disappeared" finds the reason.
 
 ## Columns
 
@@ -63,7 +65,7 @@ The order is the API's: by product name, then owner and harvest. The API hides t
 | Produto | `product_name` as a link to `/estoque/movimentos?produto={product_id}&dono=…&safra=…` (the movements of that balance, with `dono=companhia` for a null owner and `safra=sem-safra` for grain without a harvest; plain text without `movement:read`); below it, in `text-muted-foreground`, "Categoria · Tipo" from `category` and `subcategory` | left | `product_id`, `product_name`, `category`, `subcategory` |
 | Dono | `owner_name`; "Estoque da companhia" when `owner_id` is `null` (the company's own stock); "Parceiro removido" when `owner_id` is set and `owner_name` is `null` | left | `owner_id`, `owner_name` |
 | Safra | for grain, `harvest_name` or "Sem safra" when `harvest_id` is `null`; for other products "—" (their balances have no harvest) | left | `harvest_id`, `harvest_name` |
-| Quantidade | `Quantity` in the product's `unit` (`kilogram` is "kg", `liter` "L", `unit` "un"): for grain "12.500 kg" with "208,33 sc" under it (the saca has the `title` "saca de 60 kg" on its first appearance); "3.000 L"; "40 un" | right, `tabular-nums` | `quantity` (integer in grams, milliliters, or units) |
+| Quantidade | `Quantity` in the product's `unit` (`kilogram` is "kg", `liter` "L", `unit` "un"): for grain, **the sacas on top and the kilos below, on every row, the company's and the partners' alike** (user, 2026-12-19): "208,33 sc" with "12.500 kg" under it, in `text-muted-foreground` (the saca has the `title` "saca de 60 kg" on its first appearance); "3.000 L"; "40 un" (a product that is not grain keeps its unit only). Negative: "−406,90 sc" over "−24.414,13 kg", both in `text-destructive`, with the hidden word "negativo:" before the first. Zero: "0,00 sc" over "0 kg" | right, `tabular-nums` | `quantity` (integer in grams, milliliters, or units) |
 | Valor | `Money` for a product that is not grain; "—" for grain (the API sends 0) | right, `tabular-nums` | `value` (cents) |
 | Custo médio | `Money` per unit ("R$ 6,10 / L", "R$ 2,35 / kg", "R$ 12,40 / un") for a product that is not grain with a quantity above zero; "—" otherwise | right, `tabular-nums` | `average_cost` (cents per kilogram, liter, or unit, rounded half up by the API; `null` for grain and for an empty balance) |
 | (Ações) | `MoreHorizontal` menu | right | — |
@@ -106,8 +108,8 @@ The page has no primary button: registering a movement is in the Movimentos area
 
 - Table `caption` "Saldos de estoque"; the numeric columns are right-aligned `td`s with the unit in the same text; "—" has the hidden text "não informado" or "não se aplica a grãos".
 - The row menu button is named "Ações de {produto}, {dono}, {safra}": the three parts of the row, separated by commas ("Ações de Soja, João da Silva, Soja 2025/26"; "Ações de Soja, Estoque da companhia, Sem safra"). A product that is not grain has no harvest, so the name has two parts ("Ações de Diesel S10, Estoque da companhia"). Two rows of the same product are therefore never given the same name.
-- The sacas line is part of the same cell, read after the kilos ("12.500 quilos, 208,33 sacas"); `sc` has an `abbr`/`title` "saca de 60 kg" the first time it appears.
-- A zero balance is also written ("0 kg"), so gray is never the only signal.
+- The kilos line is part of the same cell, read after the sacas ("208,33 sacas, 12.500 quilos"); `sc` has an `abbr`/`title` "saca de 60 kg" the first time it appears.
+- A zero balance is also written ("0,00 sc", "0 kg"), so gray is never the only signal.
 - The result count is announced politely after a filter changes.
 
 ## Acceptance criteria covered

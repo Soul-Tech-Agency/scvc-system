@@ -81,7 +81,69 @@ stateDiagram-v2
 | `Rejected` | **Não lançada no estoque** (`destructive`, `XCircle`) | the cause and what to do, below |
 | none (no sobra) | no badge | "Sem sobra técnica nesta safra." (when the closing took loads and the company's balance covered them: "Sem sobra técnica: o estoque da companhia já cobria as cargas.") |
 
-**The company's negative balance in the sobra (#145, AC-17; texts N33 and N34: PENDING RULE CHANGE, on hold since 2026-12-18; the closing no longer turns the negative into sobra técnica by itself, the owner chooses per line "sobra técnica" or "cobrir com entrada"; redesigned after the product owner's rule; the one decided wording change, N34 owner variant without "se for o dono", is applied below).** When the product's kept `company_stock` was below zero at the closing, the `Recorded` block adds a second line (N33): "Desta sobra, {406,90 sc} cobriram o saldo negativo do estoque da companhia." (the amount is the absolute value of the kept `company_stock`). With no loads (empty `tickets`) the sentence about the loads below the table is not drawn, and the loads table is replaced by nothing (the caption is not drawn either). `Requested` and `Rejected` keep their texts; a rejected sobra's "Registrar ajuste" still works. The position block shown on this page (mode `kept`) does not draw N25 ("O estoque da companhia está negativo…", pending rule change): the negative already became sobra and N33 says so. The last line of the page changes (N34; non-owner variant, PROPOSED: "Cargas recusadas e saldo negativo do estoque da companhia depois do fechamento não entram aqui. Registre-os à mão: um ajuste de estoque e, depois, o relançamento do ticket."); owner: "Cargas recusadas e saldo negativo do estoque da companhia depois do fechamento não entram aqui. Registre-os à mão (um ajuste de estoque e, depois, o relançamento do ticket) ou reabra a safra e feche de novo." (before: "Cargas recusadas depois do fechamento não entram aqui. Registre-as à mão (um ajuste de estoque e, depois, o relançamento do ticket) ou, se for o dono, reabra a safra e feche de novo.").
+**The company's negative balance on the stored closing (#145, AC-19, AC-20, AC-23; texts N33, N34, N47, N48; redrafted 2026-12-19 to the owner's per-line choice).** The closing does not turn the negative into sobra by itself, so the page tells, per product, what the owner chose (`negative_choice`; `null` for a product with no negative at the close):
+
+- **"Sobra técnica" (`surplus`).** The negative is part of the product's sobra (its quantity is `surplus_quantity` minus the loads' sum). When the sobra is `Recorded`, the block adds a second line (N33, revised): "Desta sobra, {406,90 sc} vieram do saldo negativo do estoque da companhia." (the amount is the absolute value of the kept `company_stock`). With no loads (empty `tickets`) the sentence about the loads below the table and the loads table are not drawn (the caption either). `Requested` and `Rejected` keep their texts; a rejected sobra's "Registrar ajuste" still works.
+- **"Cobrir com entrada" (`cover`).** Nothing of the negative is in the sobra, "Valor da sobra" or "Resultado total". The page draws the block "Saldo negativo de {produto}" of the next section (N47, N48) and no N33. The product's own sobra block shows only its loads, or "Sem sobra técnica nesta safra." when there are none.
+- The position block shown on this page (mode `kept`) **does not draw N25** ("O estoque da companhia está negativo…"): after the fact it is not true that the negative became sobra, and N33 or the block of the next section say what was chosen instead.
+
+The last line of the page (N34; owner wording decided 2026-12-18, non-owner variant proposed): owner: "Cargas recusadas e saldo negativo do estoque da companhia depois do fechamento não entram aqui. Registre-os à mão (um ajuste de estoque e, depois, o relançamento do ticket) ou reabra a safra e feche de novo."; non-owner: "Cargas recusadas e saldo negativo do estoque da companhia depois do fechamento não entram aqui. Registre-os à mão: um ajuste de estoque e, depois, o relançamento do ticket." (before: "Cargas recusadas depois do fechamento não entram aqui. Registre-as à mão (um ajuste de estoque e, depois, o relançamento do ticket) ou, se for o dono, reabra a safra e feche de novo."). It speaks of what happens **after** the closing and stays true; the "Cobrir com entrada" line above it has its own button for the missing entry.
+
+### A negative covered with an entry (AC-20, AC-23; ADR 0052 A3, A7)
+
+For each product whose `negative_choice` is `cover`, below its sobra block, a block with an `h3` "Saldo negativo de {Milho}":
+
+```
+| Saldo negativo de Milho                                   [Falta cobrir]     |
+| A cobrir com entrada: 406,90 sc (24.414,13 kg). Ficou fora da sobra e do     |
+| resultado.                                                                   |
+| Falta cobrir agora: 406,90 sc (24.414,13 kg)            [ Lançar entrada ]   |
+```
+
+| Part | Content |
+|---|---|
+| History line (N47) | "A cobrir com entrada: {406,90 sc} ({24.414,13 kg}). Ficou fora da sobra e do resultado." Kept at the close and never changes: the amount is the absolute value of the kept `company_stock`. Always drawn |
+| Live line and badge (N48) | from `negative_remaining` (grams, live; sent only for a closing in force, `null` otherwise). Above 0: badge **Falta cobrir** (`warning`, `TriangleAlert`) and "Falta cobrir agora: {406,90 sc} ({24.414,13 kg})" ("agora" marks it as the one live figure on a page of kept numbers; the notice at the top is unchanged and the line is outside the kept figures). Equal to 0: badge **Coberto** (`success`, `CheckCircle2`) and "O saldo negativo já foi coberto com entradas. Não há mais entrada a lançar por este fechamento." (no button). `remaining` never exceeds the kept negative: a deeper negative made later is a new one for the next closing's choice, not for this block |
+| A reopened closing | no live line, no badge, no button (`negative_remaining` is `null`); a short line in `text-muted-foreground`: "Este fechamento foi reaberto: a entrada que falta entra na safra como qualquer outra." (N48) |
+| The button "Lançar entrada" | `default`, `size sm`; shown only while `negative_remaining` is above 0, to the owner or a member with `movement:create` (`RequirePermission`); opens the dialog below. A member without the permission sees the lines and no button |
+| Failure to read the live figure | the closing is read as one request, so there is no separate failure: if `negative_remaining` is missing from a closing in force, the live line is not drawn and the button is not shown |
+
+**The dialog "Lançar entrada" (`Dialog`, because it has fields).** It posts what the closing needs and leaves the rest of the closed harvest locked: it is **not** a general "post anything into a closed harvest".
+
+```
++--------------------------------------------------------------+
+| Lançar entrada de Milho                                 [x]  |
+| Safra Milho safrinha 2026. Entrada no estoque da companhia.  |
+|                                                              |
+| Falta cobrir 24.414,13 kg (406,90 sc).                       |
+|                                                              |
+| Quantidade (kg)                                              |
+| [ 24.414,13 ] kg                [ Usar o que falta ]         |
+| = 406,90 sc. Pode lançar até 24.414,13 kg.                   |
+|                                                              |
+| Motivo                                                       |
+| [ Entrada que faltou na safra Milho safrinha 2026 ]          |
+|                                                      46/200  |
+|                                                              |
+|                     [ Cancelar ] [ Lançar entrada ]          |
++--------------------------------------------------------------+
+```
+
+`sm:max-w-lg`; below 640 px full width with 16 px margins and a stacked footer, the confirm on top (6.4). The confirm is `default`, pending "Lançando…" with both buttons disabled; the dialog closes only when the API answers. Focus starts in "Quantidade" and returns to "Lançar entrada" of the block (or to the heading when the button is gone).
+
+| Label | Type and mask | Required | Default | Validation message | API field |
+|---|---|---|---|---|---|
+| Quantidade (kg) | `QuantityInput` in kg with the decimal mask of the movement form (up to two decimals, the same field as `inventory/movement-form.md`), helper under it with the sacas ("= 406,90 sc") and the cap | yes | `negative_remaining` (what is left to cover), as kg | "Informe a quantidade." · "Informe um valor maior que zero." · above the cap: "A entrada de {x} sc passa do que falta cobrir do saldo negativo de {Milho} na safra {Milho safrinha 2026}: {406,90} sc. Lance no máximo {406,90} sc." (the API's text for `negative_cover_exceeds`; the screen blocks a larger number before sending, with the same text) | `lines[0].quantity` (grams) |
+| Motivo | `Input`, up to 200 characters, counter "46/200"; each run of line breaks or control characters becomes one space before sending (as the movement form does) | yes | "Entrada que faltou na safra {Milho safrinha 2026}" | "Informe o motivo." · "Use no máximo 200 caracteres." | `reason` |
+
+Fixed, not shown as fields: `kind` `adjustment`, `direction` `increase`, one line with `product_id`, `owner_id` null (the company's stock), `harvest_id` of the closing, and `covers_closing_id` = the closing's id. The date and time are "now" (the movement form's default).
+
+- "Usar o que falta" (`link` button) puts the cap back in the field.
+- **Success** (201; N49): the dialog closes, the block reads again (the closing is asked again), the toast says "Entrada lançada. Falta cobrir {x} sc." or, when it reached zero, "Entrada lançada. O saldo negativo foi coberto.", and a hidden polite status says the same. The toast has the link "Ver o ajuste" (`/estoque/movimentos/{id}`, owner or `movement:read`).
+- **Errors (N50).** 422 `negative_cover_exceeds` (another entry came first): an `Alert` destructive in the dialog with the API's message ("A entrada de {x} sc passa do que falta cobrir…") and the button "Atualizar" (reads the closing again and puts the new cap in the field). 422 `negative_cover_settled`: an `Alert` `info` with "O saldo negativo de {Milho} na safra {Milho safrinha 2026} já foi coberto. Não há mais entrada a lançar por este fechamento." and "Atualizar" (closes the dialog and reads again). 422 `negative_cover_not_chosen`: an `Alert` destructive with the API's message ("Este fechamento não tem saldo negativo de {Milho} para cobrir com entrada.") and "Atualizar". 422 `invalid` on `reason` or `lines.0.quantity`: under the field. A closed month (#129) or any other refusal: the API's message in an `Alert` destructive. 404: the not-found state of the page. 403: a toast with the member's permissions refreshed (section 8). Network failure: `Alert` destructive "Sem conexão com o servidor. Confira a internet e tente de novo.", what was typed stays.
+- **Nothing else is unlocked.** The reversal of this entry is a manual reversal and is refused while the harvest is closed (`harvest_closing_in_force`, as any adjustment of the closed harvest); the page does not offer it. The other ways of covering (a purchase, an inbound scale ticket, a correction from a producer, a plain increase adjustment) keep working as before and are not capped. The button is the one **capped** way, and the only one the closing's page offers.
+
+**Reading order.** For each product: the figures, the sobra block (with its loads), then, if the choice was `cover`, the negative's block.
 
 **A rejected sobra** (AC-9): an `Alert` `destructive` (`role="status"`) inside the block with the title "A sobra não foi lançada no estoque" and, by `surplus_rejection_code`:
 
@@ -92,7 +154,7 @@ stateDiagram-v2
 | `harvest_not_found` | "A safra {Soja 2025/26} não existe mais no estoque." |
 | any other | "O estoque recusou a sobra." and, in `text-muted-foreground`, "Código: {código}" |
 
-Then, always: "O fechamento continua guardado, mas as cargas continuam recusadas pelo estoque. Registre a sobra à mão com um ajuste de estoque e relance os tickets." with the buttons "Registrar ajuste" (`outline`; owner or `movement:create`; goes to `/estoque/movimentos/novo?tipo=adjustment&produto={product_id}&dono=companhia&safra={harvest_id}`, the form opens with the kind, the product, the owner, and the harvest chosen) and, per load, "Ver o ticket". The text says nothing about reopening (slice 2).
+Then, always: "O fechamento continua guardado, mas as cargas continuam recusadas pelo estoque. Registre a sobra à mão com um ajuste de estoque e relance os tickets." with the buttons "Registrar ajuste" (`outline`; owner or `movement:create`; goes to `/estoque/movimentos/novo?tipo=adjustment&produto={product_id}&dono=companhia&safra={harvest_id}`, the form opens with the kind, the product, the owner, and the harvest chosen) and, per load, "Ver o ticket". The text says nothing about reopening (slice 2). With a negative chosen as "Sobra técnica" the manual adjustment is for the whole sobra shown (loads plus negative).
 
 **The loads** ("Sobra técnica" lists the closing's tickets of the product): a small real table with the hidden caption "Cargas que formaram a sobra de {produto}", the columns Ticket (`ticket_scale_code`), Pesado em (`second_weighing_at`), Comprador (`customer_name`, "—" when there is none), Quantidade (`Quantity`, sc and kg), and the link "Ver o ticket" (`/balanca/tickets/{ticket_id}`, owner or `ticket:read`). The sentence under the table, when the status is `Recorded`: "As cargas voltam para o estoque logo depois do ajuste e viram vendas aos compradores. Veja a situação de cada uma no ticket." The page does not read the tickets' own situation (one call per ticket would be the price of a column); the link is the way.
 
@@ -173,7 +235,7 @@ While any product has `surplus_status` `Requested`, the page reads the closing a
 
 ## Components
 
-`PageHeader` with `Breadcrumb`, `Alert` (the notice, the rejection), `Badge` (6.9), `HarvestProductFigures` (`kept`), `Table`, `Money`, `Quantity`, `DateTime`, `Button`, `Skeleton`, `Spinner`, `Empty`, `RequirePermission`.
+`PageHeader` with `Breadcrumb`, `Alert` (the notice, the rejection), `Badge` (6.9), `HarvestProductFigures` (`kept`), `Dialog` (the entry), `Input`, `Field`, `Sonner` toast, `Table`, `Money`, `Quantity`, `DateTime`, `Button`, `Skeleton`, `Spinner`, `Empty`, `RequirePermission`.
 
 ## Header
 
@@ -195,10 +257,11 @@ A closing is never removed. In slice 1 (until reopening ships) the page has no m
 |---|---|---|
 | The notice | `Alert` `info`: "Estes números ficaram guardados em {30/04/2026} e não mudam, mesmo que a safra continue recebendo compras, vendas e tickets." | `closed_at` |
 | Resultado total | `Money` in `text-3xl`; below, "Resultado bruto {R$ 19.000,00} + Sobra já lançada {R$ 42.798,00} + Sobra técnica {R$ 10.000,00}", each part shown only when it exists (a closing with no sobra shows only the bruto; "Sobra já lançada" only after a reopening; with no result, only the sobras); "—" with the hidden text "não calculado" when none exists | `total_result`, and the products' `gross_result`, `carried_surplus_value`, `surplus_value` |
-| Per product (an `h2` with its name) | the figures (`kept`), then the sobra block | `products[]` and `owners[]` filtered by `product_id` |
+| Per product (an `h2` with its name) | the figures (`kept`), then the sobra block, then (only for `cover`) the block "Saldo negativo de {produto}" (N47, N48) | `products[]` and `owners[]` filtered by `product_id` |
+| A negative kept as "Cobrir com entrada" | the history line, the live line with its badge, the button "Lançar entrada" (above, "A negative covered with an entry") | `negative_choice`, `negative_remaining`, the kept `company_stock` |
 | Parcial explanation | when `partial`, under the notice: "Havia {n} sc sem preço quando a safra foi fechada: o resultado é parcial." per product with `bought_unpriced` or `sold_unpriced` above 0 (the figures show them too) | `bought_unpriced`, `sold_unpriced` |
 | The sobra | after a reopening, first the line "Sobra já lançada: {quantity} · {value}" (the sobra the reopened closings recorded); then the quantity in sc and kg, the price per saca, the value; the status; the loads | `carried_surplus_quantity`, `carried_surplus_value`, `surplus_quantity`, `surplus_price_per_sack`, `surplus_value`, `surplus_status`, `surplus_movement_id`, `surplus_rejection_code`, `tickets[]` |
-| The last line | owner: "Cargas recusadas e saldo negativo do estoque da companhia depois do fechamento não entram aqui. Registre-os à mão (um ajuste de estoque e, depois, o relançamento do ticket) ou reabra a safra e feche de novo."; non-owner: "Cargas recusadas e saldo negativo do estoque da companhia depois do fechamento não entram aqui. Registre-os à mão: um ajuste de estoque e, depois, o relançamento do ticket." (AC-10, #145 N34; pending rule change, owner wording decided 2026-12-18; the second way is slice 2 and is written for an owner only), shown when the company is a cerealista | none |
+| The last line | owner: "Cargas recusadas e saldo negativo do estoque da companhia depois do fechamento não entram aqui. Registre-os à mão (um ajuste de estoque e, depois, o relançamento do ticket) ou reabra a safra e feche de novo."; non-owner: "Cargas recusadas e saldo negativo do estoque da companhia depois do fechamento não entram aqui. Registre-os à mão: um ajuste de estoque e, depois, o relançamento do ticket." (AC-10, #145 N34; owner wording decided 2026-12-18, non-owner variant proposed; the second way is slice 2 and is written for an owner only), shown when the company is a cerealista | none |
 
 The balances (owners) of a closing are kept "as before the sobra", and the sobra apart (the decision): the owners table never includes it, and the sentence under it says so: "Saldos de antes da sobra. A sobra fica à parte." The group "Da casa" is the one the sócios defined **at the closing**, not today's; the line under the owners therefore does not offer "Mudar os sócios".
 
@@ -206,11 +269,12 @@ The balances (owners) of a closing are kept "as before the sobra", and the sobra
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the page | reads the closing; asks again while a sobra is `Requested` (above) | `GET /harvest-closings/{id}` (`finance_harvest_closing_get`) → `id`, `status`, `harvest_id`, `harvest_name`, `harvest_starts_on`, `harvest_ends_on`, `closed_at`, `closed_by_name`, `reopened_at`, `reopened_by_name`, `reopen_reason`, `partial`, `total_result`, `products` (each with `product_name`, the figures from `bought` to `uncovered`, `carried_surplus_quantity`, `carried_surplus_value`, and the sobra's fields), `owners` (each with `product_id`, `owner_id`, `owner_name`, `quantity`, `group`), `tickets` (each with `ticket_id`, `product_id`, `quantity`, `ticket_scale_code`, `second_weighing_at`, `customer_name`); quantities in grams, money in cents. Owner or `finance_report:read` |
+| Open the page | reads the closing; asks again while a sobra is `Requested` (above) | `GET /harvest-closings/{id}` (`finance_harvest_closing_get`) → `id`, `status`, `harvest_id`, `harvest_name`, `harvest_starts_on`, `harvest_ends_on`, `closed_at`, `closed_by_name`, `reopened_at`, `reopened_by_name`, `reopen_reason`, `partial`, `total_result`, `products` (each with `product_name`, the figures from `bought` to `uncovered`, `carried_surplus_quantity`, `carried_surplus_value`, the sobra's fields, `negative_choice` (`surplus`, `cover` or `null`) and `negative_remaining` (grams; only for a `cover` line of a closing in force)), `owners` (each with `product_id`, `owner_id`, `owner_name`, `quantity`, `group`), `tickets` (each with `ticket_id`, `product_id`, `quantity`, `ticket_scale_code`, `second_weighing_at`, `customer_name`); quantities in grams, money in cents. Owner or `finance_report:read` |
 | Atualizar (after the wait ran out) | reads the closing again | the same call |
 | Ver a posição de hoje | goes to the position of the same harvest | none |
 | Ver o ajuste, Ver o ticket, Registrar ajuste | navigate | none |
 | Reabrir safra (slice 2, owner) | the dialog of "Reopening": on 200 it closes, the toast says "Safra reaberta.", and the page shows the reopened state; the position, the harvest's other pages, and the list of closings are asked again | `POST /harvest-closings/{id}/reopen` with `{ reason }` (`finance_harvest_closing_reopen`; owner only) |
+| Lançar entrada (the dialog of a `cover` line) | posts an increase adjustment of the company's stock in the closed harvest and product, capped at what is left to cover, and reads the closing again; the stored closing, its result and its sobra do not change | `POST /movements` with `{ kind: "adjustment", direction: "increase", reason, covers_closing_id: <closing id>, lines: [{ product_id, harvest_id, owner_id: null, quantity }] }` (`inventory_movement_create`; ADR 0052 A7, S2c: the field is built after S2b; until then the button is absent). 201 → the movement; 422 `negative_cover_exceeds`, `negative_cover_settled`, `negative_cover_not_chosen`, `invalid`. Owner or `movement:create` |
 | Fechar safra de novo (slice 2) | goes to the closing form of the same harvest | none |
 | The history (slice 2) | reads every closing of the harvest to draw "Fechamentos desta safra" | `GET /harvest-closings?harvest_id=&per_page=100` (`finance_harvest_closing_list`, `finance_report:read`) |
 
@@ -223,6 +287,11 @@ The balances (owners) of a closing are kept "as before the sobra", and the sobra
 | Waiting for the stock | the badge `Aguardando o estoque`, the live read, the settled state, and, after 2 minutes, the line and "Atualizar" |
 | Sobra rejected | the `Alert` and the buttons above; the closing is complete otherwise |
 | Reopened (slice 2) | the badge `Reaberto`, the warning notice with who, when, and why, "Fechar safra de novo" (or the link to the closing in force), and the history; the figures are the kept ones |
+| A negative covered with an entry: falta cobrir | the block with the badge `Falta cobrir` and "Lançar entrada" (owner or `movement:create`) |
+| A negative covered with an entry: coberto | the badge `Coberto` and the line "O saldo negativo já foi coberto com entradas. Não há mais entrada a lançar por este fechamento."; no button |
+| Entry in progress | the dialog's "Lançando…" with both buttons disabled; the page behind stays as it was |
+| Entry refused | the errors N50 listed under "A negative covered with an entry" |
+| Entry posted | the dialog closes, the toast "Entrada lançada. Falta cobrir {x} sc." (or "Entrada lançada. O saldo negativo foi coberto."), the block read again |
 | Reopening in progress (slice 2) | the dialog's "Reabrindo…" with both buttons disabled; the page behind stays as it was |
 | Reopening refused (slice 2) | the errors listed under "Reopening": a field message under the reason, or an `Alert` in the dialog with "Atualizar" |
 | One closing only | no history section |
@@ -246,7 +315,18 @@ The balances (owners) of a closing are kept "as before the sobra", and the sobra
 - A link's name says where it goes ("Ver o ticket 1201", "Ver o ajuste no estoque").
 - Reopening (slice 2): the dialog has a title and a description, focus starts in the reason, the error under the reason is tied by `aria-describedby`, and the counter is `aria-hidden`; the disabled menu item keeps its reason as visible text ("Espere o estoque responder."); after "Safra reaberta." a hidden polite status says "Fechamento reaberto. Você pode fechar a safra de novo."; the badge `Reaberto` is a word with an icon; the history is a real table with `aria-current="page"` on the page's own row.
 
+- The negative's block is an `h3` "Saldo negativo de {produto}"; the badge is a word with an icon; the live line is plain text read after the history line; after the entry a hidden polite status says the toast's text. The "Lançar entrada" dialog has a title and a description, focus starts in "Quantidade", the cap and the error are tied by `aria-describedby`, the counter is `aria-hidden`, and the button is 44 px on a phone.
+
 ## Acceptance criteria covered
+
+From `docs/product/features/company-negative-grain-balance.md` (#145, S2):
+
+| AC | Where |
+|---|---|
+| AC-19 ("Sobra técnica" recorded: the negative's part of the sobra) | N33 (revised) in the `Recorded` block |
+| AC-20 ("Cobrir com entrada": the stored line, nothing in the sobra or the result) | the block "Saldo negativo de {produto}", N47 |
+| AC-23 (the missing entry posted into the closed harvest, capped; no reopening; the stored line unchanged) | the live line N48, "Lançar entrada", its dialog and errors N49, N50; ADR 0052 A7 |
+| AC-17, AC-18, AC-21, AC-21a, AC-22 | `harvest-closing-form.md` |
 
 From `docs/product/features/harvest-close.md`:
 
@@ -264,6 +344,10 @@ From `docs/product/features/harvest-close.md`:
 Slice 2 (reopening) has no acceptance criteria in `harvest-close.md` yet; the design follows the user's decision (the owner reopens; the sobra and its sales stay; only the figures are redone; the history is kept; a reason is given) and the module's docs. `product-owner` writes the criteria; this section is the screen side.
 
 ## Open points
+
+- **#145 (2026-12-19).** The entry's unit is kg (as the movement form), with the sacas shown under the field; the closing screens show sacas first. If the user wants the field in sacas, the cap is checked in grams all the same. The dialog is a design choice (fewer steps than leaving the page for the movement form); the Architect's text only says the form is "prefilled".
+- On a **reopened** closing the page offers no live figure and no button, because the API sends `negative_remaining` only for the closing in force (ADR 0052 A8). After a reopening the harvest is open and the entry goes in as any other.
+- The entry's reversal is refused while the harvest is closed (a manual reversal); the page does not offer it.
 
 - **Reopening** (slice 2) follows the user's decision and the module's docs, which now settle what the design had to propose before: the route and the fields (`status`, `reopened_*`), the limits of the reason (3 to 500), the two refusals, one closing in force per harvest, the loads of a `Rejected` sobra proposed again, and the new closing's "Resultado total" including the earlier sobra as "Sobra já lançada". Nothing about reopening is assumed any more; the generated `schema.ts` confirms the names.
 - The confirmation of the closing form has two texts, one for slice 1 (a closing cannot be undone) and one for slice 2 (it can be reopened); both are written in `harvest-closing-form.md`. The module's docs already contain the reopening, so `frontend-dev` ships the second text if the two slices go out together.
