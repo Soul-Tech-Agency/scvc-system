@@ -10,7 +10,7 @@ use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
 use crate::application::repositories::traits::fiscal_profile_repository::{
     CertificateExpiry, CounterLocks, FiscalProfileRepository,
 };
-use crate::enterprise::entities::fiscal_profile::FiscalProfile;
+use crate::enterprise::entities::fiscal_profile::{FiscalProfile, ProfileData};
 
 #[derive(Default)]
 pub struct FakeFiscalProfileRepository {
@@ -43,7 +43,29 @@ impl FakeFiscalProfileRepository {
             .cloned()
     }
 
-    pub fn advance(&self, company_id: Uuid, environment: NfeEnvironment, expected: i64) -> bool {
+    pub fn change_series(&self, company_id: Uuid, series: i32) {
+        let mut profiles = self.profiles.lock().unwrap();
+        if let Some(profile) = profiles
+            .iter_mut()
+            .find(|profile| profile.company_id() == company_id)
+        {
+            let data = ProfileData {
+                series: Some(series),
+                next_number: None,
+                next_production_number: None,
+                ..profile.data()
+            };
+            profile.change(data).unwrap();
+        }
+    }
+
+    pub fn advance(
+        &self,
+        company_id: Uuid,
+        environment: NfeEnvironment,
+        series: Option<&str>,
+        expected: i64,
+    ) -> bool {
         let mut profiles = self.profiles.lock().unwrap();
         let Some(profile) = profiles
             .iter_mut()
@@ -51,7 +73,8 @@ impl FakeFiscalProfileRepository {
         else {
             return false;
         };
-        profile.next_number_for(environment) == Some(expected)
+        profile.series().map(|stored| stored.to_string()).as_deref() == series
+            && profile.next_number_for(environment) == Some(expected)
             && profile.issued_number(environment).is_ok()
     }
 
