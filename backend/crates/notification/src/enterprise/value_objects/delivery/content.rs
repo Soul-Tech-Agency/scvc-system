@@ -538,15 +538,40 @@ fn scale_text(value: &str) -> String {
     cleaned_text(value, SCALE_TEXT_MAX_CHARS)
 }
 
+const FORMAT_CHARACTERS: [(char, char); 21] = [
+    ('\u{AD}', '\u{AD}'),
+    ('\u{600}', '\u{605}'),
+    ('\u{61C}', '\u{61C}'),
+    ('\u{6DD}', '\u{6DD}'),
+    ('\u{70F}', '\u{70F}'),
+    ('\u{890}', '\u{891}'),
+    ('\u{8E2}', '\u{8E2}'),
+    ('\u{180E}', '\u{180E}'),
+    ('\u{200B}', '\u{200F}'),
+    ('\u{202A}', '\u{202E}'),
+    ('\u{2060}', '\u{2064}'),
+    ('\u{2066}', '\u{206F}'),
+    ('\u{FEFF}', '\u{FEFF}'),
+    ('\u{FFF9}', '\u{FFFB}'),
+    ('\u{110BD}', '\u{110BD}'),
+    ('\u{110CD}', '\u{110CD}'),
+    ('\u{13430}', '\u{1343F}'),
+    ('\u{1BCA0}', '\u{1BCA3}'),
+    ('\u{1D173}', '\u{1D17A}'),
+    ('\u{E0001}', '\u{E0001}'),
+    ('\u{E0020}', '\u{E007F}'),
+];
+
+fn is_format(character: char) -> bool {
+    FORMAT_CHARACTERS
+        .iter()
+        .any(|(first, last)| (*first..=*last).contains(&character))
+}
+
 fn cleaned_text(value: &str, max_chars: usize) -> String {
     let without_format: String = value
         .chars()
-        .filter(|character| {
-            !matches!(
-                character,
-                '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}'
-            )
-        })
+        .filter(|character| !is_format(*character))
         .collect();
     let cleaned = without_format
         .split(|character: char| character.is_control() || character.is_whitespace())
@@ -604,10 +629,12 @@ fn month_list(months: &[NaiveDate]) -> Vec<String> {
     let mut sorted = months.to_vec();
     sorted.sort_unstable();
     sorted.dedup();
-    sorted
+    let mut formatted: Vec<String> = sorted
         .iter()
         .map(|month| month.format("%m/%Y").to_string())
-        .collect()
+        .collect();
+    formatted.dedup();
+    formatted
 }
 
 fn joined(items: &[String]) -> String {
@@ -2055,6 +2082,46 @@ mod tests {
             body.contains(
                 "em 12/2026 e 01/2027. Com isso, os meses 12/2026 e 01/2027 também foram reabertos"
             ),
+            "{body}"
+        );
+    }
+
+    #[test]
+    fn cleaned_texts_lose_every_unicode_format_character() {
+        let content = Content::AccountPeriodReopened {
+            account_name: Some("Ca\u{00AD}i\u{061C}x\u{2060}a\u{2064}\u{E0041}".to_string()),
+            reopened_by_name: "Ana".to_string(),
+            months: vec![month(2026, 10)],
+            company_months: Vec::new(),
+            reason: Personal::new("Nota\u{2061} lan\u{00AD}çada\u{FFF9} \u{2063}errada\u{200E}"),
+        };
+
+        let body = whatsapp_text(&content);
+
+        assert!(body.contains("a conta Caixa em 10/2026."), "{body}");
+        assert!(body.contains("Motivo: «Nota lançada errada»."), "{body}");
+    }
+
+    #[test]
+    fn the_reopen_notice_names_each_month_once_even_on_different_days() {
+        let content = reopened(
+            Some("Caixa"),
+            vec![
+                NaiveDate::from_ymd_opt(2026, 11, 15).unwrap(),
+                month(2026, 10),
+                month(2026, 11),
+                NaiveDate::from_ymd_opt(2026, 10, 31).unwrap(),
+            ],
+            vec![
+                month(2026, 10),
+                NaiveDate::from_ymd_opt(2026, 10, 2).unwrap(),
+            ],
+        );
+
+        let body = whatsapp_text(&content);
+
+        assert!(
+            body.starts_with("Ana reabriu a conta Caixa em 10/2026 e 11/2026. Com isso, o mês 10/2026 também foi reaberto no financeiro."),
             "{body}"
         );
     }
