@@ -16,7 +16,7 @@ configure({ asyncUtilTimeout: 5_000 });
 
 const LAST_NUMBER = "Número da última nota emitida nesta série";
 const WARNING =
-  "Ao mudar a série, informe o número da última nota emitida na nova série em cada ambiente. Os números da série 1 deixam de valer.";
+  "Ao mudar a série, informe o número da última nota emitida na nova série em cada ambiente. O contador da série 1 não passa para a nova.";
 const EXHAUSTED = "A série chegou ao último número. Mude a série para continuar emitindo.";
 
 type Environment = "Homologação" | "Produção";
