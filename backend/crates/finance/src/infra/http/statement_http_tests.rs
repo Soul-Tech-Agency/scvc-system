@@ -528,7 +528,11 @@ async fn matches_by_hand_resends_and_undoes_over_http(pool: PgPool) {
     let line = read["data"]["missing_in_system"][0]["id"].clone();
     let reconciler = api.member(&readers(&[RECONCILE]));
     let (status, body) = api
-        .matching(&reconciler, &[line.clone()], &[first.id(), second.id()])
+        .matching(
+            &reconciler,
+            std::slice::from_ref(&line),
+            &[first.id(), second.id()],
+        )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let found = &body["data"]["matched"][0];
@@ -538,7 +542,11 @@ async fn matches_by_hand_resends_and_undoes_over_http(pool: PgPool) {
     assert_eq!(body["data"]["missing_in_statement"], json!([]));
     let match_id = found["match_id"].as_str().unwrap().to_string();
     let (status, body) = api
-        .matching(&reconciler, &[line.clone()], &[first.id(), second.id()])
+        .matching(
+            &reconciler,
+            std::slice::from_ref(&line),
+            &[first.id(), second.id()],
+        )
         .await;
     assert_eq!(
         (status, code(&body)),
@@ -564,7 +572,9 @@ async fn refuses_a_bad_match_with_its_status_and_code(pool: PgPool) {
     let (_, read) = api.read(&api.owner()).await;
     let line = read["data"]["missing_in_system"][0]["id"].clone();
     let owner = api.owner();
-    let (status, body) = api.matching(&owner, &[line.clone()], &[small.id()]).await;
+    let (status, body) = api
+        .matching(&owner, std::slice::from_ref(&line), &[small.id()])
+        .await;
     assert_eq!(
         (status, code(&body)),
         (StatusCode::UNPROCESSABLE_ENTITY, "match_totals_differ")
@@ -602,7 +612,9 @@ async fn refuses_a_bad_match_with_its_status_and_code(pool: PgPool) {
         api.member(&[RECONCILE, "account:read"]),
         api.key(&readers(&[RECONCILE])),
     ] {
-        let (status, _) = api.matching(&actor, &[line.clone()], &[small.id()]).await;
+        let (status, _) = api
+            .matching(&actor, std::slice::from_ref(&line), &[small.id()])
+            .await;
         assert_eq!(status, StatusCode::FORBIDDEN);
     }
     assert_eq!(api.rows("statement_matches").await, 0);
@@ -649,7 +661,7 @@ async fn a_closed_period_refuses_match_undo_and_balance_over_http(pool: PgPool) 
     let line = read["data"]["matched"][0]["match_id"].clone();
     api.close("2026-07-01").await;
     let (status, body) = api
-        .matching(&api.owner(), &[line.clone()], &[tx.id()])
+        .matching(&api.owner(), std::slice::from_ref(&line), &[tx.id()])
         .await;
     assert_eq!(
         (status, code(&body)),
