@@ -205,3 +205,13 @@ Security carry-overs for #129 (QA [Security], 2026-12-19):
 - I1-a, owner-only grant and key refusal for `bank_statement:`: already on agent/s1k129 (37de1998).
 - I1-b, S1-I: mount statements_router behind COMPANY_KINDS with the route body limit; the upload goes in `timeout::is_file_upload` and `upload_limit`; a real OwnerCount adapter.
 - I2, S1-C1/S1-E: every delete of account_period_closes calls `authorize_purge` in the same transaction; the retention job uses the D3 bypass and audits with no memo.
+
+## Wave 2026-12-19 evening (user away, "continue trabalhando")
+
+| Slice | Owner | Status | Branch | Gates |
+|---|---|---|---|---|
+| #129 S1-C1 review round (M1 PeriodClosed in shared_kernel, m1, Security guards, R9.1/R9.2 on month_closes) | backend-dev a60e56e | in progress | agent/s1c129 | re-check: QA, CR+DBA, Security |
+| NF-e AC-41 series warning text (Fast) | frontend-dev | in progress | agent/fe-nfe-series | frontend-qa |
+| #145 S2b+S2c inventory: netted repost, capped cover entry (ADR 0052 A5, A7) | backend-dev (top tier) | in progress, base agent/s1-negco 5797d410 | agent/s2b-negco | backend-qa, CR, DBA, Security |
+| #145 screen specs (closing choice, "Lançar entrada", Saldos sacks over kg, farm texts) | ux-ui-designer | in progress | agent/ux-negco2 | — |
+| #145 docs: spec (agent/po-negco2 b33d1ccd), ADR 0052 Amendment 1 (agent/arch-negco2 8d6b63ad) | PO, Architect | done, to merge with the #145 release | — | — |
