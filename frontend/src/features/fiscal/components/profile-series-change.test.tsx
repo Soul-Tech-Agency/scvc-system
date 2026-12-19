@@ -86,7 +86,8 @@ describe("Perfil fiscal, changing the series", () => {
       expect(field).toHaveAccessibleDescription(/^nenhuma nota emitida ainda nesta série\s*$/);
       expect(group(environment)).not.toHaveTextContent("Próximo número");
     }
-    expect(screen.getByText(WARNING)).toBeInTheDocument();
+    expect(screen.getAllByRole("status").some((status) => status.textContent === WARNING)).toBe(true);
+    expect(screen.getByText(WARNING).closest('[role="alert"]')).toBeNull();
     expect(series).toHaveAccessibleDescription(WARNING);
 
     await userEvent.type(lastNumberField("Homologação"), "7");
@@ -166,6 +167,9 @@ describe("Perfil fiscal, changing the series", () => {
     const series = await screen.findByRole("textbox", { name: "Série" });
     expect(group("Homologação")).toHaveTextContent(EXHAUSTED);
     expect(group("Homologação")).not.toHaveTextContent("1.000.000.000");
+    const icon = group("Homologação").querySelector("svg.lucide-triangle-alert");
+    expect(icon).not.toBeNull();
+    expect(icon).toHaveAttribute("aria-hidden", "true");
 
     await userEvent.clear(series);
     await userEvent.type(series, "2");
@@ -181,6 +185,53 @@ describe("Perfil fiscal, changing the series", () => {
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
     await waitFor(() => expect(record.bodies).toHaveLength(1));
     expect(lastBody(record)).toEqual({ series: 2, last_homologation_number: 999_999_998 });
+  });
+
+  it("shows the exhausted counter's error on the first save, with another field invalid too", async () => {
+    const { record } = serveSeriesChange(
+      aFiscalProfile({ series: 1, next_number: 1_000_000_000, next_number_locked: true }),
+    );
+    renderPage(<ProfilePage />);
+
+    const series = await screen.findByRole("textbox", { name: "Série" });
+    await userEvent.clear(series);
+    await userEvent.type(series, "2");
+    await userEvent.type(lastNumberField("Homologação"), "999999999");
+    await userEvent.clear(screen.getByRole("textbox", { name: "Razão social" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+    expect(await screen.findByText("Informe a razão social.")).toBeInTheDocument();
+    expect(within(group("Homologação")).getByText("Informe um número de 0 a 999.999.998.")).toBeInTheDocument();
+    expect(record.bodies).toHaveLength(0);
+  });
+
+  it("sends a last number equal to the stored one after a series change", async () => {
+    const success = vi.spyOn(notify, "success");
+    const { record } = serveSeriesChange(aFiscalProfile({ series: 1, next_number: 13, next_production_number: null }));
+    renderPage(<ProfilePage />);
+
+    const series = await screen.findByRole("textbox", { name: "Série" });
+    await userEvent.clear(series);
+    await userEvent.type(series, "2");
+    await userEvent.type(lastNumberField("Homologação"), "12");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Alterações salvas."));
+    expect(lastBody(record)).toEqual({ series: 2, last_homologation_number: 12 });
+  });
+
+  it("sends only the series for an unlocked profile when no last number is retyped", async () => {
+    const success = vi.spyOn(notify, "success");
+    const { record } = serveSeriesChange(aFiscalProfile({ series: 1, next_number: 13, next_production_number: 41 }));
+    renderPage(<ProfilePage />);
+
+    const series = await screen.findByRole("textbox", { name: "Série" });
+    await userEvent.clear(series);
+    await userEvent.type(series, "2");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Alterações salvas."));
+    expect(lastBody(record)).toEqual({ series: 2 });
   });
 
   it("keeps the counters and shows no warning when the series is set for the first time", async () => {

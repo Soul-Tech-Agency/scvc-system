@@ -451,7 +451,7 @@ export function IssuerForm({
             aria-required={undefined}
             {...field}
             aria-describedby={
-              changingSeries && storedSeries !== null
+              changingSeries
                 ? [controlProps["aria-describedby"], seriesWarningId].filter(Boolean).join(" ")
                 : controlProps["aria-describedby"]
             }
@@ -469,7 +469,7 @@ export function IssuerForm({
       />
       <div aria-live="polite">
         {changingSeries && storedSeries !== null ? (
-          <Alert variant="warning" id={seriesWarningId}>
+          <Alert variant="warning" role="status" id={seriesWarningId}>
             <TriangleAlert aria-hidden="true" />
             <AlertDescription>{seriesChangeText(storedSeries)}</AlertDescription>
           </Alert>
