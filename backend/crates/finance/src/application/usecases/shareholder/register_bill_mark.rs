@@ -13,7 +13,7 @@ use crate::enterprise::entities::shareholder_bill_mark::ShareholderBillMark;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOriginKind;
 
-pub const NOT_PAYABLE: &str = "Só uma conta a pagar pode ser marcada como paga em nome do sócio.";
+pub const NOT_PAYABLE: &str = "Só contas a pagar podem ser marcadas como pagas em nome do sócio.";
 pub const SALARY: &str = "Salários não entram no acerto do sócio.";
 pub const OWN_PAYABLE: &str = "Esta conta é a pagar ao próprio sócio: ela já entra na posição.";
 pub const UNPAID: &str = "Esta conta ainda não foi paga.";

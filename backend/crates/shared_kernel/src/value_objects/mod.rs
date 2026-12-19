@@ -96,6 +96,7 @@ pub use partner_type::PartnerType;
 pub use permission::{
     IMPLIED_PERMISSIONS, KEY_FORBIDDEN_PERMISSION_PREFIXES, OWNER_GRANTED_PERMISSIONS,
     PAYROLL_READ, PAYROLL_SUMMARY_READ, Permission, effective_codes, effective_permissions,
+    key_forbidden_message,
 };
 pub use phone::Phone;
 pub use ticket_stock_kind::TicketStockKind;
@@ -134,7 +135,7 @@ mod tests {
         );
         assert_eq!(
             texts(TransferPurpose::ALL, TransferPurpose::as_str),
-            ["purchase", "sale", "correction"]
+            ["purchase", "sale", "correction", "debt_waived"]
         );
         assert_eq!(
             texts(CompanyKind::ALL, CompanyKind::as_str),

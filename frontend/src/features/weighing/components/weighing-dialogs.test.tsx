@@ -2,7 +2,7 @@ import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { aPartner, errorBody } from "@/test/factories";
+import { errorBody, aPartnerListItem } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
@@ -151,7 +151,7 @@ describe("LinkAliasDialog", () => {
   function serveOnePartner() {
     server.use(
       http.get("/partners", ({ response }) =>
-        response(200).json({ data: [aPartner({ id: "p1", name: "Marco Antonio" })], meta: { page: 1, per_page: 20, total: 1 } }),
+        response(200).json({ data: [aPartnerListItem({ id: "p1", name: "Marco Antonio" })], meta: { page: 1, per_page: 20, total: 1 } }),
       ),
     );
   }

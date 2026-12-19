@@ -11,6 +11,7 @@ use crate::application::repositories::traits::expense_report_repository::{
 use crate::enterprise::entities::settlement::SettlementKind;
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::enterprise::value_objects::category_kind::CategoryKind;
+use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
@@ -28,7 +29,7 @@ impl ExpenseReportRepository for FakeFinance {
         let state = self.state();
         let within = |date| date >= range.from && date <= range.to;
         let category = |id: Uuid| state.categories.iter().find(|category| category.id() == id);
-        let mut lines: BTreeMap<Key, (i64, i64, i64)> = BTreeMap::new();
+        let mut lines: BTreeMap<Key, (i64, i64, i64, i64)> = BTreeMap::new();
         for title in state.titles.iter().filter(|title| {
             title.company_id() == company_id
                 && !title.is_removed()
@@ -59,10 +60,23 @@ impl ExpenseReportRepository for FakeFinance {
                     && !settlement.is_removed()
                     && within(settlement.settled_on())
             }) {
+                let purpose = settlement.offset_id().and_then(|offset_id| {
+                    state
+                        .offsets
+                        .iter()
+                        .find(|offset| offset.id() == offset_id)
+                        .map(|offset| offset.purpose())
+                });
                 let entry = lines.entry(key).or_default();
-                entry.0 += settlement.net();
-                if matches!(settlement.kind(), SettlementKind::Offset { .. }) {
-                    entry.1 += settlement.net();
+                match purpose {
+                    Some(OffsetPurpose::CreditorForgave) => entry.3 += settlement.net(),
+                    Some(OffsetPurpose::NotCharged | OffsetPurpose::IntercompanyNotCharged) => {}
+                    _ => {
+                        entry.0 += settlement.net();
+                        if matches!(settlement.kind(), SettlementKind::Offset { .. }) {
+                            entry.1 += settlement.net();
+                        }
+                    }
                 }
             }
         }
@@ -89,13 +103,16 @@ impl ExpenseReportRepository for FakeFinance {
         Ok(lines
             .into_iter()
             .map(
-                |((category_id, payroll, payee_id), (paid, offset_paid, due))| ExpenseLine {
-                    category_id,
-                    payroll,
-                    payee_id,
-                    paid,
-                    offset_paid,
-                    due,
+                |((category_id, payroll, payee_id), (paid, offset_paid, due, forgiven))| {
+                    ExpenseLine {
+                        category_id,
+                        payroll,
+                        payee_id,
+                        paid,
+                        offset_paid,
+                        due,
+                        forgiven,
+                    }
                 },
             )
             .collect())

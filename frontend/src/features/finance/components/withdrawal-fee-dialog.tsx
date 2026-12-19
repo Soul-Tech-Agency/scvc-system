@@ -32,7 +32,6 @@ import { withdrawalKeys } from "../api/keys";
 import { useFinanceSettings } from "../api/settings";
 import { useUpdateWithdrawal, type Withdrawal } from "../api/withdrawals";
 import { producerName, sacksText } from "../lib/commercial";
-import { valueOf } from "../lib/grain-value";
 import { FINANCE_PATHS, titleHref } from "../lib/paths";
 import { SHAREHOLDER_TEXTS } from "../lib/shareholder-exemption";
 import { usePoliteText } from "../lib/use-polite-text";
@@ -43,6 +42,7 @@ import {
 } from "../schemas/withdrawal-fee-schema";
 import { RefreshAlert } from "./detail-parts";
 import { TextLink } from "@/components/shared/text-link";
+import { valueOf } from "@/lib/grain-value";
 
 export const WITHDRAWAL_FEE_TEXTS = {
   fee: "Taxa de secagem e limpeza",

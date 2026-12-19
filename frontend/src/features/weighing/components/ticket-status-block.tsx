@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode, RefObject } from "react";
+import { createContext, useContext, type ReactNode, type RefObject } from "react";
 
 import { StillWaitingNotice } from "@/components/shared/still-waiting-notice";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -10,6 +10,7 @@ import { useCan } from "@/lib/account/active-company-context";
 import { formatDateTime } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 
+import { isManualTicket } from "../lib/manual-ticket";
 import type { StockStatus, Ticket } from "../api/tickets";
 import { STOCK_STATUS_LABELS, correctionHref } from "../lib/labels";
 import {
@@ -70,6 +71,14 @@ export function participantCode(ticket: Ticket, participant: Ticket["participant
   };
 }
 
+const HeldContext = createContext(false);
+
+function useCanTouchStock(): boolean {
+  const canUpdate = useCan("ticket:update");
+  const held = useContext(HeldContext);
+  return canUpdate && !held;
+}
+
 export type StatusActions = {
   onLink: (code: LinkCode) => void;
   onRepost: () => void;
@@ -88,7 +97,11 @@ function namedOrCode(name: string | null, code: string | null): string {
   return name === null ? `código ${code ?? ""}`.trim() : name;
 }
 
+export const MANUAL_SKIPPED_TEXT =
+  "O peso final é 0 kg, então não há o que lançar. Se os pesos estão errados, corrija o ticket.";
+
 function SkippedText({ ticket }: { ticket: Ticket }) {
+  if (isManualTicket(ticket)) return <p>{MANUAL_SKIPPED_TEXT}</p>;
   if (ticket.third_party) {
     return <p>É uma pesagem avulsa: o caminhão é de terceiros. Não mexe no estoque e não gera cobrança.</p>;
   }
@@ -219,7 +232,7 @@ function AwaitingContent({ ticket, actions }: { ticket: Ticket; actions: StatusA
 }
 
 function PostedContent({ ticket, actions }: { ticket: Ticket; actions: StatusActions }) {
-  const canRevert = useCan("ticket:update");
+  const canRevert = useCanTouchStock();
   const canSeeMovements = useCan("movement:read");
   const producer = participantOf(ticket, "producer");
   const product = ticket.product;
@@ -296,7 +309,7 @@ function PostedContent({ ticket, actions }: { ticket: Ticket; actions: StatusAct
 }
 
 function RejectedContent({ ticket, actions }: { ticket: Ticket; actions: StatusActions }) {
-  const canRepost = useCan("ticket:update");
+  const canRepost = useCanTouchStock();
   const canLinkProduct = useCan("product_alias:update");
   const canLinkParticipant = useCan("participant_alias:update");
   const cause = rejectionCause(ticket.stock_rejection ?? "", ticket);
@@ -316,6 +329,13 @@ function RejectedContent({ ticket, actions }: { ticket: Ticket; actions: StatusA
     fix = (
       <Button type="button" className={BUTTON} onClick={() => actions.onLink(participantCode(ticket, producer))}>
         Trocar o produtor vinculado
+      </Button>
+    );
+  } else if (cause.fix === "manual" && canRepost) {
+    fixIsLink = true;
+    fix = (
+      <Button asChild className={BUTTON}>
+        <Link href={correctionHref(ticket.id)}>Corrigir ticket</Link>
       </Button>
     );
   } else if (cause.fix === "correct" && canRepost) {
@@ -358,7 +378,11 @@ export function TicketStatusBlock({
   urgent,
   headingRef,
   extra,
+  held = false,
+  heldNote,
 }: {
+  held?: boolean;
+  heldNote?: ReactNode;
   ticket: Ticket;
   actions: StatusActions;
   timedOut: boolean;
@@ -367,7 +391,7 @@ export function TicketStatusBlock({
   headingRef?: RefObject<HTMLHeadingElement | null>;
   extra?: ReactNode;
 }) {
-  const canRepost = useCan("ticket:update");
+  const canRepost = useCan("ticket:update") && !held;
   const status = ticket.stock_status;
   const Icon = STATUS_LOOK[status].icon;
   const label = STOCK_STATUS_LABELS[status];
@@ -434,7 +458,8 @@ export function TicketStatusBlock({
         </h2>
       </AlertTitle>
       <AlertDescription className="flex flex-col gap-2 max-sm:text-base [&_p:not(:last-child)]:mb-0">
-        {content}
+        <HeldContext.Provider value={held}>{content}</HeldContext.Provider>
+        {held ? heldNote : null}
         {extra}
         {stillWaiting}
       </AlertDescription>

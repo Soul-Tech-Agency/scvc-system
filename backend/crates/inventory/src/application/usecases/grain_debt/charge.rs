@@ -1,0 +1,902 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use chrono::{NaiveDate, Utc};
+use serde_json::json;
+use shared_kernel::events::{ActionPerformed, EventEnvelope};
+use shared_kernel::value_objects::{MovementKind, TransferPurpose};
+use shared_kernel::{Actor, PageMeta, PageRequest, StockShortfall, UseCaseError};
+use uuid::Uuid;
+
+use super::history::GrainDebtHistoryResponse;
+use crate::application::ports::board_price_directory::BoardPriceDirectory;
+use crate::application::ports::partner_directory::PartnerDirectory;
+use crate::application::ports::shareholder_directory::ShareholderDirectory;
+use crate::application::ports::user_directory::UserDirectory;
+use crate::application::repositories::traits::grain_debt_repository::{
+    ChargeOutcome, GrainDebtRepository,
+};
+use crate::application::repositories::traits::harvest_repository::HarvestRepository;
+use crate::application::repositories::traits::movement_repository::{
+    MovementRecords, NegativeBalance, Shortfall,
+};
+use crate::application::repositories::traits::product_repository::ProductRepository;
+use crate::application::usecases::movement::{
+    balance_overflow, brasilia_date, movement_json, movement_registered_payload,
+};
+use crate::application::usecases::{LabelIds, load_labels, rule};
+use crate::enterprise::entities::grain_debt_action::{
+    BoardPriceReference, ChargeDraft, GrainDebtAction, check_charge,
+};
+use crate::enterprise::entities::harvest::Harvest;
+use crate::enterprise::entities::movement::{Movement, MovementDraft, MovementLine};
+use crate::enterprise::entities::product::Product;
+use crate::enterprise::value_objects::movement::line_cost::LineCost;
+use crate::enterprise::value_objects::movement::origin::MovementOrigin;
+
+pub const GRAIN_DEBT: &str = "grain_debt";
+
+pub const CONFIRMATION_REQUIRED: &str =
+    "Por enquanto esta cobrança não pode ser estornada. Confira quantidade e preço.";
+
+pub struct ChargeGrainDebtRequest {
+    pub owner_id: Uuid,
+    pub product_id: Uuid,
+    pub harvest_id: Option<Uuid>,
+    pub quantity: i64,
+    pub price_per_sack: i64,
+    pub expected_open_quantity: i64,
+    pub due_on: Option<NaiveDate>,
+    pub confirmed: bool,
+}
+
+pub struct ChargeGrainDebtResponse {
+    pub data: GrainDebtHistoryResponse,
+}
+
+pub struct ChargeGrainDebtUseCase {
+    grain_debt_repository: Arc<dyn GrainDebtRepository>,
+    product_repository: Arc<dyn ProductRepository>,
+    harvest_repository: Arc<dyn HarvestRepository>,
+    partner_directory: Arc<dyn PartnerDirectory>,
+    shareholder_directory: Arc<dyn ShareholderDirectory>,
+    board_price_directory: Arc<dyn BoardPriceDirectory>,
+    user_directory: Arc<dyn UserDirectory>,
+}
+
+pub fn sacks_text(grams: i64) -> String {
+    let hundredths = (i128::from(grams).abs() * 100 + 30_000) / 60_000;
+    let whole = (hundredths / 100).to_string();
+    let mut grouped = String::new();
+    for (index, digit) in whole.chars().enumerate() {
+        if index > 0 && (whole.len() - index) % 3 == 0 {
+            grouped.push('.');
+        }
+        grouped.push(digit);
+    }
+    format!("{grouped},{:02}", hundredths % 100)
+}
+
+fn harvest_label(harvest: Option<&Harvest>) -> String {
+    harvest.map_or_else(
+        || "sem safra".to_string(),
+        |harvest| harvest.name().to_string(),
+    )
+}
+
+impl ChargeGrainDebtUseCase {
+    pub fn new(
+        grain_debt_repository: Arc<dyn GrainDebtRepository>,
+        product_repository: Arc<dyn ProductRepository>,
+        harvest_repository: Arc<dyn HarvestRepository>,
+        partner_directory: Arc<dyn PartnerDirectory>,
+        shareholder_directory: Arc<dyn ShareholderDirectory>,
+        board_price_directory: Arc<dyn BoardPriceDirectory>,
+        user_directory: Arc<dyn UserDirectory>,
+    ) -> Self {
+        Self {
+            grain_debt_repository,
+            product_repository,
+            harvest_repository,
+            partner_directory,
+            shareholder_directory,
+            board_price_directory,
+            user_directory,
+        }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: ChargeGrainDebtRequest,
+    ) -> Result<ChargeGrainDebtResponse, UseCaseError> {
+        let user_id = actor.caller().require_user()?;
+        if actor.caller().assistant_connection_id().is_some() {
+            return Err(UseCaseError::Forbidden("owner"));
+        }
+        actor.require_owner()?;
+
+        let now = Utc::now();
+        check_charge(
+            request.quantity,
+            request.price_per_sack,
+            request.due_on,
+            brasilia_date(now),
+        )?;
+        if request.expected_open_quantity <= 0 {
+            return Err(UseCaseError::from(shared_kernel::DomainError::Invalid {
+                field: "expected_open_quantity",
+                message: "Informe a quantidade em aberto que a tela mostrou.".to_string(),
+            }));
+        }
+        if !request.confirmed {
+            return Err(UseCaseError::FieldRule {
+                code: "grain_debt_charge_unconfirmed",
+                field: "confirmed",
+                message: CONFIRMATION_REQUIRED.to_string(),
+            });
+        }
+
+        let company_id = actor.company_id();
+        let (product, harvest) = self.references(company_id, &request).await?;
+        if self
+            .grain_debt_repository
+            .residue_product_ids(company_id, &[product.id()])
+            .await?
+            .contains(&product.id())
+        {
+            return Err(residue_refusal());
+        }
+        if !product.is_grain() {
+            return Err(rule(
+                "grain_debt_charge_not_grain",
+                "Só dívidas de grão são cobradas em dinheiro.",
+            ));
+        }
+        if self
+            .shareholder_directory
+            .shareholder_ids(company_id)
+            .await?
+            .contains(&request.owner_id)
+        {
+            return Err(rule(
+                "shareholder_debt_in_account",
+                "A dívida de sócio é cobrada na conta corrente dele.",
+            ));
+        }
+
+        let board = self
+            .board_price_directory
+            .in_effect(company_id, &[product.id()], now)
+            .await?
+            .get(&product.id())
+            .copied();
+        let reference = BoardPriceReference {
+            board_price_id: board.map(|price| price.board_price_id),
+            price_per_sack: board.map(|price| price.price_per_sack),
+        };
+        let action_id = Uuid::now_v7();
+        let movement = Movement::new(MovementDraft {
+            company_id,
+            kind: MovementKind::Transfer,
+            origin: MovementOrigin::GrainDebtAction(action_id),
+            transfer_purpose: Some(TransferPurpose::Sale),
+            reason: None,
+            counterparty_id: None,
+            used_in_harvest_id: None,
+            occurred_at: now,
+            lines: vec![
+                MovementLine::new(
+                    company_id,
+                    product.id(),
+                    None,
+                    request.harvest_id,
+                    -request.quantity,
+                    LineCost::Average,
+                ),
+                MovementLine::new(
+                    company_id,
+                    product.id(),
+                    Some(request.owner_id),
+                    request.harvest_id,
+                    request.quantity,
+                    LineCost::FromOrigin,
+                ),
+            ],
+        })?;
+        let action = GrainDebtAction::charge(
+            ChargeDraft {
+                id: action_id,
+                owner_id: request.owner_id,
+                product_id: product.id(),
+                harvest_id: request.harvest_id,
+                quantity: request.quantity,
+                price_per_sack: request.price_per_sack,
+                due_on: request.due_on,
+                charged_on: brasilia_date(movement.occurred_at()),
+                reference,
+                movement_id: movement.id(),
+                created_by: user_id,
+            },
+            movement.created_at(),
+        )?;
+
+        let category = product.category().category();
+        let records = |settled: &[Movement], _: &[NegativeBalance]| {
+            let actions = settled
+                .iter()
+                .map(|movement| charge_action(actor, &action, movement))
+                .collect();
+            let events = settled
+                .iter()
+                .map(|movement| {
+                    let mut payload = movement_registered_payload(movement, category, None);
+                    payload.price_per_sack = action.price_per_sack();
+                    payload.due_on = action.due_on();
+                    payload.actor_user_id = Some(user_id);
+                    EventEnvelope::new(actor, &payload)
+                })
+                .collect();
+            MovementRecords { actions, events }
+        };
+
+        match self
+            .grain_debt_repository
+            .charge(&action, &movement, request.expected_open_quantity, &records)
+            .await?
+        {
+            ChargeOutcome::Charged(_) => {}
+            ChargeOutcome::DebtNotFound => return Err(UseCaseError::NotFound(GRAIN_DEBT)),
+            ChargeOutcome::DebtChanged => {
+                return Err(UseCaseError::Conflict {
+                    code: "grain_debt_changed",
+                    message: "Esta dívida mudou desde que você abriu. Atualize e tente de novo."
+                        .to_string(),
+                });
+            }
+            ChargeOutcome::DebtExceeded { open_quantity } => {
+                return Err(UseCaseError::FieldRule {
+                    code: "grain_debt_exceeded",
+                    field: "quantity",
+                    message: format!(
+                        "A quantidade passa da dívida em aberto: {} sc.",
+                        sacks_text(open_quantity)
+                    ),
+                });
+            }
+            ChargeOutcome::Residue => return Err(residue_refusal()),
+            ChargeOutcome::InsufficientStock(shortfall) => {
+                return Err(own_stock_short(
+                    actor,
+                    &product,
+                    harvest.as_ref(),
+                    request.quantity,
+                    shortfall,
+                ));
+            }
+            ChargeOutcome::Overflow(line) => return Err(balance_overflow(line)),
+            ChargeOutcome::Unavailable(entity) => return Err(UseCaseError::NotFound(entity)),
+        }
+
+        let labels = load_labels(
+            self.product_repository.as_ref(),
+            self.harvest_repository.as_ref(),
+            Some(self.partner_directory.as_ref()),
+            company_id,
+            LabelIds {
+                products: vec![product.id()],
+                harvests: request.harvest_id.into_iter().collect(),
+                partners: vec![request.owner_id],
+            },
+        )
+        .await?;
+        let users = self.user_directory.names(company_id, &[user_id]).await?;
+        let page = PageRequest::new(None, None)?;
+        Ok(ChargeGrainDebtResponse {
+            data: GrainDebtHistoryResponse {
+                data: vec![action],
+                labels,
+                users,
+                titles: HashMap::new(),
+                shows_money: true,
+                shows_board_price: true,
+                shows_people: true,
+                meta: PageMeta::new(&page, 1),
+            },
+        })
+    }
+
+    async fn references(
+        &self,
+        company_id: Uuid,
+        request: &ChargeGrainDebtRequest,
+    ) -> Result<(Product, Option<Harvest>), UseCaseError> {
+        if !self
+            .partner_directory
+            .exists(company_id, request.owner_id)
+            .await?
+        {
+            return Err(UseCaseError::NotFound("partner"));
+        }
+        let product = self
+            .product_repository
+            .find_by_id(company_id, request.product_id)
+            .await?
+            .ok_or(UseCaseError::NotFound("product"))?;
+        let harvest = match request.harvest_id {
+            Some(id) => {
+                let harvest = self
+                    .harvest_repository
+                    .find_by_id(company_id, id)
+                    .await?
+                    .filter(|harvest| product.category().grain_crop() == Some(harvest.crop()))
+                    .ok_or(UseCaseError::NotFound("harvest"))?;
+                Some(harvest)
+            }
+            None => None,
+        };
+        Ok((product, harvest))
+    }
+}
+
+fn residue_refusal() -> UseCaseError {
+    rule(
+        "residue_debt_grain_only",
+        "A quirera é cobrada em grão, nunca em dinheiro.",
+    )
+}
+
+fn own_stock_short(
+    actor: &Actor,
+    product: &Product,
+    harvest: Option<&Harvest>,
+    quantity: i64,
+    shortfall: Shortfall,
+) -> UseCaseError {
+    UseCaseError::StockShortfall {
+        code: "insufficient_stock",
+        message: format!(
+            "O estoque da companhia não tem {} sc de {} em {} para cobrir esta dívida. Registre as entradas que faltam ou compre o grão antes de cobrar.",
+            sacks_text(quantity),
+            product.name(),
+            harvest_label(harvest)
+        ),
+        field: "quantity",
+        shortfall: Box::new(StockShortfall {
+            index: shortfall.index,
+            line: shortfall.line,
+            product_id: shortfall.product_id,
+            owner_id: shortfall.owner_id,
+            harvest_id: shortfall.harvest_id,
+            unit: product.unit().as_str().to_string(),
+            current: shortfall.current,
+            resulting: shortfall.resulting,
+        }),
+        shows_balances: actor.has("stock_balance:read"),
+    }
+}
+
+fn charge_action(actor: &Actor, action: &GrainDebtAction, movement: &Movement) -> ActionPerformed {
+    let reference = action.reference();
+    ActionPerformed::new(
+        actor,
+        "inventory.grain_debt.charge",
+        "grain_debt_action",
+        action.id(),
+    )
+    .after(json!({
+        "id": action.id(),
+        "kind": action.kind().as_str(),
+        "owner_id": action.owner_id(),
+        "product_id": action.product_id(),
+        "harvest_id": action.harvest_id(),
+        "quantity": action.quantity(),
+        "price_per_sack": action.price_per_sack(),
+        "value": action.value(),
+        "due_on": action.due_on(),
+        "reference_board_price_id": reference.board_price_id,
+        "reference_price_per_sack": reference.price_per_sack,
+        "movement": movement_json(movement),
+    }))
+    .subject_ids([action.owner_id()])
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Duration;
+    use shared_kernel::DomainError;
+    use shared_kernel::events::MovementRegistered;
+
+    use super::*;
+    use crate::application::ports::fakes::board_price_directory::FakeBoardPriceDirectory;
+    use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
+    use crate::application::ports::fakes::shareholder_directory::FakeShareholderDirectory;
+    use crate::application::ports::fakes::user_directory::FakeUserDirectory;
+    use crate::application::repositories::fakes::grain_debt_repository::FakeGrainDebtRepository;
+    use crate::application::repositories::fakes::harvest_repository::FakeHarvestRepository;
+    use crate::application::repositories::fakes::product_repository::FakeProductRepository;
+    use crate::application::usecases::fixtures::{
+        decode, integration, member, owner, soybean, soybean_harvest, urea,
+    };
+    use crate::enterprise::value_objects::product::category::ProductCategory;
+    use crate::enterprise::value_objects::product::measurement_unit::MeasurementUnit;
+    use crate::enterprise::value_objects::product::sub_items::FeedType;
+
+    const SACK: i64 = 60_000;
+
+    struct World {
+        company_id: Uuid,
+        owner: Actor,
+        partner: Uuid,
+        socio: Uuid,
+        soybean: Product,
+        quirera: Product,
+        urea: Product,
+        harvest: Harvest,
+        debts: Arc<FakeGrainDebtRepository>,
+        usecase: ChargeGrainDebtUseCase,
+    }
+
+    fn world_with(own: i64) -> World {
+        let company_id = Uuid::now_v7();
+        let owner = owner(company_id);
+        let (partner, socio) = (Uuid::now_v7(), Uuid::now_v7());
+        let soybean = soybean(company_id);
+        let quirera = Product::new(
+            company_id,
+            "Quirera",
+            ProductCategory::AnimalFeed(FeedType::CrackedCorn),
+            MeasurementUnit::Kilogram,
+        )
+        .unwrap();
+        let urea = urea(company_id);
+        let harvest = soybean_harvest(company_id);
+        let key = |product: &Product, owner_id: Option<Uuid>| {
+            (company_id, product.id(), owner_id, Some(harvest.id()))
+        };
+        let debts = Arc::new(
+            FakeGrainDebtRepository::default()
+                .with_balance(key(&soybean, Some(partner)), -300 * SACK)
+                .with_balance(key(&soybean, Some(socio)), -10 * SACK)
+                .with_balance(key(&soybean, None), own)
+                .with_balance((company_id, quirera.id(), Some(partner), None), -5 * SACK)
+                .with_balance((company_id, quirera.id(), None, None), 50 * SACK)
+                .with_balance((company_id, urea.id(), Some(partner), None), -1_000)
+                .with_residue(company_id, quirera.id()),
+        );
+        let usecase = ChargeGrainDebtUseCase::new(
+            debts.clone(),
+            Arc::new(FakeProductRepository::with(vec![
+                soybean.clone(),
+                quirera.clone(),
+                urea.clone(),
+            ])),
+            Arc::new(FakeHarvestRepository::with(vec![harvest.clone()])),
+            Arc::new(
+                FakePartnerDirectory::default()
+                    .with(company_id, partner, "João da Silva")
+                    .with(company_id, socio, "Sócio Um"),
+            ),
+            Arc::new(FakeShareholderDirectory::default().with(company_id, socio)),
+            Arc::new(FakeBoardPriceDirectory::default().with(
+                company_id,
+                soybean.id(),
+                Utc::now() - Duration::days(1),
+                6_500,
+            )),
+            Arc::new(FakeUserDirectory::default().with(
+                company_id,
+                owner.user_id().unwrap(),
+                "Dona Maria",
+            )),
+        );
+        World {
+            company_id,
+            owner,
+            partner,
+            socio,
+            soybean,
+            quirera,
+            urea,
+            harvest,
+            debts,
+            usecase,
+        }
+    }
+
+    fn world() -> World {
+        world_with(1_000 * SACK)
+    }
+
+    fn request(world: &World) -> ChargeGrainDebtRequest {
+        ChargeGrainDebtRequest {
+            owner_id: world.partner,
+            product_id: world.soybean.id(),
+            harvest_id: Some(world.harvest.id()),
+            quantity: 100 * SACK,
+            price_per_sack: 6_000,
+            expected_open_quantity: 300 * SACK,
+            due_on: None,
+            confirmed: true,
+        }
+    }
+
+    async fn charge(
+        world: &World,
+        actor: &Actor,
+        request: ChargeGrainDebtRequest,
+    ) -> Result<ChargeGrainDebtResponse, UseCaseError> {
+        world.usecase.handle(actor, request).await
+    }
+
+    fn assert_nothing_written(world: &World) {
+        assert!(world.debts.charges().is_empty());
+        assert!(world.debts.records().is_empty());
+    }
+
+    #[tokio::test]
+    async fn charges_with_one_sale_transfer_one_action_one_audit_and_one_priced_event() {
+        let world = world();
+        let due_on = brasilia_date(Utc::now()) + Duration::days(30);
+
+        let response = charge(
+            &world,
+            &world.owner,
+            ChargeGrainDebtRequest {
+                due_on: Some(due_on),
+                ..request(&world)
+            },
+        )
+        .await
+        .unwrap();
+
+        let charges = world.debts.charges();
+        assert_eq!(charges.len(), 1);
+        let (action, movement) = &charges[0];
+        assert_eq!(response.data.data, vec![action.clone()]);
+        assert_eq!(action.price_per_sack(), Some(6_000));
+        assert_eq!(action.value(), Some(600_000));
+        assert_eq!(action.due_on(), Some(due_on));
+        assert_eq!(action.reference().price_per_sack, Some(6_500));
+        assert_eq!(action.created_by(), world.owner.user_id().unwrap());
+        assert_eq!(
+            movement.origin(),
+            MovementOrigin::GrainDebtAction(action.id())
+        );
+        assert_eq!(movement.transfer_purpose(), Some(TransferPurpose::Sale));
+        assert_eq!(movement.lines()[0].owner_id(), None);
+        assert_eq!(movement.lines()[0].quantity(), -100 * SACK);
+        assert_eq!(movement.lines()[1].owner_id(), Some(world.partner));
+        assert_eq!(movement.lines()[1].harvest_id(), Some(world.harvest.id()));
+        assert_eq!(
+            response
+                .data
+                .users
+                .get(&action.created_by())
+                .map(String::as_str),
+            Some("Dona Maria")
+        );
+
+        let records = world.debts.records();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].actions.len(), 1);
+        let audit = &records[0].actions[0];
+        assert_eq!(audit.action, "inventory.grain_debt.charge");
+        let after = audit.after.as_ref().unwrap();
+        assert_eq!(after["price_per_sack"], 6_000);
+        assert_eq!(after["reference_price_per_sack"], 6_500);
+        assert_eq!(after["due_on"], json!(due_on));
+        assert_eq!(records[0].events.len(), 1);
+        let event: MovementRegistered = decode(&records[0].events[0]);
+        assert_eq!(event.grain_debt_action_id, Some(action.id()));
+        assert_eq!(event.origin.as_deref(), Some("grain_debt"));
+        assert_eq!(event.price_per_sack, Some(6_000));
+        assert_eq!(event.due_on, Some(due_on));
+        assert_eq!(event.actor_user_id, world.owner.user_id());
+        assert_eq!(event.transfer_purpose, Some(TransferPurpose::Sale));
+        assert_eq!(event.category, "grain");
+    }
+
+    #[tokio::test]
+    async fn without_a_board_price_the_owner_still_charges_and_no_reference_is_kept() {
+        let world = world();
+        let (actor, asked) = (world.owner.clone(), request(&world));
+        let usecase = ChargeGrainDebtUseCase {
+            board_price_directory: Arc::new(FakeBoardPriceDirectory::default()),
+            ..world.usecase
+        };
+
+        let response = usecase.handle(&actor, asked).await.unwrap();
+
+        assert_eq!(
+            response.data.data[0].reference(),
+            BoardPriceReference::default()
+        );
+    }
+
+    #[tokio::test]
+    async fn only_the_owner_in_person_charges() {
+        let world = world();
+        let actors = [
+            member(world.company_id, &["movement:create", "stock_balance:read"]),
+            integration(world.company_id, &["movement:create"]),
+            world
+                .owner
+                .clone()
+                .with_assistant_connection(Uuid::now_v7()),
+        ];
+
+        for actor in actors {
+            assert!(matches!(
+                charge(&world, &actor, request(&world)).await,
+                Err(UseCaseError::Forbidden(_))
+            ));
+        }
+        assert_nothing_written(&world);
+    }
+
+    #[tokio::test]
+    async fn refuses_a_charge_without_the_confirmation() {
+        let world = world();
+
+        let result = charge(
+            &world,
+            &world.owner,
+            ChargeGrainDebtRequest {
+                confirmed: false,
+                ..request(&world)
+            },
+        )
+        .await;
+
+        let Err(UseCaseError::FieldRule { code, message, .. }) = result else {
+            panic!("expected a refusal");
+        };
+        assert_eq!(code, "grain_debt_charge_unconfirmed");
+        assert_eq!(message, CONFIRMATION_REQUIRED);
+        assert_nothing_written(&world);
+    }
+
+    #[tokio::test]
+    async fn refuses_a_price_of_zero_and_a_value_under_one_cent_before_writing() {
+        let world = world();
+
+        assert!(matches!(
+            charge(
+                &world,
+                &world.owner,
+                ChargeGrainDebtRequest {
+                    price_per_sack: 0,
+                    ..request(&world)
+                }
+            )
+            .await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "price_per_sack",
+                ..
+            }))
+        ));
+        assert!(matches!(
+            charge(
+                &world,
+                &world.owner,
+                ChargeGrainDebtRequest {
+                    quantity: 29_999,
+                    price_per_sack: 1,
+                    ..request(&world)
+                }
+            )
+            .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "grain_debt_charge_value_too_small",
+                ..
+            }))
+        ));
+        assert_nothing_written(&world);
+    }
+
+    #[tokio::test]
+    async fn refuses_a_due_date_before_the_charge_date() {
+        let world = world();
+
+        assert!(matches!(
+            charge(
+                &world,
+                &world.owner,
+                ChargeGrainDebtRequest {
+                    due_on: Some(brasilia_date(Utc::now()) - Duration::days(1)),
+                    ..request(&world)
+                }
+            )
+            .await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "due_on",
+                ..
+            }))
+        ));
+        assert_nothing_written(&world);
+    }
+
+    #[tokio::test]
+    async fn refuses_a_residue_product_a_non_grain_product_and_a_socio() {
+        let world = world();
+        let cases = [
+            (
+                ChargeGrainDebtRequest {
+                    product_id: world.quirera.id(),
+                    harvest_id: None,
+                    expected_open_quantity: 5 * SACK,
+                    quantity: SACK,
+                    ..request(&world)
+                },
+                "residue_debt_grain_only",
+            ),
+            (
+                ChargeGrainDebtRequest {
+                    product_id: world.urea.id(),
+                    harvest_id: None,
+                    expected_open_quantity: 1_000,
+                    quantity: 1_000,
+                    ..request(&world)
+                },
+                "grain_debt_charge_not_grain",
+            ),
+            (
+                ChargeGrainDebtRequest {
+                    owner_id: world.socio,
+                    expected_open_quantity: 10 * SACK,
+                    quantity: SACK,
+                    ..request(&world)
+                },
+                "shareholder_debt_in_account",
+            ),
+        ];
+
+        for (request, expected) in cases {
+            let result = charge(&world, &world.owner, request).await;
+            assert!(
+                matches!(result, Err(UseCaseError::Domain(DomainError::Rule { code, .. })) if code == expected),
+                "{expected}"
+            );
+        }
+        assert_nothing_written(&world);
+    }
+
+    #[tokio::test]
+    async fn refuses_when_the_company_stock_is_short_and_writes_nothing() {
+        let world = world_with(50 * SACK);
+
+        let result = charge(&world, &world.owner, request(&world)).await;
+
+        let Err(UseCaseError::StockShortfall {
+            code,
+            message,
+            shortfall,
+            ..
+        }) = result
+        else {
+            panic!("expected a stock shortfall");
+        };
+        assert_eq!(code, "insufficient_stock");
+        assert_eq!(
+            message,
+            "O estoque da companhia não tem 100,00 sc de Soja em Soja 2025/26 para cobrir esta dívida. Registre as entradas que faltam ou compre o grão antes de cobrar."
+        );
+        assert_eq!(shortfall.current, 50 * SACK);
+        assert_nothing_written(&world);
+    }
+
+    #[tokio::test]
+    async fn a_changed_debt_is_a_conflict_and_a_larger_quantity_is_refused() {
+        let world = world();
+
+        assert!(matches!(
+            charge(
+                &world,
+                &world.owner,
+                ChargeGrainDebtRequest {
+                    expected_open_quantity: 200 * SACK,
+                    ..request(&world)
+                }
+            )
+            .await,
+            Err(UseCaseError::Conflict {
+                code: "grain_debt_changed",
+                ..
+            })
+        ));
+        let Err(UseCaseError::FieldRule { code, message, .. }) = charge(
+            &world,
+            &world.owner,
+            ChargeGrainDebtRequest {
+                quantity: 301 * SACK,
+                ..request(&world)
+            },
+        )
+        .await
+        else {
+            panic!("expected a refusal");
+        };
+        assert_eq!(code, "grain_debt_exceeded");
+        assert_eq!(
+            message,
+            "A quantidade passa da dívida em aberto: 300,00 sc."
+        );
+        assert_nothing_written(&world);
+    }
+
+    #[tokio::test]
+    async fn a_balance_that_is_no_longer_negative_is_not_found() {
+        let world = world();
+        let paid = Uuid::now_v7();
+        let (actor, asked) = (world.owner.clone(), request(&world));
+        let usecase = ChargeGrainDebtUseCase {
+            partner_directory: Arc::new(FakePartnerDirectory::default().with(
+                world.company_id,
+                paid,
+                "Pago",
+            )),
+            ..world.usecase
+        };
+
+        assert!(matches!(
+            usecase
+                .handle(
+                    &actor,
+                    ChargeGrainDebtRequest {
+                        owner_id: paid,
+                        ..asked
+                    }
+                )
+                .await,
+            Err(UseCaseError::NotFound(GRAIN_DEBT))
+        ));
+        assert!(world.debts.charges().is_empty());
+    }
+
+    #[tokio::test]
+    async fn ids_of_another_company_are_not_found_and_nothing_is_written() {
+        let world = world();
+        let other = owner(Uuid::now_v7());
+
+        assert!(matches!(
+            charge(&world, &other, request(&world)).await,
+            Err(UseCaseError::NotFound("partner"))
+        ));
+        assert!(matches!(
+            charge(
+                &world,
+                &world.owner,
+                ChargeGrainDebtRequest {
+                    harvest_id: Some(soybean_harvest(Uuid::now_v7()).id()),
+                    ..request(&world)
+                }
+            )
+            .await,
+            Err(UseCaseError::NotFound("harvest"))
+        ));
+        assert!(matches!(
+            charge(
+                &world,
+                &world.owner,
+                ChargeGrainDebtRequest {
+                    product_id: soybean(Uuid::now_v7()).id(),
+                    ..request(&world)
+                }
+            )
+            .await,
+            Err(UseCaseError::NotFound("product"))
+        ));
+        assert_nothing_written(&world);
+    }
+
+    #[test]
+    fn sacks_are_written_with_two_decimals_in_portuguese() {
+        assert_eq!(sacks_text(6_000_000), "100,00");
+        assert_eq!(sacks_text(18_000_000), "300,00");
+        assert_eq!(sacks_text(30_000), "0,50");
+        assert_eq!(sacks_text(60_000_000_000), "1.000.000,00");
+        assert_eq!(sacks_text(299), "0,00");
+        assert_eq!(sacks_text(300), "0,01");
+    }
+}

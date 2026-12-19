@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SEARCH_DEBOUNCE_MS } from "@/components/shared/search-input";
 import { notify } from "@/lib/notify";
-import { aPartner, aProduct, errorBody } from "@/test/factories";
+import { aProduct, errorBody, aPartnerDetail, aPartnerListItem } from "@/test/factories";
 import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -307,7 +307,7 @@ describe("TicketsPage states", () => {
           response(200).json({ data: [aProduct({ id: "p1", name: "Milho" })], meta: { page: 1, per_page: 20, total: 1 } }),
         ),
         http.get("/partners", ({ response }) =>
-          response(200).json({ data: [aPartner({ id: "p7", name: "Pedro Transportes" })], meta: { page: 1, per_page: 20, total: 1 } }),
+          response(200).json({ data: [aPartnerListItem({ id: "p7", name: "Pedro Transportes" })], meta: { page: 1, per_page: 20, total: 1 } }),
         ),
       );
       const served = serveTickets(() => [posted]);
@@ -335,9 +335,9 @@ describe("TicketsPage states", () => {
     it("clears the role when the partner is cleared, and never sends the role alone", async () => {
       server.use(
         http.get("/partners", ({ response }) =>
-          response(200).json({ data: [aPartner({ id: "p7", name: "Pedro Transportes" })], meta: { page: 1, per_page: 20, total: 1 } }),
+          response(200).json({ data: [aPartnerListItem({ id: "p7", name: "Pedro Transportes" })], meta: { page: 1, per_page: 20, total: 1 } }),
         ),
-        http.get("/partners/{id}", ({ response }) => response(200).json({ data: aPartner({ id: "p7", name: "Pedro Transportes" }) })),
+        http.get("/partners/{id}", ({ response }) => response(200).json({ data: aPartnerDetail({ id: "p7", name: "Pedro Transportes" }) })),
       );
       const served = serveTickets(() => [posted]);
       const spy = urlUpdates();
@@ -452,7 +452,7 @@ describe("TicketsPage states", () => {
       serveTickets(() => [posted]);
       renderPage(<TicketsPage />);
 
-      expect(await screen.findByPlaceholderText("Buscar por código, placa ou nome")).toBeInTheDocument();
+      expect(await screen.findByPlaceholderText("Buscar por código, placa, nome ou documento")).toBeInTheDocument();
     });
 
     it("announces the number of tickets found after a filter changes", async () => {

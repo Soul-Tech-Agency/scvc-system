@@ -5,6 +5,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::application::repositories::traits::ticket_repository::TicketRepository;
+use crate::application::usecases::ticket::register::RegisterTicketRequest;
 use crate::enterprise::entities::ticket::{Discount, TicketChanges};
 use crate::enterprise::value_objects::discount_values::DiscountWeight;
 use crate::enterprise::value_objects::reason::Reason;
@@ -736,7 +737,8 @@ async fn the_scale_events_are_additive_and_the_down_file_leaves_every_ticket_as_
     pg.import(resend).await;
     let tickets = "SELECT (to_jsonb(t) - 'discount_weight_kg' - 'last_presence_observed_at')::text
                    FROM weighing.tickets t ORDER BY id";
-    let corrections = "SELECT (c.*)::text FROM weighing.ticket_corrections c ORDER BY corrected_at";
+    let corrections = "SELECT (to_jsonb(c) - 'source' - 'changes' - 'scale_change_id')::text
+                       FROM weighing.ticket_corrections c ORDER BY corrected_at";
     let before = (rows(&pool, tickets).await, rows(&pool, corrections).await);
     pg.import(RegisterTicketRequest {
         event_id: Some("e-1".to_string()),
@@ -1365,7 +1367,7 @@ async fn the_scale_removals_go_up_down_and_up_again_and_leave_every_ticket_and_s
     let tickets = "SELECT (to_jsonb(t) - 'last_presence_observed_at')::text
                    FROM weighing.tickets t ORDER BY id";
     let scales = "SELECT (to_jsonb(s) - 'auto_resolve_since' - 'auto_resolve_enabled_by_user_id'
-                          - 'presence_first_accepted_at')::text
+                          - 'presence_first_accepted_at' - 'auto_cap_notified_at' - 'kind')::text
                   FROM weighing.scales s ORDER BY id";
     let before = (rows(&pool, tickets).await, rows(&pool, scales).await);
     episode(&pool, ticket, Episode::default()).await.unwrap();
@@ -1640,4 +1642,286 @@ async fn automatic_mode_is_stored_with_who_turned_it_on_or_not_at_all(pool: PgPo
             .is_ok()
     );
     assert!(set(None, None).await.is_ok());
+}
+
+const AUTO_REVERSAL_VERSION: i64 = 20261213120000;
+
+async fn auto_reversal_objects(pool: &PgPool) -> (i64, i64, i64) {
+    sqlx::query_as(
+        "SELECT
+           (SELECT count(*) FROM information_schema.tables
+            WHERE table_schema = 'weighing' AND table_name = 'scale_auto_reversal_summaries'),
+           (SELECT count(*) FROM information_schema.columns
+            WHERE table_schema = 'weighing' AND table_name = 'ticket_scale_removals'
+              AND column_name IN ('links', 'links_checked_at', 'notified_at')),
+           (SELECT count(*) FROM information_schema.columns
+            WHERE table_schema = 'weighing' AND table_name = 'scales'
+              AND column_name = 'auto_cap_notified_at')",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_automatic_reversal_columns_are_additive_and_leave_every_episode_and_scale_as_it_was(
+    pool: PgPool,
+) {
+    let (pg, ticket) = ticket_for_removals(pool.clone()).await;
+    sqlx::migrate!()
+        .undo(&pool, AUTO_REVERSAL_VERSION - 1)
+        .await
+        .unwrap();
+    assert_eq!(auto_reversal_objects(&pool).await, (0, 0, 0));
+    episode(&pool, ticket, Episode::default()).await.unwrap();
+    let episodes = "SELECT (to_jsonb(r) - 'links' - 'links_checked_at' - 'notified_at')::text
+                    FROM weighing.ticket_scale_removals r ORDER BY id";
+    let scales = "SELECT (to_jsonb(s) - 'auto_cap_notified_at' - 'kind')::text
+                  FROM weighing.scales s ORDER BY id";
+    let tickets = "SELECT to_jsonb(t)::text FROM weighing.tickets t ORDER BY id";
+    let before = (
+        rows(&pool, episodes).await,
+        rows(&pool, scales).await,
+        rows(&pool, tickets).await,
+    );
+
+    crate::migrate(&pool).await.unwrap();
+
+    assert_eq!(auto_reversal_objects(&pool).await, (1, 3, 1));
+    assert_eq!(
+        (
+            rows(&pool, episodes).await,
+            rows(&pool, scales).await,
+            rows(&pool, tickets).await,
+        ),
+        before
+    );
+    let added: (
+        String,
+        Option<chrono::DateTime<chrono::Utc>>,
+        Option<chrono::DateTime<chrono::Utc>>,
+    ) = sqlx::query_as(
+        "SELECT links::text, links_checked_at, notified_at FROM weighing.ticket_scale_removals",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(added, ("[]".to_string(), None, None));
+    let stored = pg.stored(ticket).await;
+    assert!(stored.pending_scale_removal().unwrap().links().is_empty());
+
+    sqlx::migrate!()
+        .undo(&pool, AUTO_REVERSAL_VERSION - 1)
+        .await
+        .unwrap();
+    assert_eq!(auto_reversal_objects(&pool).await, (0, 0, 0));
+    assert_eq!(
+        (
+            rows(&pool, episodes).await,
+            rows(&pool, scales).await,
+            rows(&pool, tickets).await,
+        ),
+        before
+    );
+}
+
+const SCALE_CHANGES_VERSION: i64 = 20261214120000;
+
+async fn scale_change_objects(pool: &PgPool) -> (i64, i64, i64) {
+    sqlx::query_as(
+        "SELECT
+           (SELECT count(*) FROM information_schema.tables
+            WHERE table_schema = 'weighing'
+              AND table_name IN ('ticket_scale_changes', 'ticket_scale_redos')),
+           (SELECT count(*) FROM information_schema.columns
+            WHERE table_schema = 'weighing' AND table_name = 'ticket_corrections'
+              AND column_name IN ('source', 'changes', 'scale_change_id')),
+           (SELECT count(*) FROM information_schema.columns
+            WHERE table_schema = 'weighing' AND table_name = 'ticket_stock'
+              AND column_name IN ('posted_harvest_id', 'posted_harvest_known'))",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_scale_changes_columns_are_additive_and_leave_every_ticket_and_correction_as_it_was(
+    pool: PgPool,
+) {
+    let (pg, ticket) = ticket_for_removals(pool.clone()).await;
+    sqlx::migrate!()
+        .undo(&pool, SCALE_CHANGES_VERSION - 1)
+        .await
+        .unwrap();
+    assert_eq!(scale_change_objects(&pool).await, (0, 0, 0));
+    let user = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO weighing.ticket_corrections (ticket_id, corrected_at, user_id, reason, fields)
+         VALUES ($1, now(), $2, 'Placa digitada errada', ARRAY['tractor_plate']),
+                ($1, now() + interval '1 second', NULL, 'Corrigido pela balança',
+                 ARRAY['gross_weight_kg'])",
+    )
+    .bind(ticket)
+    .bind(user)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let corrections = "SELECT (to_jsonb(c) - 'source' - 'changes' - 'scale_change_id')::text
+                       FROM weighing.ticket_corrections c ORDER BY corrected_at";
+    let stock = "SELECT (to_jsonb(k) - 'posted_harvest_id' - 'posted_harvest_known')::text
+                 FROM weighing.ticket_stock k ORDER BY ticket_id";
+    let tickets = "SELECT to_jsonb(t)::text FROM weighing.tickets t ORDER BY id";
+    let before = (
+        rows(&pool, corrections).await,
+        rows(&pool, stock).await,
+        rows(&pool, tickets).await,
+    );
+
+    crate::migrate(&pool).await.unwrap();
+
+    assert_eq!(scale_change_objects(&pool).await, (2, 3, 2));
+    assert_eq!(
+        (
+            rows(&pool, corrections).await,
+            rows(&pool, stock).await,
+            rows(&pool, tickets).await,
+        ),
+        before
+    );
+    let added: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM weighing.ticket_corrections
+                 WHERE source IS NULL AND changes IS NULL AND scale_change_id IS NULL),
+                (SELECT count(*) FROM weighing.ticket_stock
+                 WHERE posted_harvest_id IS NULL AND NOT posted_harvest_known)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(added, (2, 1));
+    let stored = pg.stored(ticket).await;
+    let sources: Vec<_> = stored
+        .corrections()
+        .iter()
+        .map(|correction| (correction.source(), correction.changes().is_none()))
+        .collect();
+    assert_eq!(
+        sources,
+        [
+            (
+                crate::enterprise::value_objects::correction_source::CorrectionSource::User,
+                true
+            ),
+            (
+                crate::enterprise::value_objects::correction_source::CorrectionSource::Scale,
+                true
+            ),
+        ]
+    );
+    assert!(stored.is_corrected());
+    assert_eq!(stored.stock().posted_harvest(), None);
+
+    sqlx::migrate!()
+        .undo(&pool, SCALE_CHANGES_VERSION - 1)
+        .await
+        .unwrap();
+    assert_eq!(scale_change_objects(&pool).await, (0, 0, 0));
+    assert_eq!(
+        (
+            rows(&pool, corrections).await,
+            rows(&pool, stock).await,
+            rows(&pool, tickets).await,
+        ),
+        before
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_checks_refuse_a_change_or_a_pair_out_of_shape(pool: PgPool) {
+    let (pg, ticket) = ticket_for_removals(pool.clone()).await;
+    let other = pg
+        .import(RegisterTicketRequest {
+            external_id: "9002".to_string(),
+            ..pg.request()
+        })
+        .await
+        .id();
+    let change = |status: &'static str, changes: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query(
+                "INSERT INTO weighing.ticket_scale_changes
+                   (id, ticket_id, fingerprint, changes, detected_at, status, created_at)
+                 VALUES ($1, $2, 'fp', $3::jsonb, now(), $4, now())",
+            )
+            .bind(Uuid::now_v7())
+            .bind(ticket)
+            .bind(changes)
+            .bind(status)
+            .execute(&pool)
+            .await
+            .map(|_| ())
+            .map_err(database_error)
+        }
+    };
+    let field = r#"[{"field":"gross_weight_kg","before":"1","after":"2"}]"#;
+    assert_eq!(
+        change("open", "[]").await,
+        Err((
+            "23514".to_string(),
+            "ticket_scale_changes_changes_check".to_string()
+        ))
+    );
+    assert_eq!(
+        change("applied", field).await,
+        Err((
+            "23514".to_string(),
+            "ticket_scale_changes_applied_check".to_string()
+        ))
+    );
+    assert_eq!(change("open", field).await, Ok(()));
+    assert_eq!(
+        change("in_review", field).await,
+        Err((
+            "23505".to_string(),
+            "ticket_scale_changes_pending_key".to_string()
+        ))
+    );
+    assert_eq!(change("superseded", field).await, Ok(()));
+
+    let pair = |old: Uuid, new: Uuid, status: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query(
+                "INSERT INTO weighing.ticket_scale_redos
+                   (id, old_ticket_id, new_ticket_id, status, suggested_at, resolved_at)
+                 VALUES ($1, $2, $3, $4, now(),
+                         CASE WHEN $4 = 'suggested' THEN NULL ELSE now() END)",
+            )
+            .bind(Uuid::now_v7())
+            .bind(old)
+            .bind(new)
+            .bind(status)
+            .execute(&pool)
+            .await
+            .map(|_| ())
+            .map_err(database_error)
+        }
+    };
+    assert_eq!(
+        pair(ticket, ticket, "suggested").await,
+        Err((
+            "23514".to_string(),
+            "ticket_scale_redos_other_check".to_string()
+        ))
+    );
+    assert_eq!(pair(ticket, other, "confirmed").await, Ok(()));
+    assert_eq!(
+        pair(ticket, other, "suggested").await,
+        Err((
+            "23505".to_string(),
+            "ticket_scale_redos_old_key".to_string()
+        ))
+    );
+    assert_eq!(pair(ticket, other, "rejected").await, Ok(()));
 }

@@ -116,13 +116,23 @@ impl UpdateFreightUseCase {
                     before.value() != payment.value() || before.due_on() != payment.due_on()
                 });
                 if revalued || carrier_id != stored.carrier_id() {
-                    title.reassign(carrier_id)?;
-                    if revalued {
-                        title.revalue(vec![InstallmentDraft {
-                            due_on: payment.due_on(),
-                            amount: payment.value(),
-                        }])?;
-                    }
+                    let result = title.reassign(carrier_id).and_then(|()| {
+                        if revalued {
+                            title.revalue(vec![InstallmentDraft {
+                                due_on: payment.due_on(),
+                                amount: payment.value(),
+                            }])
+                        } else {
+                            Ok(())
+                        }
+                    });
+                    crate::application::usecases::not_charged::origin_guard::checked(
+                        &self.repositories,
+                        actor.company_id(),
+                        &[id],
+                        result,
+                    )
+                    .await?;
                     changes.titles.push(Stored::Changed(title));
                 }
                 Some(id)

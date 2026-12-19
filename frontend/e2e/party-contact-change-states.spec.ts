@@ -55,7 +55,7 @@ async function openEmailDialog(page: Page) {
 }
 
 test.describe("Alterar e-mail ou celular: errors", () => {
-  test("announces an e-mail in use under the field and keeps the focus there", async ({ page }) => {
+  test("announces an e-mail in use under the field and keeps the focus there", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     const { handlers } = accountApi({
       "POST /me/contact-changes": () => ({
@@ -76,7 +76,7 @@ test.describe("Alterar e-mail ou celular: errors", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("refuses the current e-mail before asking the API", async ({ page }) => {
+  test("refuses the current e-mail before asking the API", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     const { handlers } = accountApi();
     const calls = await mockApi(page, handlers);
@@ -92,7 +92,7 @@ test.describe("Alterar e-mail ou celular: errors", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("shows too many requests in an alert inside the dialog", async ({ page }) => {
+  test("shows too many requests in an alert inside the dialog", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     const { handlers } = accountApi({
       "POST /me/contact-changes": () => ({
@@ -111,7 +111,7 @@ test.describe("Alterar e-mail ou celular: errors", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("clears a wrong code, announces it, and keeps the dialog open", async ({ page }) => {
+  test("clears a wrong code, announces it, and keeps the dialog open", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     const { handlers } = accountApi({
       "POST /auth/contact-changes": () => ({
@@ -164,7 +164,7 @@ test.describe("Alterar e-mail ou celular: errors", () => {
 });
 
 test.describe("Alterar e-mail ou celular: flows", () => {
-  test("confirms a code the person already has, typing the contact again", async ({ page }) => {
+  test("confirms a code the person already has, typing the contact again", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     const { handlers, state } = accountApi();
     const calls = await mockApi(page, handlers);
@@ -214,7 +214,7 @@ test.describe("Alterar e-mail ou celular: flows", () => {
     await expect(page.getByText("(14) 97777-6666").first()).toBeVisible();
   });
 
-  test("goes back to correct the e-mail and says the earlier code stops working", async ({ page }) => {
+  test("goes back to correct the e-mail and says the earlier code stops working", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     const { handlers } = accountApi();
     const calls = await mockApi(page, handlers);
@@ -233,7 +233,7 @@ test.describe("Alterar e-mail ou celular: flows", () => {
     expect(calls.filter((call) => call === "POST /me/contact-changes")).toHaveLength(1);
   });
 
-  test("shows a focus indicator on every stop of the first step", async ({ page }) => {
+  test("shows a focus indicator on every stop of the first step", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     const { handlers } = accountApi();
     await mockApi(page, handlers);
@@ -262,7 +262,7 @@ test.describe("Alterar e-mail ou celular: flows", () => {
     await expect(opener).toBeFocused();
   });
 
-  test("warns that the e-mail did not change and then applies it on Atualizar", async ({ page }, testInfo) => {
+  test("warns that the e-mail did not change and then applies it on Atualizar", { tag: "@visual" }, async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== "desktop", "waits for the whole polling time once");
     test.setTimeout(90_000);
     await storeActiveCompany(page, owner.id);

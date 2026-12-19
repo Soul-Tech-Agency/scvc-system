@@ -166,7 +166,7 @@ function isPhone(page: Page): boolean {
 }
 
 test.describe("Contas a pagar and a receber: the lists", () => {
-  test("lists the row actions in the spec's order and says why a generated conta is not removed", async ({ page }) => {
+  test("lists the row actions in the spec's order and says why a generated conta is not removed", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/financeiro/contas-a-pagar");
 
     await page.getByRole("button", { name: "Ações da conta Compra de Soja em 14/10/2026" }).click();
@@ -177,6 +177,7 @@ test.describe("Contas a pagar and a receber: the lists", () => {
       "Editar",
       "Ver origem",
       "Ver histórico",
+      "Dívida perdoada pelo credor",
       "Remover" + "Vem de uma compra: desfaça a compra.",
     ]);
     await expect(page.getByRole("menuitem", { name: "Dar baixa em Compra de Soja em 14/10/2026" })).toBeVisible();
@@ -190,7 +191,7 @@ test.describe("Contas a pagar and a receber: the lists", () => {
     expect(await wcagViolationsWhileSelectIsOpen(page)).toEqual([]);
   });
 
-  test("sets the filters from the attention strip and from the situation", async ({ page }) => {
+  test("sets the filters from the attention strip and from the situation", { tag: "@visual" }, async ({ page }) => {
     const queries: string[] = [];
     await open(
       page,
@@ -278,7 +279,7 @@ test.describe("Contas a pagar and a receber: the lists", () => {
     await page.keyboard.press("Escape");
   });
 
-  test("explains the period of due dates and keeps the situation words of a receber", async ({ page }) => {
+  test("explains the period of due dates and keeps the situation words of a receber", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/financeiro/contas-a-receber?periodo=hoje");
 
     const filters = await openFilters(page);
@@ -320,7 +321,7 @@ test.describe("Contas a pagar and a receber: the lists", () => {
       .toBe(true);
   });
 
-  test("tells a company with no conta at all from one with everything paid", async ({ page }) => {
+  test("tells a company with no conta at all from one with everything paid", { tag: "@visual" }, async ({ page }) => {
     await open(
       page,
       "/financeiro/contas-a-pagar",
@@ -342,7 +343,7 @@ test.describe("Contas a pagar and a receber: the lists", () => {
     await expectAccessible(page);
   });
 
-  test("closes the page to a member without title:read", async ({ page }) => {
+  test("closes the page to a member without title:read", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/financeiro/contas-a-pagar", { ...money(), "GET /titles": () => ({ status: 403, body: errorBody("forbidden", "Sem permissão.") }) });
 
     await expect(page.getByRole("heading", { name: "Sem permissão para ver esta página" })).toBeVisible();
@@ -351,7 +352,7 @@ test.describe("Contas a pagar and a receber: the lists", () => {
 });
 
 test.describe("Uma conta: baixa and estorno", () => {
-  test("gives a partial baixa on a parcela with juros, multa and desconto", async ({ page }) => {
+  test("gives a partial baixa on a parcela with juros, multa and desconto", { tag: "@visual" }, async ({ page }) => {
     let body: unknown = null;
     await open(
       page,
@@ -404,7 +405,7 @@ test.describe("Uma conta: baixa and estorno", () => {
     });
   });
 
-  test("asks for the parcela when several are open and follows its owed value", async ({ page }) => {
+  test("asks for the parcela when several are open and follows its owed value", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/financeiro/contas-a-pagar/${threeOpen.id}`);
 
     await page.getByRole("button", { name: "Dar baixa", exact: true }).click();
@@ -419,7 +420,7 @@ test.describe("Uma conta: baixa and estorno", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("refuses a value above what is owed and a baixa that takes nothing out of the account", async ({ page }) => {
+  test("refuses a value above what is owed and a baixa that takes nothing out of the account", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/financeiro/contas-a-pagar/${SOY_ID}`);
 
     await page.getByRole("button", { name: "Dar baixa", exact: true }).click();
@@ -460,7 +461,7 @@ test.describe("Uma conta: baixa and estorno", () => {
     await expect(dialog).toBeVisible();
   });
 
-  test("uses the words of a receber in the dialog and in the page", async ({ page }) => {
+  test("uses the words of a receber in the dialog and in the page", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/financeiro/contas-a-receber/${RECEIVABLE_ID}`);
 
     await expect(page.getByRole("heading", { level: 1, name: "Venda de Soja em 14/10/2026" })).toBeVisible();
@@ -508,7 +509,7 @@ test.describe("Uma conta: baixa and estorno", () => {
     await expect(page.getByText("Nenhuma baixa nesta conta.")).toBeVisible();
   });
 
-  test("says what happens after the estorno of a conta kept by an undone operation", async ({ page }) => {
+  test("says what happens after the estorno of a conta kept by an undone operation", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/financeiro/contas-a-pagar/${reverted.id}`);
 
     await expect(
@@ -527,7 +528,7 @@ test.describe("Uma conta: baixa and estorno", () => {
     await expectAccessible(page);
   });
 
-  test("shows the settled conta with its situation and no baixa button", async ({ page }) => {
+  test("shows the settled conta with its situation and no baixa button", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/financeiro/contas-a-pagar/${reverted.id}`);
 
     await expect(page.getByRole("button", { name: "Dar baixa", exact: true })).toHaveCount(0);
@@ -537,7 +538,7 @@ test.describe("Uma conta: baixa and estorno", () => {
 });
 
 test.describe("Conta: the form", () => {
-  test("splits the total into parcelas, shows what is missing, and asks for the right sum", async ({ page }) => {
+  test("splits the total into parcelas, shows what is missing, and asks for the right sum", { tag: "@visual" }, async ({ page }) => {
     let body: unknown = null;
     await open(
       page,
@@ -590,7 +591,7 @@ test.describe("Conta: the form", () => {
     });
   });
 
-  test("puts the rows in due-date order when a date loses focus", async ({ page }) => {
+  test("puts the rows in due-date order when a date loses focus", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/financeiro/contas-a-pagar/nova?parceiro=${PARTNER_ID}`);
 
     await page.getByRole("textbox", { name: "Valor total" }).fill("1.000,00");
@@ -629,7 +630,7 @@ test.describe("Conta: the form", () => {
     expect(body).toMatchObject({ kind: "receivable", partner_id: PARTNER_ID, category_id: INCOME_ID });
   });
 
-  test("registers another conta, keeping the category and moving the focus to the description", async ({ page }) => {
+  test("registers another conta, keeping the category and moving the focus to the description", { tag: "@visual" }, async ({ page }) => {
     const bodies: unknown[] = [];
     await open(
       page,
@@ -656,7 +657,7 @@ test.describe("Conta: the form", () => {
     await expectAccessible(page);
   });
 
-  test("keeps the total of a generated conta and lets the parcelas move", async ({ page }) => {
+  test("keeps the total of a generated conta and lets the parcelas move", { tag: "@visual" }, async ({ page }) => {
     let body: unknown = null;
     const generated = aTitle({
       id: "01960000-0000-7000-8000-0000000001a6",
@@ -697,7 +698,7 @@ test.describe("Conta: the form", () => {
     expect(body).toEqual({ installments: [{ due_on: "2026-11-25", amount: 540_000 }], version: 3 });
   });
 
-  test("asks to reload when the conta changed meanwhile and says the typing is lost", async ({ page }) => {
+  test("asks to reload when the conta changed meanwhile and says the typing is lost", { tag: "@visual" }, async ({ page }) => {
     await open(
       page,
       `/financeiro/contas-a-pagar/${TITLE_ID}/editar`,
@@ -717,7 +718,7 @@ test.describe("Conta: the form", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("shows the edit form read-only to a member without title:update", async ({ page }) => {
+  test("shows the edit form read-only to a member without title:update", { tag: "@visual" }, async ({ page }) => {
     const reader = aCompany({
       id: "c-reader",
       membership: { member_id: "m-reader", role: "restricted", permissions: ["title:read"], effective_permissions: ["title:read"] },

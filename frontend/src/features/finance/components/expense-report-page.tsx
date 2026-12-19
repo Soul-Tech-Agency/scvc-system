@@ -19,7 +19,7 @@ import { todayInBrasilia } from "@/lib/period";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 
-import { useExpenseReport, type ExpenseReport } from "../api/expense-report";
+import { forgivenOf, useExpenseReport, type ExpenseReport } from "../api/expense-report";
 import {
   expensePeriodLabel,
   expensePeriodQuery,
@@ -32,6 +32,7 @@ import { FINANCE_PATHS } from "../lib/paths";
 import { useExpensePeriod } from "../lib/use-expense-period";
 import { isForbidden } from "../lib/page-errors";
 import { ExpenseCategoryTable } from "./expense-category-table";
+import { ForgivenSummary, ForgivenTable } from "./expense-forgiven";
 import { ComparedUntil, ExpenseSummary, NO_EXPENSE_TEXT, type ComparisonNames } from "./expense-summary";
 import { ReportPeriodPicker } from "./report-period-picker";
 import { TopSuppliersTable } from "./top-suppliers-table";
@@ -81,7 +82,8 @@ export function isEmptyEverywhere(report: ExpenseReport): boolean {
     (personnel === null || zero(personnel)) &&
     outside.grain_purchase === null &&
     outside.withheld_taxes === null &&
-    (suppliers === null || (suppliers.top.length === 0 && !suppliers.none && !suppliers.others))
+    (suppliers === null || (suppliers.top.length === 0 && !suppliers.none && !suppliers.others)) &&
+    forgivenOf(report) === null
   );
 }
 
@@ -93,6 +95,7 @@ function ReportSkeleton() {
         <Skeleton className="h-9 w-64" />
         <Skeleton className="h-4 w-80 max-w-full" />
         <Skeleton className="h-4 w-80 max-w-full" />
+        <Skeleton className="h-4 w-72 max-w-full" />
       </div>
       <div className="flex flex-col gap-3">
         {Array.from({ length: 6 }, (_, index) => (
@@ -100,7 +103,7 @@ function ReportSkeleton() {
         ))}
       </div>
       <div className="flex flex-col gap-2">
-        {Array.from({ length: 6 }, (_, index) => (
+        {Array.from({ length: 9 }, (_, index) => (
           <Skeleton key={index} className="h-10 w-full" />
         ))}
       </div>
@@ -160,14 +163,29 @@ function ExpenseReportView() {
     );
   } else {
     const names = comparisonNames(data);
+    const forgiven = forgivenOf(data);
     content = (
       <div aria-busy={busy || undefined} className={cn("flex flex-col gap-8", busy && "opacity-60")}>
-        <ExpenseSummary report={data} periodName={periodName} names={names} />
+        <ExpenseSummary
+          report={data}
+          periodName={periodName}
+          names={names}
+          after={forgiven ? <ForgivenSummary forgiven={forgiven} names={names} /> : null}
+        />
         <Separator />
         <div className="flex flex-col gap-2">
           <ExpenseCategoryTable report={data} names={names} periodName={periodName} isPhone={isPhone} />
           {data.compared_until ? <ComparedUntil date={data.compared_until} /> : null}
         </div>
+        {forgiven ? (
+          <ForgivenTable
+            forgiven={forgiven}
+            names={names}
+            periodName={periodName}
+            comparedUntil={data.compared_until}
+            isPhone={isPhone}
+          />
+        ) : null}
         <TopSuppliersTable
           report={data}
           previousHeader={names.previousHeader}

@@ -26,7 +26,7 @@ function labels(sections: ReturnType<typeof visibleNavigation>) {
 }
 
 describe("visibleNavigation", () => {
-  const STOCK = ["Estoque", ["Saldos", "Movimentos", "Produtos", "Safras"]];
+  const STOCK = ["Estoque", ["Saldos", "Dívidas de grão", "Movimentos", "Produtos", "Safras"]];
   const COMMERCIAL = [
     "Comercial",
     ["Contratos", "Compras", "Vendas", "Posição da safra", "Padrões de classificação"],
@@ -103,7 +103,7 @@ describe("visibleNavigation", () => {
     ]);
     expect(labels(visibleNavigation("grain_merchant", owner))).toEqual([
       ["Geral", ["Resumo"]],
-      ["Balança", ["Tickets", "Códigos da balança", "Balanças"]],
+      ["Balança", ["Tickets", "Para revisar", "Códigos da balança", "Balanças"]],
       ["Secagem", ["Turnos", "Custo da secagem", "Secadores e silos"]],
       STOCK,
       MERCHANT_COMMERCIAL,
@@ -121,12 +121,14 @@ describe("visibleNavigation", () => {
     expect(routes).toEqual([
       ["/", "contract:read"],
       ["/balanca/tickets", "ticket:read"],
+      ["/balanca/revisao", "ticket:read"],
       ["/balanca/codigos", ["participant_alias:read", "product_alias:read", "discount_alias:read"]],
       ["/balanca/balancas", "scale:read"],
       ["/secagem/turnos", "drying_shift:read"],
       ["/secagem/custo", "drying_cost:read"],
       ["/secagem/secadores", "dryer:read"],
       ["/estoque/saldos", "stock_balance:read"],
+      ["/estoque/dividas-de-grao", "stock_balance:read"],
       ["/estoque/movimentos", "movement:read"],
       ["/estoque/produtos", "product:read"],
       ["/estoque/safras", "harvest:read"],
@@ -185,6 +187,21 @@ describe("visibleNavigation", () => {
     expect(commercial("farm", "sale:read")).not.toContain("Posição da safra");
     expect(commercial("grain_merchant", "field_cost:read")).not.toContain("Posição da safra");
     expect(commercial("grain_merchant", "finance_report:read")).toContain("Posição da safra");
+  });
+
+  it("shows Novo ticket manual to a clerk who creates manual tickets but cannot read the list", () => {
+    const weighing = (...permissions: string[]) =>
+      visibleNavigation("grain_merchant", restricted(...permissions)).find((section) => section.label === "Balança")
+        ?.items.map((item) => [item.label, item.href]) ?? [];
+
+    expect(weighing("manual_ticket:create")).toEqual([["Novo ticket manual", "/balanca/tickets/novo"]]);
+    expect(weighing("manual_ticket:create", "ticket:read").map(([label]) => label)).not.toContain(
+      "Novo ticket manual",
+    );
+    expect(weighing("ticket:read").map(([label]) => label)).not.toContain("Novo ticket manual");
+    expect(
+      visibleNavigation("farm", restricted("manual_ticket:create")).find((section) => section.label === "Balança"),
+    ).toBeUndefined();
   });
 
   it("shows the receiving capacity alone to the person at the scale, and never to a farm", () => {

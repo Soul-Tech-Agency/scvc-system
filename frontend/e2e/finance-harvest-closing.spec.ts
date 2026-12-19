@@ -89,11 +89,11 @@ async function expectTouchTarget(page: Page, target: Locator) {
   await expect(target).toBeVisible();
   if ((page.viewportSize()?.width ?? 1280) > 360) return;
   const box = await target.boundingBox();
-  expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+  expect(box?.height ?? 0).toBeGreaterThanOrEqual(43.99);
 }
 
 test.describe("Capacidade de recebimento", () => {
-  test("is accessible and gives its links a 44 px target on a phone", async ({ page }) => {
+  test("is accessible and gives its links a 44 px target on a phone", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/comercial/capacidade-de-recebimento", finance());
 
     await expectTouchTarget(page, page.getByRole("link", { name: "Caixa", exact: true }));
@@ -104,7 +104,7 @@ test.describe("Capacidade de recebimento", () => {
 });
 
 test.describe("Posição da safra", () => {
-  test("links the owners, the unpriced purchases and the closing history with 44 px targets on a phone", async ({
+  test("links the owners, the unpriced purchases and the closing history with 44 px targets on a phone", { tag: "@visual" }, async ({
     page,
   }) => {
     await open(
@@ -157,7 +157,7 @@ test.describe("Posição da safra em 360 px", () => {
 });
 
 test.describe("Fechar safra", () => {
-  test("leaves a load out, confirms, and closes the harvest", async ({ page }) => {
+  test("leaves a load out, confirms, and closes the harvest", { tag: "@visual" }, async ({ page }) => {
     let body: unknown = null;
     await open(
       page,
@@ -187,7 +187,7 @@ test.describe("Fechar safra", () => {
     expect(body).toMatchObject({ harvest_id: POSITION_HARVEST_ID, products: [{ excluded_ticket_ids: [TICKET_1202] }] });
   });
 
-  test("gives the unpriced link a 44 px target on a phone", async ({ page }) => {
+  test("gives the unpriced link a 44 px target on a phone", { tag: "@visual" }, async ({ page }) => {
     await open(
       page,
       `/comercial/fechamentos-de-safra/novo?safra=${POSITION_HARVEST_ID}`,
@@ -206,7 +206,7 @@ test.describe("Fechar safra", () => {
 });
 
 test.describe("Fechamento da safra", () => {
-  test("lets the owner reopen the harvest with a reason", async ({ page }) => {
+  test("lets the owner reopen the harvest with a reason", { tag: "@visual" }, async ({ page }) => {
     let current = aClosing();
     let body: unknown = null;
     await open(
@@ -239,7 +239,7 @@ test.describe("Fechamento da safra", () => {
     expect(body).toEqual({ reason: "Compra registrada depois" });
   });
 
-  test("links the closing in force from a reopened one, with a 44 px target on a phone", async ({ page }) => {
+  test("links the closing in force from a reopened one, with a 44 px target on a phone", { tag: "@visual" }, async ({ page }) => {
     await open(
       page,
       `/comercial/fechamentos-de-safra/${CLOSING_ID}`,

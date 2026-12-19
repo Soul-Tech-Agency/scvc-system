@@ -34,9 +34,11 @@ macro_rules! text_enum {
 }
 
 pub mod awaiting_alert;
+pub mod correction_source;
 pub mod deletion_reason;
 pub mod direction;
 pub mod discount_values;
+pub mod manual_ticket;
 pub mod negative_balance;
 pub mod normalized_name;
 pub mod participant_link;
@@ -49,4 +51,5 @@ pub mod scale_review;
 pub mod stock_status;
 pub mod text;
 pub mod ticket_import;
+pub mod ticket_link;
 pub mod weights;

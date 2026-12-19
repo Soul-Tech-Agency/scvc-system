@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
-test("an unknown route shows the not-found page, accessible and with the security headers", async ({
+test("an unknown route shows the not-found page, accessible and with the security headers", { tag: "@visual" }, async ({
   page,
 }) => {
   const response = await page.goto("/rota-que-nao-existe");

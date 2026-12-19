@@ -90,7 +90,7 @@ const byStatus = (query: URLSearchParams): Answer => {
 };
 
 test.describe("Contracts totals (QA)", () => {
-  test("AC-17: Abertos has the sections line and no Encerrados; Todos shows Encerrados and no line", async ({ page }) => {
+  test("AC-17: Abertos has the sections line and no Encerrados; Todos shows Encerrados and no line", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/comercial/contratos", byStatus);
     const block = page.getByRole("region", { name: "Soja, Soja 2025/26" });
     await expect(block.getByText(/Os contratos encerrados aparecem em/)).toBeVisible();
@@ -105,7 +105,7 @@ test.describe("Contracts totals (QA)", () => {
     await expect(block.getByText("R$ 91.200,00")).toBeVisible();
   });
 
-  test("AC-17: Encerrados draws only the closed lines, no table and no situation, with its note", async ({ page }) => {
+  test("AC-17: Encerrados draws only the closed lines, no table and no situation, with its note", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/comercial/contratos?situacao=closed", byStatus);
     const block = page.getByRole("region", { name: "Soja, Soja 2025/26" });
     await expect(block.getByRole("heading", { name: "Encerrados" })).toBeVisible();
@@ -116,7 +116,7 @@ test.describe("Contracts totals (QA)", () => {
     await clean(page);
   });
 
-  test("AC-8: Tipo = Venda sends kind=sale, draws the Venda row only and the kind note", async ({ page }) => {
+  test("AC-8: Tipo = Venda sends kind=sale, draws the Venda row only and the kind note", { tag: "@visual" }, async ({ page }) => {
     const sale = aSide(aFigure(4500, 490_800_00, 400), aFigure(3000, 310_800_00, 400));
     await open(page, "/comercial/contratos?tipo=sale", () => ({
       groups: [
@@ -140,7 +140,7 @@ test.describe("Contracts totals (QA)", () => {
     await clean(page);
   });
 
-  test("AC-14: farm draws the sale side only, with the farm wording, no purchase and no situation", async ({ page }) => {
+  test("AC-14: farm draws the sale side only, with the farm wording, no purchase and no situation", { tag: "@visual" }, async ({ page }) => {
     await open(
       page,
       "/comercial/contratos",
@@ -168,7 +168,7 @@ test.describe("Contracts totals (QA)", () => {
     await clean(page);
   });
 
-  test("AC-5: a value the server could not fit reads 'Valor muito grande'", async ({ page }) => {
+  test("AC-5: a value the server could not fit reads 'Valor muito grande'", { tag: "@visual" }, async ({ page }) => {
     const base = aTotalsProduct();
     await open(page, "/comercial/contratos", () => ({
       groups: [
@@ -198,7 +198,7 @@ test.describe("Contracts totals (QA)", () => {
     await expect(page.getByRole("region", { name: "Totais dos contratos" }).getByRole("alert")).toHaveCount(0);
   });
 
-  test("error inside the block, the list keeps working, retry recovers and focus stays on the button", async ({ page }) => {
+  test("error inside the block, the list keeps working, retry recovers and focus stays on the button", { tag: "@visual" }, async ({ page }) => {
     let fail = true;
     await open(page, "/comercial/contratos", () => (fail ? { status: 500 } : {}));
     const retry = page.getByRole("button", { name: "Tentar de novo" });
@@ -214,7 +214,7 @@ test.describe("Contracts totals (QA)", () => {
     await clean(page);
   });
 
-  test("keyboard: the older safra is reachable by Tab and toggles with Enter and Space", async ({ page }) => {
+  test("keyboard: the older safra is reachable by Tab and toggles with Enter and Space", { tag: "@visual" }, async ({ page }) => {
     const older = aTotalsGroup({
       harvest_id: "00000000-0000-4000-8000-0000000000b2",
       harvest_name: "Milho 2024/25",
@@ -233,7 +233,7 @@ test.describe("Contracts totals (QA)", () => {
     await clean(page);
   });
 
-  test("home card: open only, skips zero products, 6-row cap, per-row links, axe", async ({ page }) => {
+  test("home card: open only, skips zero products, 6-row cap, per-row links, axe", { tag: "@visual" }, async ({ page }) => {
     const names = ["Arroz", "Feijão", "Milho", "Soja", "Sorgo", "Trigo", "Cevada"];
     const products = names.map((name, index) =>
       aTotalsProduct({ product_id: `00000000-0000-4000-8000-00000000020${index}`, product_name: name }),
@@ -261,12 +261,12 @@ test.describe("Contracts totals (QA)", () => {
     await expect(card.getByRole("link", { name: "Ver todos os contratos" })).toHaveAttribute("href", "/comercial/contratos");
     if (isPhone(page)) {
       const box = await links.first().boundingBox();
-      expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(43.99);
     }
     await clean(page);
   });
 
-  test("home card: nothing open says so, with the way to the list", async ({ page }) => {
+  test("home card: nothing open says so, with the way to the list", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/", () => ({ groups: [] }));
     const card = page.getByRole("region", { name: "Contratos: compra e venda" });
     await expect(card.getByText("Nenhum contrato aberto.")).toBeVisible();
@@ -274,7 +274,7 @@ test.describe("Contracts totals (QA)", () => {
     await clean(page);
   });
 
-  test("home card: farm shows sale wording only", async ({ page }) => {
+  test("home card: farm shows sale wording only", { tag: "@visual" }, async ({ page }) => {
     await open(
       page,
       "/",

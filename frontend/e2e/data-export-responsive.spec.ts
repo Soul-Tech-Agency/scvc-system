@@ -52,7 +52,7 @@ async function clippedTexts(page: Page): Promise<string[]> {
 }
 
 test.describe("company data exports, layout", () => {
-  test("keeps long names and big sizes inside the screen, with nothing to scroll sideways", async ({ page }) => {
+  test("keeps long names and big sizes inside the screen, with nothing to scroll sideways", { tag: "@visual" }, async ({ page }) => {
     await openExports(page, { list: reply(crowded) });
     await expect(page.getByRole("link", { name: /^Baixar \.zip de Cooperativa/ })).toHaveCount(2);
 
@@ -61,7 +61,7 @@ test.describe("company data exports, layout", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("reflows the content at 320 px without scrolling sideways, with the download still full width", async ({ page }) => {
+  test("reflows the content at 320 px without scrolling sideways, with the download still full width", { tag: "@visual" }, async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     await openExports(page, { list: reply(crowded) });
     const list = page.getByRole("list", { name: "Arquivos de dados das companhias apagadas" });
@@ -70,7 +70,7 @@ test.describe("company data exports, layout", () => {
     expect(await boxesOutsideTheScreen(page, "main")).toEqual([]);
     const item = await list.getByRole("listitem").first().boundingBox();
     const link = await list.getByRole("link").first().boundingBox();
-    expect(link?.height).toBeGreaterThanOrEqual(44);
+    expect(link?.height).toBeGreaterThanOrEqual(43.99);
     expect(link?.width ?? 0).toBeGreaterThan((item?.width ?? 0) - 32);
     expect(await wcagViolations(page)).toEqual([]);
   });

@@ -22,6 +22,8 @@ macro_rules! filter_aliases {
     () => {
         concat!(
             " WHERE company_id = $1
+            AND scale_id IN (SELECT s.id FROM weighing.scales s
+                             WHERE s.company_id = $1 AND s.kind = 'scale')
             AND ($2::uuid IS NULL OR scale_id = $2)
             AND ($3::boolean IS NULL OR (product_id IS NOT NULL OR no_stock) = $3)
             AND ($4::uuid IS NULL OR product_id = $4)
@@ -82,6 +84,25 @@ impl ProductAliasRepository for PgProductAliasRepository {
         sqlx::query_as::<_, ProductAliasRow>(concat!(
             select_aliases!(),
             " WHERE company_id = $1 AND id = $2"
+        ))
+        .bind(company_id)
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?
+        .map(ProductAliasRow::into_alias)
+        .transpose()
+    }
+
+    async fn find_scale_alias(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<ProductAlias>, RepositoryError> {
+        sqlx::query_as::<_, ProductAliasRow>(concat!(
+            select_aliases!(),
+            " WHERE company_id = $1 AND id = $2
+                AND scale_id IN (SELECT s.id FROM weighing.scales s
+                                 WHERE s.company_id = $1 AND s.kind = 'scale')"
         ))
         .bind(company_id)
         .bind(id)

@@ -228,7 +228,7 @@ pub async fn get(
         (status = 403, description = "Missing `fixation:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such fixation in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "A sale took it at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A sale item uses it (`fixation_in_use`), or its receivable has settlements (`title_has_settlements`)", body = ErrorBody),
+        (status = 422, description = "A sale item uses it (`fixation_in_use`), its receivable has settlements (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it), or its receivable has a settlement, live or reversed, of a non-barter offset (`title_has_offset_history`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

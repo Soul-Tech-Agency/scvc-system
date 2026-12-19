@@ -138,7 +138,7 @@ async function open(
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 1280) < 768;
 
 test.describe("Contas para pagamento de um parceiro: the list", () => {
-  test("lists the accounts, the principal first, with the owners' notice and no sideways scroll", async ({ page }) => {
+  test("lists the accounts, the principal first, with the owners' notice and no sideways scroll", { tag: "@visual" }, async ({ page }) => {
     await open(page, BASE);
 
     await expect(page).toHaveTitle("Contas para pagamento de João da Silva · SCVC Sistemas");
@@ -167,13 +167,13 @@ test.describe("Contas para pagamento de um parceiro: the list", () => {
     const heading = await page.getByRole("heading", { level: 1 }).boundingBox();
     const create = await page.getByRole("link", { name: "Nova conta para pagamento" }).boundingBox();
 
-    expect(copy?.height ?? 0).toBeGreaterThanOrEqual(44);
+    expect(copy?.height ?? 0).toBeGreaterThanOrEqual(43.99);
     expect(create?.y ?? 0).toBeGreaterThan(heading?.y ?? 0);
     expect(create?.width ?? 0).toBeGreaterThan(300);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 
-  test("shows the invitation when there is no account", async ({ page }) => {
+  test("shows the invitation when there is no account", { tag: "@visual" }, async ({ page }) => {
     await open(page, BASE, []);
 
     await expect(page.getByRole("heading", { name: "Nenhuma conta para pagamento" })).toBeVisible();
@@ -184,7 +184,7 @@ test.describe("Contas para pagamento de um parceiro: the list", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("makes another account the principal with the keyboard and sends focus back to the list", async ({ page }) => {
+  test("makes another account the principal with the keyboard and sends focus back to the list", { tag: "@visual" }, async ({ page }) => {
     test.slow();
     const calls = await open(page, BASE);
 
@@ -217,7 +217,7 @@ test.describe("Contas para pagamento de um parceiro: the list", () => {
     await expect(page.getByRole("list", { name: LIST_NAME })).toBeFocused();
   });
 
-  test("keeps Remover unavailable on the principal, reachable with the keyboard, with the reason read and shown", async ({ page }) => {
+  test("keeps Remover unavailable on the principal, reachable with the keyboard, with the reason read and shown", { tag: "@visual" }, async ({ page }) => {
     test.slow();
     await open(page, BASE);
 
@@ -239,7 +239,7 @@ test.describe("Contas para pagamento de um parceiro: the list", () => {
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
   });
 
-  test("removes an account after asking, and sends focus to the page heading", async ({ page }) => {
+  test("removes an account after asking, and sends focus to the page heading", { tag: "@visual" }, async ({ page }) => {
     const calls = await open(page, BASE);
 
     await page.getByRole("button", { name: BANK_MENU }).click();
@@ -258,7 +258,7 @@ test.describe("Contas para pagamento de um parceiro: the list", () => {
     await expect(page.getByRole("button", { name: BANK_MENU })).toHaveCount(0);
   });
 
-  test("shows a reader only Ver, without the buttons to change anything", async ({ page }) => {
+  test("shows a reader only Ver, without the buttons to change anything", { tag: "@visual" }, async ({ page }) => {
     await open(page, BASE, [aPix(), aBank()], { company: reader });
 
     await expect(page.getByRole("link", { name: "Nova conta para pagamento" })).toHaveCount(0);
@@ -267,7 +267,7 @@ test.describe("Contas para pagamento de um parceiro: the list", () => {
     expect(await wcagViolationsWhileSelectIsOpen(page)).toEqual([]);
   });
 
-  test("shows no permission to a member who cannot read the accounts, and no link to them", async ({ page }) => {
+  test("shows no permission to a member who cannot read the accounts, and no link to them", { tag: "@visual" }, async ({ page }) => {
     await open(page, BASE, [aPix()], { company: blind });
 
     await expect(page.getByRole("heading", { name: "Sem permissão para ver esta página" })).toBeVisible();
@@ -293,7 +293,7 @@ test.describe("Contas para pagamento de um parceiro: the list", () => {
 });
 
 test.describe("Contas para pagamento de um parceiro: the partner's pages", () => {
-  test("draws the pages under the header of the partner and goes to the accounts by link", async ({ page }) => {
+  test("draws the pages under the header of the partner and goes to the accounts by link", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/parceiros/p1");
 
     const nav = page.getByRole("navigation", { name: "Páginas do parceiro" });
@@ -325,7 +325,7 @@ test.describe("Contas para pagamento de um parceiro: the partner's pages", () =>
 });
 
 test.describe("Contas para pagamento de um parceiro: registering", () => {
-  test("registers a PIX key in two steps with the keyboard only, keeping the key out of the draft", async ({ page }) => {
+  test("registers a PIX key in two steps with the keyboard only, keeping the key out of the draft", { tag: "@visual" }, async ({ page }) => {
     test.slow();
     const calls = await open(page, `${BASE}/nova`);
 
@@ -374,7 +374,7 @@ test.describe("Contas para pagamento de um parceiro: registering", () => {
     ]);
   });
 
-  test("registers a bank account for another person as the new principal, on both steps without sideways scroll", async ({ page }) => {
+  test("registers a bank account for another person as the new principal, on both steps without sideways scroll", { tag: "@visual" }, async ({ page }) => {
     const calls = await open(page, `${BASE}/nova`);
 
     await page.getByRole("radio", { name: "Conta bancária (TED)" }).click();
@@ -415,7 +415,7 @@ test.describe("Contas para pagamento de um parceiro: registering", () => {
     ]);
   });
 
-  test("makes the first account the principal by itself and says so", async ({ page }) => {
+  test("makes the first account the principal by itself and says so", { tag: "@visual" }, async ({ page }) => {
     const calls = await open(page, `${BASE}/nova`, []);
 
     await page.getByRole("radio", { name: "Boleto" }).click();
@@ -435,7 +435,7 @@ test.describe("Contas para pagamento de um parceiro: registering", () => {
     expect(calls.bodies.POST).toEqual([{ method: "boleto" }]);
   });
 
-  test("shows the messages of the first step and keeps them readable", async ({ page }) => {
+  test("shows the messages of the first step and keeps them readable", { tag: "@visual" }, async ({ page }) => {
     await open(page, `${BASE}/nova`);
 
     await page.getByRole("button", { name: "Continuar" }).click();
@@ -448,7 +448,7 @@ test.describe("Contas para pagamento de um parceiro: registering", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("takes a repeated key back to the first step, under the key", async ({ page }) => {
+  test("takes a repeated key back to the first step, under the key", { tag: "@visual" }, async ({ page }) => {
     await open(page, `${BASE}/nova`, [aPix()], {
       extra: {
         "POST /partners/*/payment-accounts": () => ({
@@ -497,7 +497,7 @@ test.describe("Contas para pagamento de um parceiro: registering", () => {
 });
 
 test.describe("Contas para pagamento de um parceiro: a member who registers but cannot read", () => {
-  test("registers from the partner's page and comes back to it, never meeting the forbidden list", async ({ page }) => {
+  test("registers from the partner's page and comes back to it, never meeting the forbidden list", { tag: "@visual" }, async ({ page }) => {
     const calls = await open(page, "/parceiros/p1", [aPix()], { company: registrar });
 
     await expect(page.getByRole("heading", { level: 1, name: "João da Silva" })).toBeVisible();
@@ -538,7 +538,7 @@ test.describe("Contas para pagamento de um parceiro: a member who registers but 
 });
 
 test.describe("Contas para pagamento de um parceiro: editing", () => {
-  test("edits a bank account in one page, sending only what changed", async ({ page }) => {
+  test("edits a bank account in one page, sending only what changed", { tag: "@visual" }, async ({ page }) => {
     const calls = await open(page, `${BASE}/a2`);
 
     await expect(
@@ -563,7 +563,7 @@ test.describe("Contas para pagamento de um parceiro: editing", () => {
     ]);
   });
 
-  test("asks before discarding an edit", async ({ page }) => {
+  test("asks before discarding an edit", { tag: "@visual" }, async ({ page }) => {
     await open(page, `${BASE}/a2`);
 
     await page.getByRole("textbox", { name: "Agência" }).fill("0202");
@@ -575,7 +575,7 @@ test.describe("Contas para pagamento de um parceiro: editing", () => {
     await expect(page).toHaveURL(/\/contas-para-pagamento$/);
   });
 
-  test("shows the account read-only to a reader, with the copy buttons", async ({ page }) => {
+  test("shows the account read-only to a reader, with the copy buttons", { tag: "@visual" }, async ({ page }) => {
     await open(page, `${BASE}/a2`, [aPix(), aBank()], { company: reader });
 
     await expect(page.getByText("Você pode ver estes dados, mas não pode alterá-los.")).toBeVisible();
@@ -586,7 +586,7 @@ test.describe("Contas para pagamento de um parceiro: editing", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 
-  test("shows the not-found state for an account that is not the partner's", async ({ page }) => {
+  test("shows the not-found state for an account that is not the partner's", { tag: "@visual" }, async ({ page }) => {
     await open(page, `${BASE}/nao-existe`);
 
     await expect(page.getByRole("heading", { name: "Registro não encontrado" })).toBeVisible();

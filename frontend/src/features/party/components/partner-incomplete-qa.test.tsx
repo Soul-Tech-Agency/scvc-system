@@ -4,7 +4,7 @@ import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { aPartner, anIncompletePartner, errorBody } from "@/test/factories";
+import { aPartner, aPartnerDetail, aPartnerListItem, anIncompletePartner, errorBody } from "@/test/factories";
 import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -48,14 +48,14 @@ function serveSearch(rows: ReturnType<typeof aPartner>[]) {
   server.use(
     http.get("/partners", ({ request, response }) => {
       queries.push(new URL(request.url).searchParams);
-      return response(200).json({ data: rows, meta: { page: 1, per_page: 100, total: rows.length } });
+      return response(200).json({ data: rows.map(aPartnerListItem), meta: { page: 1, per_page: 100, total: rows.length } });
     }),
   );
   return queries;
 }
 
 function serveOne(partner: ReturnType<typeof aPartner>) {
-  server.use(http.get("/partners/{id}", ({ response }) => response(200).json({ data: partner })));
+  server.use(http.get("/partners/{id}", ({ response }) => response(200).json({ data: aPartnerDetail(partner) })));
 }
 
 const producer = () => screen.getByRole("checkbox", { name: "Produtor" });
@@ -163,7 +163,7 @@ describe("duplicate-name confirmation, QA additions", { timeout: 30_000 }, () =>
       http.get("/partners", ({ response }) => {
         calls += 1;
         const rows = calls === 1 ? [aPartner({ id: "p9" })] : [];
-        return response(200).json({ data: rows, meta: { page: 1, per_page: 100, total: rows.length } });
+        return response(200).json({ data: rows.map(aPartnerListItem), meta: { page: 1, per_page: 100, total: rows.length } });
       }),
     );
     const bodies = serveRegister();

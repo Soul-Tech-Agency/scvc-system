@@ -39,7 +39,7 @@ const handlers = (extra: Handlers = {}) =>
     ...extra,
   });
 
-test("shows the final weight with its fraction as the stock weight", async ({ page }) => {
+test("shows the final weight with its fraction as the stock weight", { tag: "@visual" }, async ({ page }) => {
   await openAs(page, "/balanca/tickets/f1", handlers());
 
   await expect(page.getByText("O estoque usa o peso final: o líquido menos os descontos.")).toBeVisible();
@@ -49,7 +49,7 @@ test("shows the final weight with its fraction as the stock weight", async ({ pa
   await expectAccessible(page);
 });
 
-test("marks a ticket sent before the rule as posted at its net weight", async ({ page }) => {
+test("marks a ticket sent before the rule as posted at its net weight", { tag: "@visual" }, async ({ page }) => {
   await openAs(page, "/balanca/tickets/f2", handlers());
 
   await expect(page.getByText("Lançado pelo peso líquido (regra anterior).").first()).toBeVisible();
@@ -57,7 +57,7 @@ test("marks a ticket sent before the rule as posted at its net weight", async ({
   await expectAccessible(page);
 });
 
-test("lists Final as the weight the stock uses and flags tickets sent before", async ({ page }) => {
+test("lists Final as the weight the stock uses and flags tickets sent before", { tag: "@visual" }, async ({ page }) => {
   test.skip(!isDesktop(page), "The Final column and its mark show from 1024 px.");
   await openAs(page, "/balanca/tickets", handlers());
 
@@ -66,12 +66,14 @@ test("lists Final as the weight the stock uses and flags tickets sent before", a
   await expectAccessible(page);
 });
 
-test("shows a correction made by the scale", async ({ page }) => {
+test("shows a correction made by the scale", { tag: "@visual" }, async ({ page }) => {
   await openAs(page, "/balanca/tickets/f3", handlers());
 
   await expect(page.getByText(/Corrigido pela balança em 14\/10\/2026/)).toBeVisible();
-  await expect(page.getByRole("heading", { level: 2, name: "Correções" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Correções" }).getByText("Balança", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Histórico (1)" })).toBeVisible();
+  await expect(
+    page.getByRole("list", { name: "Histórico do ticket, da mais recente para a mais antiga" }).getByText(/^Alterado na balança em /),
+  ).toBeVisible();
   await expectAccessible(page);
 });
 

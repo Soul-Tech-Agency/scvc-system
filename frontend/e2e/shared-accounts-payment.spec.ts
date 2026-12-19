@@ -64,7 +64,7 @@ async function pickOffered(page: Page, dialog: ReturnType<Page["getByRole"]>) {
 }
 
 test.describe("Baixa com conta de outra companhia (AC-1, AC-3, AC-4, AC-6, AC-11, AC-12)", () => {
-  test("owner: second group, names only, never preselected, notice, POST body and success", async ({ page }) => {
+  test("owner: second group, names only, never preselected, notice, POST body and success", { tag: "@visual" }, async ({ page }) => {
     let body: unknown = null;
     await open(
       page,
@@ -184,7 +184,7 @@ test.describe("Baixa com conta de outra companhia (AC-1, AC-3, AC-4, AC-6, AC-11
     [404, "not_found", "Registro não encontrado.", undefined],
   ] as const;
   for (const [status, code, message, field] of refusals) {
-    test(`refusal ${status} ${code} keeps the dialog and what was typed`, async ({ page }) => {
+    test(`refusal ${status} ${code} keeps the dialog and what was typed`, { tag: "@visual" }, async ({ page }) => {
       await open(
         page,
         baseHandlers([ownerCompany, farmOwned], {
@@ -251,7 +251,7 @@ test.describe("B side: conta page label and estorno (AC-10, AC-11, AC-28, AC-31)
   const paid = (extra: Handlers = {}) =>
     baseHandlers([ownerCompany, farmOwned], { "GET /titles/*": () => ({ status: 200, body: { data: paidTitle } }), ...offered([]), ...extra });
 
-  test("label 'Paga com a conta … da …' as plain text, Estornar, no Corrigir, axe", async ({ page }) => {
+  test("label 'Paga com a conta … da …' as plain text, Estornar, no Corrigir, axe", { tag: "@visual" }, async ({ page }) => {
     await open(page, paid());
     await expect(page.getByText(`Paga com a conta Cartão SCVC da ${OTHER}`).first()).toBeVisible();
     await expect(page.getByRole("link", { name: /Paga com a conta/ })).toHaveCount(0);
@@ -261,7 +261,7 @@ test.describe("B side: conta page label and estorno (AC-10, AC-11, AC-28, AC-31)
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 
-  test("estorno: DELETE /intercompany-payments, Cancelar focus, focus after", async ({ page }) => {
+  test("estorno: DELETE /intercompany-payments, Cancelar focus, focus after", { tag: "@visual" }, async ({ page }) => {
     const calls: string[] = [];
     await open(
       page,
@@ -290,7 +290,7 @@ test.describe("B side: conta page label and estorno (AC-10, AC-11, AC-28, AC-31)
     [403, "forbidden", "Você não tem permissão para estornar esta baixa.", null],
   ] as const;
   for (const [status, code, message, extra] of failures) {
-    test(`estorno refusal ${code}`, async ({ page }) => {
+    test(`estorno refusal ${code}`, { tag: "@visual" }, async ({ page }) => {
       await open(page, paid({ "DELETE /intercompany-payments/*": () => failure(status, code, message) }));
       await page.getByRole("button", { name: "Estornar a baixa de 11/11/2026" }).click();
       const confirm = page.getByRole("alertdialog");
@@ -351,7 +351,7 @@ test.describe("A side: statement label and Estornar pagamento (AC-11, AC-30, AC-
     await expect(page.getByRole("menuitem", { name: /Remover/ })).toBeDisabled();
   });
 
-  test("owner reverses from A: dialog title, DELETE, toast", async ({ page }) => {
+  test("owner reverses from A: dialog title, DELETE, toast", { tag: "@visual" }, async ({ page }) => {
     const calls: string[] = [];
     await open(page, statement({ "DELETE /intercompany-payments/*": (_r, [id]) => (calls.push(id), { status: 204 }) }), "/financeiro/lancamentos");
     await page.getByRole("button", { name: /Ações do lançamento/ }).first().click();

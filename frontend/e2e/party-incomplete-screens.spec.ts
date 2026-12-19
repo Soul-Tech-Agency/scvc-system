@@ -37,7 +37,7 @@ async function openWorld(page: Page, path: string, world = partnersWorld(), comp
 }
 
 test.describe("Partner list, incomplete (AC-15, AC-18)", () => {
-  test("badges the incomplete rows, dash for the document, accessible and without overflow", async ({ page }) => {
+  test("badges the incomplete rows, dash for the document, accessible and without overflow", { tag: "@visual" }, async ({ page }) => {
     await openWorld(page, "/parceiros");
     const row = (name: string) => page.getByRole("link", { name }).locator("xpath=ancestor::*[self::tr or self::li][1]");
     await expect(row("Maria Sem Documento").getByText("Cadastro incompleto")).toBeVisible();
@@ -49,7 +49,7 @@ test.describe("Partner list, incomplete (AC-15, AC-18)", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("'Só incompletos' writes incompletos=sim, sends incomplete=true, lists only incomplete and clears", async ({ page }) => {
+  test("'Só incompletos' writes incompletos=sim, sends incomplete=true, lists only incomplete and clears", { tag: "@visual" }, async ({ page }) => {
     const { world } = await openWorld(page, "/parceiros");
     const sheetButton = page.getByRole("button", { name: /^Filtros/ });
     const inSheet = (await sheetButton.count()) > 0;
@@ -75,7 +75,7 @@ test.describe("Partner list, incomplete (AC-15, AC-18)", () => {
     expect(world.searches.every((query) => !query.has("incomplete"))).toBe(true);
   });
 
-  test("own empty state when everything is complete, with a way back", async ({ page }) => {
+  test("own empty state when everything is complete, with a way back", { tag: "@visual" }, async ({ page }) => {
     await openWorld(page, "/parceiros?incompletos=sim", partnersWorld([completo]));
     await expect(page.getByText("Nenhum cadastro incompleto")).toBeVisible();
     await expect(page.getByText("Todos os parceiros têm CPF/CNPJ e telefone.")).toBeVisible();
@@ -101,7 +101,7 @@ test.describe("Partner list, incomplete (AC-15, AC-18)", () => {
     expect(await toggle.evaluate((element) => getComputedStyle(element).boxShadow !== "none" || getComputedStyle(element).outlineStyle !== "none")).toBe(true);
   });
 
-  test("explicit 320 px: list with the badge and the filter chip without overflow", async ({ page }) => {
+  test("explicit 320 px: list with the badge and the filter chip without overflow", { tag: "@visual" }, async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 700 });
     await openWorld(page, "/parceiros?incompletos=sim");
     await expect(page.getByRole("link", { name: "Maria Sem Documento" })).toBeVisible();
@@ -113,7 +113,7 @@ test.describe("Partner list, incomplete (AC-15, AC-18)", () => {
 });
 
 test.describe("Partner page banner (AC-16, AC-19)", () => {
-  test("names what is missing and 'Completar cadastro' focuses the document", async ({ page }) => {
+  test("names what is missing and 'Completar cadastro' focuses the document", { tag: "@visual" }, async ({ page }) => {
     await openWorld(page, `/parceiros/${maria.id}`);
     await expect(page.getByText("Faltam: CPF/CNPJ, telefone")).toBeVisible();
     await expect(page.getByRole("heading", { level: 1, name: "Maria Sem Documento" })).toBeVisible();
@@ -144,7 +144,7 @@ test.describe("Partner page banner (AC-16, AC-19)", () => {
     await expect(page.getByText("Cadastro incompleto")).toHaveCount(0);
   });
 
-  test("without partner:update the banner shows the missing fields but no button; read-only view", async ({ page }) => {
+  test("without partner:update the banner shows the missing fields but no button; read-only view", { tag: "@visual" }, async ({ page }) => {
     await openWorld(page, `/parceiros/${maria.id}`, partnersWorld(), reader);
     await expect(page.getByText("Faltam: CPF/CNPJ, telefone")).toBeVisible();
     await expect(page.getByRole("button", { name: "Completar cadastro" })).toHaveCount(0);
@@ -163,7 +163,7 @@ test.describe("Partner page banner (AC-16, AC-19)", () => {
     await expect(page.getByRole("textbox", { name: /CPF ou CNPJ/ })).toBeFocused();
   });
 
-  test("explicit 320 px: banner button reachable and nothing overflows", async ({ page }) => {
+  test("explicit 320 px: banner button reachable and nothing overflows", { tag: "@visual" }, async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 700 });
     await openWorld(page, `/parceiros/${maria.id}`);
     const button = page.getByRole("button", { name: "Completar cadastro" });
@@ -174,7 +174,7 @@ test.describe("Partner page banner (AC-16, AC-19)", () => {
 });
 
 test.describe("Partner picker (AC-17)", () => {
-  test("an incomplete partner shows the icon with the accessible text and can still be chosen", async ({ page }) => {
+  test("an incomplete partner shows the icon with the accessible text and can still be chosen", { tag: "@visual" }, async ({ page }) => {
     await openWorld(page, "/financeiro/contas-a-pagar/nova", partnersWorld([maria, completo]));
     await page.getByRole("combobox", { name: "Pagar a (opcional)" }).click();
     const option = page.getByRole("option", { name: /Maria Sem Documento/ });
@@ -215,7 +215,7 @@ test.describe("Home card (AC-26)", () => {
     return calls;
   }
 
-  test("n > 0: sentence, heading level 3 and link to the filtered list", async ({ page }) => {
+  test("n > 0: sentence, heading level 3 and link to the filtered list", { tag: "@visual" }, async ({ page }) => {
     const calls = await home(page, 3);
     const card = page.getByRole("region", { name: "Cadastros incompletos" });
     await expect(card.getByRole("heading", { level: 3, name: "Cadastros incompletos" })).toBeVisible();
@@ -233,7 +233,7 @@ test.describe("Home card (AC-26)", () => {
     await expect(page.getByText("1 parceiro com cadastro incompleto")).toBeVisible();
   });
 
-  test("zero: no card and no gap", async ({ page }) => {
+  test("zero: no card and no gap", { tag: "@visual" }, async ({ page }) => {
     await home(page, 0);
     await expect(page.getByRole("heading", { level: 2, name: "Precisa de atenção" })).toBeVisible();
     await expect(page.getByText(/cadastro incompleto/)).toHaveCount(0);
@@ -301,7 +301,7 @@ test.describe("NF-e refusals (AC-19b, AC-20)", () => {
     return { dialog, calls };
   }
 
-  test("recipient_incomplete links the buyer's page with partner:update", async ({ page }) => {
+  test("recipient_incomplete links the buyer's page with partner:update", { tag: "@visual" }, async ({ page }) => {
     const { dialog } = await refuse(page, "recipient_incomplete", RECIPIENT, null);
     const link = dialog.getByRole("link", { name: /^Completar o cadastro de / });
     await expect(link).toHaveAttribute("href", /^\/parceiros\/.+/);
@@ -315,7 +315,7 @@ test.describe("NF-e refusals (AC-19b, AC-20)", () => {
     await expect(dialog.getByRole("link")).toHaveCount(0);
   });
 
-  test("carrier_incomplete links the CARRIER's page, never the buyer's", async ({ page }) => {
+  test("carrier_incomplete links the CARRIER's page, never the buyer's", { tag: "@visual" }, async ({ page }) => {
     const { dialog } = await refuse(page, "carrier_incomplete", CARRIER, FULL);
     const link = dialog.getByRole("link", { name: "Completar o cadastro de Transp. Alfa" });
     await expect(link).toHaveAttribute("href", "/parceiros/carrier-9");

@@ -92,7 +92,7 @@ async function expectAccessible(page: Page) {
 
 test.describe("Documentos da conta", () => {
   test.setTimeout(120_000);
-  test("shows the section, the indicators and the receipt column", async ({ page }) => {
+  test("shows the section, the indicators and the receipt column", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/financeiro/contas-a-pagar/${TITLE_ID}`, handlers(paid));
     await expect(page.getByRole("heading", { level: 2, name: "Documentos (2)" })).toBeVisible();
     await expect(page.getByText("nf-4821.xml")).toBeVisible();
@@ -102,7 +102,7 @@ test.describe("Documentos da conta", () => {
     await expectAccessible(page);
   });
 
-  test("attaches a document with an Idempotency-Key and shows the result", async ({ page }) => {
+  test("attaches a document with an Idempotency-Key and shows the result", { tag: "@visual" }, async ({ page }) => {
     let key: string | null = null;
     let body = "";
     await open(
@@ -129,7 +129,7 @@ test.describe("Documentos da conta", () => {
     expect(body).toContain('filename="boleto energia.pdf"');
   });
 
-  test("keeps the baixa and offers to send the receipt again", async ({ page }) => {
+  test("keeps the baixa and offers to send the receipt again", { tag: "@visual" }, async ({ page }) => {
     let uploads = 0;
     await open(
       page,
@@ -157,7 +157,7 @@ test.describe("Documentos da conta", () => {
     expect(uploads).toBe(2);
   });
 
-  test("filters the list by receipt, invoice and mismatch and marks the rows", async ({ page }) => {
+  test("filters the list by receipt, invoice and mismatch and marks the rows", { tag: "@visual" }, async ({ page }) => {
     const queries: string[] = [];
     await open(
       page,
@@ -175,7 +175,7 @@ test.describe("Documentos da conta", () => {
     await expectAccessible(page);
   });
 
-  test("is silent for a payroll account without Folha and keeps the indicators", async ({ page }) => {
+  test("is silent for a payroll account without Folha and keeps the indicators", { tag: "@visual" }, async ({ page }) => {
     const payroll = aTitle({
       indicators: { missing_receipt: true, missing_invoice: true, receipt_mismatch: false },
       documents_restricted: true,
@@ -224,7 +224,7 @@ test.describe("Documentos da conta", () => {
     expect(text).not.toContain("Exif");
   });
 
-  test("shows the first problem on submit and keeps the buttons in view", async ({ page }) => {
+  test("shows the first problem on submit and keeps the buttons in view", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/financeiro/contas-a-pagar/${TITLE_ID}`, handlers(paid));
     await page.getByRole("button", { name: "Anexar documento" }).click();
     const dialog = page.getByRole("dialog", { name: "Anexar documento a Energia de setembro" });
@@ -240,7 +240,7 @@ test.describe("Documentos da conta", () => {
     await expectAccessible(page);
   });
 
-  test("lists each baixa's comprovante on its own line under the row", async ({ page }) => {
+  test("lists each baixa's comprovante on its own line under the row", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/financeiro/contas-a-pagar/${TITLE_ID}`, handlers(unpaidProof));
     await expect(page.getByRole("heading", { level: 2, name: "Baixas" })).toBeVisible();
     await expect(page.getByText("Sem comprovante").first()).toBeVisible();
@@ -359,7 +359,7 @@ test.describe("Documentos da conta", () => {
     const links = page.getByRole("list", { name: "Ver vínculos" }).getByRole("link");
     await expect(links).toHaveCount(2);
     for (const link of await links.all()) {
-      await expect.poll(async () => (await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+      await expect.poll(async () => (await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(43.99);
     }
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });

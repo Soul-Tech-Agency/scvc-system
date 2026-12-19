@@ -121,7 +121,18 @@ async fn the_issue_refuses_the_buyer_then_the_carrier_and_issues_once_both_are_f
         json!({ "document": "11.444.777/0001-61" }),
     )
     .await;
-    let issued = journey.issue_on_the_screen().await;
+    let (status, issued) = session_call(
+        &journey,
+        "POST",
+        "/invoices/issue",
+        Some(json!({
+            "sale_id": journey.sale,
+            "vehicles": [{ "plate": "ABC1D23", "uf": "SP" }, { "plate": "DEF4G56", "uf": "SP" }]
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{issued}");
+    let issued = &issued["data"];
 
     assert_eq!(issued["recipient_document"], "11144477735", "{issued}");
     assert_eq!(journey.invoices().await, 1);
@@ -269,7 +280,7 @@ async fn an_incomplete_partner_is_listed_and_exported_only_in_its_company(pool: 
 
 /// The DBA's statement on the merged head, after the app ran every workspace migration
 /// from an empty database: every party version is applied and successful, and the last
-/// one is #79's. Printed with `--nocapture` for the report.
+/// one is #139's re-sync. Printed with `--nocapture` for the report.
 #[sqlx::test]
 async fn the_merged_head_applies_every_party_migration(pool: PgPool) {
     let api = Running::start(pool).await;
@@ -281,7 +292,7 @@ async fn the_merged_head_applies_every_party_migration(pool: PgPool) {
             .unwrap();
 
     eprintln!("party._sqlx_migrations ({} rows): {rows:?}", rows.len());
-    assert_eq!(rows.first(), Some(&(20261112100000, true)), "{rows:?}");
+    assert_eq!(rows.first(), Some(&(20261216100000, true)), "{rows:?}");
     assert!(rows.iter().all(|(_, success)| *success), "{rows:?}");
     let in_binary: Vec<i64> = party_migrations();
     let applied: Vec<i64> = rows.iter().map(|(version, _)| *version).collect();

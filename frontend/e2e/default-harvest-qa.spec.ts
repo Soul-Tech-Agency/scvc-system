@@ -116,7 +116,7 @@ test.describe("Default harvest (QA)", () => {
     await expect(chosen).toBeFocused();
   });
 
-  test("a slow list: an early Enter, Space or click on Todas keeps the stored safra, also after a reload", async ({ page }) => {
+  test("a slow list: an early Enter, Space or click on Todas keeps the stored safra, also after a reload", { tag: "@visual" }, async ({ page }) => {
     await start(page, { stored: soy.id });
     const release = await holdHarvests(page);
     await page.goto("/comercial/contratos");
@@ -151,7 +151,7 @@ test.describe("Default harvest (QA)", () => {
     expect(contractHarvests.at(-1)).toBe(soy.id);
   });
 
-  test("a failing list: Todas cannot be chosen, the retry has the focus, and the stored safra survives a reload", async ({ page }) => {
+  test("a failing list: Todas cannot be chosen, the retry has the focus, and the stored safra survives a reload", { tag: "@visual" }, async ({ page }) => {
     await start(page, { stored: soy.id, harvestsStatus: 500 });
     await page.goto("/comercial/contratos");
     await waitForHydration(page);
@@ -202,7 +202,7 @@ test.describe("Default harvest (QA)", () => {
     expect(contractHarvests).not.toContain(null);
   });
 
-  test("the harvests list failing keeps the screens usable and offers a retry", async ({ page }) => {
+  test("the harvests list failing keeps the screens usable and offers a retry", { tag: "@visual" }, async ({ page }) => {
     await start(page, { harvestsStatus: 500 });
     await page.goto("/comercial/contratos");
     await waitForHydration(page);

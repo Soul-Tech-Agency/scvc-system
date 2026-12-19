@@ -179,7 +179,7 @@ fn realistic_bodies() -> Vec<(&'static str, Value)> {
         (
             "fiscal_profile_update",
             json!({ "legal_name": "Fazenda Boa Ltda", "trade_name": null,
-            "state_registration": "123", "tax_regime": "simples", "series": 1, "next_number": 10,
+            "state_registration": "123", "tax_regime": "simples", "series": 1, "last_homologation_number": 9,
             "address": address.clone() }),
         ),
         (

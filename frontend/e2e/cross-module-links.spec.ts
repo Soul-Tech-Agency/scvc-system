@@ -35,7 +35,7 @@ async function openTicketMenu(page: Page) {
 }
 
 test.describe("ticket to freight, across weighing and finance", () => {
-  test("carries the ticket from its page to the freight form", async ({ page }) => {
+  test("carries the ticket from its page to the freight form", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, merchant.id);
     await mockApi(page, withFinance());
     await page.goto(`/balanca/tickets/${posted.id}`);

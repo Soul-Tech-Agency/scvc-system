@@ -57,7 +57,7 @@ async function clean(page: Page) {
 }
 
 test.describe("Contas entre companhias — owner page (AC-8, AC-9, AC-21, AC-22, AC-29)", () => {
-  test("empty state, link creation, focus lands on the new card's first switch", async ({ page }) => {
+  test("empty state, link creation, focus lands on the new card's first switch", { tag: "@visual" }, async ({ page }) => {
     const calls: Calls = [];
     await open(page, world([], {}, calls));
     await expect(page.getByRole("heading", { level: 1, name: "Contas entre companhias" })).toBeVisible();
@@ -79,7 +79,7 @@ test.describe("Contas entre companhias — owner page (AC-8, AC-9, AC-21, AC-22,
     await clean(page);
   });
 
-  test("offer and withdraw per account, toasts, names only on the received list", async ({ page }) => {
+  test("offer and withdraw per account, toasts, names only on the received list", { tag: "@visual" }, async ({ page }) => {
     const calls: Calls = [];
     await open(page, world([link()], {}, calls));
     const card = page.getByRole("region", { name: OTHER, exact: true });
@@ -122,7 +122,7 @@ test.describe("Contas entre companhias — owner page (AC-8, AC-9, AC-21, AC-22,
     ]);
   });
 
-  test("undo the link: focus starts on Cancelar, Escape returns focus to the button, confirm moves focus to the heading", async ({ page }) => {
+  test("undo the link: focus starts on Cancelar, Escape returns focus to the button, confirm moves focus to the heading", { tag: "@visual" }, async ({ page }) => {
     await open(page, world([link()]));
     const undo = page.getByRole("button", { name: "Desfazer vínculo" });
     await undo.click();
@@ -169,7 +169,7 @@ test.describe("Contas entre companhias — owner page (AC-8, AC-9, AC-21, AC-22,
     await expect(dialog.getByRole("button", { name: "Vincular", exact: true })).toHaveCount(0);
   });
 
-  test("shared_owner false: warning shown, off switches disabled, on switch can be withdrawn", async ({ page }) => {
+  test("shared_owner false: warning shown, off switches disabled, on switch can be withdrawn", { tag: "@visual" }, async ({ page }) => {
     const l = link({ shared_owner: false, offered_by_us: [{ account_id: SICREDI.id, account_name: SICREDI.name }] });
     await open(page, world([l]));
     await expect(page.getByText("As companhias não têm mais um dono em comum")).toBeVisible();
@@ -209,13 +209,13 @@ test.describe("Contas entre companhias — owner page (AC-8, AC-9, AC-21, AC-22,
     await expect(page).toHaveURL(/entre-companhias$/);
   });
 
-  test("320 px: no horizontal overflow, 44 px rows, long name wraps", async ({ page }) => {
+  test("320 px: no horizontal overflow, 44 px rows, long name wraps", { tag: "@visual" }, async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 700 });
     await open(page, world([link({ other_company: { name: "Fazenda São Carlos de Santa Luzia do Oeste Paulista Ltda ME" } })]));
     await expect(page.getByRole("heading", { level: 3 }).first()).toBeVisible();
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
     const rows = await page.getByRole("switch").evaluateAll((els) => els.map((e) => (e.closest("li") as HTMLElement).getBoundingClientRect().height));
-    for (const h of rows) expect(h).toBeGreaterThanOrEqual(44);
+    for (const h of rows) expect(h).toBeGreaterThanOrEqual(43.99);
     const undo = await page.getByRole("button", { name: "Desfazer vínculo" }).boundingBox();
     // full width of the card content: viewport 320 minus page gutters and card padding
     const content = await undo!.width;

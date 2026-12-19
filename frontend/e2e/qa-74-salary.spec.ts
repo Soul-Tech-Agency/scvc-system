@@ -60,7 +60,7 @@ async function openEdit(page: Page, extra: Handlers = {}) {
 const STARTS = "Novo valor vale a partir de";
 
 test.describe("S3: salary amount change on the employee edit page", () => {
-  test("the field appears only while the amount differs, current month, helper and echo; axe, no overflow, long name", async ({ page }) => {
+  test("the field appears only while the amount differs, current month, helper and echo; axe, no overflow, long name", { tag: "@visual" }, async ({ page }) => {
     await openEdit(page);
     await expect(page.getByLabel(STARTS)).toHaveCount(0);
     const salary = page.getByLabel("Salário mensal");
@@ -76,7 +76,7 @@ test.describe("S3: salary amount change on the employee edit page", () => {
     await expect(page.getByLabel(STARTS)).toHaveCount(0);
   });
 
-  test("sends the first day of the month; keyboard only; result dialog with several-salaries line, total, copy, link, Esc", async ({ page, context }) => {
+  test("sends the first day of the month; keyboard only; result dialog with several-salaries line, total, copy, link, Esc", { tag: "@visual" }, async ({ page, context }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]).catch(() => undefined);
     const bodies: Record<string, unknown>[] = [];
     const m = brasiliaMonth();
@@ -136,7 +136,7 @@ test.describe("S3: salary amount change on the employee edit page", () => {
     await expect(page).toHaveURL(new RegExp(`/funcionarios/${employee.id}$`));
   });
 
-  test("refuses a month after the next one before sending (AC-46 text), 422 under the field", async ({ page }) => {
+  test("refuses a month after the next one before sending (AC-46 text), 422 under the field", { tag: "@visual" }, async ({ page }) => {
     const bodies: unknown[] = [];
     await openEdit(page, {
       "PATCH /employees/*": (request) => {
@@ -164,7 +164,7 @@ test.describe("S3: salary amount change on the employee edit page", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("409 salary_launch_pending: alert with the retry text, nothing typed is lost", async ({ page }) => {
+  test("409 salary_launch_pending: alert with the retry text, nothing typed is lost", { tag: "@visual" }, async ({ page }) => {
     await openEdit(page, {
       "PATCH /employees/*": () => ({ status: 409, body: errorBody("salary_launch_pending", "Os meses ainda estão sendo lançados. Tente de novo em instantes.") }),
     });
@@ -208,7 +208,7 @@ test.describe("S3: launched table", () => {
     await waitForHydration(page);
   }
 
-  test("pending amount, replaced-by-manual line, 'Ver pagamentos do mês' link; axe, no overflow", async ({ page }) => {
+  test("pending amount, replaced-by-manual line, 'Ver pagamentos do mês' link; axe, no overflow", { tag: "@visual" }, async ({ page }) => {
     await openPage(page, [
       aLaunch({ id: "l1", due_month: "2026-12", reference_month: "2026-11", amount: 250000, pending_amount: 270000, due_on: "2026-12-07", title_next_due_on: "2026-12-07" }),
       aLaunch({ id: "l2", due_month: "2026-11", reference_month: "2026-10", status: "canceled", payment_status: "canceled", cancel_reason: "replaced_by_manual", title_status: "canceled", open_amount: 0, title_next_due_on: null }),
@@ -226,7 +226,7 @@ test.describe("S3: launched table", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("empty and error states", async ({ page }) => {
+  test("empty and error states", { tag: "@visual" }, async ({ page }) => {
     await openPage(page, []);
     await expect(page.getByRole("heading", { name: "Salário lançado" })).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
@@ -277,7 +277,7 @@ test.describe("S1b: manual salary payment form", () => {
     await expect(page.getByRole("combobox", { name: "Tipo" })).toContainText("Salário");
   }
 
-  test("Salário defaults to the previous month, labelled 'mês trabalhado', with echo; Diária keeps its label", async ({ page }) => {
+  test("Salário defaults to the previous month, labelled 'mês trabalhado', with echo; Diária keeps its label", { tag: "@visual" }, async ({ page }) => {
     await openForm(page, payApi());
     const field = page.getByRole("textbox", { name: "Mês de referência (mês trabalhado)" });
     await expect(field).toHaveValue(prev.text);
@@ -289,7 +289,7 @@ test.describe("S1b: manual salary payment form", () => {
     await expect(page.getByRole("textbox", { name: "Mês de referência", exact: true })).toBeVisible();
   });
 
-  test("a launch without baixa: step 1 alert and consequence line; submit shows the canceled toast; keyboard path", async ({ page }) => {
+  test("a launch without baixa: step 1 alert and consequence line; submit shows the canceled toast; keyboard path", { tag: "@visual" }, async ({ page }) => {
     const bodies: unknown[] = [];
     await openForm(page, payApi({
       "POST /employee-payments": (request) => {
@@ -324,7 +324,7 @@ test.describe("S1b: manual salary payment form", () => {
     await expect(page.getByText(`Já existe um salário lançado para ${prev.text}. Ele já tem baixa e não foi cancelado.`).first()).toBeVisible();
   });
 
-  test("no lookup answer (request fails): conditional sentence on step 2, never blocks", async ({ page }) => {
+  test("no lookup answer (request fails): conditional sentence on step 2, never blocks", { tag: "@visual" }, async ({ page }) => {
     await openForm(page, payApi({ "GET /employee-payments": () => ({ status: 500, body: errorBody("internal", "Algo deu errado.") }) }));
     await chooseEmployee(page);
     await page.getByRole("textbox", { name: "Valor" }).fill("2500");
@@ -333,7 +333,7 @@ test.describe("S1b: manual salary payment form", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("month check: a month equal to the due month warns, 'Corrigir o mês' returns to step 1 and focuses the month", async ({ page }) => {
+  test("month check: a month equal to the due month warns, 'Corrigir o mês' returns to step 1 and focuses the month", { tag: "@visual" }, async ({ page }) => {
     await openForm(page, payApi({}, []));
     await chooseEmployee(page);
     const month = page.getByRole("textbox", { name: "Mês de referência (mês trabalhado)" });

@@ -1,14 +1,16 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use chrono::NaiveDate;
+
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{check_unique, tax_rule_json};
+use super::{check_unique, tax_rule_json, today};
 use crate::application::repositories::traits::customer_tax_profile_repository::CustomerTaxProfileRepository;
 use crate::application::repositories::traits::tax_rule_repository::TaxRuleRepository;
-use crate::enterprise::entities::tax_rule::{TaxRule, TaxRuleData, TaxRuleScope};
+use crate::enterprise::entities::tax_rule::{TaxRule, TaxRuleData, TaxRuleScope, check_valid_from};
 use crate::enterprise::value_objects::cfop::Cfop;
 use crate::enterprise::value_objects::destination::Destination;
 use crate::enterprise::value_objects::fiscal_operation::FiscalOperation;
@@ -24,6 +26,7 @@ pub struct RegisterTaxRuleRequest {
     pub cfop: String,
     pub taxes: serde_json::Value,
     pub additional_info: Option<String>,
+    pub valid_from: Option<NaiveDate>,
 }
 
 pub struct RegisterTaxRuleResponse {
@@ -53,7 +56,8 @@ impl RegisterTaxRuleUseCase {
         request: RegisterTaxRuleRequest,
     ) -> Result<RegisterTaxRuleResponse, UseCaseError> {
         actor.require("tax_rule:create")?;
-        let rule = TaxRule::new(
+        let valid_from = check_valid_from(request.valid_from, today())?;
+        let rule = TaxRule::starting(
             actor.company_id(),
             TaxRuleData {
                 name: request.name,
@@ -68,6 +72,7 @@ impl RegisterTaxRuleUseCase {
                 taxes: request.taxes,
                 additional_info: request.additional_info,
             },
+            valid_from,
         )?;
         let profile = self
             .tax_profile_repository
@@ -109,6 +114,7 @@ mod tests {
             cfop: "5101".to_string(),
             taxes: json!({ "from": "accountant" }),
             additional_info: None,
+            valid_from: None,
         }
     }
 
@@ -148,8 +154,11 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(response.data.cfop().as_str(), "5101");
-        assert_eq!(response.data.taxes(), &json!({ "from": "accountant" }));
+        assert_eq!(response.data.version().unwrap().cfop().as_str(), "5101");
+        assert_eq!(
+            response.data.version().unwrap().taxes(),
+            &json!({ "from": "accountant" })
+        );
         assert_eq!(response.profile_names[&profile.id()], "Cooperativa");
         assert_eq!(repository.actions()[0].action, "fiscal.tax_rule.register");
     }

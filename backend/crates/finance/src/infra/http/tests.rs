@@ -300,6 +300,13 @@ impl Api {
         changes: Vec<(Option<Uuid>, i64)>,
     ) -> MovementRegistered {
         MovementRegistered {
+            origin: None,
+            grain_debt_action_id: None,
+            price_per_sack: None,
+            due_on: None,
+            residue_of_ticket_id: None,
+            reverses_transfer_purpose: None,
+            actor_user_id: None,
             movement_id: Uuid::now_v7(),
             company_id: self.company_id,
             product_id: self.soybean,
@@ -2059,6 +2066,8 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && !path.ends_with("/reopen")
                 && path != "/service-statements/preview"
                 && path != "/service-statements/{id}/reverse"
+                && path != "/titles/{id}/not-charged/preview"
+                && path != "/offsets/{id}/reverse"
                 && !path.ends_with("/recompute-competence")
                 && !path.ends_with("/approve")
                 && !path.ends_with("/dismiss")
@@ -2148,7 +2157,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 163);
+    assert_eq!(total, 166);
 }
 
 impl Api {
@@ -8545,4 +8554,58 @@ async fn unmarking_over_http_needs_a_reason_and_leaves_the_mark_live(pool: PgPoo
         30_000
     );
     assert_eq!(twice, (StatusCode::NOT_FOUND, "not_found".to_string()));
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_updates_answer_warnings_and_the_category_detail_its_forgiven_payables(pool: PgPool) {
+    let api = api(&pool).await;
+    let energy = api.category("Energia").await;
+    let fuel = api.category("Combustível").await;
+    let title = api
+        .created(
+            "/titles",
+            json!({
+                "kind": "payable", "partner_id": api.supplier, "description": "Energia",
+                "category_id": energy, "installments": [{ "due_on": "2026-03-10", "amount": 30_000 }]
+            }),
+        )
+        .await;
+
+    let moved = api
+        .ok(
+            Method::PATCH,
+            &format!("/titles/{}", id(&title)),
+            Some(json!({ "category_id": fuel })),
+        )
+        .await;
+    let detail = api
+        .ok(Method::GET, &format!("/categories/{energy}"), None)
+        .await;
+    let (status, hidden) = api
+        .call(
+            Some(&["category:read"]),
+            Method::GET,
+            &format!("/categories/{energy}"),
+            None,
+        )
+        .await;
+    let toggled = api
+        .ok(
+            Method::PATCH,
+            &format!("/categories/{energy}"),
+            Some(json!({ "is_payroll": true })),
+        )
+        .await;
+
+    assert_eq!(moved["data"]["category_id"], json!(fuel));
+    assert_eq!(moved["data"]["warnings"], json!([]));
+    assert_eq!(
+        detail["data"]["forgiven_payables"],
+        json!({ "count": 0, "amount": 0 })
+    );
+    assert_eq!(status, StatusCode::OK);
+    assert!(hidden["data"]["forgiven_payables"].is_null());
+    assert!(hidden["data"].get("forgiven_payables").is_some());
+    assert_eq!(toggled["data"]["is_payroll"], true);
+    assert_eq!(toggled["data"]["warnings"], json!([]));
 }

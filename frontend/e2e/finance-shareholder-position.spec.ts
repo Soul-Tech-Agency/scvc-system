@@ -54,7 +54,7 @@ async function open(page: Page, path: string, extra: Handlers = {}) {
 
 for (const path of ["/financeiro/posicao-de-socios", DETAIL]) {
   test.describe(`Posição dos sócios at ${path.split("/").length > 3 ? "the detail" : "the list"}`, () => {
-    test("has no horizontal scroll and no WCAG 2.2 AA violation", async ({ page }) => {
+    test("has no horizontal scroll and no WCAG 2.2 AA violation", { tag: "@visual" }, async ({ page }) => {
       test.slow();
       await open(page, path);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
@@ -66,7 +66,7 @@ for (const path of ["/financeiro/posicao-de-socios", DETAIL]) {
 }
 
 test.describe("Posição do sócio with the keyboard only", () => {
-  test("opens the price dialog, saves with Enter and gives the focus back", async ({ page }) => {
+  test("opens the price dialog, saves with Enter and gives the focus back", { tag: "@visual" }, async ({ page }) => {
     test.slow();
     let body: unknown = null;
     await open(page, DETAIL, {
@@ -87,7 +87,7 @@ test.describe("Posição do sócio with the keyboard only", () => {
         };
       },
     });
-    const opener = page.getByRole("button", { name: "Definir preço de referência do Milho safrinha 2026" });
+    const opener = page.getByRole("button", { name: "Definir preço de referência do Milho" });
     await expect(opener).toBeVisible();
     await skipToContent(page);
     await tabTo(page, opener);

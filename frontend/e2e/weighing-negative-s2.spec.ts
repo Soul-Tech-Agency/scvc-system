@@ -9,7 +9,7 @@ const STALE_START = "O estoque recusou este ticket pela regra antiga";
 const seedRefused = aTicket({ ...rejected, id: "t3" });
 
 test.describe("Ticket refused by the old balance rule (negative balance of any product)", () => {
-  test("shows the old-rule text, Relançar as the primary action, no sale shortcut, and re-sends by keyboard", async ({ page }) => {
+  test("shows the old-rule text, Relançar as the primary action, no sale shortcut, and re-sends by keyboard", { tag: "@visual" }, async ({ page }) => {
     let sent = 0;
     await openAs(
       page,

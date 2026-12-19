@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { formatWeightKg } from "@/lib/units";
 import { notify } from "@/lib/notify";
 
+import { isManualTicket } from "../lib/manual-ticket";
+import { isHeldAtScale } from "../api/scale-removals";
 import { useRemoveTicket, useRevertTicket, type Ticket } from "../api/tickets";
 import { REFRESH_LABEL } from "../lib/labels";
 import { discountsTotal, sentBeforeRule, stockWeightOf } from "../lib/ticket-view";
@@ -12,6 +14,13 @@ import { discountsTotal, sentBeforeRule, stockWeightOf } from "../lib/ticket-vie
 export const OUTBOUND_FINANCE =
   "O financeiro cancela a venda ou a retirada que essa saída gerou e remove a conta dela. Se a conta já tem baixa, ela é mantida e a venda ou a retirada fica como «Desfeita»: estorne a baixa antes. Ao relançar o ticket, o financeiro cria a venda ou a retirada de novo. Uma venda nova começa sem o preço que você tinha digitado.";
 export const INBOUND_FINANCE = "A entrada não gera cobrança, então o financeiro não muda.";
+
+const REMOVE_TEXT =
+  "Ele sai da lista de tickets e nunca entra no estoque. A balança não consegue enviá-lo de novo. Esta ação não pode ser desfeita.";
+
+export function manualRemoveText(code: string): string {
+  return `Ele sai da lista de tickets e nunca entra no estoque. O número ${code} não será usado de novo. Esta ação não pode ser desfeita.`;
+}
 
 export function kilos(weight: number | string): string {
   return formatWeightKg(weight);
@@ -99,7 +108,13 @@ export function RemoveTicketDialog({
       open={open}
       onOpenChange={onOpenChange}
       title={`Remover o ticket ${ticket.scale_code}?`}
-      description="Ele sai da lista de tickets e nunca entra no estoque. A balança não consegue enviá-lo de novo. Esta ação não pode ser desfeita."
+      description={
+        isManualTicket(ticket)
+          ? manualRemoveText(ticket.scale_code)
+          : isHeldAtScale(ticket)
+          ? `${REMOVE_TEXT} O histórico e a auditoria ficam guardados.`
+          : REMOVE_TEXT
+      }
       confirmLabel="Remover"
       pendingLabel="Removendo…"
       codes={["ticket_in_stock", "conflict"]}

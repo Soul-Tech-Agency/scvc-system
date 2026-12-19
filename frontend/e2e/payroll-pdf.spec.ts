@@ -30,7 +30,7 @@ test.describe("Folha: Anexar PDF", () => {
     expect(calls.filter((call) => call === `GET /payroll/runs/${RUN_ID}`).length).toBeGreaterThanOrEqual(2);
   });
 
-  test("no file, wrong type, empty: field error under the field, role=alert, no request", async ({ page }) => {
+  test("no file, wrong type, empty: field error under the field, role=alert, no request", { tag: "@visual" }, async ({ page }) => {
     const calls = await openPayroll(page, `/folha/${RUN_ID}`, { handlers: { "GET /payroll/runs/*": () => detail() } });
     await page.getByRole("button", { name: "Anexar PDF" }).click();
     await expect(page.getByText("Escolha o arquivo PDF.")).toBeVisible();

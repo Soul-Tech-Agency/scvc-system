@@ -3,7 +3,7 @@ import type { ReactElement } from "react";
 
 import type { ActiveCompany } from "@/lib/account/active-company-context";
 import type { components } from "@/lib/api/schema";
-import { aCompany } from "@/test/factories";
+import { aCompany, aPartnerDetail, aPartnerListItem } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { renderInCompany } from "@/test/render";
@@ -77,7 +77,7 @@ export function serveCategories(rows: CategoryData[]): Served {
     }),
     http.get("/categories/{id}", ({ params, response }) => {
       const category = rows.find((row) => row.id === params.id);
-      return category ? response(200).json({ data: category }) : response(404).json(NOT_FOUND);
+      return category ? response(200).json({ data: { ...category, forgiven_payables: null } }) : response(404).json(NOT_FOUND);
     }),
   );
   return record;
@@ -129,11 +129,11 @@ export function servePartners(rows: PartnerData[]): Served {
     http.get("/partners", ({ request, response }) => {
       const query = new URL(request.url).searchParams;
       record.queries.push(query);
-      return response(200).json({ data: rows, meta: meta(query, rows.length) });
+      return response(200).json({ data: rows.map(aPartnerListItem), meta: meta(query, rows.length) });
     }),
     http.get("/partners/{id}", ({ params, response }) => {
       const partner = rows.find((row) => row.id === params.id);
-      return partner ? response(200).json({ data: partner }) : response(404).json(NOT_FOUND);
+      return partner ? response(200).json({ data: aPartnerDetail(partner) }) : response(404).json(NOT_FOUND);
     }),
   );
   return record;

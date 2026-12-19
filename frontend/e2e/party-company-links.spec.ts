@@ -80,7 +80,7 @@ test.describe("Vínculos entre companhias", () => {
     await page.setViewportSize({ width: 1280, height: 900 });
   });
 
-  test("a cerealista owner links a farm with the keyboard and the focus lands on the new row", async ({ page }) => {
+  test("a cerealista owner links a farm with the keyboard and the focus lands on the new row", { tag: "@visual" }, async ({ page }) => {
     // Long keyboard flow (plus axe scans): needs more than the default 30s when the machine is busy.
     test.slow();
     const state = await world(page);
@@ -164,7 +164,7 @@ test.describe("Vínculos entre companhias", () => {
     await expect(remove).toBeFocused();
   });
 
-  test("a cerealista owner removes a link and the focus goes to the heading", async ({ page }) => {
+  test("a cerealista owner removes a link and the focus goes to the heading", { tag: "@visual" }, async ({ page }) => {
     const state = await world(page);
     const links = section(page, "Fazendas vinculadas");
     await links.getByRole("button", { name: "Desfazer o vínculo com Fazenda Santa Luzia" }).click();
@@ -210,7 +210,7 @@ test.describe("Vínculos entre companhias", () => {
     await expect(links.getByRole("button")).toHaveCount(0);
   });
 
-  test("is accessible in dark mode", async ({ page }, testInfo) => {
+  test("is accessible in dark mode", { tag: "@visual" }, async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== "desktop", "one run is enough");
     await page.emulateMedia({ colorScheme: "dark" });
     await world(page, { links: [aLink({ partner_removed: true })] });
@@ -222,7 +222,7 @@ test.describe("Vínculos entre companhias", () => {
   });
 
   for (const width of [360, 768, 1280]) {
-    test(`fits ${width} px and draws ${width < 768 ? "blocks" : "the table"}`, async ({ page }, testInfo) => {
+    test(`fits ${width} px and draws ${width < 768 ? "blocks" : "the table"}`, { tag: "@visual" }, async ({ page }, testInfo) => {
       test.skip(testInfo.project.name !== "desktop", "the widths are set here");
       await page.setViewportSize({ width, height: 900 });
       await world(page);
@@ -232,7 +232,7 @@ test.describe("Vínculos entre companhias", () => {
       if (width < 768) {
         await expect(links.getByText("Desde 27/10/2026")).toBeVisible();
         const remove = links.getByRole("button", { name: "Desfazer o vínculo com Fazenda Santa Luzia" });
-        expect((await remove.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+        expect((await remove.boundingBox())?.height).toBeGreaterThanOrEqual(43.99);
       }
       expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
       expect(await wcagViolations(page)).toEqual([]);

@@ -91,10 +91,10 @@ describe("TicketPage header", () => {
     );
 
     expect(await screen.findByText(/Corrigido em 14\/10\/2026 14:40 por Luan Dias\./)).toBeInTheDocument();
-    const table = screen.getByRole("table", { name: "Correções do ticket" });
-    const rows = within(table).getAllByRole("row");
+    const list = screen.getByRole("list", { name: "Histórico do ticket, da mais recente para a mais antiga" });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows[0]).toHaveTextContent("Segunda");
     expect(rows[1]).toHaveTextContent("Primeira");
-    expect(rows[2]).toHaveTextContent("Segunda");
   });
 
   it("has no corrected line, section, or mark on a ticket never corrected", async () => {
@@ -102,7 +102,7 @@ describe("TicketPage header", () => {
 
     await screen.findByRole("heading", { level: 1, name: "Ticket 48213" });
     expect(screen.queryByText(/Corrigido em/)).not.toBeInTheDocument();
-    expect(screen.queryByRole("heading", { level: 2, name: "Correções" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { level: 2, name: /Histórico/ })).not.toBeInTheDocument();
   });
 
   it("shows no 'Corrigir' button and no menu to a member with ticket:read alone", async () => {
@@ -524,7 +524,7 @@ describe("TicketPage awaiting links", () => {
         return response(200).json({
           data: {
             id: "01960000-0000-7000-8000-000000000c03",
-            scale_id: ticket.scale_id,
+            scale_id: ticket.scale_id ?? "",
             scale_name: ticket.scale_name,
             external_id: "3",
             name: "MILHO EM GRAO",
@@ -606,16 +606,14 @@ describe("TicketPage content", () => {
     expect(facts).toHaveTextContent("1ª pesagem14/10/2026 08:41");
     expect(facts).toHaveTextContent("2ª pesagem14/10/2026 09:12");
     expect(facts).toHaveTextContent("Pesagem avulsaNão");
-    const plate = within(facts).getByText("Placa do cavalo").closest("div") as HTMLElement;
-    expect(within(plate).getByText("não informado")).toBeInTheDocument();
-    const trailers = within(facts).getByText("Placas da carreta").closest("div") as HTMLElement;
-    expect(within(trailers).getByText("não informado")).toBeInTheDocument();
+    expect(facts).not.toHaveTextContent("Placa do cavalo");
+    expect(facts).not.toHaveTextContent("Placas da carreta");
   });
 
   it("lists the plates in the order they came, separated by commas", async () => {
     show(aTicket({ trailer_plates: ["HIJ3K45", "DEF2G34"] }));
 
-    const heading = await screen.findByRole("heading", { level: 2, name: "O ticket" });
+    const heading = await screen.findByRole("heading", { level: 2, name: "Transporte" });
     expect(heading.closest("section")).toHaveTextContent("Placas da carretaHIJ3K45, DEF2G34");
   });
 
@@ -691,7 +689,7 @@ describe("TicketPage content", () => {
 
     const table = await screen.findByRole("table", { name: "Produto e participantes do ticket" });
     const roles = within(table).getAllByRole("rowheader").map((header) => header.textContent);
-    expect(roles).toEqual(["Produto", "Produtor", "Transportadora", "Motorista", "Cerealista"]);
+    expect(roles).toEqual(["Produto", "Produtor", "Cerealista"]);
     expect(within(table).getByText("Sem produtor")).toBeInTheDocument();
   });
 
@@ -710,11 +708,11 @@ describe("TicketPage content", () => {
     const rowOf = (role: string) => within(table).getByRole("rowheader", { name: role }).closest("tr") as HTMLElement;
     expect(rowOf("Produtor")).toHaveTextContent("Estoque da companhia");
     expect(rowOf("Produtor")).toHaveTextContent("Trocar vínculo");
-    expect(rowOf("Transportadora")).toHaveTextContent("Parceiro removido");
-    expect(within(rowOf("Transportadora")).getByRole("button", { name: "Trocar vínculo: Transportadora" })).toBeInTheDocument();
-    expect(rowOf("Motorista")).toHaveTextContent("Código 41");
-    expect(rowOf("Motorista")).toHaveTextContent("Sem vínculo");
-    expect(within(rowOf("Motorista")).getByRole("button", { name: "Vincular: Motorista" })).toBeInTheDocument();
+    const transport = screen.getByRole("heading", { level: 2, name: "Transporte" }).closest("section") as HTMLElement;
+    expect(within(transport).getByRole("button", { name: "Trocar vínculo: Transportadora" })).toBeInTheDocument();
+    expect(transport).toHaveTextContent("Código 41");
+    expect(within(transport).getByText("Sem vínculo")).toBeInTheDocument();
+    expect(within(transport).getByRole("button", { name: "Vincular: Motorista" })).toBeInTheDocument();
   });
 
   it("shows a removed product in words and offers to change it", async () => {
@@ -759,7 +757,7 @@ describe("TicketPage content", () => {
     show(aTicket({ corrected: true, corrections: [{ corrected_at: "2026-10-14T17:40:00Z", user_id: "u", user_name: "Ana", reason: "Placa", fields: ["tractor_plate"] }] }));
 
     await screen.findByRole("heading", { level: 1, name: "Ticket 48213" });
-    for (const name of ["Pesos do ticket", "Descontos do ticket", "Produto e participantes do ticket", "Correções do ticket"]) {
+    for (const name of ["Pesos do ticket", "Descontos do ticket", "Produto e participantes do ticket"]) {
       const table = screen.getByRole("table", { name });
       for (const header of within(table).getAllByRole("columnheader")) {
         expect(header).toHaveAttribute("scope", "col");
@@ -776,7 +774,8 @@ describe("TicketPage content", () => {
       { membership: restrictedTo("ticket:read") },
     );
 
-    expect(await screen.findByText("Os valores de antes e depois ficam no registro de alterações.")).toBeInTheDocument();
+    expect(await screen.findByText("Campos alterados: Placa do cavalo.")).toBeInTheDocument();
+    expect(screen.getByText("Os valores de antes e depois estão no histórico de auditoria.")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Ver o histórico deste ticket" })).not.toBeInTheDocument();
   });
 });

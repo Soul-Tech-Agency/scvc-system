@@ -52,12 +52,16 @@ pub struct TitleSummaryData {
 }
 
 impl TitleSummaryData {
-    pub fn of(title: Option<&Title>) -> Self {
+    /// `live_not_charged`: the title's live "Não cobrar" sum, for its status (#140 W-8 (a)).
+    pub fn of(title: Option<&Title>, live_not_charged: i64) -> Self {
         Self {
             title_id: title.map(Title::id),
             title_description: title.map(|title| title.description().to_string()),
             title_amount: title.map(Title::amount),
-            title_status: title.map(|title| title.status().as_str().to_string()),
+            title_status: title.map(|title| {
+                crate::enterprise::entities::title::title_status(title, live_not_charged)
+                    .to_string()
+            }),
             title_overdue: title.map(|title| title.is_overdue(today())),
             title_next_due_on: title.and_then(Title::next_due_on),
             title_installments_count: title.map(|title| title.installments().len()),
@@ -66,7 +70,11 @@ impl TitleSummaryData {
     }
 
     pub fn from_labels(labels: &Labels, origin_id: Uuid) -> Self {
-        Self::of(labels.title_of(origin_id))
+        let title = labels.title_of(origin_id);
+        Self::of(
+            title,
+            title.map_or(0, |title| labels.not_charged_share(title.id(), None)),
+        )
     }
 }
 
@@ -179,5 +187,42 @@ impl DeliveryCommissionData {
             value: commission.value(),
             status: commission.status().as_str().to_string(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::usecases::fixtures::Kit;
+    use crate::application::usecases::not_charged::origin_guard::testing::not_charge;
+    use crate::application::usecases::{LabelIds, load_labels};
+    use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+    #[tokio::test]
+    async fn an_operation_whose_title_is_fully_not_charged_reports_not_charged() {
+        let kit = Kit::new();
+        let freight = kit.freight(true);
+        let title = kit
+            .store
+            .live_titles()
+            .into_iter()
+            .find(|title| title.origin() == TitleOrigin::Freight(freight.id()))
+            .unwrap();
+        not_charge(&kit, &title, title.amount()).await;
+        let labels = load_labels(
+            &kit.repositories,
+            &kit.ports,
+            kit.company_id,
+            LabelIds {
+                titles: vec![TitleOrigin::Freight(freight.id())],
+                ..LabelIds::default()
+            },
+        )
+        .await
+        .unwrap();
+
+        let summary = TitleSummaryData::from_labels(&labels, freight.id());
+
+        assert_eq!(summary.title_status.as_deref(), Some("not_charged"));
     }
 }

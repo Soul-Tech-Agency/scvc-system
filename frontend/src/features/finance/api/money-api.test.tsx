@@ -89,7 +89,7 @@ describe("titles", () => {
       }),
       http.patch("/titles/{id}", async ({ request, response }) => {
         bodies.push(await request.json());
-        return response(200).json({ data: aTitle({ description: "Nova" }) });
+        return response(200).json({ data: { ...aTitle({ description: "Nova" }), warnings: [] } });
       }),
       http.delete("/titles/{id}", ({ response }) => response(200).json({ data: aTitle() })),
     );

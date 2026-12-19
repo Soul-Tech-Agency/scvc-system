@@ -4,7 +4,7 @@ use std::sync::Arc;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::profile_names;
+use super::{profile_names, today};
 use crate::application::repositories::traits::customer_tax_profile_repository::CustomerTaxProfileRepository;
 use crate::application::repositories::traits::tax_rule_repository::TaxRuleRepository;
 use crate::enterprise::entities::tax_rule::TaxRule;
@@ -43,7 +43,7 @@ impl GetTaxRuleUseCase {
 
         let rule = self
             .tax_rule_repository
-            .find_by_id(actor.company_id(), request.id)
+            .find_by_id(actor.company_id(), request.id, today())
             .await?
             .ok_or(UseCaseError::NotFound("tax_rule"))?;
         let profile_names = profile_names(

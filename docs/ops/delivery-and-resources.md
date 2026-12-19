@@ -47,6 +47,7 @@ The Maestro classifies every request before it starts and writes the track in `d
 - Every heavy command goes through the global queue: `heavy <command>` (e.g. `heavy cargo test -p core`, `heavy pnpm vitest run`). If the queue is full, wait; never work around it. If `heavy` is not installed, report it to the Maestro and run with `nice -n 10` and the limits below.
 - Fixed limits: `vitest --maxWorkers=2`, `playwright --workers=2`, `CARGO_BUILD_JOBS=4`.
 - Full suites of the two projects never run at the same time: the Maestro agrees the slot with the All Win Maestro.
+- Test databases run in memory (user, 2026-12-15): every Postgres container started for tests (`sqlx::test`, local verification, e2e) uses `--tmpfs /var/lib/postgresql/data:rw,size=4g` and `-c fsync=off -c synchronous_commit=off -c full_page_writes=off`. The SSD is the server's bottleneck; test data is disposable. Never for a container holding data to keep.
 
 ## 7. Cleanup when a task ends
 
@@ -82,14 +83,21 @@ Frontend (`frontend/`), what `frontend.yml` runs:
 1. `pnpm install --frozen-lockfile`
 2. `pnpm lint`
 3. `pnpm typecheck`
-4. `pnpm test -- --maxWorkers=2`
-5. `pnpm build`
-6. `pnpm e2e --workers=2` (it builds into `.next`: one run at a time on the server; check `pgrep -f playwright` first).
+4. `pnpm test --maxWorkers=2` (not `pnpm test -- --maxWorkers=2`: pnpm passes the literal `--` on and Vitest ignores the worker limit)
+5. `NEXT_PUBLIC_API_URL=http://localhost:8080 pnpm build` (the build needs it, as in CI)
+6. End-to-end (user, 2026-12-15; it builds into `.next`: one run at a time on the server; check `pgrep -f playwright` first). Build first (`NEXT_PUBLIC_API_URL=http://localhost:8080 pnpm build`), start it (`pnpm start --port <E2E_PORT>`) so Playwright reuses that server, then run with `E2E_PORT=<E2E_PORT>`, and stop the server at the end: a cold build on this server takes longer than Playwright's 240 s webServer timeout.
+   - **Per PR:** `pnpm e2e --workers=2 --project=desktop`, plus every spec the PR adds or changes and every spec of the routes the PR touches, in all projects (`pnpm e2e --workers=2 <spec files>`). The PR body lists which specs ran in all projects and why.
+   - **Before a production deploy:** the full matrix once on the exact `main` revision to deploy, by the integration or QA agent, recorded in the delivery log. A failure blocks the deploy, not the merges already done; the fix goes in through a PR as usual. How it runs (user, 2026-12-16):
+     - **At night, with the server dedicated to it:** no other agent of this project builds or tests while it runs, and it uses 8 to 12 workers (`pnpm e2e --workers=8`, raised to 10 or 12 while the load stays under 18 and no test times out from load; user, 2026-12-16), not 2. Expected time: about 1.5–3 h.
+     - **Projects:** desktop, tablet and mobile run every spec; **desktop-dark runs only the visual and accessibility specs** (colors, contrast, axe), selected by the `@visual` tag. The per-PR rule above is unchanged.
+     - Each failure is rerun alone (`--workers=1 --retries=0`) before it counts as real.
 
 License gate, what `license-gate.yml` runs:
 1. `node --test .github/scripts/license-gate.test.mjs`
 2. In `backend/` and `desktop/scale-app/`: `cargo deny --config ../backend/deny.toml check licenses` (path to `backend/deny.toml` from that folder), then `cargo metadata --format-version 1 --locked > /tmp/<label>-metadata.json` and `node .github/scripts/license-gate.mjs cargo /tmp/<label>-metadata.json backend/deny.toml <label>` from the repository root.
 3. In `frontend/` and `desktop/scale-app/app/ui/`: `pnpm install --frozen-lockfile --ignore-scripts`, then `node <root>/.github/scripts/license-gate.mjs pnpm node_modules <root>/backend/deny.toml <label>`.
+
+On this server, the `desktop/scale-app/` cargo steps of the license gate need `RUSTUP_TOOLCHAIN=1.99.1`.
 
 Run only the parts the change touches during development (§6); the full list runs once, before the merge, and its results (command, revision, pass/fail counts) go in the PR body and in the delivery log entry.
 

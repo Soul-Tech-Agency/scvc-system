@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
-import { aPartner, errorBody } from "@/test/factories";
+import { aPartner, aPartnerDetail, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
@@ -25,7 +25,7 @@ const withPhones = aPartner({
 });
 
 function servePartner(partner = withPhones) {
-  server.use(http.get("/partners/{id}", ({ response }) => response(200).json({ data: partner })));
+  server.use(http.get("/partners/{id}", ({ response }) => response(200).json({ data: aPartnerDetail(partner) })));
 }
 
 function servePatch() {

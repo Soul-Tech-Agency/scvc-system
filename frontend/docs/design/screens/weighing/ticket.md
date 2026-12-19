@@ -24,6 +24,10 @@ Four things are added to this page and specified in `ticket-scale-status.md`; wh
 - the **"Transporte"** block, which takes over the plates from "O ticket" (the rows "Placa do cavalo" and "Placas da carreta" below move there);
 - the **"Histórico"** (`patterns-history.md`, 6.27), which replaces the section "Correções" below: the corrections now show before and after per field, with the scale's own changes and events in the same list. The link "Ver correções" of the header scrolls to it.
 
+## A manual ticket (extension, #132 S1)
+
+A ticket typed by a person (number `M-{n}`, mark "Manual") is this page without the scale: no scale block, no "Vincular", no "Aguardando vínculo", no "Marcar como avulsa", and with the section "Lançamento manual" (who, when, the reason, the document number). Everything that differs is in `ticket-manual.md`, section 2, which wins over the text below for a manual ticket. How one is created: `ticket-manual-form.md`.
+
 ## How a ticket moves through the stock
 
 The situation changes by the scale's arrival, by the person's actions, and by the stock's answers. This is what the page has to cover (names in code, then the words on screen):

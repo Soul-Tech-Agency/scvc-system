@@ -2,14 +2,15 @@ use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
-use shared_kernel::events::ActionPerformed;
+use shared_kernel::events::{ActionPerformed, ScaleReviewKind};
 use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::awaiting_alert::{Clock, alert_request, system_clock};
 use super::{
-    TicketAliasMap, TicketLabels, TicketSources, personal_fields, stock_requested, ticket_json,
+    TicketAliasMap, TicketLabels, TicketSources, personal_fields, review_notice, scale_change_json,
+    stock_requested, ticket_json,
 };
 use crate::application::repositories::traits::ticket_repository::{
     Admission, ScaleEvent, TicketAliases, TicketRepository,
@@ -18,7 +19,7 @@ use crate::application::usecases::{conflict, unique};
 use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
-use crate::enterprise::entities::scale::Scale;
+use crate::enterprise::entities::scale::{Scale, ScaleKind};
 use crate::enterprise::entities::ticket::{
     Discount, Participant, ParticipantChange, Ticket, TicketChanges, TicketDraft, TicketProduct,
 };
@@ -30,10 +31,15 @@ use crate::enterprise::value_objects::text::EVENT_ID;
 use crate::enterprise::value_objects::ticket_import::{
     CodeDraft, DiscountDraft, ImportDraft, ParticipantDraft, TicketImport,
 };
+use crate::enterprise::value_objects::weights::moment;
 
 const RESENT_AFTER_REMOVAL: &str =
     "Este ticket foi removido do sistema e não pode ser recebido de novo.";
 const EVENT_REUSED: &str = "Este evento da balança já foi recebido com outros dados.";
+const IN_STOCK_RESEND: &str = "Desfaça o lançamento do ticket no estoque antes de reenviá-lo.";
+const CHANGED_IN_THE_FUTURE: &str =
+    "A data da alteração na balança está adiantada. Acerte a data e a hora do Windows.";
+const CLOCK_TOLERANCE: chrono::Duration = chrono::Duration::minutes(5);
 
 pub struct ImportedCodeRequest {
     pub external_id: String,
@@ -71,6 +77,7 @@ pub struct RegisterTicketRequest {
     pub third_party: bool,
     pub event_id: Option<String>,
     pub catch_up_id: Option<String>,
+    pub changed_at_scale_at: Option<DateTime<Utc>>,
 }
 
 pub struct RegisterTicketResponse {
@@ -91,6 +98,77 @@ struct AlertSetup<'a> {
     now: DateTime<Utc>,
     scale: &'a Scale,
     catch_up_id: Option<&'a str>,
+    changed_at_scale_at: Option<DateTime<Utc>>,
+}
+
+fn in_stock() -> DomainError {
+    DomainError::Rule {
+        code: "ticket_in_stock",
+        message: IN_STOCK_RESEND.to_string(),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn hold_change(
+    actor: &Actor,
+    ticket: &Ticket,
+    import: &TicketImport,
+    fingerprint: &str,
+    event_id: Option<&str>,
+    aliases: &TicketAliases,
+    previous: &TicketAliasMap,
+    date_harvest: Option<Option<Uuid>>,
+    setup: &AlertSetup<'_>,
+) -> Result<Admission, DomainError> {
+    let mut next = ticket.clone();
+    let wrote = next.hold_scale_change(
+        fingerprint,
+        event_id,
+        resent_changes(ticket, import, aliases)?,
+        date_harvest,
+        setup.changed_at_scale_at,
+        setup.now,
+    )?;
+    if !wrote {
+        return Err(in_stock());
+    }
+    let events = if next.notify_scale_change_review(setup.now) {
+        vec![review_notice(
+            actor,
+            setup.scale,
+            &next,
+            ScaleReviewKind::Change,
+        )]
+    } else {
+        Vec::new()
+    };
+    let map = TicketAliasMap::from_aliases(aliases);
+    let mut after = ticket_json(&next);
+    after["scale_change"] = next
+        .pending_scale_change()
+        .map_or(serde_json::Value::Null, scale_change_json);
+    let action = ActionPerformed::new(
+        actor,
+        "weighing.ticket.scale_change_detected",
+        "ticket",
+        next.id(),
+    )
+    .before(ticket_json(ticket))
+    .after(after)
+    .personal_fields(personal_fields(&[ticket, &next]))
+    .subject_ids(unique(
+        previous
+            .partner_ids(ticket)
+            .into_iter()
+            .chain(map.partner_ids(&next)),
+    ));
+    Ok(Admission {
+        ticket: next,
+        action,
+        events,
+        scale_event: None,
+        alert: None,
+    })
 }
 
 fn draft(request: RegisterTicketRequest) -> Result<ImportDraft, DomainError> {
@@ -397,7 +475,11 @@ fn amend(
 ) -> Result<Admission, DomainError> {
     let mut next = ticket.clone();
     let moves = next
-        .resend(fingerprint, resent_changes(ticket, import, aliases)?)?
+        .resend_at(
+            fingerprint,
+            resent_changes(ticket, import, aliases)?,
+            setup.now,
+        )?
         .ok_or_else(|| DomainError::Rule {
             code: "ticket_unchanged",
             message: "O reenvio não altera nenhum campo do ticket.".to_string(),
@@ -532,6 +614,15 @@ impl RegisterTicketUseCase {
         actor.require("ticket:create")?;
 
         let catch_up_id = request.catch_up_id.clone();
+        let now = (self.clock)();
+        let changed_at_scale_at = request.changed_at_scale_at;
+        if changed_at_scale_at.is_some_and(|at| at > now + CLOCK_TOLERANCE) {
+            return Err(DomainError::Invalid {
+                field: "changed_at_scale_at",
+                message: CHANGED_IN_THE_FUTURE.to_string(),
+            }
+            .into());
+        }
         let event_id = request
             .event_id
             .as_deref()
@@ -545,12 +636,14 @@ impl RegisterTicketUseCase {
             .scales
             .find_by_id(company_id, import.scale_id())
             .await?
+            .filter(|scale| scale.kind() == ScaleKind::Scale)
             .ok_or(UseCaseError::NotFound("scale"))?;
         let setup = AlertSetup {
             mode: self.alert_mode,
-            now: (self.clock)(),
+            now,
             scale: &scale,
             catch_up_id: catch_up_id.as_deref(),
+            changed_at_scale_at,
         };
 
         if let Some(repeated) = self.repeated(company_id, &import, event_id).await? {
@@ -696,9 +789,25 @@ impl RegisterTicketUseCase {
             import,
             &provisional(&candidates, &ticket, &previous),
         )?;
-        match ticket.clone().resend(&fingerprint, changes) {
+        match ticket.clone().resend_at(&fingerprint, changes, setup.now) {
             Ok(Some(_)) => {}
             Ok(None) => return self.unchanged(ticket, import, event_id).await,
+            Err(DomainError::Rule {
+                code: "ticket_in_stock",
+                ..
+            }) => {
+                return self
+                    .hold(
+                        actor,
+                        ticket,
+                        import,
+                        event_id,
+                        &previous,
+                        &candidates,
+                        setup,
+                    )
+                    .await;
+            }
             Err(error) => return Err(domain_error(error)),
         }
         let failure = Mutex::new(None);
@@ -727,6 +836,71 @@ impl RegisterTicketUseCase {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
+    async fn hold(
+        &self,
+        actor: &Actor,
+        ticket: Ticket,
+        import: &TicketImport,
+        event_id: Option<&str>,
+        previous: &TicketAliasMap,
+        candidates: &TicketAliases,
+        setup: &AlertSetup<'_>,
+    ) -> Result<Ticket, UseCaseError> {
+        let fingerprint = import.fingerprint();
+        let date_harvest = self.date_harvest(&ticket, import, previous).await;
+        let failure = Mutex::new(None);
+        let apply = |aliases: &TicketAliases| {
+            hold_change(
+                actor,
+                &ticket,
+                import,
+                &fingerprint,
+                event_id,
+                aliases,
+                previous,
+                date_harvest,
+                setup,
+            )
+            .inspect_err(|error| keep(&failure, error))
+        };
+        let result = self.ticket_repository.resend(candidates, &apply).await;
+        match (result, failure.into_inner().ok().flatten()) {
+            (Ok(_), _) => Err(domain_error(in_stock())),
+            (Err(_), Some(error)) => Err(domain_error(error)),
+            (Err(error), None) => Err(error.into()),
+        }
+    }
+
+    async fn date_harvest(
+        &self,
+        ticket: &Ticket,
+        import: &TicketImport,
+        previous: &TicketAliasMap,
+    ) -> Option<Option<Uuid>> {
+        let at = moment(import.second_weighing_at());
+        if at == ticket.second_weighing_at() {
+            return None;
+        }
+        let product_id = previous.links(ticket).product_id?;
+        match self
+            .sources
+            .harvests
+            .harvest_at(ticket.company_id(), product_id, at)
+            .await
+        {
+            Ok(harvest) => harvest,
+            Err(error) => {
+                tracing::warn!(
+                    ticket_id = %ticket.id(),
+                    %error,
+                    "the harvest of the new weighing date could not be read; the change is reviewed"
+                );
+                None
+            }
+        }
+    }
+
     async fn respond(
         &self,
         ticket: Ticket,
@@ -743,7 +917,7 @@ impl RegisterTicketUseCase {
 
 #[cfg(test)]
 mod tests {
-    use shared_kernel::events::TicketStockRequested;
+    use shared_kernel::events::{TicketScaleRemovalToReview, TicketStockRequested};
     use shared_kernel::value_objects::TicketStockKind;
 
     use super::*;
@@ -1262,7 +1436,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_resend_that_moves_the_stock_of_a_ticket_in_the_stock_waits_for_its_revert() {
+    async fn a_resend_that_moves_the_stock_of_a_ticket_in_the_stock_is_held_as_a_change_and_answers_409()
+     {
         for status in [
             StockStatus::Requested,
             StockStatus::Posted,
@@ -1270,7 +1445,6 @@ mod tests {
         ] {
             let world = World::new().linked();
             let ticket = world.ticket_in(status).await;
-            let aliases = world.store.product_aliases();
             let mut other = world.request();
             other.gross_weight_kg += 1;
             other.product.as_mut().unwrap().external_id = "4".into();
@@ -1288,14 +1462,38 @@ mod tests {
                     other.err()
                 ),
             }
+            let held = world.store.ticket(ticket.id()).unwrap();
             assert_eq!(
-                world.store.ticket(ticket.id()).unwrap(),
-                ticket,
+                held.gross_weight_kg(),
+                ticket.gross_weight_kg(),
                 "{status:?}"
             );
-            assert_eq!(world.store.product_aliases(), aliases, "{status:?}");
-            assert!(world.store.actions().is_empty(), "{status:?}");
-            assert!(world.store.events().is_empty(), "{status:?}");
+            assert_eq!(held.product(), ticket.product(), "{status:?}");
+            assert_eq!(held.stock(), ticket.stock(), "{status:?}");
+            assert_eq!(held.corrections(), ticket.corrections(), "{status:?}");
+            let fields: Vec<_> = held
+                .pending_scale_change()
+                .unwrap()
+                .changes()
+                .iter()
+                .map(|change| change.field.clone())
+                .collect();
+            assert_eq!(fields, ["gross_weight_kg", "product"], "{status:?}");
+            let actions: Vec<_> = world
+                .store
+                .actions()
+                .into_iter()
+                .map(|action| action.action)
+                .collect();
+            assert_eq!(
+                actions,
+                ["weighing.ticket.scale_change_detected"],
+                "{status:?}"
+            );
+            let notices = world.store.published::<TicketScaleRemovalToReview>();
+            assert_eq!(notices.len(), 1, "{status:?}");
+            assert_eq!(notices[0].kind, ScaleReviewKind::Change, "{status:?}");
+            assert_eq!(world.store.events().len(), 1, "{status:?}");
         }
     }
 

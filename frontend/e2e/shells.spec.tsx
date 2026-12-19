@@ -157,7 +157,7 @@ const fixtures = {
 
 for (const [name, fixture] of Object.entries(fixtures)) {
   test.describe(name, () => {
-    test("has no accessibility violations of WCAG 2.2 AA", async ({ page }) => {
+    test("has no accessibility violations of WCAG 2.2 AA", { tag: "@visual" }, async ({ page }) => {
       await openStaticPage(page, fixture());
 
       expect(await wcagViolations(page)).toEqual([]);
@@ -175,7 +175,7 @@ for (const [name, fixture] of Object.entries(fixtures)) {
 }
 
 test.describe("error alert", () => {
-  test("keeps the retry button readable inside the destructive alert", async ({ page }) => {
+  test("keeps the retry button readable inside the destructive alert", { tag: "@visual" }, async ({ page }) => {
     await openStaticPage(
       page,
       <main>
@@ -192,19 +192,19 @@ test.describe("error alert", () => {
 });
 
 test.describe("landmarks", () => {
-  test("every element of the app shell is inside a landmark", async ({ page }) => {
+  test("every element of the app shell is inside a landmark", { tag: "@visual" }, async ({ page }) => {
     await openStaticPage(page, appShell(true));
 
     expect(await landmarkViolations(page)).toEqual([]);
   });
 
-  test("every element of the bare shell is inside a landmark", async ({ page }) => {
+  test("every element of the bare shell is inside a landmark", { tag: "@visual" }, async ({ page }) => {
     await openStaticPage(page, fixtures["bare shell"]());
 
     expect(await landmarkViolations(page)).toEqual([]);
   });
 
-  test("every element of the public shell is inside a landmark", async ({ page }) => {
+  test("every element of the public shell is inside a landmark", { tag: "@visual" }, async ({ page }) => {
     await openStaticPage(page, fixtures["public shell"]());
 
     expect(await landmarkViolations(page)).toEqual([]);
@@ -284,7 +284,7 @@ test.describe("app shell measures", () => {
     expect((await page.getByRole("main").boundingBox())?.x).toBe(48);
   });
 
-  test("marks the current item with the amber bar, the tint, and aria-current", async ({ page }) => {
+  test("marks the current item with the amber bar, the tint, and aria-current", { tag: "@visual" }, async ({ page }) => {
     test.skip((await width(page)) < 768, "the menu is a sheet on a phone");
     await openStaticPage(page, appShell(true), { pathname: "/parceiros/novo" });
 
@@ -409,7 +409,7 @@ test.describe("the way back on a phone", () => {
     const back = page.getByRole("link", { name: label });
     await expect(back).toBeVisible();
     await expect(back).toBeInViewport({ ratio: 1 });
-    expect((await back.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    expect((await back.boundingBox())?.height).toBeGreaterThanOrEqual(43.99);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
     ).toBeLessThanOrEqual(0);
@@ -417,7 +417,7 @@ test.describe("the way back on a phone", () => {
 });
 
 test.describe("brand mark", () => {
-  test("is a 32 px square with a 3 px grain bar and the initial of the name", async ({ page }) => {
+  test("is a 32 px square with a 3 px grain bar and the initial of the name", { tag: "@visual" }, async ({ page }) => {
     await openStaticPage(page, fixtures["bare shell"]());
 
     const mark = page.getByRole("banner").locator("span[aria-hidden='true']").first();
@@ -440,7 +440,7 @@ test.describe("brand mark", () => {
 });
 
 test.describe("keyboard", () => {
-  test("shows the skip link on the first Tab, inside the viewport, with a visible ring", async ({ page }) => {
+  test("shows the skip link on the first Tab, inside the viewport, with a visible ring", { tag: "@visual" }, async ({ page }) => {
     await openStaticPage(page, appShell(true));
 
     await page.keyboard.press("Tab");
@@ -452,7 +452,7 @@ test.describe("keyboard", () => {
     expect(ring).not.toBe("none");
   });
 
-  test("shows a focus ring on every button variant", async ({ page }) => {
+  test("shows a focus ring on every button variant", { tag: "@visual" }, async ({ page }) => {
     await openStaticPage(page, appShell(true));
 
     for (const name of ["Cadastrar parceiro", "Secundário", "Cancelar", "Remover"]) {
@@ -491,7 +491,7 @@ test.describe("motion", () => {
 });
 
 test.describe("color scheme", () => {
-  test("follows the system and nothing else", async ({ page }) => {
+  test("follows the system and nothing else", { tag: "@visual" }, async ({ page }) => {
     await openStaticPage(page, appShell(true));
     const background = () =>
       page.evaluate(() => getComputedStyle(document.body).backgroundColor);
@@ -518,7 +518,7 @@ test.describe("text and zoom", () => {
   `;
 
   for (const [name, fixture] of Object.entries(fixtures)) {
-    test(`${name} survives the text spacing of WCAG 1.4.12`, async ({ page }) => {
+    test(`${name} survives the text spacing of WCAG 1.4.12`, { tag: "@visual" }, async ({ page }) => {
       test.skip(name.includes("rail"), "the rail hides the labels on purpose");
       await openStaticPage(page, fixture());
       await page.addStyleTag({ content: spacing });

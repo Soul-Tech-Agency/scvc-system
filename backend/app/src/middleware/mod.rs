@@ -231,6 +231,7 @@ mod tests {
                 code_secret: auth::CodeSecret::new(&[7; 32]).unwrap(),
                 log_codes: false,
             },
+            not_charged_preview_key: finance::NotChargedPreviewKey::new(&[9; 32]).unwrap(),
             notification: notification::Settings {
                 app_name: "Safra".to_string(),
                 app_url: None,

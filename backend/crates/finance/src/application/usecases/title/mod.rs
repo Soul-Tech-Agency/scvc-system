@@ -95,6 +95,7 @@ pub fn label_ids<'a>(
         }
         ids.intercompany_payments
             .extend(title.origin().intercompany_payment_id());
+        ids.not_charged_amounts.push(title.id());
     }
     ids.intercompany_payments.extend(
         settlements
@@ -105,5 +106,12 @@ pub fn label_ids<'a>(
         .extend(settlements.iter().filter_map(Settlement::account_id));
     ids.offsets
         .extend(settlements.iter().filter_map(Settlement::offset_id));
+    ids
+}
+
+/// #140 A2.6: also load the title's "Não cobrar" history (reasons and authors), for a caller who
+/// reads the title.
+pub fn with_not_charged_history(mut ids: LabelIds, title: &Title) -> LabelIds {
+    ids.not_charged_titles.push(title.id());
     ids
 }

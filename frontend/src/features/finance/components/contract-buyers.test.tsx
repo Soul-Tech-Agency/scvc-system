@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
-import { aPartner, errorBody } from "@/test/factories";
+import { aPartner, aPartnerDetail, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
@@ -335,7 +335,7 @@ describe("ContractBuyersEditor", () => {
     server.use(
       http.get("/partners/{id}", async ({ response }) => {
         await new Promise((resolve) => setTimeout(resolve, 600));
-        return response(200).json({ data: partners[1] });
+        return response(200).json({ data: aPartnerDetail(partners[1]) });
       }),
     );
     renderPage(

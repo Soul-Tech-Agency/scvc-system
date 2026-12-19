@@ -140,8 +140,8 @@ describe("Posição do sócio: permissions matrix (spec section 10)", () => {
     renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />);
 
     expect(await screen.findByRole("button", { name: "Desmarcar Energia fazenda" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Alterar preço de referência do Milho safrinha 2026" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Definir preço de referência do Soja (sem safra)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Alterar preço de referência do Milho" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Definir preço de referência do Soja" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Energia fazenda" })).toHaveAttribute(
       "href",
       "/financeiro/contas-a-pagar/0c000000-0000-4000-8000-000000000021",
@@ -181,7 +181,7 @@ describe("Posição do sócio: states and texts", () => {
       screen.getByText("Armazenagem, limpeza e secagem não são cobradas de sócios e não aparecem aqui."),
     ).toBeInTheDocument();
     expect(screen.getByText("Nenhuma conta a receber em aberto.")).toBeInTheDocument();
-    expect(screen.getByText("A conta é pelo líquido. Impostos retidos como registrados na compra.")).toBeInTheDocument();
+    expect(screen.getByText("A conta é pelo líquido. Os impostos retidos são os registrados na compra.")).toBeInTheDocument();
     expect(screen.getByText("Bruto")).toBeInTheDocument();
     expect(screen.getByText("Retido")).toBeInTheDocument();
     expect(screen.getByText("Líquido")).toBeInTheDocument();
@@ -264,7 +264,7 @@ describe("Posição do sócio: the price dialog", () => {
   async function openPriceDialog() {
     serve(() => aPosition());
     renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />);
-    const opener = await screen.findByRole("button", { name: "Alterar preço de referência do Milho safrinha 2026" });
+    const opener = await screen.findByRole("button", { name: "Alterar preço de referência do Milho" });
     await userEvent.click(opener);
     return { opener, dialog: await screen.findByRole("dialog", { name: "Preço de referência do Milho" }) };
   }
@@ -311,9 +311,8 @@ describe("Posição do sócio: the price dialog", () => {
       }),
     );
     renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />);
-    await userEvent.click(
-      await screen.findByRole("button", { name: "Alterar preço de referência do Milho safrinha 2026" }),
-    );
+    const [opener] = await screen.findAllByRole("button", { name: "Alterar preço de referência do Milho" });
+    await userEvent.click(opener);
     const dialog = await screen.findByRole("dialog");
     const field = within(dialog).getByRole("textbox", { name: "Preço de referência" });
     await userEvent.clear(field);
@@ -403,7 +402,7 @@ describe("Posição do sócio: the price dialog", () => {
     await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(notify.success).toHaveBeenCalledWith("Preço de referência salvo."));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(screen.getByRole("button", { name: "Alterar preço de referência do Milho safrinha 2026" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Alterar preço de referência do Milho" })).toHaveFocus();
   });
 });
 
@@ -480,7 +479,7 @@ describe("Posição do sócio: accessibility", () => {
     await screen.findByRole("heading", { level: 1, name: /Posição de Marco/ });
     expect(await seriousAxeViolations(container)).toEqual([]);
 
-    await userEvent.click(screen.getByRole("button", { name: "Alterar preço de referência do Milho safrinha 2026" }));
+    await userEvent.click(screen.getByRole("button", { name: "Alterar preço de referência do Milho" }));
     const price = await screen.findByRole("dialog");
     await userEvent.type(within(price).getByRole("textbox", { name: "Preço de referência" }), "1");
     expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
@@ -523,7 +522,7 @@ describe("Posição do sócio: accessibility", () => {
     serve(() => aPosition());
     renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />);
     const net = await screen.findByRole("region", { name: "Saldo após o encontro" });
-    expect(plain(net)).toContain("A favor da empresa: R$ 70.379,80");
+    expect(plain(net)).toContain("A favor da Cerealista: R$ 70.379,80");
     expect(plain(net)).toContain("A Cerealista deve R$ 150.000,00− o sócio deve R$ 220.379,80");
   });
 });

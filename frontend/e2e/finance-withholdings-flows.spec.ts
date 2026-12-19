@@ -56,7 +56,7 @@ test.describe("Registering and changing the taxes", () => {
     });
   });
 
-  test("refuses to register until the person chooses how new purchases start", async ({ page }) => {
+  test("refuses to register until the person chooses how new purchases start", { tag: "@visual" }, async ({ page }) => {
     let calls = 0;
     await openWithholdings(page, `${LIST}/novo`, {
       "POST /withholding-taxes": () => {
@@ -191,7 +191,7 @@ test.describe("Registering and changing the taxes", () => {
     await expect(page).toHaveURL(/\/entrar\?retorno=%2Ffinanceiro%2Fimpostos-retidos&motivo=sessao$/);
   });
 
-  test("shows the permission message when the API answers 403 on the registry", async ({ page }) => {
+  test("shows the permission message when the API answers 403 on the registry", { tag: "@visual" }, async ({ page }) => {
     await openWithholdings(page, LIST, {
       "GET /withholding-taxes": () => ({
         status: 403,
@@ -368,7 +368,7 @@ test.describe("The purchase and its taxes", () => {
     await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
   });
 
-  test("refuses to lower a month already paid and keeps the page as typed (AC-23)", async ({ page }) => {
+  test("refuses to lower a month already paid and keeps the page as typed (AC-23)", { tag: "@visual" }, async ({ page }) => {
     const message =
       "O Funrural de 03/2026 já foi pago ao governo com esta retenção. Acerte com o contador antes de mudar os impostos desta compra.";
     await openWithholdings(page, `/comercial/compras/${PURCHASE_ID}/impostos`, {
@@ -434,7 +434,7 @@ test.describe("The list of the period", () => {
     await expect(page.getByRole("link", { name: "Impostos cadastrados" })).toHaveAttribute("aria-current", "page");
   });
 
-  test("shows the server failure with a retry that loads the rows", async ({ page }) => {
+  test("shows the server failure with a retry that loads the rows", { tag: "@visual" }, async ({ page }) => {
     let failing = true;
     await openWithholdings(page, "/financeiro/impostos-retidos", {
       "GET /purchase-withholdings": () =>

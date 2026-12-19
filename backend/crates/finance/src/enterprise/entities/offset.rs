@@ -5,28 +5,41 @@ use uuid::Uuid;
 use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::money::{GRAMS_PER_SACK, cents, round_div};
+use crate::enterprise::value_objects::not_charged_reason::NotChargedReason;
+use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
+use crate::enterprise::value_objects::title_kind::TitleKind;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Offset {
     id: Uuid,
     company_id: Uuid,
-    contract_id: Uuid,
-    sale_id: Uuid,
+    purpose: OffsetPurpose,
+    contract_id: Option<Uuid>,
+    sale_id: Option<Uuid>,
     amount: i64,
     settled_on: NaiveDate,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    reason: Option<String>,
+    created_by: Option<Uuid>,
+    reversed_by: Option<Uuid>,
+    reversal_reason: Option<String>,
 }
 
 pub struct OffsetRecord {
     pub id: Uuid,
     pub company_id: Uuid,
-    pub contract_id: Uuid,
-    pub sale_id: Uuid,
+    pub purpose: OffsetPurpose,
+    pub contract_id: Option<Uuid>,
+    pub sale_id: Option<Uuid>,
     pub amount: i64,
     pub settled_on: NaiveDate,
     pub created_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
+    pub reason: Option<String>,
+    pub created_by: Option<Uuid>,
+    pub reversed_by: Option<Uuid>,
+    pub reversal_reason: Option<String>,
 }
 
 pub struct OffsetDraft {
@@ -34,6 +47,28 @@ pub struct OffsetDraft {
     pub contract_id: Uuid,
     pub sale_id: Uuid,
     pub settled_on: NaiveDate,
+}
+
+pub struct NotChargedDraft {
+    pub company_id: Uuid,
+    pub amount: i64,
+    pub settled_on: NaiveDate,
+    pub reason: NotChargedReason,
+    pub created_by: Uuid,
+}
+
+pub fn not_charged_purpose(kind: TitleKind) -> OffsetPurpose {
+    match kind {
+        TitleKind::Receivable => OffsetPurpose::NotCharged,
+        TitleKind::Payable => OffsetPurpose::CreditorForgave,
+    }
+}
+
+pub fn exceeds_open() -> DomainError {
+    DomainError::Rule {
+        code: "settlement_exceeds_installment",
+        message: "O valor passa do que está em aberto.".to_string(),
+    }
 }
 
 pub struct PlannedOffset {
@@ -113,12 +148,17 @@ impl Offset {
         let offset = Offset {
             id: Uuid::now_v7(),
             company_id: draft.company_id,
-            contract_id: draft.contract_id,
-            sale_id: draft.sale_id,
+            purpose: OffsetPurpose::Barter,
+            contract_id: Some(draft.contract_id),
+            sale_id: Some(draft.sale_id),
             amount,
             settled_on: draft.settled_on,
             created_at: Utc::now(),
             deleted_at: None,
+            reason: None,
+            created_by: None,
+            reversed_by: None,
+            reversal_reason: None,
         };
         let side = |title: &Title, number: i16, part: i64| {
             Settlement::offset(
@@ -145,16 +185,103 @@ impl Offset {
                 message: "O valor deve ser maior que zero.".to_string(),
             });
         }
+        let barter = record.purpose == OffsetPurpose::Barter;
+        if record.contract_id.is_some() != barter || record.sale_id.is_some() != barter {
+            return Err(DomainError::Invalid {
+                field: "purpose",
+                message: "Só a compensação na troca tem contrato e venda.".to_string(),
+            });
+        }
         Ok(Self {
             id: record.id,
             company_id: record.company_id,
+            purpose: record.purpose,
             contract_id: record.contract_id,
             sale_id: record.sale_id,
             amount: record.amount,
             settled_on: record.settled_on,
             created_at: record.created_at,
             deleted_at: record.deleted_at,
+            reason: record.reason,
+            created_by: record.created_by,
+            reversed_by: record.reversed_by,
+            reversal_reason: record.reversal_reason,
         })
+    }
+
+    pub fn not_charge(
+        draft: NotChargedDraft,
+        title: &mut Title,
+    ) -> Result<PlannedOffset, DomainError> {
+        if draft.amount <= 0 {
+            return Err(DomainError::Invalid {
+                field: "amount",
+                message: "Informe um valor maior que zero.".to_string(),
+            });
+        }
+        if draft.amount > title.open_amount() {
+            return Err(exceeds_open());
+        }
+        let offset = Offset {
+            id: Uuid::now_v7(),
+            company_id: draft.company_id,
+            purpose: not_charged_purpose(title.kind()),
+            contract_id: None,
+            sale_id: None,
+            amount: draft.amount,
+            settled_on: draft.settled_on,
+            created_at: Utc::now(),
+            deleted_at: None,
+            reason: Some(draft.reason.into_string()),
+            created_by: Some(draft.created_by),
+            reversed_by: None,
+            reversal_reason: None,
+        };
+        let settlements = settle_in_order(&mut [title], offset.amount, |title, number, part| {
+            Settlement::offset(
+                offset.company_id,
+                offset.id,
+                title.id(),
+                number,
+                part,
+                offset.settled_on,
+            )
+        })?;
+        Ok(PlannedOffset {
+            offset,
+            settlements,
+        })
+    }
+
+    pub fn is_not_charged(&self) -> bool {
+        matches!(
+            self.purpose,
+            OffsetPurpose::NotCharged | OffsetPurpose::CreditorForgave
+        )
+    }
+
+    pub fn reverse(&mut self, by: Uuid, reason: NotChargedReason, at: DateTime<Utc>) {
+        if self.deleted_at.is_none() {
+            self.deleted_at = Some(at);
+            self.reversed_by = Some(by);
+            self.reversal_reason = Some(reason.into_string());
+        }
+    }
+
+    pub fn reason(&self) -> Option<&str> {
+        self.reason.as_deref()
+    }
+
+    pub fn created_by(&self) -> Option<Uuid> {
+        self.created_by
+    }
+
+    pub fn reversed_by(&self) -> Option<Uuid> {
+        self.reversed_by
+    }
+
+    pub fn reversal_reason(&self) -> Option<&str> {
+        self.reversal_reason.as_deref()
     }
 
     pub fn id(&self) -> Uuid {
@@ -165,11 +292,15 @@ impl Offset {
         self.company_id
     }
 
-    pub fn contract_id(&self) -> Uuid {
+    pub fn purpose(&self) -> OffsetPurpose {
+        self.purpose
+    }
+
+    pub fn contract_id(&self) -> Option<Uuid> {
         self.contract_id
     }
 
-    pub fn sale_id(&self) -> Uuid {
+    pub fn sale_id(&self) -> Option<Uuid> {
         self.sale_id
     }
 
@@ -205,7 +336,6 @@ impl Offset {
 mod tests {
     use super::*;
     use crate::enterprise::entities::title::{InstallmentDraft, TitleDraft};
-    use crate::enterprise::value_objects::title_kind::TitleKind;
     use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
     fn title(kind: TitleKind, installments: &[(&str, i64)]) -> Title {
@@ -309,6 +439,110 @@ mod tests {
         assert_eq!(paid, [100, 300, 100]);
     }
 
+    fn record(
+        purpose: OffsetPurpose,
+        contract_id: Option<Uuid>,
+        sale_id: Option<Uuid>,
+    ) -> OffsetRecord {
+        OffsetRecord {
+            id: Uuid::now_v7(),
+            company_id: Uuid::nil(),
+            purpose,
+            contract_id,
+            sale_id,
+            amount: 100,
+            settled_on: "2026-03-20".parse().unwrap(),
+            created_at: Utc::now(),
+            deleted_at: None,
+            reason: None,
+            created_by: None,
+            reversed_by: None,
+            reversal_reason: None,
+        }
+    }
+
+    #[test]
+    fn a_planned_offset_is_a_barter_with_its_contract_and_sale() {
+        let mut receivable = title(TitleKind::Receivable, &[("2026-03-20", 500)]);
+        let mut payables = [title(TitleKind::Payable, &[("2026-06-01", 300)])];
+        let draft = draft();
+        let (contract_id, sale_id) = (draft.contract_id, draft.sale_id);
+
+        let planned = Offset::plan(draft, 500, &mut receivable, &mut payables)
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(planned.offset.purpose(), OffsetPurpose::Barter);
+        assert_eq!(planned.offset.contract_id(), Some(contract_id));
+        assert_eq!(planned.offset.sale_id(), Some(sale_id));
+    }
+
+    #[test]
+    fn a_stored_barter_restores_with_its_contract_and_sale() {
+        let (contract_id, sale_id) = (Uuid::now_v7(), Uuid::now_v7());
+
+        let offset = Offset::restore(record(
+            OffsetPurpose::Barter,
+            Some(contract_id),
+            Some(sale_id),
+        ))
+        .unwrap();
+
+        assert_eq!(offset.purpose(), OffsetPurpose::Barter);
+        assert_eq!(offset.contract_id(), Some(contract_id));
+        assert_eq!(offset.sale_id(), Some(sale_id));
+    }
+
+    #[test]
+    fn a_stored_offset_of_another_purpose_restores_without_contract_or_sale() {
+        for purpose in [
+            OffsetPurpose::Encontro,
+            OffsetPurpose::NotCharged,
+            OffsetPurpose::CreditorForgave,
+            OffsetPurpose::IntercompanyNotCharged,
+        ] {
+            let offset = Offset::restore(record(purpose, None, None)).unwrap();
+
+            assert_eq!(offset.purpose(), purpose);
+            assert_eq!(offset.contract_id(), None);
+            assert_eq!(offset.sale_id(), None);
+        }
+    }
+
+    #[test]
+    fn rejects_a_barter_without_its_contract_or_sale() {
+        for (contract_id, sale_id) in [
+            (None, Some(Uuid::now_v7())),
+            (Some(Uuid::now_v7()), None),
+            (None, None),
+        ] {
+            assert!(matches!(
+                Offset::restore(record(OffsetPurpose::Barter, contract_id, sale_id)),
+                Err(DomainError::Invalid {
+                    field: "purpose",
+                    ..
+                })
+            ));
+        }
+    }
+
+    #[test]
+    fn rejects_another_purpose_with_a_contract_or_sale() {
+        for (contract_id, sale_id) in [
+            (Some(Uuid::now_v7()), None),
+            (None, Some(Uuid::now_v7())),
+            (Some(Uuid::now_v7()), Some(Uuid::now_v7())),
+        ] {
+            assert!(matches!(
+                Offset::restore(record(OffsetPurpose::NotCharged, contract_id, sale_id)),
+                Err(DomainError::Invalid {
+                    field: "purpose",
+                    ..
+                })
+            ));
+        }
+    }
+
     #[test]
     fn nothing_is_offset_when_the_barter_or_the_inputs_are_paid() {
         let mut receivable = title(TitleKind::Receivable, &[("2026-03-20", 500)]);
@@ -326,5 +560,104 @@ mod tests {
                 .is_none()
         );
         assert_eq!(receivable.open_amount(), 500);
+    }
+
+    fn not_charged_draft(amount: i64) -> NotChargedDraft {
+        NotChargedDraft {
+            company_id: Uuid::nil(),
+            amount,
+            settled_on: "2026-12-14".parse().unwrap(),
+            reason: NotChargedReason::parse("Combinado com o dono.").unwrap(),
+            created_by: Uuid::nil(),
+        }
+    }
+
+    #[test]
+    fn not_charging_closes_the_open_installments_oldest_due_date_first() {
+        let mut receivable = title(
+            TitleKind::Receivable,
+            &[
+                ("2026-12-30", 300),
+                ("2026-11-30", 200),
+                ("2027-01-30", 500),
+            ],
+        );
+
+        let planned = Offset::not_charge(not_charged_draft(400), &mut receivable).unwrap();
+
+        let closed: Vec<(i16, i64)> = planned
+            .settlements
+            .iter()
+            .map(|settlement| (settlement.installment_number(), settlement.amount()))
+            .collect();
+        assert_eq!(closed, [(1, 200), (2, 200)]);
+        assert_eq!(receivable.open_amount(), 600);
+        assert_eq!(planned.offset.purpose(), OffsetPurpose::NotCharged);
+        assert_eq!(planned.offset.reason(), Some("Combinado com o dono."));
+        assert_eq!(planned.offset.contract_id(), None);
+        assert!(planned.settlements.iter().all(|settlement| {
+            settlement.account_id().is_none()
+                && settlement.interest() == 0
+                && settlement.discount() == 0
+                && settlement.offset_id() == Some(planned.offset.id())
+        }));
+    }
+
+    #[test]
+    fn a_payable_is_forgiven_by_the_creditor() {
+        let mut payable = title(TitleKind::Payable, &[("2026-12-30", 300)]);
+
+        let planned = Offset::not_charge(not_charged_draft(300), &mut payable).unwrap();
+
+        assert_eq!(planned.offset.purpose(), OffsetPurpose::CreditorForgave);
+        assert_eq!(payable.open_amount(), 0);
+    }
+
+    #[test]
+    fn rejects_an_amount_above_the_open_amount() {
+        let mut receivable = title(TitleKind::Receivable, &[("2026-12-30", 300)]);
+        receivable.settle(1, 100).unwrap();
+
+        assert!(matches!(
+            Offset::not_charge(not_charged_draft(201), &mut receivable),
+            Err(DomainError::Rule {
+                code: "settlement_exceeds_installment",
+                ..
+            })
+        ));
+        assert_eq!(receivable.open_amount(), 200);
+    }
+
+    #[test]
+    fn rejects_an_amount_not_above_zero() {
+        let mut receivable = title(TitleKind::Receivable, &[("2026-12-30", 300)]);
+
+        assert!(matches!(
+            Offset::not_charge(not_charged_draft(0), &mut receivable),
+            Err(DomainError::Invalid {
+                field: "amount",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn a_reversal_keeps_the_row_with_who_and_why() {
+        let mut receivable = title(TitleKind::Receivable, &[("2026-12-30", 300)]);
+        let mut offset = Offset::not_charge(not_charged_draft(300), &mut receivable)
+            .unwrap()
+            .offset;
+        let by = Uuid::now_v7();
+
+        offset.reverse(
+            by,
+            NotChargedReason::parse_reversal("Lançado por engano.").unwrap(),
+            Utc::now(),
+        );
+
+        assert!(offset.is_removed());
+        assert_eq!(offset.reversed_by(), Some(by));
+        assert_eq!(offset.reversal_reason(), Some("Lançado por engano."));
+        assert_eq!(offset.reason(), Some("Combinado com o dono."));
     }
 }

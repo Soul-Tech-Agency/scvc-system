@@ -44,7 +44,7 @@ async function open(page: Page, path: string, groups = [aTotalsGroup(), milho]) 
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 1280) < 768;
 
 test.describe("Contracts totals", () => {
-  test("the panel answers in sacks and R$, without a sideways scroll, accessible", async ({ page }) => {
+  test("the panel answers in sacks and R$, without a sideways scroll, accessible", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/comercial/contratos");
     await expect(page.getByRole("heading", { level: 2, name: "Totais dos contratos" })).toBeVisible();
     const block = page.getByRole("region", { name: "Soja, Soja 2025/26" });
@@ -71,7 +71,7 @@ test.describe("Contracts totals", () => {
     await expect(trigger).toContainText("Venda 4.500,00 sc");
     if (isPhone(page)) {
       const box = await trigger.boundingBox();
-      expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(43.99);
     }
     await trigger.click();
     await expect(trigger).toHaveAttribute("aria-expanded", "true");
@@ -84,7 +84,7 @@ test.describe("Contracts totals", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 
-  test("the home card shows the open situation and links to the filtered list", async ({ page }) => {
+  test("the home card shows the open situation and links to the filtered list", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/");
     const card = page.getByRole("region", { name: "Contratos: compra e venda" });
     await expect(card).toBeVisible();

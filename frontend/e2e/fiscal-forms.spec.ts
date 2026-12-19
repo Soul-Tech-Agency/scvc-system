@@ -47,7 +47,7 @@ async function expectAccessible(page: Page) {
 }
 
 test.describe("Perfil fiscal", () => {
-  test("shows a company not set up yet, accessible at every width", async ({ page }) => {
+  test("shows a company not set up yet, accessible at every width", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/fiscal/perfil", profileApi(null));
 
     await expect(page).toHaveTitle("Perfil fiscal · SCVC Sistemas");
@@ -63,7 +63,7 @@ test.describe("Perfil fiscal", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("sends a certificate as multipart from the dialog", async ({ page }) => {
+  test("sends a certificate as multipart from the dialog", { tag: "@visual" }, async ({ page }) => {
     let body = "";
     let contentType = "";
     let profile = aFiscalProfile({ certificate: null });
@@ -97,21 +97,22 @@ test.describe("Perfil fiscal", () => {
     expect(body).toContain('name="password"');
   });
 
-  test("opens the certificate dialog from the banner's link", async ({ page }) => {
+  test("opens the certificate dialog from the banner's link", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/fiscal/perfil?certificado=enviar", profileApi(aFiscalProfile()));
 
     await expect(page.getByRole("dialog", { name: "Trocar certificado digital" })).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("moves the notes to production after the typed confirmation", async ({ page }) => {
-    await open(page, "/fiscal/perfil", profileApi(aFiscalProfile()));
+  test("moves the notes to production after the typed confirmation", { tag: "@visual" }, async ({ page }) => {
+    await open(page, "/fiscal/perfil", profileApi(aFiscalProfile({ next_production_number: 1235 })));
 
     await expect(page.getByRole("heading", { name: "Situação: Pronto para emitir notas de teste" })).toBeVisible();
     await waitForHydration(page);
     await page.getByRole("button", { name: "Passar para produção" }).click();
     const dialog = page.getByRole("alertdialog", { name: "Passar a emitir notas com valor fiscal?" });
     await expect(dialog.getByRole("button", { name: "Passar para produção" })).toBeDisabled();
+    await expect(dialog.getByText("A próxima nota em produção será a nº 1.235.")).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
 
     await dialog.getByRole("textbox", { name: "Para confirmar, digite PRODUÇÃO" }).fill("producao");
@@ -122,8 +123,76 @@ test.describe("Perfil fiscal", () => {
   });
 });
 
+test.describe("Perfil fiscal numbering", () => {
+  const LAST_NUMBER = "Número da última nota emitida nesta série";
+
+  test("types the series and the last numbers and sends them, accessible at every width", { tag: "@visual" }, async ({ page }) => {
+    let sent: unknown = null;
+    const calls = await open(page, "/fiscal/perfil", {
+      ...profileApi(aFiscalProfile({ series: null, next_number: null, next_production_number: null })),
+      "PATCH /fiscal-profile": (request) => {
+        sent = request.postDataJSON();
+        return { status: 200, body: { data: aFiscalProfile({ series: 2, next_number: 13, next_production_number: 4501 }) } };
+      },
+    });
+
+    const series = page.getByRole("textbox", { name: "Série", exact: true });
+    await expect(series).toHaveValue("");
+    const homologation = page.getByRole("group", { name: "Homologação" }).getByRole("textbox", { name: LAST_NUMBER });
+    const production = page.getByRole("group", { name: "Produção" }).getByRole("textbox", { name: LAST_NUMBER });
+    await expect(homologation).toHaveValue("");
+    await expect(production).toHaveValue("");
+    await expect(page.getByText("nenhuma nota emitida ainda nesta série")).toHaveCount(2);
+    await expectAccessible(page);
+
+    await waitForHydration(page);
+    await series.fill("890");
+    await series.blur();
+    await expect(page.getByText("Informe uma série de 0 a 889.")).toBeVisible();
+    await series.fill("2");
+    await homologation.fill("12");
+    await expect(page.getByText("A próxima nota será a nº 13.")).toBeVisible();
+    await production.fill("4500");
+    await expect(page.getByText("A próxima nota será a nº 4.501.")).toBeVisible();
+    expect(await wcagViolations(page)).toEqual([]);
+    await page.getByRole("button", { name: "Salvar" }).click();
+
+    await expect(page.getByText("Alterações salvas.")).toBeVisible();
+    expect(sent).toEqual({ series: 2, last_homologation_number: 12, last_production_number: 4500 });
+    expect(calls.some((call) => call.startsWith("GET /invoices"))).toBe(false);
+  });
+
+  test("shows a locked counter as plain text", { tag: "@visual" }, async ({ page }) => {
+    await open(page, "/fiscal/perfil", profileApi(aFiscalProfile({ next_number_locked: true })));
+
+    await expect(page.getByRole("group", { name: "Homologação" })).toContainText("Próximo número: 13");
+    await expect(page.getByRole("group", { name: "Homologação" }).getByRole("textbox")).toHaveCount(0);
+    await expectAccessible(page);
+  });
+
+  test("refuses the switch to production while the production number is empty", { tag: "@visual" }, async ({ page }) => {
+    await open(page, "/fiscal/perfil", profileApi(aFiscalProfile({ next_production_number: null })));
+
+    await waitForHydration(page);
+    await page.getByRole("button", { name: "Passar para produção" }).click();
+    const dialog = page.getByRole("alertdialog", { name: "Passar a emitir notas com valor fiscal?" });
+    await expect(
+      dialog.getByText(
+        "Falta preencher o número da última nota emitida em produção. Preencha no Perfil fiscal antes de passar para produção.",
+      ),
+    ).toBeVisible();
+    await expect(dialog.getByRole("textbox")).toHaveCount(0);
+    expect(await wcagViolations(page)).toEqual([]);
+
+    await dialog.getByRole("button", { name: "Fechar" }).click();
+    await expect(
+      page.getByRole("group", { name: "Produção" }).getByRole("textbox", { name: LAST_NUMBER }),
+    ).toBeFocused();
+  });
+});
+
 test.describe("Anexar nota recebida", () => {
-  test("attaches a note from its XML in two steps and opens it", async ({ page }) => {
+  test("attaches a note from its XML in two steps and opens it", { tag: "@visual" }, async ({ page }) => {
     const attached = anInvoice({ id: "n9", direction: "received", number: "4821", issue: null, operation: null, operation_id: null });
     let body = "";
     await open(page, "/fiscal/notas/anexar", {
@@ -163,7 +232,7 @@ test.describe("Anexar nota recebida", () => {
     expect(body).not.toContain('name="number"');
   });
 
-  test("shows the validation of each step of a typed note accessibly", async ({ page }) => {
+  test("shows the validation of each step of a typed note accessibly", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/fiscal/notas/anexar", { ...signedIn() });
 
     await waitForHydration(page);

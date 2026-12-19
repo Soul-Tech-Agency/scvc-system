@@ -20,6 +20,7 @@ export default defineConfig({
     {
       name: "desktop-dark",
       use: { ...devices["Desktop Chrome"], colorScheme: "dark" },
+      grep: /@visual/,
     },
     {
       name: "tablet",

@@ -62,8 +62,9 @@ export function ProductCombobox({
   const scope = { companyId };
   const category = categoryProp ?? only;
   const excluding = (excludeCategories?.length ?? 0) > 0;
+  const filtering = excluding || Boolean(unit);
   const params = (search: string) => ({
-    per_page: excluding ? EXCLUDING_PAGE_SIZE : PICKER_PAGE_SIZE,
+    per_page: filtering ? EXCLUDING_PAGE_SIZE : PICKER_PAGE_SIZE,
     ...(search ? { search } : {}),
     ...(category ? { category } : {}),
     ...(subcategory ? { subcategory } : {}),
@@ -83,12 +84,12 @@ export function ProductCombobox({
     detailKey: (id) => productKeys.detail(id, scope),
     fetchDetail: (id, signal) => fetchProduct(id, { ...scope, signal }),
     include:
-      unit || excluding
+      filtering
         ? (product) =>
             (!unit || product.unit === unit) &&
             !(excludeCategories ?? []).includes(product.category)
         : undefined,
-    maxOptions: excluding ? PICKER_PAGE_SIZE : undefined,
+    maxOptions: filtering ? PICKER_PAGE_SIZE : undefined,
     recordId: (product) => product.id,
     toOption: (product) => {
       const state = optionState?.(product);

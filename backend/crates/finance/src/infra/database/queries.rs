@@ -7,6 +7,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::sale_repository::{SaleRow, assemble};
+use crate::application::queries::board_price::BoardPriceInEffect;
 use crate::application::queries::category::{CategoryExpense, CategorySummary};
 use crate::application::queries::operation::OperationKind;
 use crate::application::queries::planting::PlantingExpense;
@@ -15,6 +16,7 @@ use crate::application::queries::sale::{
 };
 use crate::application::queries::scheduled_salary::{SalaryPayment, ScheduledSalaryPayment};
 use crate::application::queries::settings::SettingsSummary;
+use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::value_objects::installment_status::InstallmentStatus;
 
 pub async fn find_sales(
@@ -29,7 +31,7 @@ pub async fn find_sales(
     let rows = sqlx::query_as::<_, SaleRow>(
         "SELECT s.id, s.company_id, s.movement_id, s.movement_kind, s.ticket_id, s.buyer_id,
                 s.product_id, s.quantity, s.sold_on, s.occurred_at, s.harvest_id, s.price_per_sack,
-                s.contract_id, s.status, s.version, s.created_at
+                s.contract_id, s.status, s.version, s.created_at, s.grain_debt_action_id
          FROM finance.sales s
          WHERE s.company_id = $1 AND s.id = ANY($2)
          ORDER BY s.sold_on, s.id",
@@ -41,12 +43,23 @@ pub async fn find_sales(
     let sales = assemble(&mut conn, rows).await?;
 
     let installment_rows: Vec<(Uuid, NaiveDate, i64)> = sqlx::query_as(
-        "SELECT t.origin_id, i.due_on, i.amount
-         FROM finance.titles t
-         JOIN finance.installments i ON i.title_id = t.id
-         WHERE t.company_id = $1 AND t.origin = 'sale' AND t.origin_id = ANY($2)
-           AND t.deleted_at IS NULL
-         ORDER BY t.origin_id, i.number",
+        "SELECT sale_id, due_on, amount FROM (
+           SELECT t.origin_id AS sale_id, 0::smallint AS position, t.origin_id AS title_origin,
+                  i.number, i.due_on, i.amount
+           FROM finance.titles t
+           JOIN finance.installments i ON i.title_id = t.id
+           WHERE t.company_id = $1 AND t.origin = 'sale' AND t.origin_id = ANY($2)
+             AND t.deleted_at IS NULL
+           UNION ALL
+           SELECT a.sale_id, a.position, t.origin_id, i.number, i.due_on, i.amount
+           FROM finance.sale_allocations a
+           JOIN finance.titles t
+             ON t.origin = 'sale_allocation' AND t.origin_id = a.id AND t.company_id = a.company_id
+           JOIN finance.installments i ON i.title_id = t.id
+           WHERE a.company_id = $1 AND a.sale_id = ANY($2) AND a.ended_at IS NULL
+             AND t.deleted_at IS NULL
+         ) parts
+         ORDER BY sale_id, position, title_origin, number",
     )
     .bind(company_id)
     .bind(ids)
@@ -103,7 +116,10 @@ pub async fn find_sales(
             .collect()
     };
 
-    let contract_ids: Vec<Uuid> = sales.iter().filter_map(|sale| sale.contract_id()).collect();
+    let contract_ids: Vec<Uuid> = sales
+        .iter()
+        .flat_map(|sale| sale.allocated_contract_ids())
+        .collect();
     let contract_buyers: HashMap<Uuid, Vec<Uuid>> = if contract_ids.is_empty() {
         HashMap::new()
     } else {
@@ -149,8 +165,11 @@ pub async fn find_sales(
                     })
                 })
                 .collect();
+            let mut installments_of = installments.remove(&sale.id()).unwrap_or_default();
+            installments_of.extend(fixation_installments);
             SaleSummary {
                 id: sale.id(),
+                version: sale.version(),
                 buyer_id: sale.buyer_id(),
                 product_id: sale.product_id(),
                 quantity: sale.quantity(),
@@ -160,21 +179,29 @@ pub async fn find_sales(
                 fully_priced: sale.is_fully_priced(),
                 value: items.iter().map(|item| item.value).sum(),
                 items,
-                installments: if sale.is_priced_by_fixations() {
-                    fixation_installments
-                } else {
-                    installments.remove(&sale.id()).unwrap_or_default()
-                },
+                installments: installments_of,
                 freight: sale
                     .ticket_id()
                     .and_then(|ticket_id| freights.get(&ticket_id).cloned()),
-                contract_buyer_ids: sale
-                    .contract_id()
-                    .and_then(|id| contract_buyers.get(&id).cloned())
-                    .unwrap_or_default(),
+                contract_buyer_ids: common_buyers(&sale, &contract_buyers),
             }
         })
         .collect())
+}
+
+fn common_buyers(sale: &Sale, contract_buyers: &HashMap<Uuid, Vec<Uuid>>) -> Vec<Uuid> {
+    let mut lists = sale
+        .allocated_contract_ids()
+        .map(|id| contract_buyers.get(&id).cloned().unwrap_or_default());
+    let Some(first) = lists.next() else {
+        return Vec::new();
+    };
+    lists.fold(first, |common, buyers| {
+        common
+            .into_iter()
+            .filter(|buyer| buyers.contains(buyer))
+            .collect()
+    })
 }
 
 pub async fn find_operation_ids(
@@ -629,6 +656,84 @@ pub async fn find_scheduled_salary_payment_states(
             },
         )
         .collect())
+}
+
+/// The company's sócios (Settings `shareholder_ids`), for `inventory`'s `ShareholderDirectory`
+/// (ADR 0046 D3.10).
+pub async fn find_shareholder_ids(
+    pool: &PgPool,
+    company_id: Uuid,
+) -> Result<HashSet<Uuid>, RepositoryError> {
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT partner_id FROM finance.settings_shareholders WHERE company_id = $1",
+    )
+    .bind(company_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(ids.into_iter().collect())
+}
+
+/// The lousa in effect at `at` for each of the products that has one, for `inventory`'s
+/// `BoardPriceDirectory` (ADR 0046 D3.10): the latest entry with `effective_at <= at`, ties by
+/// id, as the sale's pricing reads it.
+pub async fn find_board_prices_in_effect(
+    pool: &PgPool,
+    company_id: Uuid,
+    product_ids: &[Uuid],
+    at: chrono::DateTime<chrono::Utc>,
+) -> Result<HashMap<Uuid, BoardPriceInEffect>, RepositoryError> {
+    if product_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows: Vec<(Uuid, Uuid, i64)> = sqlx::query_as(
+        "SELECT DISTINCT ON (product_id) product_id, id, price_per_sack
+         FROM finance.board_prices
+         WHERE company_id = $1 AND product_id = ANY($2) AND effective_at <= $3
+         ORDER BY product_id, effective_at DESC, id DESC",
+    )
+    .bind(company_id)
+    .bind(product_ids)
+    .bind(at)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(product_id, board_price_id, price_per_sack)| {
+            (
+                product_id,
+                BoardPriceInEffect {
+                    board_price_id,
+                    price_per_sack,
+                },
+            )
+        })
+        .collect())
+}
+
+/// The live receivable of the sale each movement created (`sales.movement_id`), for
+/// `inventory`'s `SaleDirectory` (ADR 0046 D3.10, R2.7); a movement without a sale or without a
+/// live receivable is absent.
+pub async fn find_sale_titles_by_movement(
+    pool: &PgPool,
+    company_id: Uuid,
+    movement_ids: &[Uuid],
+) -> Result<HashMap<Uuid, Uuid>, RepositoryError> {
+    if movement_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT DISTINCT ON (s.movement_id) s.movement_id, t.id
+         FROM finance.sales s
+         JOIN finance.titles t
+           ON t.company_id = s.company_id AND t.origin = 'sale' AND t.origin_id = s.id
+         WHERE s.company_id = $1 AND s.movement_id = ANY($2) AND t.deleted_at IS NULL
+         ORDER BY s.movement_id, t.created_at DESC, t.id DESC",
+    )
+    .bind(company_id)
+    .bind(movement_ids)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().collect())
 }
 
 #[cfg(test)]

@@ -43,7 +43,7 @@ test.describe("Câmeras", () => {
     await storeActiveCompany(page, farmOwner.id);
   });
 
-  test("shows the grid with each camera's status and notices, and opens a camera", async ({ page }) => {
+  test("shows the grid with each camera's status and notices, and opens a camera", { tag: "@visual" }, async ({ page }) => {
     await mockApi(page, camerasApi());
     await page.goto("/cameras");
     await waitForHydration(page);
@@ -62,7 +62,7 @@ test.describe("Câmeras", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Silo 2" })).toBeVisible();
   });
 
-  test("shows the offline player, the notices and the stream details on the camera's page", async ({ page }) => {
+  test("shows the offline player, the notices and the stream details on the camera's page", { tag: "@visual" }, async ({ page }) => {
     const calls = await mockApi(page, camerasApi());
     await page.goto(`/cameras/${OTHER_CAMERA_ID}`);
     await waitForHydration(page);
@@ -84,6 +84,7 @@ test.describe("Câmeras", () => {
     MEDIA_CONFIGURED
       ? "never says the video server is not configured for an online camera when the build has a media URL"
       : "says the video server is not configured for an online camera when the build has no media URL",
+    { tag: "@visual" },
     async ({ page }) => {
       const calls = await mockApi(page, camerasApi({ "POST /cameras/*/viewer-tokens": () => ({ status: 200, body: { data: aViewerToken() } }) }));
       if (MEDIA_ORIGIN) await page.route(`${MEDIA_ORIGIN}/**`, (route) => route.abort());
@@ -99,7 +100,7 @@ test.describe("Câmeras", () => {
     },
   );
 
-  test("registers a camera with the keyboard and shows the URL once", async ({ page }) => {
+  test("registers a camera with the keyboard and shows the URL once", { tag: "@visual" }, async ({ page }) => {
     const registered = aCamera({ location: null });
     const bodies: unknown[] = [];
     await mockApi(
@@ -140,7 +141,7 @@ test.describe("Câmeras", () => {
     await expect(page.getByText("Câmera cadastrada.")).toBeVisible();
   });
 
-  test("removes a camera from the grid after confirming", async ({ page }) => {
+  test("removes a camera from the grid after confirming", { tag: "@visual" }, async ({ page }) => {
     let removed = false;
     await mockApi(
       page,
@@ -165,7 +166,7 @@ test.describe("Câmeras", () => {
     await expect(page.getByRole("list", { name: "Câmeras da companhia" }).getByRole("heading", { level: 2 })).toHaveText(["Silo 2"]);
   });
 
-  test("shows the not-configured state without calling the cameras", async ({ page }) => {
+  test("shows the not-configured state without calling the cameras", { tag: "@visual" }, async ({ page }) => {
     const calls = await mockApi(page, camerasApi({}, { cameras: "not_configured" }));
     await page.goto("/cameras");
     await waitForHydration(page);
@@ -175,7 +176,7 @@ test.describe("Câmeras", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("shows the unknown-route page when the feature is off", async ({ page }) => {
+  test("shows the unknown-route page when the feature is off", { tag: "@visual" }, async ({ page }) => {
     const calls = await mockApi(page, camerasApi({}, { cameras: "off" }));
     await page.goto("/cameras");
     await waitForHydration(page);

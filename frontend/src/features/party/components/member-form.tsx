@@ -35,6 +35,8 @@ import { usePermissionCatalog } from "@/lib/permission-catalog";
 import { useSharingLinks } from "@/lib/sharing-links";
 import { SharedAccountUseField } from "@/components/shared/shared-account-use-field";
 import {
+  MANUAL_TICKET_CREATE,
+  MANUAL_TICKET_PERMISSION,
   SHARED_ACCOUNT_USE,
   SHAREHOLDER_PERMISSIONS,
   hasPermission,
@@ -161,6 +163,8 @@ function MemberForm({ member }: { member: Member | null }) {
       ? SHAREHOLDER_PERMISSIONS.filter((permission) => permissionCatalog.includes(permission.code))
       : [];
   const hasSharedAccount = Boolean(permissionCatalog?.includes(SHARED_ACCOUNT_USE));
+  const ownerOnlyPermissions =
+    isOwner && permissionCatalog?.includes(MANUAL_TICKET_CREATE) ? [MANUAL_TICKET_PERMISSION] : [];
   const links = useSharingLinks({ enabled: isOwner && Boolean(permissionCatalog?.includes(SHARED_ACCOUNT_USE)) });
 
   const reload = async () => {
@@ -306,7 +310,7 @@ function MemberForm({ member }: { member: Member | null }) {
               grantable={isOwner ? "all" : (membership?.effective_permissions ?? membership?.permissions ?? [])}
               error={fieldState.error?.message}
               footer={
-                hasSharedAccount || shareholderPermissions.length > 0 ? (
+                hasSharedAccount || shareholderPermissions.length > 0 || ownerOnlyPermissions.length > 0 ? (
                   <>
                     {hasSharedAccount ? (
                       <SharedAccountUseField
@@ -322,7 +326,7 @@ function MemberForm({ member }: { member: Member | null }) {
                         }
                       />
                     ) : null}
-                    {shareholderPermissions.map((permission) => (
+                    {[...shareholderPermissions, ...ownerOnlyPermissions].map((permission) => (
                       <OwnerGrantedField
                         key={permission.code}
                         permission={permission}

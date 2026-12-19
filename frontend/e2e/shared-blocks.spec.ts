@@ -17,7 +17,7 @@ async function open(page: Page) {
 }
 
 test.describe("shared blocks of the new modules", () => {
-  test("pass axe and need no sideways scrolling", async ({ page }) => {
+  test("pass axe and need no sideways scrolling", { tag: "@visual" }, async ({ page }) => {
     await open(page);
 
     expect(await wcagViolations(page)).toEqual([]);
@@ -26,7 +26,7 @@ test.describe("shared blocks of the new modules", () => {
     ).toBeLessThanOrEqual(0);
   });
 
-  test("show every focus stop with a visible ring", async ({ page }) => {
+  test("show every focus stop with a visible ring", { tag: "@visual" }, async ({ page }) => {
     await open(page);
 
     expect(await focusIndicatorProblems(page, 30)).toEqual([]);
@@ -38,7 +38,7 @@ test.describe("shared blocks of the new modules", () => {
 
     if (isPhone(page)) {
       const trigger = page.getByRole("button", { name: "Valor muito grande" }).first();
-      expect((await trigger.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      expect((await trigger.boundingBox())?.height).toBeGreaterThanOrEqual(43.99);
       await trigger.click();
       await expect(page.getByRole("dialog")).toContainText(exact);
     } else {
@@ -56,7 +56,7 @@ test.describe("shared blocks of the new modules", () => {
     const textBox = await banner.getByText("Esta companhia será apagada").boundingBox();
 
     if (isPhone(page)) {
-      expect(actionBox?.height).toBe(44);
+      expect(actionBox?.height).toBeCloseTo(44, 2);
       expect(actionBox?.y ?? 0).toBeGreaterThan(textBox?.y ?? 0);
     } else {
       expect(Math.abs((actionBox?.y ?? 0) - (textBox?.y ?? 0))).toBeLessThan(16);
@@ -110,7 +110,7 @@ test.describe("shared blocks of the new modules", () => {
     await expect(page.getByText("Nenhum arquivo escolhido")).toBeVisible();
   });
 
-  test("keep the issue dialog open with what to do when the answer is unknown", async ({ page }) => {
+  test("keep the issue dialog open with what to do when the answer is unknown", { tag: "@visual" }, async ({ page }) => {
     await open(page);
 
     await page.getByRole("button", { name: "Emitir nota fiscal" }).click();

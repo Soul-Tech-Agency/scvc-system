@@ -1,0 +1,623 @@
+"use client";
+
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useQueryClient } from "@tanstack/react-query";
+import { CircleAlert, Info, TriangleAlert } from "lucide-react";
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
+
+import { CANCEL_LABEL } from "@/components/shared/confirm-dialog";
+import { DateInput } from "@/components/shared/date-input";
+import { ErrorAlert } from "@/components/shared/error-state";
+import { FormField } from "@/components/shared/form-field";
+import { MoneyInput } from "@/components/shared/money-input";
+import { PendingButton } from "@/components/shared/pending-button";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Skeleton } from "@/components/ui/skeleton";
+import { errorMessage, isApiError, isHandledByTheShell, NETWORK_ERROR_CODE } from "@/lib/api/api-error";
+import { formatCalendarDate, formatMoney } from "@/lib/formatters";
+import { notify } from "@/lib/notify";
+import { todayInBrasilia } from "@/lib/period";
+import { useReturnFocus } from "@/lib/use-return-focus";
+
+import {
+  refreshAfterNotCharged,
+  usePreviewNotCharged,
+  useRegisterNotCharged,
+  type NotChargedBody,
+  type NotChargedPreview,
+  type NotChargedTitle,
+} from "../api/not-charged";
+import { useTitle, type TitleDetail } from "../api/titles";
+import { isTitleKind, type TitleKind } from "../lib/labels";
+import { NOT_CHARGED_KIND_TEXTS, NOT_CHARGED_TEXTS } from "../lib/not-charged-texts";
+import {
+  NOT_CHARGED_MESSAGES,
+  notChargedSchema,
+  type NotChargedFormInput,
+  type NotChargedFormValues,
+} from "../schemas/not-charged-schema";
+import { NotChargedReasonField } from "./not-charged-reason-field";
+
+type Problem = {
+  tone: "destructive" | "warning";
+  message: string;
+  action: "close" | "refresh" | "recheck" | null;
+};
+
+const CLOSING_CODES = [
+  "not_charged_origin_excluded",
+  "not_charged_receivable_only",
+  "not_charged_commission_pending",
+  "title_reversed",
+];
+
+const FIELD_OF: Readonly<Record<string, keyof NotChargedFormInput>> = {
+  amount: "amount",
+  settled_on: "date",
+  reason: "reason",
+};
+
+export function notChargedDescription(title: Pick<TitleDetail, "description" | "partner_name" | "open_amount">) {
+  return [title.description, title.partner_name, `em aberto ${formatMoney(title.open_amount)}`]
+    .filter((part): part is string => Boolean(part))
+    .join(" · ");
+}
+
+function ProblemAlert({
+  problem,
+  pending,
+  actionRef,
+  onRefresh,
+  onRecheck,
+}: {
+  problem: Problem;
+  pending: boolean;
+  actionRef: RefObject<HTMLButtonElement | null>;
+  onRefresh: () => void;
+  onRecheck: () => void;
+}) {
+  const Icon = problem.tone === "warning" ? TriangleAlert : CircleAlert;
+  return (
+    <Alert variant={problem.tone} role="alert">
+      <Icon aria-hidden="true" />
+      <AlertDescription className="flex flex-col items-start gap-2">
+        <p>{problem.message}</p>
+        {problem.action === "refresh" ? (
+          <Button ref={actionRef} type="button" variant="outline" size="sm" className="max-sm:h-11" onClick={onRefresh}>
+            {NOT_CHARGED_TEXTS.refresh}
+          </Button>
+        ) : null}
+        {problem.action === "recheck" ? (
+          <PendingButton
+            ref={actionRef}
+            type="button"
+            variant="outline"
+            size="sm"
+            className="max-sm:h-11"
+            pending={pending}
+            pendingLabel={NOT_CHARGED_TEXTS.checking}
+            onClick={onRecheck}
+          >
+            {NOT_CHARGED_TEXTS.recheck}
+          </PendingButton>
+        ) : null}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function PreviewView({ preview, kind, id }: { preview: NotChargedPreview; kind: TitleKind; id: string }) {
+  const { title } = preview;
+  const openAfter = formatMoney(preview.open_after);
+  const row = (label: string, value: ReactNode) => (
+    <div className="flex flex-col gap-0.5 sm:grid sm:grid-cols-[10rem_1fr] sm:gap-x-4">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="wrap-anywhere">{value}</dd>
+    </div>
+  );
+  return (
+    <div id={id} className="flex flex-col gap-4">
+      <div className="flex flex-col">
+        <span className="text-sm text-muted-foreground">{NOT_CHARGED_KIND_TEXTS[kind].state}</span>
+        <span className="text-2xl font-semibold whitespace-nowrap tabular-nums">{formatMoney(preview.amount)}</span>
+      </div>
+      <dl className="flex flex-col gap-2 text-sm">
+        {row(
+          NOT_CHARGED_TEXTS.rowTitle,
+          [title.description, title.partner_name, formatCalendarDate(title.issued_on)]
+            .filter((part): part is string => Boolean(part))
+            .join(" · "),
+        )}
+        {row(NOT_CHARGED_TEXTS.rowTitleAmount, <span className="tabular-nums">{formatMoney(title.amount)}</span>)}
+        {row(NOT_CHARGED_TEXTS.rowOpenNow, <span className="tabular-nums">{formatMoney(title.open_amount)}</span>)}
+        {row(
+          NOT_CHARGED_TEXTS.rowOpenAfter,
+          <span className="tabular-nums">
+            {preview.open_after === 0 ? NOT_CHARGED_TEXTS.closedAfter(openAfter) : openAfter}
+          </span>,
+        )}
+        {row(
+          NOT_CHARGED_TEXTS.rowInstallments,
+          <ul className="flex flex-col gap-0.5">
+            {preview.installments.map((installment) => (
+              <li key={installment.number} className="tabular-nums">
+                {NOT_CHARGED_TEXTS.installmentLine(installment.number, installment.due_on, installment.closes)}
+              </li>
+            ))}
+          </ul>,
+        )}
+        {row(NOT_CHARGED_TEXTS.rowDate, formatCalendarDate(preview.settled_on))}
+        {row(NOT_CHARGED_TEXTS.rowReason, preview.reason)}
+      </dl>
+      <p className="text-sm text-muted-foreground">{NOT_CHARGED_TEXTS.noBank}</p>
+    </div>
+  );
+}
+
+function FillFields({
+  form,
+  kind,
+  openAmount,
+  formId,
+  onSubmit,
+}: {
+  form: UseFormReturn<NotChargedFormInput, unknown, NotChargedFormValues>;
+  kind: TitleKind;
+  openAmount: number;
+  formId: string;
+  onSubmit: (values: NotChargedFormValues) => void;
+}) {
+  const reason = useWatch({ control: form.control, name: "reason" });
+  const { touchedFields } = useFormState({ control: form.control, name: "reason" });
+  const fill = (name: "amount" | "date", value: number | string) =>
+    form.setValue(name, value, { shouldDirty: true, shouldValidate: form.formState.isSubmitted });
+  return (
+    <form
+      id={formId}
+      noValidate
+      className="flex flex-col gap-4"
+      onSubmit={(event) => {
+        event.stopPropagation();
+        void form.handleSubmit(onSubmit)(event);
+      }}
+    >
+      <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:gap-2">
+        <FormField
+          control={form.control}
+          name="amount"
+          label={NOT_CHARGED_KIND_TEXTS[kind].amountLabel}
+          description={NOT_CHARGED_TEXTS.openHelper(openAmount)}
+          className="flex-1"
+          render={({ field, controlProps }) => (
+            <MoneyInput
+              {...controlProps}
+              ref={field.ref}
+              name={field.name}
+              value={field.value}
+              onChange={field.onChange}
+              onBlur={() => {
+                field.onBlur();
+                void form.trigger(field.name);
+              }}
+            />
+          )}
+        />
+        <Button
+          type="button"
+          variant="link"
+          className="self-start max-sm:h-11 sm:mt-6"
+          onClick={() => fill("amount", openAmount)}
+        >
+          {NOT_CHARGED_TEXTS.all}
+        </Button>
+      </div>
+      <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:gap-2">
+        <FormField
+          control={form.control}
+          name="date"
+          label={NOT_CHARGED_TEXTS.date}
+          className="flex-1"
+          render={({ field, controlProps }) => (
+            <DateInput
+              {...controlProps}
+              ref={field.ref}
+              name={field.name}
+              value={field.value}
+              onChange={field.onChange}
+              onBlur={() => {
+                field.onBlur();
+                void form.trigger(field.name);
+              }}
+            />
+          )}
+        />
+        <Button
+          type="button"
+          variant="link"
+          className="self-start max-sm:h-11 sm:mt-6"
+          onClick={() => fill("date", todayInBrasilia())}
+        >
+          {NOT_CHARGED_TEXTS.today}
+        </Button>
+      </div>
+      <NotChargedReasonField
+        control={form.control}
+        name="reason"
+        label={NOT_CHARGED_TEXTS.reason}
+        helper={NOT_CHARGED_TEXTS.reasonHelper}
+        value={reason}
+        touched={Boolean(touchedFields.reason)}
+      />
+    </form>
+  );
+}
+
+function NotChargedFlow({
+  title,
+  kind,
+  preview,
+  register,
+  onClose,
+  onDone,
+}: {
+  title: TitleDetail;
+  kind: TitleKind;
+  preview: ReturnType<typeof usePreviewNotCharged>;
+  register: ReturnType<typeof useRegisterNotCharged>;
+  onClose: () => void;
+  onDone?: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const formId = useId();
+  const previewId = useId();
+  const [version] = useState(title.version);
+  const [openAmount] = useState(title.open_amount);
+  const [today] = useState(() => todayInBrasilia());
+  const [step, setStep] = useState<1 | 2>(1);
+  const [shown, setShown] = useState<NotChargedPreview | null>(null);
+  const [sent, setSent] = useState<NotChargedBody | null>(null);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const backButton = useRef<HTMLButtonElement>(null);
+  const problemAction = useRef<HTMLButtonElement>(null);
+  const form = useForm<NotChargedFormInput, unknown, NotChargedFormValues>({
+    resolver: zodResolver(notChargedSchema({ openAmount, today })),
+    mode: "onSubmit",
+    reValidateMode: "onChange",
+    defaultValues: { amount: openAmount, date: "", reason: "" },
+  });
+  const pending = preview.isPending || register.isPending;
+
+  useEffect(() => {
+    form.setFocus("amount");
+  }, [form]);
+
+  useEffect(() => {
+    if (step === 2 && !problem) backButton.current?.focus();
+  }, [step, shown, problem]);
+
+  useEffect(() => {
+    if (problem?.action === "refresh" || problem?.action === "recheck") problemAction.current?.focus();
+  }, [problem]);
+
+  const toField = (field: keyof NotChargedFormInput, message: string) => {
+    setStep(1);
+    window.setTimeout(() => {
+      form.setError(field, { type: "api", message }, { shouldFocus: true });
+    }, 0);
+  };
+
+  const fail = (error: unknown) => {
+    if (!isApiError(error)) {
+      notify.error(errorMessage(error));
+      return;
+    }
+    if (isHandledByTheShell(error)) return;
+    if (error.status === 404) {
+      notify.error(NOT_CHARGED_TEXTS.gone);
+      void refreshAfterNotCharged(queryClient);
+      onClose();
+      return;
+    }
+    if (error.code === "invalid" && error.field && FIELD_OF[error.field]) {
+      toField(FIELD_OF[error.field], error.message);
+      return;
+    }
+    if (error.code === "settlement_exceeds_installment") {
+      toField("amount", NOT_CHARGED_MESSAGES.exceeds);
+      return;
+    }
+    if (error.code === "period_closed") {
+      toField("date", error.message);
+      return;
+    }
+    if (error.code === "offset_title_intercompany") {
+      setProblem({ tone: "destructive", message: NOT_CHARGED_TEXTS.intercompany, action: "close" });
+      return;
+    }
+    if (CLOSING_CODES.includes(error.code)) {
+      setProblem({ tone: "destructive", message: error.message, action: "close" });
+      return;
+    }
+    if (error.code === "conflict") {
+      setProblem({ tone: "destructive", message: NOT_CHARGED_TEXTS.conflict, action: "refresh" });
+      return;
+    }
+    if (error.code === "preview_stale") {
+      setProblem({ tone: "warning", message: NOT_CHARGED_TEXTS.stale, action: "recheck" });
+      return;
+    }
+    if (error.status === 403) {
+      setProblem({ tone: "destructive", message: NOT_CHARGED_KIND_TEXTS[kind].forbidden, action: "close" });
+      return;
+    }
+    if (error.code === NETWORK_ERROR_CODE) {
+      setProblem({ tone: "destructive", message: NOT_CHARGED_TEXTS.network, action: null });
+      return;
+    }
+    notify.error(error.message);
+  };
+
+  const check = async (body: NotChargedBody) => {
+    setProblem(null);
+    try {
+      const answer = await preview.mutateAsync(body);
+      setSent(body);
+      setShown(answer);
+      setStep(2);
+    } catch (error) {
+      fail(error);
+    }
+  };
+
+  const confirm = async () => {
+    if (!sent || !shown?.preview_token) return;
+    setProblem(null);
+    try {
+      await register.mutateAsync({ ...sent, preview_token: shown.preview_token });
+    } catch (error) {
+      fail(error);
+      return;
+    }
+    notify.success(NOT_CHARGED_KIND_TEXTS[kind].registered);
+    onDone?.();
+    onClose();
+  };
+
+  const back = () => {
+    setProblem(null);
+    setStep(1);
+    window.setTimeout(() => form.setFocus("amount"), 0);
+  };
+
+  const refresh = () => {
+    void refreshAfterNotCharged(queryClient);
+    onClose();
+  };
+
+  const closing = problem?.action === "close";
+  const kindTexts = NOT_CHARGED_KIND_TEXTS[kind];
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle className="wrap-anywhere">{step === 1 ? kindTexts.fillTitle : NOT_CHARGED_TEXTS.reviewTitle}</DialogTitle>
+        <DialogDescription asChild>
+          <div className="flex flex-col gap-4 wrap-anywhere">
+            <span>{notChargedDescription(title)}</span>
+            {step === 2 && shown ? (
+              <div className="text-foreground">
+                <PreviewView preview={shown} kind={kind} id={previewId} />
+              </div>
+            ) : null}
+          </div>
+        </DialogDescription>
+      </DialogHeader>
+      <p className="sr-only" aria-live="polite">
+        {step === 2 ? NOT_CHARGED_TEXTS.stepTwo : ""}
+      </p>
+      {problem ? (
+        <ProblemAlert
+          problem={problem}
+          pending={preview.isPending}
+          actionRef={problemAction}
+          onRefresh={refresh}
+          onRecheck={() => {
+            if (sent) void check(sent);
+          }}
+        />
+      ) : null}
+      {step === 2 && shown && !shown.preview_token ? (
+        <Alert variant="warning" role="status">
+          <TriangleAlert aria-hidden="true" />
+          <AlertDescription>{NOT_CHARGED_TEXTS.confirmOnScreen}</AlertDescription>
+        </Alert>
+      ) : null}
+      <fieldset disabled={pending} className="flex min-w-0 flex-col gap-4">
+        {step === 1 && kind === "payable" ? (
+          <Alert variant="info" role="status">
+            <Info aria-hidden="true" />
+            <AlertDescription>{NOT_CHARGED_TEXTS.payableNotice}</AlertDescription>
+          </Alert>
+        ) : null}
+        <div hidden={step !== 1}>
+          <FillFields
+            form={form}
+            kind={kind}
+            openAmount={openAmount}
+            formId={formId}
+            onSubmit={(values) => void check({ ...values, version })}
+          />
+        </div>
+      </fieldset>
+      <DialogFooter className="max-sm:flex-col-reverse max-sm:gap-2">
+        {closing ? (
+          <Button type="button" variant="outline" className="max-sm:h-11 max-sm:w-full" onClick={onClose}>
+            {NOT_CHARGED_TEXTS.close}
+          </Button>
+        ) : step === 1 ? (
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={pending}
+              className="max-sm:h-11 max-sm:w-full"
+              onClick={onClose}
+            >
+              {CANCEL_LABEL}
+            </Button>
+            <PendingButton
+              type="submit"
+              form={formId}
+              pending={preview.isPending}
+              pendingLabel={NOT_CHARGED_TEXTS.checking}
+              className="max-sm:h-11 max-sm:w-full"
+            >
+              {NOT_CHARGED_TEXTS.check}
+            </PendingButton>
+          </>
+        ) : (
+          <>
+            <Button
+              ref={backButton}
+              type="button"
+              variant="outline"
+              disabled={pending}
+              className="max-sm:h-11 max-sm:w-full"
+              onClick={back}
+            >
+              {NOT_CHARGED_TEXTS.back}
+            </Button>
+            <PendingButton
+              type="button"
+              variant="destructive"
+              pending={register.isPending}
+              disabled={preview.isPending || !shown?.preview_token}
+              pendingLabel={NOT_CHARGED_TEXTS.confirming}
+              className="max-sm:h-11 max-sm:w-full"
+              onClick={() => void confirm()}
+            >
+              {NOT_CHARGED_TEXTS.confirm}
+            </PendingButton>
+          </>
+        )}
+      </DialogFooter>
+    </>
+  );
+}
+
+export function NotChargedDialog({
+  titleId,
+  onOpenChange,
+  onDone,
+  onCloseAutoFocus,
+}: {
+  titleId: string | null;
+  onOpenChange: (open: boolean) => void;
+  onDone?: () => void;
+  onCloseAutoFocus?: (event: Event) => void;
+}) {
+  const open = titleId !== null;
+  const title = useTitle(titleId ?? "", { enabled: open });
+  const preview = usePreviewNotCharged(titleId ?? "");
+  const register = useRegisterNotCharged(titleId ?? "");
+  const busy = preview.isPending || register.isPending;
+  const returnFocus = useReturnFocus(onCloseAutoFocus);
+  const [session, setSession] = useState(0);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setSession((count) => count + 1);
+  }
+  const data = title.data && title.data.id === titleId ? title.data : null;
+  const kind = data && isTitleKind(data.kind) ? data.kind : null;
+  const checked: NotChargedTitle | null = data;
+  const refused = checked?.can_not_charge === false;
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (busy && !next) return;
+        onOpenChange(next);
+      }}
+    >
+      <DialogContent
+        className="max-sm:max-w-[calc(100%-2rem)] sm:max-w-md"
+        onOpenAutoFocus={(event) => {
+          returnFocus.onOpenAutoFocus();
+          const amount = (event.currentTarget as HTMLElement | null)?.querySelector<HTMLInputElement>(
+            "input[name='amount']",
+          );
+          if (!amount) return;
+          event.preventDefault();
+          amount.focus();
+        }}
+        onCloseAutoFocus={returnFocus.onCloseAutoFocus}
+        onEscapeKeyDown={(event) => {
+          if (busy) event.preventDefault();
+        }}
+        onInteractOutside={(event) => {
+          if (busy) event.preventDefault();
+        }}
+      >
+        {data && kind && refused ? (
+          <>
+            <DialogHeader>
+              <DialogTitle className="wrap-anywhere">{NOT_CHARGED_KIND_TEXTS[kind].fillTitle}</DialogTitle>
+              <DialogDescription className="sr-only">{NOT_CHARGED_TEXTS.cannotNotCharge}</DialogDescription>
+            </DialogHeader>
+            <Alert variant="warning" role="alert">
+              <TriangleAlert aria-hidden="true" />
+              <AlertDescription>{NOT_CHARGED_TEXTS.cannotNotCharge}</AlertDescription>
+            </Alert>
+            <DialogFooter>
+              <Button type="button" variant="outline" className="max-sm:h-11" onClick={() => onOpenChange(false)}>
+                {NOT_CHARGED_TEXTS.close}
+              </Button>
+            </DialogFooter>
+          </>
+        ) : data && kind ? (
+          <NotChargedFlow
+            key={session}
+            title={data}
+            kind={kind}
+            preview={preview}
+            register={register}
+            onClose={() => onOpenChange(false)}
+            onDone={onDone}
+          />
+        ) : title.isError ? (
+          <>
+            <DialogHeader>
+              <DialogTitle>{NOT_CHARGED_KIND_TEXTS.receivable.fillTitle}</DialogTitle>
+              <DialogDescription className="sr-only">{errorMessage(title.error)}</DialogDescription>
+            </DialogHeader>
+            <ErrorAlert message={errorMessage(title.error)} onRetry={() => void title.refetch()} />
+          </>
+        ) : (
+          <>
+            <DialogHeader>
+              <DialogTitle>{NOT_CHARGED_KIND_TEXTS.receivable.fillTitle}</DialogTitle>
+              <DialogDescription className="sr-only">{NOT_CHARGED_TEXTS.checking}</DialogDescription>
+            </DialogHeader>
+            <div className="flex flex-col gap-3" aria-busy="true">
+              <Skeleton className="h-9" />
+              <Skeleton className="h-9" />
+              <Skeleton className="h-20" />
+            </div>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

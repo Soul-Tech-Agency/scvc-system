@@ -8,7 +8,13 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { renderInCompany, restrictedTo } from "@/test/render";
 
-import { useInvoiceRefusalFix, type InvoiceBuyer, type RefusalLinkRenderer } from "./invoice-refusal-fix";
+import {
+  RefusalMessage,
+  nfeDataPendingLines,
+  useInvoiceRefusalFix,
+  type InvoiceBuyer,
+  type RefusalLinkRenderer,
+} from "./invoice-refusal-fix";
 
 type Membership = ActiveCompany["membership"];
 
@@ -49,7 +55,6 @@ describe("useInvoiceRefusalFix", () => {
     ["series_exhausted", "Peça a um dono da companhia para mudar a série no perfil fiscal."],
     ["recipient_incomplete", "Peça a quem cadastra parceiros para completar o nome, o documento e o endereço do comprador."],
     ["product_without_ncm", "Peça a quem cuida dos dados fiscais para informar o NCM do produto."],
-    ["nfe_data_pending", "Enquanto os impostos não forem definidos com o contador, nenhuma nota pode ser emitida."],
   ])("tells a member without the permission whom to ask about %s", (code, text) => {
     renderFix(<Probe code={code} />, restrictedTo("invoice:create"));
 
@@ -166,5 +171,56 @@ describe("useInvoiceRefusalFix", () => {
       expect(screen.queryByRole("link")).not.toBeInTheDocument();
       expect(seen).toHaveLength(1);
     });
+  });
+});
+
+describe("nfe_data_pending", () => {
+  const RULE = "Falta preencher os impostos na regra fiscal Venda a produtor rural. Preencha em Fiscal > Regras fiscais.";
+  const SERIES = "Falta preencher a série da nota fiscal. Preencha no Perfil fiscal.";
+  const NUMBER = "Falta preencher o número da última nota emitida em homologação. Preencha no Perfil fiscal.";
+
+  it("splits the API's message into its lines", () => {
+    expect(nfeDataPendingLines(`${RULE}\n${SERIES}\n\n ${NUMBER} `)).toEqual([RULE, SERIES, NUMBER]);
+  });
+
+  it("shows each sentence as an item, and any other refusal as one paragraph", () => {
+    const view = renderInCompany(<RefusalMessage code="nfe_data_pending" message={`${SERIES}\n${NUMBER}`} />);
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([SERIES, NUMBER]);
+    view.unmount();
+
+    renderInCompany(<RefusalMessage code="tax_rule_missing" message={SERIES} />);
+    expect(screen.queryByRole("list")).not.toBeInTheDocument();
+    expect(screen.getByText(SERIES)).toBeInTheDocument();
+  });
+
+  it("links an owner once to the profile and to the rules", () => {
+    renderFix(<Probe code="nfe_data_pending" message={`${RULE}\n${SERIES}\n${NUMBER}`} />);
+
+    expect(screen.getAllByRole("link", { name: "Abrir o perfil fiscal" })).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "Abrir as regras fiscais" })).toHaveAttribute("href", "/fiscal/regras");
+    expect(screen.getByTestId("fix")).not.toHaveTextContent("contador");
+  });
+
+  it("shows the rule and the payment method lines together and links both fixes", () => {
+    const payment = "Falta preencher o meio de pagamento das parcelas. Preencha no Perfil fiscal.";
+    const message = `${RULE}\n${payment}`;
+    renderFix(<Probe code="nfe_data_pending" message={message} />);
+
+    expect(screen.getAllByRole("link", { name: "Abrir o perfil fiscal" })).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "Abrir as regras fiscais" })).toBeInTheDocument();
+    expect(nfeDataPendingLines(message)).toEqual([RULE, payment]);
+  });
+
+  it("asks someone who is not an owner to have the profile filled", () => {
+    renderFix(<Probe code="nfe_data_pending" message={SERIES} />, restrictedTo("invoice:create"));
+
+    expect(screen.getByTestId("fix")).toHaveTextContent("Peça a um dono da companhia para preencher o perfil fiscal.");
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("offers nothing when only the rules are missing and the member may not read them", () => {
+    renderFix(<Probe code="nfe_data_pending" message={RULE} />, restrictedTo("invoice:create"));
+
+    expect(screen.getByTestId("fix")).toBeEmptyDOMElement();
   });
 });

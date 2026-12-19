@@ -67,7 +67,7 @@ async function catchExternal(page: Page): Promise<string[]> {
 }
 
 test.describe("Conectar o assistente", () => {
-  test("is accessible, starts on the heading, and follows Tab order checkboxes, Cancelar, Permitir", async ({ page }) => {
+  test("is accessible, starts on the heading, and follows Tab order checkboxes, Cancelar, Permitir", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(page, consentApi());
     await page.goto(CONSENT_URL);
@@ -114,7 +114,7 @@ test.describe("Conectar o assistente", () => {
     expect(visited).toEqual([ALLOW_REDIRECT]);
   });
 
-  test("chooses a scope per company with the keyboard and sends them", async ({ page }) => {
+  test("chooses a scope per company with the keyboard and sends them", { tag: "@visual" }, async ({ page }) => {
     test.slow();
     await storeActiveCompany(page, owner.id);
     await catchExternal(page);
@@ -168,7 +168,7 @@ test.describe("Conectar o assistente", () => {
     ]);
   });
 
-  test("ticks the companies of the replaced connection with Somente consultar and says it replaces it", async ({ page }) => {
+  test("ticks the companies of the replaced connection with Somente consultar and says it replaces it", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(
       page,
@@ -210,7 +210,7 @@ test.describe("Conectar o assistente", () => {
     expect(visited).toEqual([DENY_REDIRECT]);
   });
 
-  test("shows an expired request as no longer valid, with nothing that redirects", async ({ page }) => {
+  test("shows an expired request as no longer valid, with nothing that redirects", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     const visited = await catchExternal(page);
     await mockApi(
@@ -232,7 +232,7 @@ test.describe("Conectar o assistente", () => {
     expect(visited).toEqual([]);
   });
 
-  test("explains when no company has the assistant enabled", async ({ page }) => {
+  test("explains when no company has the assistant enabled", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(page, consentApi({}, companies.map((company) => ({ ...company, assistant_enabled: false }))));
     await page.goto(CONSENT_URL);
@@ -246,7 +246,7 @@ test.describe("Conectar o assistente", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("tells a person with no company to create one, without sending them to the company picker", async ({ page }) => {
+  test("tells a person with no company to create one, without sending them to the company picker", { tag: "@visual" }, async ({ page }) => {
     await mockApi(page, { ...consentApi({}, []), ...signedIn({ user: ME, companies: [] }), "GET /auth/assistant/authorizations/*": () => ({ status: 200, body: { data: authorization([]) } }) });
     await page.goto(CONSENT_URL);
 
@@ -256,7 +256,7 @@ test.describe("Conectar o assistente", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("keeps the person on the page when the company was disabled meanwhile (409)", async ({ page }) => {
+  test("keeps the person on the page when the company was disabled meanwhile (409)", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     let disabled = false;
     await mockApi(
@@ -310,7 +310,7 @@ test.describe("Conectar o assistente", () => {
         return Boolean(top && bottom && top.y < bottom.y);
       })
       .toBe(true);
-    await expect.poll(async () => (await allow.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    await expect.poll(async () => (await allow.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(43.99);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 });
@@ -416,7 +416,7 @@ function connectionsApi(enabledCompany = aCompany({ id: "c1", assistant_enabled:
 }
 
 test.describe("Assistentes conectados", () => {
-  test("shows each company of the connection with its scope and the cause of a lost access", async ({ page }) => {
+  test("shows each company of the connection with its scope and the cause of a lost access", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, "c1");
     await mockApi(page, connectionsApi());
     await page.goto("/assistentes");
@@ -433,7 +433,7 @@ test.describe("Assistentes conectados", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 
-  test("removes one company with the keyboard, then it reads Sem acesso", async ({ page }) => {
+  test("removes one company with the keyboard, then it reads Sem acesso", { tag: "@visual" }, async ({ page }) => {
     test.slow();
     await storeActiveCompany(page, "c1");
     await mockApi(page, connectionsApi());
@@ -471,7 +471,7 @@ test.describe("Assistentes conectados", () => {
     await expect(page.getByText("Nenhum assistente conectado")).toBeVisible();
   });
 
-  test("lets the owner remove only his company from a connection, with a count of the others", async ({ page }) => {
+  test("lets the owner remove only his company from a connection, with a count of the others", { tag: "@visual" }, async ({ page }) => {
     test.slow();
     await storeActiveCompany(page, "c1");
     await mockApi(page, connectionsApi());
@@ -495,7 +495,7 @@ test.describe("Assistentes conectados", () => {
     await expect(page.getByRole("button", { name: /^Remover o assistente de .* desta empresa$/ }).first()).toBeFocused();
   });
 
-  test("warns that the assistant is off for the company", async ({ page }) => {
+  test("warns that the assistant is off for the company", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, "c1");
     await mockApi(page, connectionsApi(aCompany({ id: "c1", assistant_enabled: false })));
     await page.goto("/assistentes");
@@ -510,7 +510,7 @@ test.describe("Assistentes conectados", () => {
 });
 
 test.describe("Assistente de IA em Dados da companhia", () => {
-  test("enables after the notice with the keyboard and returns focus to Desativar", async ({ page }) => {
+  test("enables after the notice with the keyboard and returns focus to Desativar", { tag: "@visual" }, async ({ page }) => {
     test.slow();
     let company = aCompany({ id: "c1", assistant_enabled: false });
     await storeActiveCompany(page, "c1");

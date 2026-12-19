@@ -57,7 +57,7 @@ describe("Pago em nome do sócio: API errors in the mark dialog", () => {
   it.each([
     ["shareholder_bill_already_marked", 409, "Esta conta já está marcada para Carlos."],
     ["shareholder_bill_salary", 422, "Salários não entram no acerto do sócio."],
-    ["shareholder_bill_not_payable", 422, "Só uma conta a pagar pode ser marcada como paga em nome do sócio."],
+    ["shareholder_bill_not_payable", 422, "Só contas a pagar podem ser marcadas como pagas em nome do sócio."],
     ["shareholder_bill_unpaid", 422, "Esta conta ainda não foi paga."],
   ])("shows %s in an alert inside the dialog and keeps the choice", async (code, status, message) => {
     serveMarkable(() => failure(status, code, message));
@@ -70,7 +70,7 @@ describe("Pago em nome do sócio: API errors in the mark dialog", () => {
   });
 
   it("keeps the not_a_shareholder alert in the dialog after the sócio list is read again", async () => {
-    const message = "Só um sócio cadastrado nas configurações tem conta corrente.";
+    const message = "Só sócios cadastrados nas configurações têm conta corrente.";
     let lists = 0;
     serveTitle(() => paidTitle());
     server.use(
@@ -101,7 +101,7 @@ describe("Pago em nome do sócio: API errors in the mark dialog", () => {
         });
       }),
       shareholderHttp.post("/shareholder-bill-marks", ({ response }) =>
-        response.untyped(failure(422, "not_a_shareholder", "Só um sócio cadastrado nas configurações tem conta corrente.")),
+        response.untyped(failure(422, "not_a_shareholder", "Só sócios cadastrados nas configurações têm conta corrente.")),
       ),
     );
     renderPage(<TitlePage id={TITLE_ID} kind="payable" />, { membership: MARKER });

@@ -41,11 +41,18 @@ import { Textarea } from "@/components/ui/textarea";
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
-import { formatDateTime } from "@/lib/formatters";
+import { formatCalendarDate, formatDateTime } from "@/lib/formatters";
+import { COMPANY_STOCK_LABEL, PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/partner-combobox";
+import { PRODUCTS_NO_PERMISSION, ProductCombobox } from "@/components/shared/product-combobox";
+import { GRAIN_CATEGORY } from "@/lib/product-categories";
+import { partnerKeys } from "@/lib/records/partners";
+import { productKeys } from "@/lib/records/products";
 import { notify } from "@/lib/notify";
 import { formatQuantity, kgDecimalToGrams } from "@/lib/units";
 
 import { discountAliasKeys, participantAliasKeys, productAliasKeys } from "../api/keys";
+import { isManualTicket, manualOf, type ManualInfo } from "../lib/manual-ticket";
+import { MANUAL_EXCLUDED_PARTNER_TYPES, MANUAL_GROSS_CONFIRM_FROM_KG, MANUAL_MAX_TRAILER_PLATES } from "../lib/manual-limits";
 import {
   ticketQueryOptions,
   useRepostTicket,
@@ -53,6 +60,7 @@ import {
   type Ticket,
 } from "../api/tickets";
 import {
+  MANUAL_OWN_STOCK,
   ROLE_FIELDS,
   NOTHING_CHANGED,
   NOTHING_CHANGED_YET,
@@ -67,6 +75,7 @@ import {
 import type { CodeChoice } from "../lib/code-choice";
 import {
   DIRECTION_LABELS,
+  MANUAL_REASON_LABELS,
   PARTNER_TYPE_LABELS,
   TICKETS_PATH,
   isInStock,
@@ -79,6 +88,7 @@ import { rejectionCause, reversalRejection } from "../lib/ticket-view";
 import { settledText, useWaitedTicket } from "../lib/use-waited-ticket";
 import { REASON_MAX_LENGTH, reasonLength } from "../schemas/reason-schema";
 import {
+  brasiliaParts,
   correctionSchema,
   normalizePlate,
   type CorrectionInput,
@@ -96,6 +106,11 @@ import {
 import { RevertTicketDialog } from "./stock-dialogs";
 import { DirectionBadge, SituationBadge } from "./ticket-badges";
 import { STOCK_WHO } from "./ticket-status-block";
+import {
+  WEIGHT_NOT_CONFIRMED,
+  isWeightConfirmationRequired,
+  useWeightConfirm,
+} from "./weight-confirm";
 
 type CorrectionForm = UseFormReturn<CorrectionInput, unknown, CorrectionValues>;
 
@@ -106,6 +121,8 @@ export const NOT_FOUND_HINT =
   "Confira o produto, os participantes e os descontos: algum código pode ter deixado de existir.";
 export const REASON_HELP = "Fica registrado com o seu nome, a data e os campos que você mudou.";
 export const REFRESH_TICKET = "Atualizar o ticket";
+export const MANUAL_NOT_FOUND_HINT = "Algum cadastro deixou de existir: o produto ou um parceiro. Escolha de novo.";
+export const MANUAL_NUMBER_HELP = "O número é do sistema e não muda.";
 
 const AVULSA_HELP = "Caminhão de terceiros pesado na balança. Não entra no estoque e não gera cobrança.";
 const AVULSA_MARKING = "Ao salvar, o ticket sai do estoque e fica como «Fora do estoque».";
@@ -114,6 +131,13 @@ const AVULSA_UNMARKING =
 
 const API_ERRORS: ApiErrorOptions<CorrectionInput> = {
   fields: {
+    product_id: "product",
+    own_stock: "producer",
+    "partners.producer": "producer",
+    "partners.customer": "customer",
+    "partners.carrier": "carrier",
+    "partners.driver": "driver",
+    "partners.grain_merchant": "grain_merchant",
     first_weighing_at: "first_date",
     second_weighing_at: "second_date",
     discounts: "discounts",
@@ -124,6 +148,7 @@ const API_ERRORS: ApiErrorOptions<CorrectionInput> = {
     ticket_in_stock: "none",
     not_found: "none",
     conflict: "none",
+    [WEIGHT_NOT_CONFIRMED]: "none",
   },
 };
 
@@ -320,6 +345,96 @@ function CodeField({
       )}
     />
   );
+}
+
+function ManualRecordField({
+  form,
+  name,
+  label,
+  placeholder,
+  locked,
+}: {
+  form: CorrectionForm;
+  name: "product" | RoleField;
+  label: string;
+  placeholder: string;
+  locked: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const product = name === "product";
+  const canRead = useCan(product ? "product:read" : "partner:read");
+  const current = form.getValues(name);
+  const required = name === "product" || name === "producer";
+  if (locked) return <LockedValue label={label} value={current?.name ?? ""} />;
+  if (!canRead) {
+    return (
+      <dl className="flex flex-col gap-1.5">
+        <dt className="text-sm font-medium">{label}</dt>
+        <dd>{current?.name ?? "—"}</dd>
+        <dd className="text-sm text-muted-foreground">{product ? PRODUCTS_NO_PERMISSION : PARTNERS_NO_PERMISSION}</dd>
+      </dl>
+    );
+  }
+  return (
+    <FormField
+      control={form.control}
+      name={name}
+      label={label}
+      optional={!required}
+      render={({ field, controlProps }) =>
+        product ? (
+          <ProductCombobox
+            {...controlProps}
+            ref={field.ref}
+            unit="kilogram"
+            placeholder={placeholder}
+            value={field.value?.id ?? null}
+            onChange={(next, record) => {
+              if (next && record) queryClient.setQueryData(productKeys.detail(next), record);
+              field.onChange(
+                next
+                  ? { id: next, name: record?.name ?? null, code: null, link: null, grain: record?.category === GRAIN_CATEGORY }
+                  : null,
+              );
+            }}
+            onBlur={field.onBlur}
+          />
+        ) : (
+          <PartnerCombobox
+            {...controlProps}
+            aria-required={required ? controlProps["aria-required"] : undefined}
+            ref={field.ref}
+            typeFirst={name}
+            excludeTypes={MANUAL_EXCLUDED_PARTNER_TYPES}
+            placeholder={placeholder}
+            value={field.value?.id ?? null}
+            leadingOptions={name === "producer" ? [{ value: MANUAL_OWN_STOCK, label: COMPANY_STOCK_LABEL }] : undefined}
+            clearLabel={required ? undefined : `Limpar ${label.toLowerCase()}`}
+            onChange={(next, record) => {
+              if (next && record) queryClient.setQueryData(partnerKeys.detail(next), record);
+              field.onChange(
+                next
+                  ? {
+                      id: next,
+                      name: next === MANUAL_OWN_STOCK ? COMPANY_STOCK_LABEL : (record?.name ?? null),
+                      code: null,
+                      link: null,
+                      grain: false,
+                    }
+                  : null,
+              );
+            }}
+            onBlur={field.onBlur}
+          />
+        )
+      }
+    />
+  );
+}
+
+function manualReasonLine(ticket: Ticket, manual: ManualInfo): string {
+  const date = formatCalendarDate(brasiliaParts(ticket.created_at).date);
+  return `Lançado em ${date}: ${MANUAL_REASON_LABELS[manual.reason]}`;
 }
 
 function DateTimeField({
@@ -705,6 +820,10 @@ function CorrectionForm({
   const [reverting, setReverting] = useState(false);
   const locked = isInStock(ticket.stock_status);
   const relaunchable = isRepostable(ticket.stock_status);
+  const isManual = isManualTicket(ticket);
+  const scaleId = ticket.scale_id;
+  const manual = manualOf(ticket);
+  const weight = useWeightConfirm<Ticket>({ confirmLabel: "Confirmar e salvar", pendingLabel: "Salvando…" });
   const form = useForm<CorrectionInput, unknown, CorrectionValues>({
     resolver: zodResolver(correctionSchema),
     mode: "onTouched",
@@ -763,11 +882,27 @@ function CorrectionForm({
     const diff = correctionDiff(ticket, form.getValues(), locked);
     if (diff.lines.length === 0) {
       setNotice(NOTHING_CHANGED);
-      form.setFocus("scale_code");
+      form.setFocus(isManual ? "source_document" : "scale_code");
       return;
     }
+    const body = { ...diff.body, reason: values.reason.trim() };
+    const gross = diff.body.gross_weight_kg ?? undefined;
+    const send = (confirmed: boolean) =>
+      update.mutateAsync({ id: ticket.id, body: confirmed ? { ...body, weight_confirmed: true } : body });
     try {
-      await update.mutateAsync({ id: ticket.id, body: { ...diff.body, reason: values.reason.trim() } });
+      let ask = isManual && gross !== undefined && gross >= MANUAL_GROSS_CONFIRM_FROM_KG;
+      for (;;) {
+        try {
+          await (ask && gross !== undefined ? weight.ask(gross, () => send(true)) : send(false));
+          break;
+        } catch (error) {
+          if (isManual && gross !== undefined && isWeightConfirmationRequired(error)) {
+            ask = true;
+            continue;
+          }
+          throw error;
+        }
+      }
     } catch (error) {
       if (isApiError(error)) {
         if (error.code === "ticket_unchanged") setNotice(error.message);
@@ -779,6 +914,12 @@ function CorrectionForm({
             queryClient.invalidateQueries({ queryKey: participantAliasKeys.lists() }),
             queryClient.invalidateQueries({ queryKey: productAliasKeys.lists() }),
             queryClient.invalidateQueries({ queryKey: discountAliasKeys.lists() }),
+            ...(isManual
+              ? [
+                  queryClient.invalidateQueries({ queryKey: productKeys.all }),
+                  queryClient.invalidateQueries({ queryKey: partnerKeys.all }),
+                ]
+              : []),
           ]);
           onRefresh();
         }
@@ -842,7 +983,7 @@ function CorrectionForm({
           {top.kind === "in_stock" ? <TriangleAlert aria-hidden="true" /> : <CircleAlert aria-hidden="true" />}
           <AlertDescription className="flex flex-col items-start gap-3 [&_p:not(:last-child)]:mb-0">
             <p>{top.message}</p>
-            {top.kind === "not_found" ? <p>{NOT_FOUND_HINT}</p> : null}
+            {top.kind === "not_found" ? <p>{isManual ? MANUAL_NOT_FOUND_HINT : NOT_FOUND_HINT}</p> : null}
             {top.kind !== "not_found" ? (
               <Button type="button" variant="outline" className="text-foreground" onClick={() => void refreshTicket()}>
                 {REFRESH_TICKET}
@@ -855,14 +996,44 @@ function CorrectionForm({
         <section aria-labelledby="secao-ticket" className="flex flex-col gap-4">
           <SectionTitle id="secao-ticket">Ticket</SectionTitle>
           {ticketLocked.length > 0 ? <LockedNote fields={ticketLocked} /> : null}
-          <FormField
-            control={form.control}
-            name="scale_code"
-            label="Código do ticket"
-            render={({ field, controlProps }) => (
-              <Input {...controlProps} {...field} autoComplete="off" className="max-md:h-11 max-md:text-base md:max-w-48" />
-            )}
-          />
+          {isManual ? (
+            <>
+              <dl className="flex flex-col gap-1.5">
+                <dt className="text-sm font-medium">Número</dt>
+                <dd>{ticket.scale_code}</dd>
+                <dd className="text-sm text-muted-foreground">{MANUAL_NUMBER_HELP}</dd>
+              </dl>
+              <dl className="flex flex-col gap-1.5">
+                <dt className="text-sm font-medium">Motivo do lançamento manual</dt>
+                <dd>{manual ? manualReasonLine(ticket, manual) : ""}</dd>
+              </dl>
+              <FormField
+                control={form.control}
+                name="source_document"
+                label="Nº do documento de origem"
+                optional
+                render={({ field, controlProps }) => (
+                  <Input
+                    {...controlProps}
+                    {...field}
+                    aria-required={undefined}
+                    autoComplete="off"
+                    className="max-md:h-11 max-md:text-base md:max-w-80"
+                    onChange={(event) => field.onChange(event.target.value.replace(/\r\n|\r|\n/g, " "))}
+                  />
+                )}
+              />
+            </>
+          ) : (
+            <FormField
+              control={form.control}
+              name="scale_code"
+              label="Código do ticket"
+              render={({ field, controlProps }) => (
+                <Input {...controlProps} {...field} autoComplete="off" className="max-md:h-11 max-md:text-base md:max-w-48" />
+              )}
+            />
+          )}
           {locked ? (
             <LockedValue label="Sentido" value={DIRECTION_LABELS[ticket.direction]} />
           ) : (
@@ -931,8 +1102,8 @@ function CorrectionForm({
             )}
           />
           <TrailerPlates
-            control={form.control}
             fields={plates.fields}
+            max={isManual ? MANUAL_MAX_TRAILER_PLATES : undefined}
             onAdd={() => {
               focusPlate.current = plates.fields.length;
               plates.append({ value: "" });
@@ -948,12 +1119,28 @@ function CorrectionForm({
             <SectionTitle>Produto e participantes</SectionTitle>
           </FieldLegend>
           {codesLocked.length > 0 ? <LockedNote fields={codesLocked} /> : null}
+          {isManual ? (
+            <>
+              <ManualRecordField form={form} name="product" label="Produto" placeholder="Escolha o produto" locked={locked} />
+              {ROLE_FIELDS.map((role) => (
+                <ManualRecordField
+                  key={role}
+                  form={form}
+                  name={role}
+                  label={PARTNER_TYPE_LABELS[role]}
+                  placeholder={ROLE_PLACEHOLDERS[role]}
+                  locked={locked && (role === "producer" || role === "customer")}
+                />
+              ))}
+            </>
+          ) : scaleId === null ? null : (
+            <>
           <CodeField
             form={form}
             name="product"
             label="Produto"
             kind="product"
-            scaleId={ticket.scale_id}
+            scaleId={scaleId}
             placeholder="Escolha o produto"
             locked={locked}
           />
@@ -965,18 +1152,24 @@ function CorrectionForm({
               label={PARTNER_TYPE_LABELS[role]}
               kind="participant"
               partnerType={role}
-              scaleId={ticket.scale_id}
+              scaleId={scaleId}
               placeholder={ROLE_PLACEHOLDERS[role]}
               locked={locked && (role === "producer" || role === "customer")}
             />
           ))}
+            </>
+          )}
         </FieldSet>
-        <DiscountRows form={form} scaleId={ticket.scale_id} />
-        <section aria-labelledby="secao-avulsa" className="flex flex-col gap-4">
-          <SectionTitle id="secao-avulsa">Pesagem avulsa</SectionTitle>
-          {avulsaLocked.length > 0 ? <LockedNote fields={avulsaLocked} /> : null}
-          <ThirdPartyField form={form} ticket={ticket} locked={locked} />
-        </section>
+        {isManual ? null : (
+          <>
+            {scaleId === null ? null : <DiscountRows form={form} scaleId={scaleId} />}
+            <section aria-labelledby="secao-avulsa" className="flex flex-col gap-4">
+              <SectionTitle id="secao-avulsa">Pesagem avulsa</SectionTitle>
+              {avulsaLocked.length > 0 ? <LockedNote fields={avulsaLocked} /> : null}
+              <ThirdPartyField form={form} ticket={ticket} locked={locked} />
+            </section>
+          </>
+        )}
         <section aria-labelledby="secao-confirmar" className="flex flex-col gap-4">
           <SectionTitle id="secao-confirmar">Confirmar a correção</SectionTitle>
           <Summary ticket={ticket} form={form} locked={locked} notice={notice} />
@@ -989,6 +1182,7 @@ function CorrectionForm({
           onRelaunch={submitWithRelaunch}
         />
       </Form>
+      {weight.dialog}
       <RevertTicketDialog
         ticket={ticket}
         open={reverting}

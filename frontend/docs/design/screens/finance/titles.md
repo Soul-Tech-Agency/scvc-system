@@ -89,6 +89,7 @@ The default view is **everything not yet settled** ("Em aberto"), with no period
 | Origem | "Origem: Todas" | for a pagar: Todas, Manual (`manual`), Compra de grão (`purchase`), Frete (`freight`), Compra de insumos (`input_purchase`), Comissão de corretagem (`brokerage`), Imposto retido (`monthly_withholding`), Pagamento a funcionário (`employee_payment`), Acerto entre companhias (`intercompany_payable`, #78); for a receber: Todas, Manual, Venda (`sale`), Venda por contrato (`sale_allocation`, #121: one contract's part of a split or contract sale), Fixação (`fixation`), Retirada (`withdrawal`), Acerto entre companhias (`intercompany_receivable`, #78) | `origem` (the API's value) | `origin` |
 | (chip) Uma origem | "Só esta origem: {tipo}" ("Só esta origem: Compra de grão") with an `X` (`aria-hidden`); one `secondary` button named "Só esta origem: Compra de grão (remover filtro)" (6.2); when the page is opened from a purchase, a sale, or another operation | none | `origem`, `origem_id` | `origin`, `origin_id` |
 | Talhão | "Safra: {safra}" and "Talhão: Todos" | `PlantingPicker` (6.12): a `HarvestSelect` "Safra" (default the safra in progress; its clear option "Limpar safra"; changing or clearing it clears the talhão, with the polite status of 6.12) then the talhão combobox, first option "Todos"; contas a pagar only, a farm company, and a member with `field:read` | `plantio` (the id) | `planting_id` |
+| Não cobrado (#140) | "Não cobrado: Todas" (a payable: "Perdoado pelo credor: Todas"; proposed) | Todas (default), Só com Não cobrado; in "Mais filtros" | `nao-cobrado` (`sim`) | `not_charged` (`true`); choosing it also sets Situação to Todas |
 | (chip) Um talhão | "Só deste talhão" with an `X` (`aria-hidden`); one `secondary` button named "Só deste talhão (remover filtro)" (6.2); when the page is opened with `plantio` from a link (a plantio's "Despesas") | none | `plantio` | `planting_id` |
 
 A change in any filter goes back to page 1. "Limpar filtros" puts the situation back to Em aberto and the period to Todo o período. A page opened with `origem_id` has no period and the situation Todas, so the conta shows even when it is settled. The `kind` is fixed by the route (`payable` or `receivable`) and is always sent. A period matches the contas that have **any** parcela due in it, so the "Vencimento" column (the next open parcela) can show a date outside the period; the filter's helper under the popover says "Mostra as contas com alguma parcela que vence no período."
@@ -106,6 +107,10 @@ A change in any filter goes back to page 1. "Limpar filtros" puts the situation 
 | (Ações) | `MoreHorizontal` menu | right | — |
 
 A conta whose operation was undone but whose baixa kept it (`origin_status` is `reverted`) carries the badge **Desfeita** (`secondary`, `Undo2`) beside the situation, so the list says why it is still there.
+
+## Não cobrado (#140)
+
+The Situação column gains the status "Não cobrado" (`status` `not_charged`) or the selo "Não cobrado: {R$}" (`not_charged_amount`); a control "Não cobrado: Todas / Só com Não cobrado" (`nao-cobrado=sim`, API `not_charged=true`, which also sets "Situação: Todas") with its chip; a column "Não cobrado" while that filter is on; and the row item "Não cobrar" for the owner. "Pagas" and "Recebidas" (`status=settled`) do not hold a conta closed only by Não cobrado: the filter or "Situação: Todas" finds it. A payable list says "Perdoado pelo credor" in the same places (proposed). Details, the empty state and the words: `not-charged-dialog.md` section 4.
 
 ## Row actions
 

@@ -402,6 +402,25 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn a_contract_whose_broker_payable_has_a_live_creditor_forgiveness_is_not_removed() {
+            use crate::application::usecases::not_charged::origin_guard::testing::{
+                assert_refused_for_not_charged, not_charge,
+            };
+
+            let kit = Kit::new();
+            let contract = fixed_contract(&kit).await;
+            let brokerage = kit.brokerages()[0].clone();
+            not_charge(&kit, &kit.broker_payable(brokerage.id()).unwrap(), 10_000).await;
+            let commits = kit.store.commits();
+
+            let result = remove(&kit, &contract).await;
+
+            assert_refused_for_not_charged(result.map(|_| ()));
+            assert_eq!(kit.store.commits(), commits);
+            assert!(!kit.store.state().contracts[0].is_removed());
+        }
+
+        #[tokio::test]
         async fn a_contract_whose_broker_payable_has_a_payment_is_not_removed() {
             let kit = Kit::new();
             let contract = fixed_contract(&kit).await;

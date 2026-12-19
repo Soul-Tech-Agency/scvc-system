@@ -2,6 +2,8 @@
 
 import { useCan } from "@/lib/account/active-company-context";
 
+import { isManualTicket } from "../lib/manual-ticket";
+import { isHeldAtScale } from "../api/scale-removals";
 import type { Ticket } from "../api/tickets";
 import {
   UNDO_FIRST,
@@ -14,9 +16,11 @@ import {
 import type { MenuEntry } from "@/components/shared/actions-menu";
 import { RepostTicketDialog } from "./repost-ticket-dialog";
 import { RemoveTicketDialog, RevertTicketDialog } from "./stock-dialogs";
+import { KEEP_FIRST } from "../lib/scale-removal";
+import { ScaleRemovalReasonDialog } from "./scale-removal-dialogs";
 import { ThirdPartyDialog } from "./third-party-dialog";
 
-export type TicketDialog = "revert" | "repost" | "remove" | "third-party";
+export type TicketDialog = "revert" | "repost" | "remove" | "third-party" | "scale-reason";
 
 export function thirdPartyLabel(ticket: Pick<Ticket, "third_party">): string {
   return ticket.third_party ? "Desmarcar pesagem avulsa" : "Marcar como avulsa";
@@ -29,23 +33,38 @@ export function useTicketListEntries() {
   const canSeeHistory = useCan("change_record:read");
   return (ticket: Ticket, open: (dialog: TicketDialog) => void): MenuEntry[] => {
     const inStock = isInStock(ticket.stock_status) ? UNDO_FIRST : null;
+    const held = isHeldAtScale(ticket);
+    const removal = ticket.scale_removal;
     return [
       { kind: "link", label: "Ver ticket", href: ticketHref(ticket.id) },
       ...(canUpdate
         ? ([
-            { kind: "link", label: "Corrigir", href: correctionHref(ticket.id) },
-            {
-              kind: "action",
-              label: thirdPartyLabel(ticket),
-              onSelect: () => open("third-party"),
-              disabledReason: inStock,
-            },
+            ...(held ? [] : [{ kind: "link", label: "Corrigir", href: correctionHref(ticket.id) } as const]),
+            ...(isManualTicket(ticket)
+              ? []
+              : [
+                  {
+                    kind: "action",
+                    label: thirdPartyLabel(ticket),
+                    onSelect: () => open("third-party"),
+                    disabledReason: held ? KEEP_FIRST : inStock,
+                  } as const,
+                ]),
           ] as const)
         : []),
-      ...(canUpdate && isRepostable(ticket.stock_status)
+      ...(canUpdate && removal && removal.status !== "returned"
+        ? [
+            {
+              kind: "action" as const,
+              label: removal.reason === null ? "Informar motivo da exclusão" : "Alterar motivo",
+              onSelect: () => open("scale-reason"),
+            },
+          ]
+        : []),
+      ...(canUpdate && !held && isRepostable(ticket.stock_status)
         ? [{ kind: "action" as const, label: "Relançar no estoque", onSelect: () => open("repost") }]
         : []),
-      ...(canUpdate && ticket.stock_status === "posted"
+      ...(canUpdate && !held && ticket.stock_status === "posted"
         ? [{ kind: "action" as const, label: "Desfazer lançamento", onSelect: () => open("revert") }]
         : []),
       ...(canSeeMovements && ticket.stock_status === "posted" && ticket.stock_movement_id
@@ -114,6 +133,16 @@ export function TicketDialogs({
         onRemoved={onRemoved}
         onCloseAutoFocus={onCloseAutoFocus}
       />
+      {ticket.scale_removal ? (
+        <ScaleRemovalReasonDialog
+          ticket={ticket}
+          open={dialog === "scale-reason"}
+          onOpenChange={changeOpen}
+          onRefresh={onRefresh}
+          onSaved={onChanged}
+          onCloseAutoFocus={onCloseAutoFocus}
+        />
+      ) : null}
       <ThirdPartyDialog
         ticket={ticket}
         open={dialog === "third-party"}

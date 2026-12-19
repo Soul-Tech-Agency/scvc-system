@@ -12,7 +12,7 @@ const FOLDERS: &[(&str, &str)] = &[
     ),
     (
         "estoque",
-        "produtos, safras, movimentações e as suas linhas, e saldos.",
+        "produtos, safras, movimentações e as suas linhas, saldos, e as ações das dívidas de grão (acoes_dividas_de_grao.csv).",
     ),
     (
         "balanca",
@@ -24,7 +24,7 @@ const FOLDERS: &[(&str, &str)] = &[
     ),
     (
         "fiscal",
-        "o perfil fiscal (nunca o certificado digital), os perfis e as regras de tributação, os dados fiscais dos produtos, as notas e as respostas da SEFAZ, e o XML e o PDF de cada nota.",
+        "o perfil fiscal (nunca o certificado digital), os perfis e as regras de tributação, as vigências das regras (vigencias_das_regras_fiscais.csv), os dados fiscais dos produtos, as notas e as respostas da SEFAZ, e o XML e o PDF de cada nota.",
     ),
     (
         "compras_internas",
@@ -245,6 +245,14 @@ mod tests {
         let payroll = text.find("folha/: os perfis de encargos").unwrap();
         let audit = text.find("auditoria/: ").unwrap();
         assert!(staff < payroll && payroll < audit);
+    }
+
+    #[test]
+    fn names_the_grain_debt_actions_and_the_tax_rule_versions_files() {
+        let text = readme(&["estoque", "fiscal"]).text().to_string();
+
+        assert!(text.contains("estoque/: produtos, safras, movimentações e as suas linhas, saldos, e as ações das dívidas de grão (acoes_dividas_de_grao.csv)."));
+        assert!(text.contains("as vigências das regras (vigencias_das_regras_fiscais.csv)"));
     }
 
     #[test]

@@ -13,7 +13,9 @@ pub mod reverse_ticket_stock;
 use chrono::{DateTime, NaiveDate, Utc};
 use chrono_tz::America::Sao_Paulo;
 use serde_json::json;
-use shared_kernel::events::{ActionPerformed, BalanceChange, EventEnvelope, MovementRegistered};
+use shared_kernel::events::{
+    ActionPerformed, BalanceChange, EventEnvelope, MovementRegistered, ORIGIN_GRAIN_DEBT,
+};
 use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
@@ -44,7 +46,7 @@ pub enum Outcome {
     Duplicate,
 }
 
-fn movement_json(movement: &Movement) -> serde_json::Value {
+pub(super) fn movement_json(movement: &Movement) -> serde_json::Value {
     json!({
         "id": movement.id(),
         "company_id": movement.company_id(),
@@ -129,6 +131,17 @@ fn movement_registered(
     category: &str,
     reversed: Option<&Movement>,
 ) -> EventEnvelope {
+    EventEnvelope::new(
+        actor,
+        &movement_registered_payload(movement, category, reversed),
+    )
+}
+
+pub(super) fn movement_registered_payload(
+    movement: &Movement,
+    category: &str,
+    reversed: Option<&Movement>,
+) -> MovementRegistered {
     let source = reversed.map_or(movement.origin(), Movement::origin);
     let (source_ticket_id, input_purchase_id, purchase_id) = match source {
         MovementOrigin::Ticket(id) => (Some(id), None, None),
@@ -137,41 +150,53 @@ fn movement_registered(
         MovementOrigin::Manual
         | MovementOrigin::HarvestClosing(_)
         | MovementOrigin::FieldApplication(_)
-        | MovementOrigin::Reversal(_) => (None, None, None),
+        | MovementOrigin::Reversal(_)
+        | MovementOrigin::GrainDebtAction(_)
+        | MovementOrigin::TicketResidue(_) => (None, None, None),
+    };
+    let (grain_debt_action_id, residue_of_ticket_id) = match source {
+        MovementOrigin::GrainDebtAction(id) => (Some(id), None),
+        MovementOrigin::TicketResidue(id) => (None, Some(id)),
+        _ => (None, None),
     };
     let reverses_id = match movement.origin() {
         MovementOrigin::Reversal(id) => Some(id),
         _ => None,
     };
 
-    EventEnvelope::new(
-        actor,
-        &MovementRegistered {
-            movement_id: movement.id(),
-            company_id: movement.company_id(),
-            product_id: movement.first_line().product_id(),
-            category: category.to_string(),
-            kind: movement.kind(),
-            transfer_purpose: movement.transfer_purpose(),
-            counterparty_id: movement.counterparty_id(),
-            source_ticket_id,
-            input_purchase_id,
-            purchase_id,
-            reverses_id,
-            occurred_at: movement.occurred_at(),
-            changes: movement
-                .lines()
-                .iter()
-                .map(|line| BalanceChange {
-                    company_id: line.company_id(),
-                    product_id: line.product_id(),
-                    owner_id: line.owner_id(),
-                    harvest_id: line.harvest_id(),
-                    delta: line.quantity(),
-                })
-                .collect(),
-        },
-    )
+    MovementRegistered {
+        reverses_transfer_purpose: None,
+        origin: matches!(movement.origin(), MovementOrigin::GrainDebtAction(_))
+            .then(|| ORIGIN_GRAIN_DEBT.to_string()),
+        price_per_sack: None,
+        residue_of_ticket_id,
+        actor_user_id: None,
+        due_on: None,
+        grain_debt_action_id,
+        movement_id: movement.id(),
+        company_id: movement.company_id(),
+        product_id: movement.first_line().product_id(),
+        category: category.to_string(),
+        kind: movement.kind(),
+        transfer_purpose: movement.transfer_purpose(),
+        counterparty_id: movement.counterparty_id(),
+        source_ticket_id,
+        input_purchase_id,
+        purchase_id,
+        reverses_id,
+        occurred_at: movement.occurred_at(),
+        changes: movement
+            .lines()
+            .iter()
+            .map(|line| BalanceChange {
+                company_id: line.company_id(),
+                product_id: line.product_id(),
+                owner_id: line.owner_id(),
+                harvest_id: line.harvest_id(),
+                delta: line.quantity(),
+            })
+            .collect(),
+    }
 }
 
 fn unavailable_code(entity: &str) -> &'static str {
@@ -190,7 +215,7 @@ fn unexpected(message: &str) -> UseCaseError {
     UseCaseError::Repository(RepositoryError::Unexpected(message.to_string().into()))
 }
 
-fn balance_overflow(line: usize) -> UseCaseError {
+pub(super) fn balance_overflow(line: usize) -> UseCaseError {
     UseCaseError::Domain(DomainError::Invalid {
         field: if line == 0 {
             "lines.0.quantity"
@@ -224,7 +249,7 @@ fn single(movements: Vec<Movement>) -> Result<Movement, UseCaseError> {
         .ok_or_else(|| unexpected("the repository registered no movement"))
 }
 
-fn brasilia_date(moment: DateTime<Utc>) -> NaiveDate {
+pub(super) fn brasilia_date(moment: DateTime<Utc>) -> NaiveDate {
     moment.with_timezone(&Sao_Paulo).date_naive()
 }
 
@@ -268,6 +293,16 @@ mod tests {
 
     use super::*;
     use crate::application::usecases::fixtures::{decode, diesel, entry, member};
+
+    #[test]
+    fn the_grain_debt_origin_is_the_stored_origin_text() {
+        assert_eq!(
+            MovementOrigin::GrainDebtAction(Uuid::now_v7())
+                .kind()
+                .as_str(),
+            ORIGIN_GRAIN_DEBT
+        );
+    }
 
     #[test]
     fn the_business_date_is_in_brasilia_time() {

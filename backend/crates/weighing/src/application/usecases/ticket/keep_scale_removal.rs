@@ -4,6 +4,7 @@ use chrono::Utc;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::redo::{pair_manually, save_removal_with_redos};
 use super::{
     TicketAliasMap, TicketLabels, TicketSources, chosen_reason, scale_removal_action,
     set_chosen_reason,
@@ -17,6 +18,7 @@ pub struct KeepScaleRemovalRequest {
     pub id: Uuid,
     pub reason: Option<String>,
     pub note: Option<String>,
+    pub redo_ticket_id: Option<Uuid>,
 }
 
 pub struct KeepScaleRemovalResponse {
@@ -59,20 +61,29 @@ impl KeepScaleRemovalUseCase {
             TicketAliasMap::load(&self.sources.aliases, actor.company_id(), &[&ticket]).await?;
         let now = moment(Utc::now());
         let reason_set = set_chosen_reason(actor, &mut ticket, reason, user_id, now, &aliases)?;
+        let (writes, redos) = pair_manually(
+            self.ticket_repository.as_ref(),
+            actor,
+            &ticket,
+            request.redo_ticket_id,
+            user_id,
+            now,
+        )
+        .await?;
         let change = ticket.keep_scale_removal(user_id, now)?;
         let records: Vec<Recorded> = reason_set
             .into_iter()
-            .chain([scale_removal_action(
+            .map(Recorded::action)
+            .chain(redos)
+            .chain([Recorded::action(scale_removal_action(
                 actor,
                 "weighing.ticket.scale_removal_kept",
                 &ticket,
                 &change,
                 &aliases,
-            )])
-            .map(Recorded::action)
+            ))])
             .collect();
-        self.ticket_repository
-            .save_scale_removal(&ticket, &change.after, &records)
+        save_removal_with_redos(self.ticket_repository.as_ref(), &ticket, &records, &writes)
             .await?;
 
         let labels = TicketLabels::load(&self.sources, actor.company_id(), &[&ticket]).await?;
@@ -102,6 +113,7 @@ mod tests {
             id,
             reason: reason.map(str::to_string),
             note: None,
+            redo_ticket_id: None,
         }
     }
 

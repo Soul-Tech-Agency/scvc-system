@@ -13,6 +13,31 @@ pub struct SettlementFilter {
     pub period: DatePeriod,
 }
 
+/// #140 A16.7: a category's live payables with a live `creditor_forgave` amount above 0 (`count`)
+/// and the sum of those amounts in cents (`amount`); both 0 when there are none.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ForgivenPayables {
+    pub count: i64,
+    pub amount: i64,
+}
+
+/// A "Não cobrar" offset (`not_charged`, `creditor_forgave`, `intercompany_not_charged`), live or
+/// reversed, with its settlements on the titles asked for, removed ones included.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotChargedOfTitles {
+    pub offset: Offset,
+    pub settlements: Vec<Settlement>,
+}
+
+/// The live "Não cobrar" share (`not_charged`, `creditor_forgave`, `intercompany_not_charged`) of
+/// one installment: amounts only, no reason and no author.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NotChargedShare {
+    pub title_id: Uuid,
+    pub installment_number: i16,
+    pub amount: i64,
+}
+
 #[async_trait]
 pub trait SettlementRepository: Send + Sync {
     async fn find(&self, company_id: Uuid, id: Uuid)
@@ -36,6 +61,52 @@ pub trait SettlementRepository: Send + Sync {
         company_id: Uuid,
         offset_id: Uuid,
     ) -> Result<Vec<Settlement>, RepositoryError>;
+
+    /// ADR 0048 D3.4: whether any settlement of the title, live or reversed, belongs to an offset
+    /// of a purpose other than `barter`.
+    async fn has_offset_history(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+    ) -> Result<bool, RepositoryError>;
+
+    /// #140 A11.2: whether any of the titles has a live settlement of a live `not_charged` or
+    /// `creditor_forgave` offset.
+    async fn has_live_not_charged(
+        &self,
+        company_id: Uuid,
+        title_ids: &[Uuid],
+    ) -> Result<bool, RepositoryError>;
+
+    /// The sum of the title's live settlements of live `not_charged` or `creditor_forgave`
+    /// offsets.
+    async fn live_not_charged_amount(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+    ) -> Result<i64, RepositoryError>;
+
+    /// #140 A16.7: the live forgiven payables of the category (live settlements of live
+    /// `creditor_forgave` offsets on live payables), read without locking.
+    async fn forgiven_payables(
+        &self,
+        company_id: Uuid,
+        category_id: Uuid,
+    ) -> Result<ForgivenPayables, RepositoryError>;
+
+    /// #140 A2.6: the live "Não cobrar" shares of the titles' installments, in one read.
+    async fn not_charged_shares(
+        &self,
+        company_id: Uuid,
+        title_ids: &[Uuid],
+    ) -> Result<Vec<NotChargedShare>, RepositoryError>;
+
+    /// #140 A2.6: every "Não cobrar" offset with a settlement on one of the titles, oldest first.
+    async fn not_charged_of_titles(
+        &self,
+        company_id: Uuid,
+        title_ids: &[Uuid],
+    ) -> Result<Vec<NotChargedOfTitles>, RepositoryError>;
 
     async fn offset(&self, company_id: Uuid, id: Uuid) -> Result<Option<Offset>, RepositoryError>;
 

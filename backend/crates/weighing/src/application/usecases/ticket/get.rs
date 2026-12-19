@@ -4,7 +4,8 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{TicketLabels, TicketSources};
-use crate::application::repositories::traits::ticket_repository::TicketRepository;
+use crate::application::repositories::traits::ticket_repository::{RedoView, TicketRepository};
+use crate::enterprise::entities::scale_redo::RedoCandidate;
 use crate::enterprise::entities::ticket::Ticket;
 
 pub struct GetTicketRequest {
@@ -14,6 +15,8 @@ pub struct GetTicketRequest {
 pub struct GetTicketResponse {
     pub data: Ticket,
     pub labels: TicketLabels,
+    pub redos: Vec<RedoView>,
+    pub redo_candidates: Vec<RedoCandidate>,
 }
 
 pub struct GetTicketUseCase {
@@ -41,11 +44,34 @@ impl GetTicketUseCase {
             .find_by_id(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("ticket"))?;
-        let labels = TicketLabels::load(&self.sources, actor.company_id(), &[&ticket]).await?;
+        let mut labels = TicketLabels::load(&self.sources, actor.company_id(), &[&ticket]).await?;
+        let redos = self
+            .ticket_repository
+            .find_redos(actor.company_id(), ticket.id())
+            .await?;
+        labels
+            .load_redo_users(&self.sources, actor.company_id(), &redos)
+            .await?;
+        let paired = redos
+            .iter()
+            .any(|view| view.redo.is_open() && view.redo.old_ticket_id() == ticket.id());
+        let redo_candidates = match ticket.pending_scale_removal() {
+            Some(removal) if !paired => {
+                let around = removal
+                    .removed_at_scale_at()
+                    .unwrap_or(removal.detected_at());
+                self.ticket_repository
+                    .redo_candidates(&ticket, around)
+                    .await?
+            }
+            _ => Vec::new(),
+        };
 
         Ok(GetTicketResponse {
             data: ticket,
             labels,
+            redos,
+            redo_candidates,
         })
     }
 }

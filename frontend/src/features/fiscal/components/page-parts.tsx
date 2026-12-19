@@ -81,7 +81,7 @@ export function ErrorNotice({
     <Alert variant="destructive" role={role} className={className}>
       <CircleAlert aria-hidden="true" />
       <AlertDescription className="flex flex-col items-start gap-2">
-        <p>{message}</p>
+        {typeof message === "string" ? <p>{message}</p> : message}
         {children}
       </AlertDescription>
     </Alert>

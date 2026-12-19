@@ -12,7 +12,9 @@ use crate::application::repositories::traits::title_repository::{
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
-fn matches(title: &Title, filter: &TitleFilter, today: NaiveDate) -> bool {
+fn matches(title: &Title, filter: &TitleFilter, today: NaiveDate, not_charged: i64) -> bool {
+    let only_not_charged =
+        title.open_amount() == 0 && not_charged > 0 && not_charged == title.settled();
     filter.kind.is_none_or(|kind| title.kind() == kind)
         && filter
             .partner_id
@@ -32,8 +34,10 @@ fn matches(title: &Title, filter: &TitleFilter, today: NaiveDate) -> bool {
         && filter.status.is_none_or(|status| match status {
             TitleStatusFilter::Open => title.open_amount() > 0,
             TitleStatusFilter::Overdue => title.is_overdue(today),
-            TitleStatusFilter::Settled => title.open_amount() == 0,
+            TitleStatusFilter::Settled => title.open_amount() == 0 && !only_not_charged,
+            TitleStatusFilter::NotCharged => only_not_charged,
         })
+        && (!filter.not_charged || not_charged > 0)
         && (filter.due == Default::default()
             || title
                 .installments()
@@ -103,12 +107,35 @@ impl TitleRepository for FakeFinance {
         today: NaiveDate,
         page: &PageRequest,
     ) -> Result<TitlePage, RepositoryError> {
-        let mut titles: Vec<Title> = self
-            .state()
+        let state = self.state();
+        let not_charged = |title: &Title| -> i64 {
+            state
+                .settlements
+                .iter()
+                .filter(|settlement| {
+                    settlement.title_id() == title.id()
+                        && !settlement.is_removed()
+                        && settlement.offset_id().is_some_and(|offset_id| {
+                            state.offsets.iter().any(|offset| {
+                                offset.id() == offset_id
+                                    && !offset.is_removed()
+                                    && matches!(
+                                        offset.purpose(),
+                                        crate::enterprise::value_objects::offset_purpose::OffsetPurpose::NotCharged
+                                            | crate::enterprise::value_objects::offset_purpose::OffsetPurpose::CreditorForgave
+                                            | crate::enterprise::value_objects::offset_purpose::OffsetPurpose::IntercompanyNotCharged
+                                    )
+                            })
+                        })
+                })
+                .map(|settlement| settlement.amount())
+                .sum()
+        };
+        let mut titles: Vec<Title> = state
             .titles
             .iter()
             .filter(|title| title.company_id() == company_id && !title.is_removed())
-            .filter(|title| matches(title, filter, today))
+            .filter(|title| matches(title, filter, today, not_charged(title)))
             .cloned()
             .collect();
         titles.sort_by(|a, b| {

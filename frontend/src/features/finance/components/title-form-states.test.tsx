@@ -34,7 +34,7 @@ function setup() {
     }),
     http.patch("/titles/{id}", async ({ request, response }) => {
       bodies.push(await request.json());
-      return response(200).json({ data: aTitle() });
+      return response(200).json({ data: { ...aTitle(), warnings: [] } });
     }),
   );
   return bodies;
