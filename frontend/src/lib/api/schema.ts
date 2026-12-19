@@ -30978,7 +30978,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description Only the fields that change; the first save creates the profile (in homologation) and needs every field but `trade_name`, `series`, `last_homologation_number`, and `last_production_number`, which start empty. `series` is 0 to 889. Each last number is the number of the last note issued in this series in that environment (0 to 999,999,998; 0 when none was issued); the profile stores it plus 1 as that environment's `next_number` / `next_production_number`. `trade_name: null` clears it. The environment and the certificate have their own routes, and any other field answers 400 */
+        /** @description Only the fields that change; the first save creates the profile (in homologation) and needs every field but `trade_name`, `series`, `last_homologation_number`, and `last_production_number`, which start empty. `series` is 0 to 889. Each last number is the number of the last note issued in this series in that environment (0 to 999,999,998; 0 when none was issued); the profile stores it plus 1 as that environment's `next_number` / `next_production_number`. A `series` different from the stored one empties both counters, locked or not, and a last number sent with it sets its environment's counter. `trade_name: null` clears it. The environment and the certificate have their own routes, and any other field answers 400 */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateProfileBody"];
@@ -31039,7 +31039,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`: `series` outside 0 to 889, a last number outside 0 to 999,999,998), or an environment's counter changed after that environment's first issued note (`next_number_locked`) */
+            /** @description Invalid data (`invalid`, with `field`: `series` outside 0 to 889, a last number outside 0 to 999,999,998), or an environment's counter changed, without a series change, after that environment's first issued note on the current series (`next_number_locked`) */
             422: {
                 headers: {
                     [name: string]: unknown;
