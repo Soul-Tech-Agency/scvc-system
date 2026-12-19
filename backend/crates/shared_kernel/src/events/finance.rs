@@ -108,6 +108,8 @@ pub struct AccountPeriodReopened {
     pub reopened_by: Uuid,
     pub reason: String,
     pub occurred_at: DateTime<Utc>,
+    #[serde(default)]
+    pub account_name: Option<String>,
 }
 
 impl fmt::Debug for AccountPeriodReopened {
@@ -121,6 +123,7 @@ impl fmt::Debug for AccountPeriodReopened {
             .field("reopened_by", &self.reopened_by)
             .field("reason", &"..")
             .field("occurred_at", &self.occurred_at)
+            .field("account_name", &self.account_name)
             .finish_non_exhaustive()
     }
 }
@@ -365,6 +368,7 @@ mod tests {
             reopened_by: Uuid::now_v7(),
             reason: "Lançamento de tarifa esquecido.".to_string(),
             occurred_at: Utc::now(),
+            account_name: None,
         });
         assert_round_trip(AccountPeriodReopened {
             company_id: Uuid::now_v7(),
@@ -374,6 +378,7 @@ mod tests {
             reopened_by: Uuid::now_v7(),
             reason: "Extrato corrigido pelo banco.".to_string(),
             occurred_at: Utc::now(),
+            account_name: None,
         });
     }
 
@@ -421,6 +426,7 @@ mod tests {
             reopened_by: Uuid::nil(),
             reason: "Tarifa lançada no mês errado.".to_string(),
             occurred_at,
+            account_name: None,
         };
 
         assert_eq!(AccountPeriodReopened::TYPE, "AccountPeriodReopened");
@@ -434,7 +440,8 @@ mod tests {
                 "company_months": ["2026-10-01"],
                 "reopened_by": Uuid::nil(),
                 "reason": "Tarifa lançada no mês errado.",
-                "occurred_at": "2026-12-02T18:30:00Z"
+                "occurred_at": "2026-12-02T18:30:00Z",
+                "account_name": null
             })
         );
     }
@@ -449,12 +456,52 @@ mod tests {
             reopened_by: Uuid::nil(),
             reason: "Tarifa lançada no mês errado.".to_string(),
             occurred_at: Utc::now(),
+            account_name: None,
         };
 
         let debug = format!("{event:?}");
 
         assert!(!debug.contains("Tarifa lançada no mês errado."));
         assert!(debug.contains("2026-10-01"));
+    }
+
+    #[test]
+    fn an_account_period_reopened_round_trips_with_its_account_name() {
+        let event = AccountPeriodReopened {
+            company_id: Uuid::now_v7(),
+            account_id: Uuid::now_v7(),
+            months: vec![day(2026, 10)],
+            company_months: vec![day(2026, 10)],
+            reopened_by: Uuid::now_v7(),
+            reason: "Tarifa lançada no mês errado.".to_string(),
+            occurred_at: Utc::now(),
+            account_name: Some("Sicredi conta movimento".to_string()),
+        };
+
+        assert_eq!(
+            serde_json::to_value(&event).unwrap()["account_name"],
+            "Sicredi conta movimento"
+        );
+        assert!(format!("{event:?}").contains("Sicredi conta movimento"));
+        assert_round_trip(event);
+    }
+
+    #[test]
+    fn an_old_account_period_reopened_without_account_name_decodes_as_none() {
+        let stored = serde_json::json!({
+            "company_id": Uuid::nil(),
+            "account_id": Uuid::nil(),
+            "months": ["2026-10-01"],
+            "company_months": [],
+            "reopened_by": Uuid::nil(),
+            "reason": "Tarifa lançada no mês errado.",
+            "occurred_at": "2026-12-02T18:30:00Z"
+        });
+
+        let event: AccountPeriodReopened = serde_json::from_value(stored).unwrap();
+
+        assert_eq!(event.account_name, None);
+        assert_eq!(event.months, vec![day(2026, 10)]);
     }
 
     #[test]
