@@ -1,3 +1,5 @@
+use std::fmt;
+
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -97,7 +99,7 @@ pub struct AccountPeriodClosed {
     pub occurred_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountPeriodReopened {
     pub company_id: Uuid,
     pub account_id: Uuid,
@@ -106,6 +108,21 @@ pub struct AccountPeriodReopened {
     pub reopened_by: Uuid,
     pub reason: String,
     pub occurred_at: DateTime<Utc>,
+}
+
+impl fmt::Debug for AccountPeriodReopened {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("AccountPeriodReopened")
+            .field("company_id", &self.company_id)
+            .field("account_id", &self.account_id)
+            .field("months", &self.months)
+            .field("company_months", &self.company_months)
+            .field("reopened_by", &self.reopened_by)
+            .field("reason", &"..")
+            .field("occurred_at", &self.occurred_at)
+            .finish_non_exhaustive()
+    }
 }
 
 impl_event!(
@@ -420,6 +437,24 @@ mod tests {
                 "occurred_at": "2026-12-02T18:30:00Z"
             })
         );
+    }
+
+    #[test]
+    fn an_account_period_reopened_never_shows_its_reason_in_debug() {
+        let event = AccountPeriodReopened {
+            company_id: Uuid::nil(),
+            account_id: Uuid::nil(),
+            months: vec![day(2026, 10)],
+            company_months: Vec::new(),
+            reopened_by: Uuid::nil(),
+            reason: "Tarifa lançada no mês errado.".to_string(),
+            occurred_at: Utc::now(),
+        };
+
+        let debug = format!("{event:?}");
+
+        assert!(!debug.contains("Tarifa lançada no mês errado."));
+        assert!(debug.contains("2026-10-01"));
     }
 
     #[test]
