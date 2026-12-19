@@ -68,6 +68,10 @@ fn counter_locked() -> UseCaseError {
     )
 }
 
+fn kept(series_changed: bool, counter: Option<i64>) -> Option<i64> {
+    counter.filter(|_| !series_changed)
+}
+
 fn required<T>(value: Option<T>, field: &'static str, message: &str) -> Result<T, UseCaseError> {
     value.ok_or_else(|| invalid(field, message))
 }
@@ -146,6 +150,11 @@ impl UpdateProfileUseCase {
 
         let before = profile_json(&profile);
         let current = profile.data();
+        let series_changed = numbering.series.is_some_and(|series| {
+            current
+                .series
+                .is_some_and(|stored_series| stored_series != series)
+        });
         let data = ProfileData {
             legal_name: request.legal_name.unwrap_or(current.legal_name),
             trade_name: request.trade_name.unwrap_or(current.trade_name),
@@ -163,26 +172,39 @@ impl UpdateProfileUseCase {
                 .transpose()?
                 .unwrap_or(current.address),
             series: numbering.series.or(current.series),
-            next_number: numbering.next_number.or(current.next_number),
+            next_number: numbering
+                .next_number
+                .or(kept(series_changed, current.next_number)),
             next_production_number: numbering
                 .next_production_number
-                .or(current.next_production_number),
+                .or(kept(series_changed, current.next_production_number)),
         };
         let changes = CounterChanges {
             homologation: data.next_number != current.next_number,
             production: data.next_production_number != current.next_production_number,
         };
-        for (environment, changed) in [
-            (NfeEnvironment::Homologation, changes.homologation),
-            (NfeEnvironment::Production, changes.production),
-        ] {
-            if changed
-                && self
-                    .invoice_repository
-                    .has_issued(actor.company_id(), environment)
-                    .await?
-            {
-                return Err(counter_locked());
+        if let (false, Some(series)) = (series_changed, current.series) {
+            for (environment, changed, stored) in [
+                (
+                    NfeEnvironment::Homologation,
+                    changes.homologation,
+                    current.next_number,
+                ),
+                (
+                    NfeEnvironment::Production,
+                    changes.production,
+                    current.next_production_number,
+                ),
+            ] {
+                if changed
+                    && stored.is_some()
+                    && self
+                        .invoice_repository
+                        .has_issued(actor.company_id(), environment, series)
+                        .await?
+                {
+                    return Err(counter_locked());
+                }
             }
         }
         profile.change(data)?;
@@ -650,6 +672,326 @@ mod tests {
                 ..
             }))
         ));
+    }
+
+    fn production(company_id: Uuid) -> Invoice {
+        Invoice::issued(IssuedDraft {
+            environment: NfeEnvironment::Production,
+            ..draft(company_id)
+        })
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_series_change_empties_both_counters_even_locked() {
+        let company_id = Uuid::now_v7();
+        let setup = setup(
+            vec![profile(company_id)],
+            vec![issued(company_id), production(company_id)],
+            company_id,
+        );
+
+        let updated = setup
+            .usecase
+            .handle(
+                &owner(company_id),
+                UpdateProfileRequest {
+                    series: Some(2),
+                    ..UpdateProfileRequest::default()
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(
+            (
+                updated.series(),
+                updated.next_number(),
+                updated.next_production_number()
+            ),
+            (Some(2), None, None)
+        );
+        assert_eq!(setup.profiles.stored(company_id), Some(updated));
+    }
+
+    #[tokio::test]
+    async fn a_series_change_sets_each_counter_from_the_last_number_sent_with_it() {
+        let company_id = Uuid::now_v7();
+        let setup = setup(
+            vec![profile(company_id)],
+            vec![issued(company_id), production(company_id)],
+            company_id,
+        );
+
+        let updated = setup
+            .usecase
+            .handle(
+                &owner(company_id),
+                UpdateProfileRequest {
+                    series: Some(2),
+                    last_production_number: Some(70),
+                    ..UpdateProfileRequest::default()
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(updated.next_number(), None);
+        assert_eq!(updated.next_production_number(), Some(71));
+    }
+
+    #[tokio::test]
+    async fn filling_the_series_for_the_first_time_keeps_the_counters_typed_before() {
+        let company_id = Uuid::now_v7();
+        let mut stored = profile(company_id);
+        stored
+            .change(ProfileData {
+                series: None,
+                next_number: Some(40),
+                next_production_number: Some(9),
+                ..stored.data()
+            })
+            .unwrap();
+        let setup = setup(vec![stored], vec![], company_id);
+
+        let updated = setup
+            .usecase
+            .handle(
+                &owner(company_id),
+                UpdateProfileRequest {
+                    series: Some(3),
+                    ..UpdateProfileRequest::default()
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(
+            (
+                updated.series(),
+                updated.next_number(),
+                updated.next_production_number()
+            ),
+            (Some(3), Some(40), Some(9))
+        );
+    }
+
+    #[tokio::test]
+    async fn sending_the_stored_series_again_clears_no_counter() {
+        let company_id = Uuid::now_v7();
+        let mut stored = profile(company_id);
+        stored
+            .change(ProfileData {
+                next_number: Some(40),
+                next_production_number: Some(9),
+                ..stored.data()
+            })
+            .unwrap();
+        let setup = setup(vec![stored], vec![], company_id);
+
+        let updated = setup
+            .usecase
+            .handle(
+                &owner(company_id),
+                UpdateProfileRequest {
+                    series: Some(1),
+                    legal_name: Some("Outro Nome".to_string()),
+                    ..UpdateProfileRequest::default()
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(
+            (updated.next_number(), updated.next_production_number()),
+            (Some(40), Some(9))
+        );
+    }
+
+    #[tokio::test]
+    async fn the_audit_of_a_series_change_shows_the_cleared_counters_as_null() {
+        let company_id = Uuid::now_v7();
+        let setup = setup(vec![profile(company_id)], vec![], company_id);
+
+        setup
+            .usecase
+            .handle(
+                &owner(company_id),
+                UpdateProfileRequest {
+                    series: Some(3),
+                    ..UpdateProfileRequest::default()
+                },
+            )
+            .await
+            .unwrap();
+
+        let action = &setup.profiles.actions()[0];
+        let before = action.before.as_ref().unwrap();
+        let after = action.after.as_ref().unwrap();
+        assert_eq!(
+            (
+                &before["series"],
+                &before["next_number"],
+                &before["next_production_number"]
+            ),
+            (
+                &serde_json::json!(1),
+                &serde_json::json!(1),
+                &serde_json::json!(1)
+            )
+        );
+        assert_eq!(after["series"], 3);
+        assert!(after["next_number"].is_null());
+        assert!(after["next_production_number"].is_null());
+    }
+
+    #[tokio::test]
+    async fn notes_of_the_old_series_do_not_lock_the_counters_of_the_new_one() {
+        let company_id = Uuid::now_v7();
+        let mut stored = profile(company_id);
+        stored
+            .change(ProfileData {
+                series: Some(2),
+                next_number: None,
+                next_production_number: None,
+                ..stored.data()
+            })
+            .unwrap();
+        let setup = setup(
+            vec![stored],
+            vec![issued(company_id), production(company_id)],
+            company_id,
+        );
+
+        let updated = setup
+            .usecase
+            .handle(
+                &owner(company_id),
+                UpdateProfileRequest {
+                    last_homologation_number: Some(10),
+                    last_production_number: Some(20),
+                    ..UpdateProfileRequest::default()
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+        let corrected = setup
+            .usecase
+            .handle(
+                &owner(company_id),
+                UpdateProfileRequest {
+                    last_homologation_number: Some(11),
+                    ..UpdateProfileRequest::default()
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(updated.next_production_number(), Some(21));
+        assert_eq!(corrected.next_number(), Some(12));
+    }
+
+    #[tokio::test]
+    async fn the_first_note_on_the_new_series_locks_its_counter_again() {
+        let company_id = Uuid::now_v7();
+        let mut stored = profile(company_id);
+        stored
+            .change(ProfileData {
+                series: Some(2),
+                next_number: Some(11),
+                next_production_number: Some(21),
+                ..stored.data()
+            })
+            .unwrap();
+        let on_new_series = Invoice::issued(IssuedDraft {
+            series: 2,
+            number: 11,
+            ..draft(company_id)
+        })
+        .unwrap();
+        let setup = setup(vec![stored], vec![on_new_series], company_id);
+
+        assert!(matches!(
+            setup
+                .usecase
+                .handle(
+                    &owner(company_id),
+                    UpdateProfileRequest {
+                        last_homologation_number: Some(30),
+                        ..UpdateProfileRequest::default()
+                    },
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "next_number_locked",
+                ..
+            }))
+        ));
+        let production = setup
+            .usecase
+            .handle(
+                &owner(company_id),
+                UpdateProfileRequest {
+                    last_production_number: Some(30),
+                    ..UpdateProfileRequest::default()
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+        assert_eq!(production.next_production_number(), Some(31));
+    }
+
+    #[tokio::test]
+    async fn a_series_change_by_someone_else_than_the_owner_is_refused() {
+        let company_id = Uuid::now_v7();
+        let setup = setup(vec![profile(company_id)], vec![], company_id);
+
+        assert!(matches!(
+            setup
+                .usecase
+                .handle(
+                    &member(company_id, &["fiscal_profile:read"]),
+                    UpdateProfileRequest {
+                        series: Some(2),
+                        ..UpdateProfileRequest::default()
+                    },
+                )
+                .await,
+            Err(UseCaseError::Forbidden(_))
+        ));
+        assert_eq!(setup.profiles.stored(company_id).unwrap().series(), Some(1));
+    }
+
+    #[tokio::test]
+    async fn another_companys_notes_on_the_series_do_not_lock_the_counter() {
+        let company_id = Uuid::now_v7();
+        let setup = setup(
+            vec![profile(company_id)],
+            vec![issued(Uuid::now_v7())],
+            company_id,
+        );
+
+        let updated = setup
+            .usecase
+            .handle(
+                &owner(company_id),
+                UpdateProfileRequest {
+                    last_homologation_number: Some(5),
+                    ..UpdateProfileRequest::default()
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(updated.next_number(), Some(6));
     }
 
     struct LockedAtSave(Arc<FakeFiscalProfileRepository>);

@@ -2,6 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
+import { TriangleAlert } from "lucide-react";
 import { useEffect, useId, useState, type RefObject } from "react";
 import { useForm, useFormState, useWatch, type Control } from "react-hook-form";
 
@@ -11,6 +12,7 @@ import { FieldErrorMessage, FormField } from "@/components/shared/form-field";
 import { Document } from "@/components/shared/formatted-values";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
 import { SubmitButton } from "@/components/shared/submit-button";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
@@ -29,11 +31,19 @@ import { fetchFiscalProfile, fiscalProfileKeys, type FiscalProfile } from "@/lib
 
 import { useUpdateFiscalProfile, type UpdateFiscalProfileBody } from "../api/fiscal-profile";
 import { TAX_REGIMES, TAX_REGIME_LABELS, asTaxRegime } from "../lib/labels";
-import { LAST_NUMBER_MAX, NUMBERING_TEXTS, nextNoteText, nextNumberText } from "../lib/numbering-texts";
+import {
+  EXHAUSTED_NEXT_NUMBER,
+  LAST_NUMBER_MAX,
+  NUMBERING_TEXTS,
+  nextNoteText,
+  nextNumberText,
+  seriesChangeText,
+} from "../lib/numbering-texts";
 import {
   ISSUER_NAME_MAX_LENGTH,
   issuerSchema,
   parseWholeNumber,
+  seriesChanged,
   type IssuerDocumentKind,
   type IssuerInput,
   type IssuerValues,
@@ -72,6 +82,12 @@ const LAST_NUMBER_FIELD = {
 } as const satisfies Record<Environment, keyof UpdateFiscalProfileBody>;
 
 type Locks = Record<Environment, boolean>;
+
+const ENVIRONMENTS = ["homologation", "production"] as const satisfies readonly Environment[];
+
+function typedSeriesChanged(typed: string, profile: FiscalProfile | null): boolean {
+  return profile !== null && seriesChanged(parseWholeNumber(typed, Number.MAX_SAFE_INTEGER), profile.series);
+}
 
 function lastNumberOf(next: number | null | undefined): number | null {
   return next == null ? null : next - 1;
@@ -127,6 +143,17 @@ function changesOf(values: IssuerValues, profile: FiscalProfile | null, locks: L
     ...(values.tax_regime !== profile.tax_regime ? { tax_regime: values.tax_regime } : {}),
     ...(sameAddress(values.address, profile.address) ? {} : { address: values.address }),
     ...numberChange("series", values.series, profile.series),
+    ...(seriesChanged(values.series, profile.series)
+      ? {
+          ...numberChange("last_homologation_number", values.last_homologation_number, null),
+          ...numberChange("last_production_number", values.last_production_number, null),
+        }
+      : numbersOf(values, profile, locks)),
+  };
+}
+
+function numbersOf(values: IssuerValues, profile: FiscalProfile, locks: Locks): UpdateFiscalProfileBody {
+  return {
     ...numberChange(
       "last_homologation_number",
       values.last_homologation_number,
@@ -165,7 +192,14 @@ function LastNumberField({
     <FieldSet className="gap-2">
       <FieldLegend variant="label">{NUMBERING_TEXTS[environment]}</FieldLegend>
       {locked && next !== null ? (
-        <p className="tabular-nums">{nextNumberText(next)}</p>
+        next >= EXHAUSTED_NEXT_NUMBER ? (
+          <p className="flex items-start gap-2">
+            <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
+            <span>{NUMBERING_TEXTS.seriesExhausted}</span>
+          </p>
+        ) : (
+          <p className="tabular-nums">{nextNumberText(next)}</p>
+        )
       ) : (
         <FormField
           control={control}
@@ -233,10 +267,7 @@ export function IssuerForm({
     homologation: null,
     production: null,
   });
-  const locks: Locks = {
-    homologation: Boolean(profile?.next_number_locked) || lockedByApi.homologation,
-    production: Boolean(profile?.next_production_number_locked) || lockedByApi.production,
-  };
+  const seriesWarningId = useId();
   const form = useForm<IssuerInput, unknown, IssuerValues>({
     resolver: zodResolver(
       issuerSchema(
@@ -249,14 +280,37 @@ export function IssuerForm({
     mode: "onTouched",
     defaultValues: inputOf(profile),
   });
+  const changingSeries = typedSeriesChanged(useWatch({ control: form.control, name: "series" }), profile);
+  const locks: Locks = {
+    homologation: !changingSeries && (Boolean(profile?.next_number_locked) || lockedByApi.homologation),
+    production: !changingSeries && (Boolean(profile?.next_production_number_locked) || lockedByApi.production),
+  };
 
   const storedProduction = profile?.next_production_number ?? null;
-  const { resetField, getFieldState } = form;
+  const storedSeries = profile?.series ?? null;
+  const { resetField, getFieldState, getValues } = form;
   useEffect(() => {
     if (getFieldState("last_production_number").isDirty) return;
+    if (seriesChanged(parseWholeNumber(getValues("series"), Number.MAX_SAFE_INTEGER), storedSeries)) return;
     const last = lastNumberOf(storedProduction);
     resetField("last_production_number", { defaultValue: last === null ? "" : String(last) });
-  }, [storedProduction, resetField, getFieldState]);
+  }, [storedProduction, storedSeries, resetField, getFieldState, getValues]);
+
+  const onSeriesChange = (typed: string) => {
+    const was = typedSeriesChanged(getValues("series"), profile);
+    const now = typedSeriesChanged(typed, profile);
+    if (was === now) return;
+    setLockMessages({ homologation: null, production: null });
+    for (const environment of ENVIRONMENTS) {
+      const name = LAST_NUMBER_FIELD[environment];
+      if (now) {
+        form.setValue(name, "", { shouldDirty: true });
+        form.clearErrors(name);
+      } else {
+        resetField(name);
+      }
+    }
+  };
 
   const refresh = async () => {
     const fresh = await queryClient.fetchQuery({
@@ -396,7 +450,16 @@ export function IssuerForm({
             {...controlProps}
             aria-required={undefined}
             {...field}
-            onChange={(event) => field.onChange(onlyDigits(event.target.value))}
+            aria-describedby={
+              changingSeries
+                ? [controlProps["aria-describedby"], seriesWarningId].filter(Boolean).join(" ")
+                : controlProps["aria-describedby"]
+            }
+            onChange={(event) => {
+              const typed = onlyDigits(event.target.value);
+              onSeriesChange(typed);
+              field.onChange(typed);
+            }}
             inputMode="numeric"
             autoComplete="off"
             maxLength={3}
@@ -404,6 +467,14 @@ export function IssuerForm({
           />
         )}
       />
+      <div aria-live="polite">
+        {changingSeries && storedSeries !== null ? (
+          <Alert variant="warning" role="status" id={seriesWarningId}>
+            <TriangleAlert aria-hidden="true" />
+            <AlertDescription>{seriesChangeText(storedSeries)}</AlertDescription>
+          </Alert>
+        ) : null}
+      </div>
       <div className="grid gap-4 md:grid-cols-2">
         <LastNumberField
           control={form.control}

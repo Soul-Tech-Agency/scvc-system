@@ -48,6 +48,7 @@ pub struct FakeInvoiceRepository {
     rules: Mutex<Option<Arc<super::tax_rule_repository::FakeTaxRuleRepository>>>,
     edit_rule_on_register: Mutex<Option<Uuid>>,
     register_attempts: Mutex<usize>,
+    series_change: Mutex<Option<i32>>,
 }
 
 fn info(kind: FileKind, bytes: &[u8]) -> FileInfo {
@@ -141,6 +142,10 @@ impl FakeInvoiceRepository {
     pub fn losing_the_number(self, times: usize) -> Self {
         *self.number_conflicts.lock().unwrap() = times;
         self
+    }
+
+    pub fn series_changed_during_the_issue(&self, series: i32) {
+        *self.series_change.lock().unwrap() = Some(series);
     }
 
     pub fn losing_the_number_to(self, rival: Invoice) -> Self {
@@ -464,10 +469,13 @@ impl InvoiceRepository for FakeInvoiceRepository {
         &self,
         company_id: Uuid,
         environment: NfeEnvironment,
+        series: i32,
     ) -> Result<bool, RepositoryError> {
+        let series = series.to_string();
         Ok(self.all().iter().any(|invoice| {
             invoice.company_id() == company_id
                 && invoice.issue().map(|issue| issue.environment) == Some(environment)
+                && invoice.series() == Some(series.as_str())
         }))
     }
 
@@ -563,10 +571,20 @@ impl InvoiceRepository for FakeInvoiceRepository {
         }
         drop(conflicts);
         let profiles = self.profiles.lock().unwrap().clone();
+        if let (Some(series), Some(profiles)) =
+            (self.series_change.lock().unwrap().take(), &profiles)
+        {
+            profiles.change_series(invoice.company_id(), series);
+        }
         let rival = self.rival.lock().unwrap().take();
         if let Some(rival) = rival {
             if let Some(profiles) = &profiles {
-                profiles.advance(rival.company_id(), environment_of(&rival), number);
+                profiles.advance(
+                    rival.company_id(),
+                    environment_of(&rival),
+                    rival.series(),
+                    number,
+                );
             }
             self.invoices.lock().unwrap().push(rival);
             return Err(RepositoryError::Conflict(counter_name(environment_of(
@@ -589,7 +607,12 @@ impl InvoiceRepository for FakeInvoiceRepository {
             return Err(RepositoryError::Conflict(ACTIVE_SALE_CONFLICT.to_string()));
         }
         if let Some(profiles) = profiles
-            && !profiles.advance(invoice.company_id(), environment_of(invoice), number)
+            && !profiles.advance(
+                invoice.company_id(),
+                environment_of(invoice),
+                invoice.series(),
+                number,
+            )
         {
             return Err(RepositoryError::Conflict(counter_name(environment_of(
                 invoice,

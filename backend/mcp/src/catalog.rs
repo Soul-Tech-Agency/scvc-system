@@ -9,6 +9,14 @@ pub const OPENAPI: &str = include_str!("../../openapi.json");
 
 const WHOAMI_ONLY: &str = "party_user_get";
 
+/// The `full_read` POSTs offered through the `read` tool (ADR 0042 amendment #140 A15.1), each
+/// with its own decision; only a company consented `full` reaches them.
+pub const POST_READ_TOOLS: [&str; 1] = ["finance_title_not_charged_preview"];
+
+pub fn is_post_read_tool(operation_id: &str) -> bool {
+    POST_READ_TOOLS.contains(&operation_id)
+}
+
 /// Body fields an enricher fills from the API's own preview (ADR 0034 D9.1): never shown to the
 /// model, and refused as unknown when it sends them.
 pub const FILLED_FIELDS: [(&str, &[&str]); 1] = [(
@@ -103,6 +111,10 @@ impl Operation {
 
     pub fn is_write(&self) -> bool {
         self.class.is_write()
+    }
+
+    pub fn is_post_read(&self) -> bool {
+        self.class == Class::FullRead && self.method == "post" && is_post_read_tool(&self.id)
     }
 
     pub fn describe_full(&self) -> Value {
@@ -248,8 +260,13 @@ impl Catalog {
                 let returns_json = ok["content"]
                     .as_object()
                     .is_some_and(|content| content.contains_key("application/json"));
+                let json_body = operation["requestBody"]["content"]["application/json"]
+                    .get("schema")
+                    .is_some();
                 let wanted = if method == "get" {
                     class.is_read() && returns_json
+                } else if method == "post" && is_post_read_tool(id) {
+                    class == Class::FullRead && returns_json && json_body
                 } else {
                     class.is_write()
                 };
@@ -470,11 +487,16 @@ mod tests {
     fn the_catalog_equals_the_file_for_each_scope() {
         let catalog = catalog();
         let classes = Operations::embedded().unwrap();
+        let methods = methods_by_id();
         for scope in ["read", "partners_titles", "full"] {
             let mut expected: Vec<&str> = classes
                 .iter()
                 .filter(|(id, _)| id.as_str() != WHOAMI_ONLY)
-                .filter(|(id, _)| !crate::enrichers::PREVIEW_ONLY.contains(&id.as_str()))
+                .filter(|(id, entry)| {
+                    !entry.class.is_read()
+                        || methods.get(id.as_str()).map(String::as_str) == Some("get")
+                        || is_post_read_tool(id)
+                })
                 .filter(|(_, entry)| entry.class.reached_by(scope))
                 .map(|(id, _)| id.as_str())
                 .collect();
@@ -482,6 +504,90 @@ mod tests {
             expected.sort_unstable();
             found.sort_unstable();
             assert_eq!(found, expected, "{scope}");
+        }
+    }
+
+    fn methods_by_id() -> BTreeMap<String, String> {
+        let doc: Value = serde_json::from_str(OPENAPI).unwrap();
+        let mut methods = BTreeMap::new();
+        for item in doc["paths"].as_object().unwrap().values() {
+            for method in METHODS {
+                if let Some(id) = item[method]["operationId"].as_str() {
+                    methods.insert(id.to_owned(), method.to_owned());
+                }
+            }
+        }
+        methods
+    }
+
+    #[test]
+    fn the_post_read_tools_hold_only_the_not_charged_preview() {
+        assert_eq!(POST_READ_TOOLS, ["finance_title_not_charged_preview"]);
+    }
+
+    #[test]
+    fn each_post_read_tool_is_a_full_read_post_with_a_json_body_and_never_preview_only() {
+        let catalog = catalog();
+        let methods = methods_by_id();
+        for id in POST_READ_TOOLS {
+            assert_eq!(catalog.class_of(id), Some(Class::FullRead), "{id}");
+            assert_eq!(methods.get(id).map(String::as_str), Some("post"), "{id}");
+            assert!(!crate::enrichers::PREVIEW_ONLY.contains(&id), "{id}");
+            let operation = catalog.get(id).unwrap();
+            assert!(operation.is_post_read(), "{id}");
+            assert!(!operation.is_write(), "{id}");
+            assert!(
+                operation.body.as_ref().is_some_and(Value::is_object),
+                "{id}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_full_read_post_is_preview_only_or_a_post_read_tool_never_both() {
+        let classes = Operations::embedded().unwrap();
+        let methods = methods_by_id();
+        let posts: Vec<&str> = classes
+            .iter()
+            .filter(|(_, entry)| entry.class.is_read())
+            .filter(|(id, _)| methods.get(id.as_str()).map(String::as_str) == Some("post"))
+            .map(|(id, _)| id.as_str())
+            .collect();
+        assert!(!posts.is_empty());
+        for id in posts {
+            assert!(
+                crate::enrichers::PREVIEW_ONLY.contains(&id) != is_post_read_tool(id),
+                "{id}"
+            );
+        }
+        let catalog = catalog();
+        for id in crate::enrichers::PREVIEW_ONLY {
+            assert!(catalog.get(id).is_none(), "{id}");
+        }
+    }
+
+    #[test]
+    fn the_not_charged_preview_is_offered_only_to_a_full_company() {
+        let catalog = catalog();
+        let id = "finance_title_not_charged_preview";
+        assert!(ids(&catalog, "full").contains(&id));
+        for scope in ["read", "partners_titles"] {
+            assert!(!ids(&catalog, scope).contains(&id), "{scope}");
+        }
+    }
+
+    #[test]
+    fn the_not_charged_preview_is_no_write_route_and_no_get_read() {
+        let catalog = catalog();
+        let path = format!("/titles/{}/not-charged/preview", Uuid::now_v7());
+        for scope in ["read", "partners_titles", "full"] {
+            assert!(!catalog.write_route("POST", &path, scope), "{scope}");
+            assert!(
+                catalog
+                    .read_at("/titles/{id}/not-charged/preview", scope)
+                    .is_none(),
+                "{scope}"
+            );
         }
     }
 
