@@ -37,8 +37,9 @@ pub use farming::{
     FieldApplicationItem, FieldApplicationReversalRequested, FieldApplicationStockRequested,
 };
 pub use finance::{
-    HarvestClosed, HarvestSurplus, InputPurchaseItem, InputPurchaseRegistered, PurchaseRegistered,
-    PurchaseRequestExpenseChanged, WithholdingCompetenceStale, WithholdingTaxPaymentChanged,
+    AccountPeriodClosed, AccountPeriodReopened, HarvestClosed, HarvestSurplus, InputPurchaseItem,
+    InputPurchaseRegistered, PurchaseRegistered, PurchaseRequestExpenseChanged,
+    WithholdingCompetenceStale, WithholdingTaxPaymentChanged,
 };
 pub use fiscal::{CertificateExpiryDetected, FiscalNoteChanged};
 pub use inventory::{
