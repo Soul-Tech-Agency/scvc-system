@@ -46,6 +46,15 @@ Dates are Brasília dates (America/Sao_Paulo). Money in cents.
 - **"Lançar" (slice 4, Q-2b):** opens the new manual transaction prefilled (date, direction, amount, memo as description); saving is the normal `register` (category required) and the line matches it.
 - **"Marcar como conferida"** (designer Q-D3): not now (user, 2026-12-15).
 
+### How it is built (slice 1, S1-B)
+
+- **`enterprise::statement::reconcile`** is pure. Manual matches leave the pool first (by id; an item already taken is skipped). The rest is bucketed by signed amount and searched within ±3 days; the automatic match needs mutual uniqueness. An unmatched line with candidates lists up to 10 of them, closest date first (`suggestions_truncated` beyond); a transaction wanted by two lines is suggested to both. Over 10.000 system rows or 50.000 candidate pairs: `reconciliation_too_large`. `matched_total.count` counts the matched lines. Tests: the ADR's D13.4 properties on 400 seeded cases (xorshift, no `proptest`).
+- **A manual match** may take a line or transaction that is only automatically matched (automatic matches are not stored); `already_matched` is for ids in a stored manual match. The repository re-reads the lines and transactions under the period key and `FOR SHARE`, and answers 409 `conflict` when any changed since the check.
+- **Undo** of an automatic match stores the exclusion of that pair; audit `finance.statement_match.remove` with `kind` `automatic`. Undo of a manual match deletes it.
+- **D6.2 invalidation (AC-9):** `PgUnitOfWork::commit`, before writing changed transactions, locks those whose account, amount or date changes, or that are removed, and deletes their matches (the whole match, so a group never stays with unequal totals) and their exclusions.
+- **The account state** of the reconciliation: `closed` (live close), else `reconciled` (with statement, both falta lists empty, Diferença zero), else `reopened` (the newest close of M is reopened), else `open`. `can_close` uses the close checks of D6.4 in order (closed, not ended, first month, order, statement, balance, differences).
+- **Reads:** a per-company gate of 2 concurrent reconciliation reads (5 s, then 503 `timeout`). The upload and the typed balance answer the reconciliation only to a caller with `transaction:read` and `account:read`.
+
 ## Accounts without a statement and the first month (Q-3, Q-8, Q-D2, decision 4)
 
 - **"Sem extrato"** is a per-account setting set by the owner only. Without a setting: `Cash` and `Card` are "sem extrato", `Bank` is "com extrato". The owner marks virtual accounts (e.g. "Sicredi - Marco Filho"). A card bill is never a statement.

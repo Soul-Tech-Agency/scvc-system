@@ -1,23 +1,35 @@
 use std::sync::Mutex;
 
 use async_trait::async_trait;
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::RepositoryError;
 use shared_kernel::events::ActionPerformed;
 use uuid::Uuid;
 
 use crate::application::repositories::traits::bank_statement_repository::{
-    BankStatementRepository, DroppedMatch, StatementAccount, StatementWrite,
+    BankStatementRepository, CloseRecord, DroppedMatch, MatchWrite, NewExclusion, NewMatch,
+    PeriodRecord, Pick, StatementAccount, StatementWrite, SystemEntry,
 };
 use crate::enterprise::entities::account::BankDetails;
-use crate::enterprise::entities::bank_statement::BankStatement;
+use crate::enterprise::entities::bank_statement::{BankStatement, first_day, last_day};
 use crate::enterprise::statement::pairing::paired_lines;
+use crate::enterprise::statement::reconcile::{Exclusion, ManualMatch};
 
 #[derive(Debug, Clone)]
 pub struct FakeMatch {
     pub id: Uuid,
     pub statement_id: Uuid,
     pub line_ids: Vec<Uuid>,
+    pub transaction_ids: Vec<Uuid>,
+    pub created_by: Uuid,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone)]
+pub struct FakeEntry {
+    pub company_id: Uuid,
+    pub account_id: Uuid,
+    pub entry: SystemEntry,
 }
 
 #[derive(Default)]
@@ -26,6 +38,10 @@ pub struct FakeStatementState {
     pub statements: Vec<(BankStatement, Vec<u8>)>,
     pub closed: Vec<(Uuid, NaiveDate)>,
     pub matches: Vec<FakeMatch>,
+    pub entries: Vec<FakeEntry>,
+    pub exclusions: Vec<(Uuid, Exclusion)>,
+    pub closes: Vec<(Uuid, CloseRecord)>,
+    pub first_months: Vec<(Uuid, NaiveDate)>,
     pub actions: Vec<ActionPerformed>,
     pub writes: usize,
     pub concurrent: Option<(BankStatement, Vec<u8>)>,
@@ -50,6 +66,41 @@ impl FakeStatementState {
     fn closed(&self, statement: &BankStatement) -> bool {
         self.closed.iter().any(|(account_id, month)| {
             *account_id == statement.account_id() && *month >= statement.month()
+        }) || self.closes.iter().any(|(account_id, close)| {
+            *account_id == statement.account_id()
+                && close.month >= statement.month()
+                && !close.reopened
+        })
+    }
+
+    fn entry(&self, statement: &BankStatement, pick: &Pick) -> bool {
+        let range = statement.month()..=last_day(statement.month());
+        self.entries.iter().any(|stored| {
+            stored.company_id == statement.company_id()
+                && stored.account_id == statement.account_id()
+                && stored.entry.id == pick.id
+                && stored.entry.amount == pick.amount
+                && range.contains(&stored.entry.occurred_on)
+        })
+    }
+
+    fn line(&self, statement: &BankStatement, pick: &Pick) -> bool {
+        self.statements.iter().any(|(stored, _)| {
+            stored.company_id() == statement.company_id()
+                && stored.id() == statement.id()
+                && stored
+                    .lines()
+                    .iter()
+                    .any(|line| line.id == pick.id && line.amount == pick.amount)
+        })
+    }
+
+    fn matched(&self, lines: &[Pick], transactions: &[Pick]) -> bool {
+        self.matches.iter().any(|found| {
+            lines.iter().any(|pick| found.line_ids.contains(&pick.id))
+                || transactions
+                    .iter()
+                    .any(|pick| found.transaction_ids.contains(&pick.id))
         })
     }
 
@@ -224,6 +275,214 @@ impl BankStatementRepository for FakeBankStatementRepository {
             state.actions.push(action.clone());
             state.writes += 1;
             Ok(StatementWrite::Done(()))
+        })
+    }
+
+    async fn system_side(
+        &self,
+        company_id: Uuid,
+        account_id: Uuid,
+        month: NaiveDate,
+        limit: usize,
+    ) -> Result<Vec<SystemEntry>, RepositoryError> {
+        let range = first_day(month)..=last_day(month);
+        Ok(self.with(|state| {
+            let mut found: Vec<SystemEntry> = state
+                .entries
+                .iter()
+                .filter(|stored| {
+                    stored.company_id == company_id
+                        && stored.account_id == account_id
+                        && range.contains(&stored.entry.occurred_on)
+                })
+                .map(|stored| stored.entry.clone())
+                .collect();
+            found.sort_by_key(|entry| (entry.occurred_on, entry.id));
+            found.truncate(limit);
+            found
+        }))
+    }
+
+    async fn system_balance(
+        &self,
+        company_id: Uuid,
+        account_id: Uuid,
+        as_of: NaiveDate,
+    ) -> Result<i64, RepositoryError> {
+        Ok(self.with(|state| {
+            let opening = state
+                .accounts
+                .iter()
+                .find(|candidate| {
+                    candidate.account.company_id() == company_id
+                        && candidate.account.id() == account_id
+                })
+                .map(|candidate| candidate.account.opening_balance())
+                .unwrap_or_default();
+            opening
+                + state
+                    .entries
+                    .iter()
+                    .filter(|stored| {
+                        stored.company_id == company_id
+                            && stored.account_id == account_id
+                            && stored.entry.occurred_on <= as_of
+                    })
+                    .map(|stored| stored.entry.amount)
+                    .sum::<i64>()
+        }))
+    }
+
+    async fn manual_matches(
+        &self,
+        _company_id: Uuid,
+        statement_id: Uuid,
+    ) -> Result<Vec<ManualMatch>, RepositoryError> {
+        Ok(self.with(|state| {
+            state
+                .matches
+                .iter()
+                .filter(|found| found.statement_id == statement_id)
+                .map(|found| ManualMatch {
+                    id: found.id,
+                    line_ids: found.line_ids.clone(),
+                    transaction_ids: found.transaction_ids.clone(),
+                    created_by: found.created_by,
+                    created_at: found.created_at,
+                })
+                .collect()
+        }))
+    }
+
+    async fn exclusions(
+        &self,
+        _company_id: Uuid,
+        statement_id: Uuid,
+    ) -> Result<Vec<Exclusion>, RepositoryError> {
+        Ok(self.with(|state| {
+            state
+                .exclusions
+                .iter()
+                .filter(|(statement, _)| *statement == statement_id)
+                .map(|(_, exclusion)| *exclusion)
+                .collect()
+        }))
+    }
+
+    async fn period_record(
+        &self,
+        _company_id: Uuid,
+        account_id: Uuid,
+        month: NaiveDate,
+    ) -> Result<PeriodRecord, RepositoryError> {
+        let from = month
+            .checked_sub_months(chrono::Months::new(1))
+            .unwrap_or(month);
+        Ok(self.with(|state| {
+            let mut closes: Vec<CloseRecord> = state
+                .closes
+                .iter()
+                .filter(|(account, close)| *account == account_id && close.month >= from)
+                .map(|(_, close)| close.clone())
+                .collect();
+            closes.sort_by_key(|close| (close.month, close.closed_at, close.id));
+            PeriodRecord {
+                first_close_month: state
+                    .first_months
+                    .iter()
+                    .find(|(account, _)| *account == account_id)
+                    .map(|(_, first)| *first),
+                closes,
+            }
+        }))
+    }
+
+    async fn create_match(
+        &self,
+        statement: &BankStatement,
+        new: &NewMatch,
+        action: &ActionPerformed,
+    ) -> Result<StatementWrite<MatchWrite>, RepositoryError> {
+        self.with(|state| {
+            if state.closed(statement) {
+                return Ok(StatementWrite::PeriodClosed);
+            }
+            if state.matched(&new.lines, &new.transactions) {
+                return Ok(StatementWrite::Done(MatchWrite::AlreadyMatched));
+            }
+            if !new.lines.iter().all(|pick| state.line(statement, pick))
+                || !new
+                    .transactions
+                    .iter()
+                    .all(|pick| state.entry(statement, pick))
+            {
+                return Err(RepositoryError::Conflict("statement_matches".to_string()));
+            }
+            state.matches.push(FakeMatch {
+                id: new.id,
+                statement_id: statement.id(),
+                line_ids: new.lines.iter().map(|pick| pick.id).collect(),
+                transaction_ids: new.transactions.iter().map(|pick| pick.id).collect(),
+                created_by: new.created_by,
+                created_at: new.created_at,
+            });
+            state.actions.push(action.clone());
+            state.writes += 1;
+            Ok(StatementWrite::Done(MatchWrite::Written))
+        })
+    }
+
+    async fn remove_match(
+        &self,
+        statement: &BankStatement,
+        match_id: Uuid,
+        action: &ActionPerformed,
+    ) -> Result<StatementWrite<bool>, RepositoryError> {
+        self.with(|state| {
+            if state.closed(statement) {
+                return Ok(StatementWrite::PeriodClosed);
+            }
+            let before = state.matches.len();
+            state
+                .matches
+                .retain(|found| !(found.id == match_id && found.statement_id == statement.id()));
+            if state.matches.len() == before {
+                return Ok(StatementWrite::Done(false));
+            }
+            state.actions.push(action.clone());
+            state.writes += 1;
+            Ok(StatementWrite::Done(true))
+        })
+    }
+
+    async fn exclude(
+        &self,
+        statement: &BankStatement,
+        exclusion: &NewExclusion,
+        action: &ActionPerformed,
+    ) -> Result<StatementWrite<MatchWrite>, RepositoryError> {
+        self.with(|state| {
+            if state.closed(statement) {
+                return Ok(StatementWrite::PeriodClosed);
+            }
+            if !state.line(statement, &exclusion.line)
+                || !state.entry(statement, &exclusion.transaction)
+            {
+                return Err(RepositoryError::Conflict(
+                    "statement_auto_exclusions".to_string(),
+                ));
+            }
+            let pair = Exclusion {
+                line_id: exclusion.line.id,
+                transaction_id: exclusion.transaction.id,
+            };
+            if state.exclusions.iter().any(|(_, stored)| *stored == pair) {
+                return Ok(StatementWrite::Done(MatchWrite::AlreadyMatched));
+            }
+            state.exclusions.push((statement.id(), pair));
+            state.actions.push(action.clone());
+            state.writes += 1;
+            Ok(StatementWrite::Done(MatchWrite::Written))
         })
     }
 }

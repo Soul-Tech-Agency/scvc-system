@@ -401,6 +401,65 @@ async fn lock_changed_transactions(
     Ok(())
 }
 
+async fn invalidate_matches(
+    conn: &mut PgConnection,
+    changes: &[Stored<Transaction>],
+) -> Result<(), RepositoryError> {
+    let changed: Vec<&Transaction> = changes
+        .iter()
+        .filter_map(|change| match change {
+            Stored::Changed(transaction) => Some(transaction),
+            Stored::New(_) => None,
+        })
+        .collect();
+    let Some(first) = changed.first() else {
+        return Ok(());
+    };
+    let company_id = first.company_id();
+    let moved: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT t.id
+         FROM finance.transactions t
+         JOIN UNNEST($2::uuid[], $3::uuid[], $4::int8[], $5::date[], $6::bool[])
+           AS n (id, account_id, amount, occurred_on, removed) ON n.id = t.id
+         WHERE t.company_id = $1 AND t.deleted_at IS NULL
+           AND (t.account_id <> n.account_id OR t.amount <> n.amount
+                OR t.occurred_on <> n.occurred_on OR n.removed)
+         ORDER BY t.id
+         FOR UPDATE OF t",
+    )
+    .bind(company_id)
+    .bind(changed.iter().map(|t| t.id()).collect::<Vec<_>>())
+    .bind(changed.iter().map(|t| t.account_id()).collect::<Vec<_>>())
+    .bind(changed.iter().map(|t| t.amount()).collect::<Vec<_>>())
+    .bind(changed.iter().map(|t| t.occurred_on()).collect::<Vec<_>>())
+    .bind(
+        changed
+            .iter()
+            .map(|t| t.deleted_at().is_some())
+            .collect::<Vec<_>>(),
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    if moved.is_empty() {
+        return Ok(());
+    }
+    sqlx::query(
+        "WITH dropped AS (
+           DELETE FROM finance.statement_matches m
+           WHERE m.company_id = $1
+             AND m.id IN (SELECT mt.match_id FROM finance.statement_match_transactions mt
+                          WHERE mt.company_id = $1 AND mt.transaction_id = ANY($2))
+         )
+         DELETE FROM finance.statement_auto_exclusions
+         WHERE company_id = $1 AND transaction_id = ANY($2)",
+    )
+    .bind(company_id)
+    .bind(&moved)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 type LockedAccount = (Uuid, Option<DateTime<Utc>>, NaiveDate);
 
 async fn lock_corrected_accounts(
@@ -2474,6 +2533,7 @@ impl PgUnitOfWork {
             write_settlement(&mut tx, change).await?;
         }
         lock_changed_transactions(&mut tx, &changes.transactions).await?;
+        invalidate_matches(&mut tx, &changes.transactions).await?;
         for change in &changes.transactions {
             write_transaction(&mut tx, change).await?;
         }

@@ -4,10 +4,10 @@ use axum::extract::multipart::{Multipart, MultipartRejection};
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{post, put};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use bytes::{Bytes, BytesMut};
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::NaiveDate;
 use futures_util::{Stream, StreamExt};
 use serde::{Deserialize, Serialize};
 use shared_kernel::Actor;
@@ -17,9 +17,12 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::contract_attachment::{Throughput, Upload, bad_request, ended, next_part, too_slow};
-use crate::application::repositories::traits::bank_statement_repository::{
-    BankStatementRepository, DroppedMatch,
-};
+use super::reconciliation::{self, ReadGate, StatementReconciliationData};
+use crate::application::ports::member_directory::MemberDirectory;
+use crate::application::ports::owner_count::OwnerCount;
+use crate::application::ports::partner_directory::PartnerDirectory;
+use crate::application::repositories::traits::bank_statement_repository::DroppedMatch;
+use crate::application::usecases::bank_statement::reconciliation::ReconciliationReader;
 use crate::application::usecases::bank_statement::set_balance::{
     SetStatementBalanceRequest, SetStatementBalanceUseCase,
 };
@@ -27,7 +30,6 @@ use crate::application::usecases::bank_statement::upload::{
     UploadStatementRequest, UploadStatementUseCase,
 };
 use crate::application::usecases::rule;
-use crate::enterprise::entities::bank_statement::BankStatement;
 use crate::enterprise::statement::ofx::{MAX_FILE_BYTES, Unreadable};
 use crate::infra::database::bank_statement_repository::PgBankStatementRepository;
 
@@ -35,14 +37,26 @@ pub const BODY_LIMIT: usize = MAX_FILE_BYTES + 64 * 1024;
 const FILE_PART: &str = "file";
 
 pub struct Statements {
-    repository: Arc<dyn BankStatementRepository>,
+    pub(super) reader: Arc<ReconciliationReader>,
+    pub(super) gate: ReadGate,
 }
 
-type StatementsState = State<Arc<Statements>>;
+pub(super) type StatementsState = State<Arc<Statements>>;
 
-pub fn statements_router(pool: PgPool) -> Router {
+pub fn statements_router(
+    pool: PgPool,
+    partners: Arc<dyn PartnerDirectory>,
+    members: Arc<dyn MemberDirectory>,
+    owners: Arc<dyn OwnerCount>,
+) -> Router {
     let state = Statements {
-        repository: Arc::new(PgBankStatementRepository::new(pool)),
+        reader: Arc::new(ReconciliationReader::new(
+            Arc::new(PgBankStatementRepository::new(pool)),
+            partners,
+            members,
+            owners,
+        )),
+        gate: ReadGate::default(),
     };
     Router::new()
         .route(
@@ -53,10 +67,22 @@ pub fn statements_router(pool: PgPool) -> Router {
             "/accounts/{id}/statements/{month}/balance",
             put(set_balance),
         )
+        .route(
+            "/accounts/{id}/reconciliations/{month}",
+            get(reconciliation::get),
+        )
+        .route(
+            "/accounts/{id}/reconciliations/{month}/matches",
+            post(reconciliation::create_match),
+        )
+        .route(
+            "/accounts/{id}/reconciliations/{month}/matches/{match_id}",
+            delete(reconciliation::remove_match),
+        )
         .with_state(Arc::new(state))
 }
 
-fn month(text: &str) -> Option<NaiveDate> {
+pub(super) fn month(text: &str) -> Option<NaiveDate> {
     let (year, month) = text.split_once('-')?;
     if year.len() != 4 || month.len() != 2 {
         return None;
@@ -95,8 +121,9 @@ impl DroppedMatchData {
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct StatementUploadBody {
-    #[schema(value_type = Option<Object>, required = true)]
-    data: Option<serde_json::Value>,
+    /// The reconciliation after the automatic match; null without `transaction:read` and `account:read`
+    #[schema(required = true)]
+    data: Option<StatementReconciliationData>,
     replaced: bool,
     #[schema(example = 128)]
     lines_read: usize,
@@ -107,46 +134,11 @@ pub struct StatementUploadBody {
     dropped_matches: Vec<DroppedMatchData>,
 }
 
+/// The reconciliation after the typed balance; `data` is null without `transaction:read` and `account:read`
 #[derive(Debug, Serialize, ToSchema)]
-pub struct StatementData {
-    id: Uuid,
-    account_id: Uuid,
-    #[schema(example = "2026-07")]
-    month: String,
-    uploaded_at: DateTime<Utc>,
-    line_count: usize,
-    period_start: NaiveDate,
-    period_end: NaiveDate,
-    #[schema(required = true, example = 39500)]
-    balance_cents: Option<i64>,
-    #[schema(required = true, example = "file")]
-    balance_source: Option<&'static str>,
-    retain_until: NaiveDate,
-    version: i64,
-}
-
-impl StatementData {
-    fn of(statement: &BankStatement) -> Self {
-        let compared = statement.compared_balance();
-        Self {
-            id: statement.id(),
-            account_id: statement.account_id(),
-            month: statement.month().format("%Y-%m").to_string(),
-            uploaded_at: statement.uploaded_at(),
-            line_count: statement.lines().len(),
-            period_start: statement.period_start(),
-            period_end: statement.period_end(),
-            balance_cents: compared.map(|(amount, _)| amount),
-            balance_source: compared.map(|(_, source)| source.as_str()),
-            retain_until: statement.retain_until(),
-            version: statement.version(),
-        }
-    }
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-pub struct StatementBody {
-    data: StatementData,
+pub struct StatementBalanceResultBody {
+    #[schema(required = true)]
+    data: Option<StatementReconciliationData>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -212,7 +204,7 @@ fn too_large() -> Response {
     ),
     responses(
         (status = 200, description = "Replaced (`replaced` true), or the same file again (`replaced` false, nothing written)", body = StatementUploadBody),
-        (status = 201, description = "Stored; `data` is null until the reconciliation is built", body = StatementUploadBody),
+        (status = 201, description = "Stored; `data` is the reconciliation after the automatic match, null without `transaction:read` and `account:read`", body = StatementUploadBody),
         (status = 400, description = "No `file` part, a body cut midway, or a malformed month (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `bank_statement:create`, an integration key, or the assistant (`forbidden`)", body = ErrorBody),
@@ -232,7 +224,7 @@ pub async fn upload(
     let Some(month) = month(&month_text) else {
         return bad_request();
     };
-    let usecase = UploadStatementUseCase::new(statements.repository.clone());
+    let usecase = UploadStatementUseCase::new(statements.reader.clone());
     let permit = match usecase.authorize(&actor, id, month) {
         Ok(permit) => permit,
         Err(error) => return error.into_response(),
@@ -257,7 +249,11 @@ pub async fn upload(
                 StatusCode::OK
             },
             Json(StatementUploadBody {
-                data: None,
+                data: response
+                    .data
+                    .reconciliation
+                    .as_ref()
+                    .map(StatementReconciliationData::of),
                 replaced: response.data.replaced,
                 lines_read: response.data.lines_read,
                 auto_matched: response.data.auto_matched,
@@ -287,7 +283,7 @@ pub async fn upload(
     ),
     request_body = StatementBalanceBody,
     responses(
-        (status = 200, description = "The statement with the typed balance", body = StatementBody),
+        (status = 200, description = "The reconciliation after the typed balance (the `GET` body); `data` is null without `transaction:read` and `account:read`", body = StatementBalanceResultBody),
         (status = 400, description = "A malformed month or body (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `bank_statement:create` and `bank_statement:reconcile`, an integration key, or the assistant (`forbidden`)", body = ErrorBody),
@@ -306,7 +302,7 @@ pub async fn set_balance(
     let Some(month) = month(&month_text) else {
         return bad_request();
     };
-    match SetStatementBalanceUseCase::new(statements.repository.clone())
+    match SetStatementBalanceUseCase::new(statements.reader.clone())
         .handle(
             &actor,
             SetStatementBalanceRequest {
@@ -317,8 +313,8 @@ pub async fn set_balance(
         )
         .await
     {
-        Ok(response) => Json(StatementBody {
-            data: StatementData::of(&response.data),
+        Ok(response) => Json(StatementBalanceResultBody {
+            data: response.data.as_ref().map(StatementReconciliationData::of),
         })
         .into_response(),
         Err(error) => error.into_response(),

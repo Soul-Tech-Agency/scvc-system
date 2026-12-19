@@ -8,9 +8,10 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
+use super::reconciliation::{ReconciliationReader, ReconciliationView, sees_reconciliation};
 use super::{UPLOAD, require_person, written};
 use crate::application::repositories::traits::bank_statement_repository::{
-    BankStatementRepository, DroppedMatch, StatementAccount,
+    DroppedMatch, StatementAccount,
 };
 use crate::application::usecases::rule;
 use crate::enterprise::entities::account::Account;
@@ -39,6 +40,7 @@ pub struct UploadedStatement {
     pub auto_matched: usize,
     pub duplicates: usize,
     pub dropped_matches: Vec<DroppedMatch>,
+    pub reconciliation: Option<ReconciliationView>,
 }
 
 #[derive(Debug)]
@@ -48,7 +50,7 @@ pub struct UploadStatementResponse {
 }
 
 pub struct UploadStatementUseCase {
-    statements: Arc<dyn BankStatementRepository>,
+    reader: Arc<ReconciliationReader>,
 }
 
 fn unreadable(reason: Unreadable) -> UseCaseError {
@@ -70,6 +72,7 @@ fn replay(current: &BankStatement, duplicates: usize) -> UploadStatementResponse
             auto_matched: 0,
             duplicates,
             dropped_matches: Vec::new(),
+            reconciliation: None,
         },
         created: false,
     }
@@ -117,8 +120,23 @@ fn audit(
 }
 
 impl UploadStatementUseCase {
-    pub fn new(statements: Arc<dyn BankStatementRepository>) -> Self {
-        Self { statements }
+    pub fn new(reader: Arc<ReconciliationReader>) -> Self {
+        Self { reader }
+    }
+
+    async fn summarized(
+        &self,
+        actor: &Actor,
+        found: &StatementAccount,
+        mut response: UploadStatementResponse,
+    ) -> Result<UploadStatementResponse, UseCaseError> {
+        let view = self
+            .reader
+            .read_after_write(actor.company_id(), found, response.data.statement.month())
+            .await?;
+        response.data.auto_matched = view.as_ref().map_or(0, |view| view.automatic_matches);
+        response.data.reconciliation = view.filter(|_| sees_reconciliation(actor));
+        Ok(response)
     }
 
     pub fn authorize(
@@ -148,7 +166,8 @@ impl UploadStatementUseCase {
             ));
         }
         let found = self
-            .statements
+            .reader
+            .statements()
             .account(actor.company_id(), permit.account_id)
             .await?
             .ok_or(UseCaseError::NotFound("account"))?;
@@ -181,7 +200,11 @@ impl UploadStatementUseCase {
         let found = self.statement_account(actor, &permit).await?;
         let account = &found.account;
         let ofx = Self::read(&content).await?;
-        let accounts = self.statements.bank_accounts(actor.company_id()).await?;
+        let accounts = self
+            .reader
+            .statements()
+            .bank_accounts(actor.company_id())
+            .await?;
         match same_account(&ofx.account, account.id(), &accounts).map_err(unreadable)? {
             Identity::Matches => {}
             Identity::WrongAccount => return Err(wrong_account(actor, account)),
@@ -189,14 +212,17 @@ impl UploadStatementUseCase {
         let sha256: [u8; 32] = Sha256::digest(&content).into();
         let duplicates = ofx.duplicates;
         let current = self
-            .statements
+            .reader
+            .statements()
             .find(actor.company_id(), account.id(), permit.month)
             .await?;
         if let Some(current) = current
             .as_ref()
             .filter(|current| *current.sha256() == sha256)
         {
-            return Ok(replay(current, duplicates));
+            return self
+                .summarized(actor, &found, replay(current, duplicates))
+                .await;
         }
         let fresh = BankStatement::read(
             StatementUpload {
@@ -213,14 +239,22 @@ impl UploadStatementUseCase {
         let (statement, dropped_matches, replaced) = match current {
             None => {
                 let action = audit(actor, &fresh, None);
-                let write = match self.statements.create(&fresh, &content, &action).await {
+                let write = match self
+                    .reader
+                    .statements()
+                    .create(&fresh, &content, &action)
+                    .await
+                {
                     Err(RepositoryError::Conflict(constraint)) => {
                         let raced = self
-                            .statements
+                            .reader
+                            .statements()
                             .find(actor.company_id(), account.id(), permit.month)
                             .await?;
                         if let Some(raced) = raced.filter(|raced| *raced.sha256() == sha256) {
-                            return Ok(replay(&raced, duplicates));
+                            return self
+                                .summarized(actor, &found, replay(&raced, duplicates))
+                                .await;
                         }
                         return Err(RepositoryError::Conflict(constraint).into());
                     }
@@ -232,12 +266,16 @@ impl UploadStatementUseCase {
             Some(current) => {
                 let fresh = fresh.replacing(&current);
                 let action = audit(actor, &fresh, Some(&current));
-                let write = self.statements.replace(&fresh, &content, &action).await?;
+                let write = self
+                    .reader
+                    .statements()
+                    .replace(&fresh, &content, &action)
+                    .await?;
                 let dropped = written(write, account, &fresh)?;
                 (fresh.next_version(), dropped, true)
             }
         };
-        Ok(UploadStatementResponse {
+        let response = UploadStatementResponse {
             data: UploadedStatement {
                 lines_read: statement.lines().len(),
                 statement,
@@ -245,9 +283,11 @@ impl UploadStatementUseCase {
                 auto_matched: 0,
                 duplicates,
                 dropped_matches,
+                reconciliation: None,
             },
             created: !replaced,
-        })
+        };
+        self.summarized(actor, &found, response).await
     }
 }
 

@@ -10,14 +10,16 @@ use uuid::Uuid;
 use super::period_lock::share_periods;
 use super::{conflict, corrupt};
 use crate::application::repositories::traits::bank_statement_repository::{
-    BankStatementRepository, DroppedMatch, StatementAccount, StatementWrite,
+    BankStatementRepository, CloseRecord, DroppedMatch, MatchWrite, NewExclusion, NewMatch,
+    PeriodRecord, Pick, StatementAccount, StatementWrite, SystemEntry, SystemOrigin,
 };
 use crate::enterprise::entities::account::{Account, AccountRecord, BankDetails};
 use crate::enterprise::entities::bank_statement::{
-    BankStatement, BankStatementRecord, StatementLine, TypedBalance,
+    BankStatement, BankStatementRecord, StatementLine, TypedBalance, last_day,
 };
 use crate::enterprise::statement::ofx::LedgerBalance;
 use crate::enterprise::statement::pairing::paired_lines;
+use crate::enterprise::statement::reconcile::{Exclusion, ManualMatch};
 use crate::enterprise::value_objects::account_kind::AccountKind;
 use crate::enterprise::value_objects::statement_mode::StatementMode;
 
@@ -405,6 +407,159 @@ async fn update_header(
     }
 }
 
+#[derive(sqlx::FromRow)]
+struct EntryRow {
+    id: Uuid,
+    occurred_on: NaiveDate,
+    amount: i64,
+    origin: String,
+    description: String,
+    category_name: Option<String>,
+    counterpart_account_name: Option<String>,
+    title_id: Option<Uuid>,
+    partner_id: Option<Uuid>,
+}
+
+impl EntryRow {
+    fn into_entry(self) -> Result<SystemEntry, RepositoryError> {
+        let origin = match self.origin.as_str() {
+            "manual" => SystemOrigin::Manual,
+            "settlement" => SystemOrigin::Settlement,
+            "transfer" => SystemOrigin::Transfer,
+            "intercompany" => SystemOrigin::Intercompany,
+            _ => return Err(unexpected("a transaction has an unknown origin")),
+        };
+        Ok(SystemEntry {
+            id: self.id,
+            occurred_on: self.occurred_on,
+            amount: self.amount,
+            origin,
+            description: self.description,
+            category_name: self.category_name,
+            counterpart_account_name: self.counterpart_account_name,
+            title_id: self.title_id,
+            partner_id: self.partner_id,
+        })
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct MatchRow {
+    id: Uuid,
+    created_by: Uuid,
+    created_at: DateTime<Utc>,
+    line_ids: Vec<Uuid>,
+    transaction_ids: Vec<Uuid>,
+}
+
+#[derive(sqlx::FromRow)]
+struct CloseRow {
+    id: Uuid,
+    month: NaiveDate,
+    closed_by: Uuid,
+    closed_at: DateTime<Utc>,
+    system_balance: i64,
+    compared_balance: i64,
+    compared_source: String,
+    reopened: bool,
+}
+
+fn sorted_picks(picks: &[Pick]) -> Vec<Pick> {
+    let mut picks = picks.to_vec();
+    picks.sort_by_key(|pick| pick.id);
+    picks.dedup_by_key(|pick| pick.id);
+    picks
+}
+
+async fn lines_unchanged(
+    conn: &mut PgConnection,
+    statement: &BankStatement,
+    lines: &[Pick],
+) -> Result<bool, RepositoryError> {
+    let lines = sorted_picks(lines);
+    let found: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT l.id, l.amount
+         FROM finance.bank_statement_lines l
+         JOIN finance.bank_statements s ON s.id = l.statement_id AND s.company_id = l.company_id
+         WHERE l.company_id = $1 AND l.statement_id = $2 AND s.account_id = $3 AND s.month = $4
+           AND l.id = ANY($5)
+         ORDER BY l.id",
+    )
+    .bind(statement.company_id())
+    .bind(statement.id())
+    .bind(statement.account_id())
+    .bind(statement.month())
+    .bind(lines.iter().map(|pick| pick.id).collect::<Vec<_>>())
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(found
+        .iter()
+        .map(|(id, amount)| Pick {
+            id: *id,
+            amount: *amount,
+        })
+        .eq(lines.iter().copied()))
+}
+
+async fn transactions_unchanged(
+    conn: &mut PgConnection,
+    statement: &BankStatement,
+    transactions: &[Pick],
+) -> Result<bool, RepositoryError> {
+    let transactions = sorted_picks(transactions);
+    let found: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT id, CASE WHEN direction = 'in' THEN amount ELSE -amount END
+         FROM finance.transactions
+         WHERE company_id = $1 AND account_id = $2 AND deleted_at IS NULL
+           AND occurred_on BETWEEN $3 AND $4 AND id = ANY($5)
+         ORDER BY id
+         FOR SHARE",
+    )
+    .bind(statement.company_id())
+    .bind(statement.account_id())
+    .bind(statement.month())
+    .bind(last_day(statement.month()))
+    .bind(transactions.iter().map(|pick| pick.id).collect::<Vec<_>>())
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(|error| contention(error.into()))?;
+    Ok(found
+        .iter()
+        .map(|(id, amount)| Pick {
+            id: *id,
+            amount: *amount,
+        })
+        .eq(transactions.iter().copied()))
+}
+
+async fn share_statement(
+    conn: &mut PgConnection,
+    statement: &BankStatement,
+) -> Result<bool, RepositoryError> {
+    let found: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM finance.bank_statements
+         WHERE id = $1 AND company_id = $2 AND account_id = $3 AND month = $4
+         FOR SHARE",
+    )
+    .bind(statement.id())
+    .bind(statement.company_id())
+    .bind(statement.account_id())
+    .bind(statement.month())
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(|error| contention(error.into()))?;
+    Ok(found.is_some())
+}
+
+fn already_matched(error: &RepositoryError) -> bool {
+    matches!(
+        error,
+        RepositoryError::Conflict(constraint)
+            if constraint == "statement_match_lines_line_key"
+                || constraint == "statement_match_transactions_transaction_key"
+    )
+}
+
 async fn closed(tx: Transaction<'_, Postgres>) -> Result<(), RepositoryError> {
     tx.rollback().await?;
     Ok(())
@@ -624,6 +779,318 @@ impl BankStatementRepository for PgBankStatementRepository {
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(StatementWrite::Done(()))
+    }
+
+    async fn system_side(
+        &self,
+        company_id: Uuid,
+        account_id: Uuid,
+        month: NaiveDate,
+        limit: usize,
+    ) -> Result<Vec<SystemEntry>, RepositoryError> {
+        let rows: Vec<EntryRow> = sqlx::query_as(
+            "SELECT t.id, t.occurred_on,
+                    CASE WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END AS amount,
+                    t.origin, t.description, c.name AS category_name,
+                    oa.name AS counterpart_account_name, s.title_id, ti.partner_id
+             FROM finance.transactions t
+             LEFT JOIN finance.settlements s
+               ON t.origin = 'settlement' AND s.id = t.origin_id AND s.company_id = t.company_id
+             LEFT JOIN finance.titles ti ON ti.id = s.title_id AND ti.company_id = t.company_id
+             LEFT JOIN finance.categories c
+               ON c.id = COALESCE(t.category_id, ti.category_id) AND c.company_id = t.company_id
+             LEFT JOIN finance.transactions other
+               ON t.origin = 'transfer' AND other.origin = 'transfer'
+              AND other.origin_id = t.origin_id AND other.id <> t.id
+              AND other.company_id = t.company_id
+             LEFT JOIN finance.accounts oa
+               ON oa.id = other.account_id AND oa.company_id = t.company_id
+             WHERE t.company_id = $1 AND t.account_id = $2 AND t.deleted_at IS NULL
+               AND t.occurred_on BETWEEN $3 AND $4
+             ORDER BY t.occurred_on, t.id
+             LIMIT $5",
+        )
+        .bind(company_id)
+        .bind(account_id)
+        .bind(month)
+        .bind(last_day(month))
+        .bind(i64::try_from(limit).unwrap_or(i64::MAX))
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter().map(EntryRow::into_entry).collect()
+    }
+
+    async fn system_balance(
+        &self,
+        company_id: Uuid,
+        account_id: Uuid,
+        as_of: NaiveDate,
+    ) -> Result<i64, RepositoryError> {
+        let balance: Option<i64> = sqlx::query_scalar(
+            "SELECT (a.opening_balance + COALESCE((
+                       SELECT SUM(CASE WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END)
+                       FROM finance.transactions t
+                       WHERE t.company_id = a.company_id AND t.account_id = a.id
+                         AND t.deleted_at IS NULL AND t.occurred_on <= $3
+                     ), 0))::bigint
+             FROM finance.accounts a
+             WHERE a.company_id = $1 AND a.id = $2",
+        )
+        .bind(company_id)
+        .bind(account_id)
+        .bind(as_of)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(balance.unwrap_or_default())
+    }
+
+    async fn manual_matches(
+        &self,
+        company_id: Uuid,
+        statement_id: Uuid,
+    ) -> Result<Vec<ManualMatch>, RepositoryError> {
+        let rows: Vec<MatchRow> = sqlx::query_as(
+            "SELECT m.id, m.created_by, m.created_at,
+                    ARRAY(SELECT ml.line_id FROM finance.statement_match_lines ml
+                          WHERE ml.match_id = m.id AND ml.company_id = m.company_id
+                          ORDER BY ml.line_id) AS line_ids,
+                    ARRAY(SELECT mt.transaction_id FROM finance.statement_match_transactions mt
+                          WHERE mt.match_id = m.id AND mt.company_id = m.company_id
+                          ORDER BY mt.transaction_id) AS transaction_ids
+             FROM finance.statement_matches m
+             WHERE m.company_id = $1 AND m.statement_id = $2
+             ORDER BY m.id",
+        )
+        .bind(company_id)
+        .bind(statement_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|row| ManualMatch {
+                id: row.id,
+                line_ids: row.line_ids,
+                transaction_ids: row.transaction_ids,
+                created_by: row.created_by,
+                created_at: row.created_at,
+            })
+            .collect())
+    }
+
+    async fn exclusions(
+        &self,
+        company_id: Uuid,
+        statement_id: Uuid,
+    ) -> Result<Vec<Exclusion>, RepositoryError> {
+        let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
+            "SELECT line_id, transaction_id FROM finance.statement_auto_exclusions
+             WHERE company_id = $1 AND statement_id = $2
+             ORDER BY line_id, transaction_id",
+        )
+        .bind(company_id)
+        .bind(statement_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(line_id, transaction_id)| Exclusion {
+                line_id,
+                transaction_id,
+            })
+            .collect())
+    }
+
+    async fn period_record(
+        &self,
+        company_id: Uuid,
+        account_id: Uuid,
+        month: NaiveDate,
+    ) -> Result<PeriodRecord, RepositoryError> {
+        let first_close_month: Option<NaiveDate> = sqlx::query_scalar(
+            "SELECT first_close_month FROM finance.account_close_settings
+             WHERE company_id = $1 AND account_id = $2",
+        )
+        .bind(company_id)
+        .bind(account_id)
+        .fetch_optional(&self.pool)
+        .await?
+        .flatten();
+        let rows: Vec<CloseRow> = sqlx::query_as(
+            "SELECT id, month, closed_by, closed_at, system_balance, compared_balance,
+                    compared_source, reopened_at IS NOT NULL AS reopened
+             FROM finance.account_period_closes
+             WHERE company_id = $1 AND account_id = $2
+               AND month >= ($3::date - INTERVAL '1 month')::date
+             ORDER BY month, closed_at, id",
+        )
+        .bind(company_id)
+        .bind(account_id)
+        .bind(month)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(PeriodRecord {
+            first_close_month,
+            closes: rows
+                .into_iter()
+                .map(|row| CloseRecord {
+                    id: row.id,
+                    month: row.month,
+                    closed_by: row.closed_by,
+                    closed_at: row.closed_at,
+                    system_balance: row.system_balance,
+                    compared_balance: row.compared_balance,
+                    compared_source: row.compared_source,
+                    reopened: row.reopened,
+                })
+                .collect(),
+        })
+    }
+
+    async fn create_match(
+        &self,
+        statement: &BankStatement,
+        new: &NewMatch,
+        action: &ActionPerformed,
+    ) -> Result<StatementWrite<MatchWrite>, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        if !open_period(&mut tx, statement).await? {
+            closed(tx).await?;
+            return Ok(StatementWrite::PeriodClosed);
+        }
+        if !share_statement(&mut tx, statement).await?
+            || !lines_unchanged(&mut tx, statement, &new.lines).await?
+            || !transactions_unchanged(&mut tx, statement, &new.transactions).await?
+        {
+            return Err(conflict("statement_matches"));
+        }
+        sqlx::query(
+            "INSERT INTO finance.statement_matches
+               (id, company_id, statement_id, account_id, month, created_by, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        )
+        .bind(new.id)
+        .bind(statement.company_id())
+        .bind(statement.id())
+        .bind(statement.account_id())
+        .bind(statement.month())
+        .bind(new.created_by)
+        .bind(new.created_at)
+        .execute(&mut *tx)
+        .await?;
+        let inserted = async {
+            sqlx::query(
+                "INSERT INTO finance.statement_match_lines (match_id, line_id, company_id)
+                 SELECT $1, line_id, $2 FROM UNNEST($3::uuid[]) AS line_id ORDER BY line_id",
+            )
+            .bind(new.id)
+            .bind(statement.company_id())
+            .bind(
+                sorted_picks(&new.lines)
+                    .iter()
+                    .map(|pick| pick.id)
+                    .collect::<Vec<_>>(),
+            )
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query(
+                "INSERT INTO finance.statement_match_transactions
+                   (match_id, transaction_id, company_id)
+                 SELECT $1, transaction_id, $2
+                 FROM UNNEST($3::uuid[]) AS transaction_id ORDER BY transaction_id",
+            )
+            .bind(new.id)
+            .bind(statement.company_id())
+            .bind(
+                sorted_picks(&new.transactions)
+                    .iter()
+                    .map(|pick| pick.id)
+                    .collect::<Vec<_>>(),
+            )
+            .execute(&mut *tx)
+            .await?;
+            Ok::<(), RepositoryError>(())
+        }
+        .await;
+        match inserted {
+            Err(error) if already_matched(&error) => {
+                tx.rollback().await?;
+                return Ok(StatementWrite::Done(MatchWrite::AlreadyMatched));
+            }
+            other => other?,
+        }
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(StatementWrite::Done(MatchWrite::Written))
+    }
+
+    async fn remove_match(
+        &self,
+        statement: &BankStatement,
+        match_id: Uuid,
+        action: &ActionPerformed,
+    ) -> Result<StatementWrite<bool>, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        if !open_period(&mut tx, statement).await? {
+            closed(tx).await?;
+            return Ok(StatementWrite::PeriodClosed);
+        }
+        let deleted = sqlx::query(
+            "DELETE FROM finance.statement_matches
+             WHERE company_id = $1 AND statement_id = $2 AND account_id = $3 AND id = $4",
+        )
+        .bind(statement.company_id())
+        .bind(statement.id())
+        .bind(statement.account_id())
+        .bind(match_id)
+        .execute(&mut *tx)
+        .await?;
+        if deleted.rows_affected() == 0 {
+            tx.rollback().await?;
+            return Ok(StatementWrite::Done(false));
+        }
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(StatementWrite::Done(true))
+    }
+
+    async fn exclude(
+        &self,
+        statement: &BankStatement,
+        exclusion: &NewExclusion,
+        action: &ActionPerformed,
+    ) -> Result<StatementWrite<MatchWrite>, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        if !open_period(&mut tx, statement).await? {
+            closed(tx).await?;
+            return Ok(StatementWrite::PeriodClosed);
+        }
+        if !share_statement(&mut tx, statement).await?
+            || !lines_unchanged(&mut tx, statement, &[exclusion.line]).await?
+            || !transactions_unchanged(&mut tx, statement, &[exclusion.transaction]).await?
+        {
+            return Err(conflict("statement_auto_exclusions"));
+        }
+        let inserted = sqlx::query(
+            "INSERT INTO finance.statement_auto_exclusions
+               (statement_id, line_id, transaction_id, company_id, created_by, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6)
+             ON CONFLICT (line_id, transaction_id) DO NOTHING",
+        )
+        .bind(statement.id())
+        .bind(exclusion.line.id)
+        .bind(exclusion.transaction.id)
+        .bind(statement.company_id())
+        .bind(exclusion.created_by)
+        .bind(exclusion.created_at)
+        .execute(&mut *tx)
+        .await?;
+        if inserted.rows_affected() == 0 {
+            tx.rollback().await?;
+            return Ok(StatementWrite::Done(MatchWrite::AlreadyMatched));
+        }
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(StatementWrite::Done(MatchWrite::Written))
     }
 }
 

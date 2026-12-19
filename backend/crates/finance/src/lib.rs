@@ -14,6 +14,7 @@ pub use application::ports::fiscal_note_reader::{
 };
 pub use application::ports::harvest_catalog::{HarvestCatalog, HarvestInfo};
 pub use application::ports::member_directory::MemberDirectory;
+pub use application::ports::owner_count::OwnerCount;
 pub use application::ports::owner_directory::OwnerDirectory;
 pub use application::ports::partner_directory::{
     PartnerAccountHolder, PartnerBankAccount, PartnerDirectory, PartnerPaymentAccount, PartnerPix,

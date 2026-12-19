@@ -149,8 +149,9 @@ fn is_hidden(character: char) -> bool {
 }
 
 pub fn without_hidden(raw: &str) -> String {
-    raw.nfc()
+    raw.chars()
         .filter(|character| !is_hidden(*character))
+        .nfc()
         .collect()
 }
 
@@ -158,7 +159,6 @@ pub fn clean_text(raw: &str) -> String {
     without_hidden(raw).chars().take(TEXT_MAX_CHARS).collect()
 }
 
-#[cfg(test)]
 pub fn memo_display(memo: &str) -> &str {
     memo.trim_end_matches(|character: char| character.is_whitespace() || character == '-')
         .trim_start()
@@ -242,6 +242,11 @@ mod tests {
     #[test]
     fn normalizes_the_text_to_nfc() {
         assert_eq!(clean_text("JOA\u{0303}O"), "JO\u{00C3}O");
+    }
+
+    #[test]
+    fn strips_hidden_characters_before_composing_to_nfc() {
+        assert_eq!(clean_text("A\u{200B}\u{0303}"), "\u{00C3}");
     }
 
     #[test]

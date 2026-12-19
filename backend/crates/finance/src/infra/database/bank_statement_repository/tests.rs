@@ -1050,3 +1050,592 @@ async fn a_statement_or_match_must_name_an_account_of_its_company(pool: PgPool) 
             .is_foreign_key_violation()
     );
 }
+
+mod reconciliation {
+    use super::*;
+    use crate::enterprise::entities::category::Category;
+    use crate::enterprise::entities::transaction::{
+        Transaction, TransactionCorrection, TransactionDraft,
+    };
+    use crate::enterprise::value_objects::cash_direction::CashDirection;
+    use crate::enterprise::value_objects::category_kind::CategoryKind;
+    use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
+
+    struct Ledger {
+        pg: Pg,
+        category: Category,
+        statement: BankStatement,
+    }
+
+    impl Ledger {
+        async fn new(pool: &PgPool) -> Self {
+            let pg = Pg::new(pool).await;
+            let category = Category::new(pg.company_id, "Tarifas", CategoryKind::Expense).unwrap();
+            let mut changes = Changes::audited(action(category.id()));
+            changes.categories.push(Stored::New(category.clone()));
+            assert!(pg.unit_of_work().commit(changes).await.unwrap());
+            let bytes = file(&[("B1", "20260710", "100.00")]);
+            let statement = pg.statement(&bytes);
+            pg.repository
+                .create(&statement, &bytes, &action(statement.id()))
+                .await
+                .unwrap();
+            Self {
+                pg,
+                category,
+                statement,
+            }
+        }
+
+        fn line(&self, fitid: &str) -> Pick {
+            let line = self
+                .statement
+                .lines()
+                .iter()
+                .find(|line| line.fitid == fitid)
+                .unwrap();
+            Pick {
+                id: line.id,
+                amount: line.amount,
+            }
+        }
+
+        async fn transaction(
+            &self,
+            direction: CashDirection,
+            amount: i64,
+            on: &str,
+        ) -> Transaction {
+            let transaction = Transaction::new(TransactionDraft {
+                company_id: self.pg.company_id,
+                account_id: self.pg.account.id(),
+                direction,
+                amount,
+                occurred_on: date(on),
+                description: "Tarifa",
+                origin: TransactionOrigin::Manual(self.category.id()),
+            })
+            .unwrap();
+            let mut changes = Changes::audited(action(transaction.id()));
+            changes.transactions.push(Stored::New(transaction.clone()));
+            assert!(self.pg.unit_of_work().commit(changes).await.unwrap());
+            transaction
+        }
+
+        async fn change(&self, transaction: Transaction) {
+            let mut changes = Changes::audited(action(transaction.id()));
+            changes.transactions.push(Stored::Changed(transaction));
+            assert!(self.pg.unit_of_work().commit(changes).await.unwrap());
+        }
+
+        fn corrected(
+            &self,
+            transaction: &Transaction,
+            amount: i64,
+            on: &str,
+            text: &str,
+        ) -> Transaction {
+            let mut corrected = transaction.clone();
+            corrected
+                .correct(TransactionCorrection {
+                    account_id: transaction.account_id(),
+                    amount,
+                    occurred_on: date(on),
+                    description: text,
+                    category_id: self.category.id(),
+                    planting_id: None,
+                })
+                .unwrap();
+            corrected
+        }
+
+        async fn matched(&self, lines: &[Pick], transactions: &[&Transaction]) -> Uuid {
+            let new = NewMatch {
+                id: Uuid::now_v7(),
+                created_by: Uuid::now_v7(),
+                created_at: shared_kernel::now(),
+                lines: lines.to_vec(),
+                transactions: transactions
+                    .iter()
+                    .map(|transaction| Pick {
+                        id: transaction.id(),
+                        amount: transaction.signed_amount(),
+                    })
+                    .collect(),
+            };
+            let write = self
+                .pg
+                .repository
+                .create_match(&self.statement, &new, &action(new.id))
+                .await
+                .unwrap();
+            assert_eq!(write, StatementWrite::Done(MatchWrite::Written));
+            new.id
+        }
+
+        async fn excluded(&self, line: Pick, transaction: &Transaction) {
+            let write = self
+                .pg
+                .repository
+                .exclude(
+                    &self.statement,
+                    &NewExclusion {
+                        line,
+                        transaction: Pick {
+                            id: transaction.id(),
+                            amount: transaction.signed_amount(),
+                        },
+                        created_by: Uuid::now_v7(),
+                        created_at: shared_kernel::now(),
+                    },
+                    &action(line.id),
+                )
+                .await
+                .unwrap();
+            assert_eq!(write, StatementWrite::Done(MatchWrite::Written));
+        }
+
+        async fn matches(&self) -> Vec<ManualMatch> {
+            self.pg
+                .repository
+                .manual_matches(self.pg.company_id, self.statement.id())
+                .await
+                .unwrap()
+        }
+
+        async fn exclusions(&self) -> Vec<Exclusion> {
+            self.pg
+                .repository
+                .exclusions(self.pg.company_id, self.statement.id())
+                .await
+                .unwrap()
+        }
+    }
+
+    async fn audits(pool: &PgPool) -> i64 {
+        sqlx::query_scalar(
+            "SELECT count(*) FROM outbox.events WHERE event_type = 'ActionPerformed'",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
+
+    impl Pg {
+        fn unit_of_work(
+            &self,
+        ) -> std::sync::Arc<dyn crate::application::repositories::traits::unit_of_work::UnitOfWork>
+        {
+            repositories(&self.pool).unit_of_work
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn reads_the_live_transactions_of_the_account_in_the_month_signed(pool: PgPool) {
+        let ledger = Ledger::new(&pool).await;
+        let fee = ledger
+            .transaction(CashDirection::Out, 5_200, "2026-07-27")
+            .await;
+        let deposit = ledger
+            .transaction(CashDirection::In, 10_000, "2026-07-01")
+            .await;
+        ledger.transaction(CashDirection::In, 1, "2026-08-01").await;
+        let mut removed = ledger.transaction(CashDirection::In, 2, "2026-07-02").await;
+        removed.remove();
+        ledger.change(removed).await;
+
+        let side = ledger
+            .pg
+            .repository
+            .system_side(
+                ledger.pg.company_id,
+                ledger.pg.account.id(),
+                date("2026-07-01"),
+                10,
+            )
+            .await
+            .unwrap();
+
+        let ids: Vec<(Uuid, i64)> = side.iter().map(|entry| (entry.id, entry.amount)).collect();
+        assert_eq!(ids, vec![(deposit.id(), 10_000), (fee.id(), -5_200)]);
+        assert_eq!(side[0].origin, SystemOrigin::Manual);
+        assert_eq!(side[0].category_name.as_deref(), Some("Tarifas"));
+        let limited = ledger
+            .pg
+            .repository
+            .system_side(
+                ledger.pg.company_id,
+                ledger.pg.account.id(),
+                date("2026-07-01"),
+                1,
+            )
+            .await
+            .unwrap();
+        assert_eq!(limited.len(), 1);
+        let foreign = ledger
+            .pg
+            .repository
+            .system_side(
+                Uuid::now_v7(),
+                ledger.pg.account.id(),
+                date("2026-07-01"),
+                10,
+            )
+            .await
+            .unwrap();
+        assert!(foreign.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_system_balance_is_the_opening_plus_live_transactions_to_the_day(pool: PgPool) {
+        let ledger = Ledger::new(&pool).await;
+        ledger
+            .transaction(CashDirection::In, 10_000, "2026-06-30")
+            .await;
+        ledger
+            .transaction(CashDirection::Out, 5_200, "2026-07-31")
+            .await;
+        ledger
+            .transaction(CashDirection::Out, 1_000, "2026-08-01")
+            .await;
+        let balance = ledger
+            .pg
+            .repository
+            .system_balance(
+                ledger.pg.company_id,
+                ledger.pg.account.id(),
+                date("2026-07-31"),
+            )
+            .await
+            .unwrap();
+        assert_eq!(balance, 4_800);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn stores_a_manual_match_with_its_audit_and_reads_it_back(pool: PgPool) {
+        let ledger = Ledger::new(&pool).await;
+        let fee = ledger
+            .transaction(CashDirection::Out, 3_000, "2026-07-27")
+            .await;
+        let rest = ledger
+            .transaction(CashDirection::Out, 2_200, "2026-07-27")
+            .await;
+        let line = ledger.line("22948916623");
+
+        let match_id = ledger.matched(&[line], &[&fee, &rest]).await;
+
+        let found = ledger.matches().await;
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, match_id);
+        assert_eq!(found[0].line_ids, vec![line.id]);
+        let mut expected = vec![fee.id(), rest.id()];
+        expected.sort();
+        assert_eq!(found[0].transaction_ids, expected);
+        let audits: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM outbox.events WHERE event_type = 'ActionPerformed'
+               AND payload->'payload'->>'entity_id' = $1",
+        )
+        .bind(match_id.to_string())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(audits, 1);
+        let foreign = ledger
+            .pg
+            .repository
+            .manual_matches(Uuid::now_v7(), ledger.statement.id())
+            .await
+            .unwrap();
+        assert!(foreign.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_line_or_transaction_already_matched_writes_nothing(pool: PgPool) {
+        let ledger = Ledger::new(&pool).await;
+        let fee = ledger
+            .transaction(CashDirection::Out, 5_200, "2026-07-27")
+            .await;
+        ledger.matched(&[ledger.line("22948916623")], &[&fee]).await;
+        let again = NewMatch {
+            id: Uuid::now_v7(),
+            created_by: Uuid::now_v7(),
+            created_at: shared_kernel::now(),
+            lines: vec![ledger.line("22948916623")],
+            transactions: vec![Pick {
+                id: fee.id(),
+                amount: -5_200,
+            }],
+        };
+        let write = ledger
+            .pg
+            .repository
+            .create_match(&ledger.statement, &again, &action(again.id))
+            .await
+            .unwrap();
+        assert_eq!(write, StatementWrite::Done(MatchWrite::AlreadyMatched));
+        assert_eq!(ledger.pg.count("statement_matches").await, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_match_on_a_changed_amount_or_a_foreign_transaction_conflicts(pool: PgPool) {
+        let ledger = Ledger::new(&pool).await;
+        let fee = ledger
+            .transaction(CashDirection::Out, 5_000, "2026-07-27")
+            .await;
+        for transaction in [
+            Pick {
+                id: fee.id(),
+                amount: -5_200,
+            },
+            Pick {
+                id: Uuid::now_v7(),
+                amount: -5_200,
+            },
+        ] {
+            let new = NewMatch {
+                id: Uuid::now_v7(),
+                created_by: Uuid::now_v7(),
+                created_at: shared_kernel::now(),
+                lines: vec![ledger.line("22948916623")],
+                transactions: vec![transaction],
+            };
+            let refused = ledger
+                .pg
+                .repository
+                .create_match(&ledger.statement, &new, &action(new.id))
+                .await;
+            assert!(matches!(refused, Err(RepositoryError::Conflict(_))));
+        }
+        assert_eq!(ledger.pg.count("statement_matches").await, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn match_undo_and_exclusion_refuse_a_closed_period_writing_nothing(pool: PgPool) {
+        let ledger = Ledger::new(&pool).await;
+        let fee = ledger
+            .transaction(CashDirection::Out, 5_200, "2026-07-27")
+            .await;
+        let match_id = ledger.matched(&[ledger.line("22948916623")], &[&fee]).await;
+        ledger.pg.close("2026-08-01").await;
+        let outbox = audits(&pool).await;
+
+        let removed = ledger
+            .pg
+            .repository
+            .remove_match(&ledger.statement, match_id, &action(match_id))
+            .await
+            .unwrap();
+        let excluded = ledger
+            .pg
+            .repository
+            .exclude(
+                &ledger.statement,
+                &NewExclusion {
+                    line: ledger.line("B1"),
+                    transaction: Pick {
+                        id: fee.id(),
+                        amount: -5_200,
+                    },
+                    created_by: Uuid::now_v7(),
+                    created_at: shared_kernel::now(),
+                },
+                &action(match_id),
+            )
+            .await
+            .unwrap();
+        let new = NewMatch {
+            id: Uuid::now_v7(),
+            created_by: Uuid::now_v7(),
+            created_at: shared_kernel::now(),
+            lines: vec![ledger.line("B1")],
+            transactions: vec![],
+        };
+        let created = ledger
+            .pg
+            .repository
+            .create_match(&ledger.statement, &new, &action(new.id))
+            .await
+            .unwrap();
+
+        assert_eq!(removed, StatementWrite::PeriodClosed);
+        assert_eq!(excluded, StatementWrite::PeriodClosed);
+        assert_eq!(created, StatementWrite::PeriodClosed);
+        assert_eq!(ledger.pg.count("statement_matches").await, 1);
+        assert_eq!(ledger.pg.count("statement_auto_exclusions").await, 0);
+        assert_eq!(audits(&pool).await, outbox);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn undoes_a_manual_match_and_its_rows(pool: PgPool) {
+        let ledger = Ledger::new(&pool).await;
+        let fee = ledger
+            .transaction(CashDirection::Out, 5_200, "2026-07-27")
+            .await;
+        let match_id = ledger.matched(&[ledger.line("22948916623")], &[&fee]).await;
+
+        let removed = ledger
+            .pg
+            .repository
+            .remove_match(&ledger.statement, match_id, &action(match_id))
+            .await
+            .unwrap();
+        let unknown = ledger
+            .pg
+            .repository
+            .remove_match(&ledger.statement, Uuid::now_v7(), &action(match_id))
+            .await
+            .unwrap();
+
+        assert_eq!(removed, StatementWrite::Done(true));
+        assert_eq!(unknown, StatementWrite::Done(false));
+        assert_eq!(ledger.pg.count("statement_matches").await, 0);
+        assert_eq!(ledger.pg.count("statement_match_lines").await, 0);
+        assert_eq!(ledger.pg.count("statement_match_transactions").await, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn stores_an_exclusion_once(pool: PgPool) {
+        let ledger = Ledger::new(&pool).await;
+        let fee = ledger
+            .transaction(CashDirection::Out, 5_200, "2026-07-27")
+            .await;
+        let line = ledger.line("22948916623");
+        ledger.excluded(line, &fee).await;
+        let again = ledger
+            .pg
+            .repository
+            .exclude(
+                &ledger.statement,
+                &NewExclusion {
+                    line,
+                    transaction: Pick {
+                        id: fee.id(),
+                        amount: -5_200,
+                    },
+                    created_by: Uuid::now_v7(),
+                    created_at: shared_kernel::now(),
+                },
+                &action(line.id),
+            )
+            .await
+            .unwrap();
+        assert_eq!(again, StatementWrite::Done(MatchWrite::AlreadyMatched));
+        assert_eq!(
+            ledger.exclusions().await,
+            vec![Exclusion {
+                line_id: line.id,
+                transaction_id: fee.id()
+            }]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn reads_the_first_month_and_the_closes_from_the_month_before(pool: PgPool) {
+        let ledger = Ledger::new(&pool).await;
+        sqlx::query(
+            "INSERT INTO finance.account_close_settings
+               (account_id, company_id, statement_mode, first_close_month, updated_by, updated_at)
+             VALUES ($1, $2, 'with_statement', '2026-06-01', $3, now())",
+        )
+        .bind(ledger.pg.account.id())
+        .bind(ledger.pg.company_id)
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+        ledger.pg.close("2026-05-01").await;
+        let june = ledger.pg.close("2026-06-01").await;
+        let july = ledger.pg.close("2026-07-01").await;
+
+        let record = ledger
+            .pg
+            .repository
+            .period_record(
+                ledger.pg.company_id,
+                ledger.pg.account.id(),
+                date("2026-07-01"),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(record.first_close_month, Some(date("2026-06-01")));
+        let ids: Vec<Uuid> = record.closes.iter().map(|close| close.id).collect();
+        assert_eq!(ids, vec![june, july]);
+        assert!(record.closes.iter().all(|close| !close.reopened));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_corrected_amount_date_or_account_drops_its_match_and_exclusions(pool: PgPool) {
+        let ledger = Ledger::new(&pool).await;
+        let fee = ledger
+            .transaction(CashDirection::Out, 5_200, "2026-07-27")
+            .await;
+        let other = ledger
+            .transaction(CashDirection::In, 10_000, "2026-07-10")
+            .await;
+        ledger.matched(&[ledger.line("22948916623")], &[&fee]).await;
+        ledger.excluded(ledger.line("B1"), &fee).await;
+        let kept = ledger.matched(&[ledger.line("B1")], &[&other]).await;
+
+        ledger
+            .change(ledger.corrected(&fee, 5_000, "2026-07-27", "Tarifa"))
+            .await;
+
+        let found = ledger.matches().await;
+        assert_eq!(
+            found.iter().map(|found| found.id).collect::<Vec<_>>(),
+            vec![kept]
+        );
+        assert!(ledger.exclusions().await.is_empty());
+        assert_eq!(ledger.pg.count("statement_match_transactions").await, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_moved_date_drops_the_whole_group_match(pool: PgPool) {
+        let ledger = Ledger::new(&pool).await;
+        let first = ledger
+            .transaction(CashDirection::Out, 3_000, "2026-07-27")
+            .await;
+        let second = ledger
+            .transaction(CashDirection::Out, 2_200, "2026-07-27")
+            .await;
+        ledger
+            .matched(&[ledger.line("22948916623")], &[&first, &second])
+            .await;
+
+        ledger
+            .change(ledger.corrected(&first, 3_000, "2026-07-26", "Tarifa"))
+            .await;
+
+        assert!(ledger.matches().await.is_empty());
+        assert_eq!(ledger.pg.count("statement_match_lines").await, 0);
+        assert_eq!(ledger.pg.count("statement_match_transactions").await, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_removed_transaction_drops_its_match(pool: PgPool) {
+        let ledger = Ledger::new(&pool).await;
+        let mut fee = ledger
+            .transaction(CashDirection::Out, 5_200, "2026-07-27")
+            .await;
+        ledger.matched(&[ledger.line("22948916623")], &[&fee]).await;
+        fee.remove();
+        ledger.change(fee).await;
+        assert!(ledger.matches().await.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_description_change_keeps_the_match(pool: PgPool) {
+        let ledger = Ledger::new(&pool).await;
+        let fee = ledger
+            .transaction(CashDirection::Out, 5_200, "2026-07-27")
+            .await;
+        let match_id = ledger.matched(&[ledger.line("22948916623")], &[&fee]).await;
+        ledger.excluded(ledger.line("B1"), &fee).await;
+        ledger
+            .change(ledger.corrected(&fee, 5_200, "2026-07-27", "Tarifa do pacote"))
+            .await;
+        assert_eq!(ledger.matches().await[0].id, match_id);
+        assert_eq!(ledger.exclusions().await.len(), 1);
+    }
+}

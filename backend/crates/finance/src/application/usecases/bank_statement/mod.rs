@@ -1,3 +1,5 @@
+pub mod matches;
+pub mod reconciliation;
 pub mod set_balance;
 pub mod upload;
 
@@ -11,6 +13,8 @@ use crate::enterprise::value_objects::calendar::format_month;
 
 pub const UPLOAD: &str = "bank_statement:create";
 pub const RECONCILE: &str = "bank_statement:reconcile";
+pub const TRANSACTION_READ: &str = "transaction:read";
+pub const ACCOUNT_READ: &str = "account:read";
 
 pub(crate) fn require_person(actor: &Actor) -> Result<uuid::Uuid, UseCaseError> {
     let user_id = actor.caller().require_user()?;
@@ -41,3 +45,6 @@ pub(crate) fn written<T>(
         StatementWrite::PeriodClosed => Err(period_closed(account, statement)),
     }
 }
+
+#[cfg(test)]
+mod reconciliation_tests;

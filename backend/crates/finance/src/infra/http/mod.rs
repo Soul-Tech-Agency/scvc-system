@@ -23,6 +23,7 @@ mod partner_contract_attachment;
 mod purchase;
 mod quality_standard;
 mod receiving_capacity;
+mod reconciliation;
 mod sale;
 mod service_contract;
 mod service_statement;
@@ -663,14 +664,32 @@ pub struct DocumentsApiDoc;
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(statement::upload, statement::set_balance),
+    paths(
+        statement::upload,
+        statement::set_balance,
+        reconciliation::get,
+        reconciliation::create_match,
+        reconciliation::remove_match,
+    ),
     components(schemas(
         statement::StatementUploadForm,
         statement::DroppedMatchData,
         statement::StatementUploadBody,
-        statement::StatementData,
-        statement::StatementBody,
         statement::StatementBalanceBody,
+        statement::StatementBalanceResultBody,
+        reconciliation::StatementLineData,
+        reconciliation::SystemRowData,
+        reconciliation::StatementMatchData,
+        reconciliation::ListTotalData,
+        reconciliation::BalancesData,
+        reconciliation::CanCloseData,
+        reconciliation::AccountPeriodCloseData,
+        reconciliation::ReopenedMonthsData,
+        reconciliation::ReconciliationAccountData,
+        reconciliation::ReconciliationStatementData,
+        reconciliation::StatementReconciliationData,
+        reconciliation::StatementReconciliationBody,
+        reconciliation::CreateStatementMatchBody,
     )),
     modifiers(&ActiveCompanyHeader)
 )]

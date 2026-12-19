@@ -6,8 +6,8 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::reconciliation::{ReconciliationReader, ReconciliationView, sees_reconciliation};
 use super::{RECONCILE, UPLOAD, require_person, written};
-use crate::application::repositories::traits::bank_statement_repository::BankStatementRepository;
 use crate::enterprise::entities::bank_statement::{BankStatement, first_day};
 
 pub struct SetStatementBalanceRequest {
@@ -18,11 +18,11 @@ pub struct SetStatementBalanceRequest {
 
 #[derive(Debug)]
 pub struct SetStatementBalanceResponse {
-    pub data: BankStatement,
+    pub data: Option<ReconciliationView>,
 }
 
 pub struct SetStatementBalanceUseCase {
-    statements: Arc<dyn BankStatementRepository>,
+    reader: Arc<ReconciliationReader>,
 }
 
 fn typed_state(statement: &BankStatement) -> serde_json::Value {
@@ -34,8 +34,8 @@ fn typed_state(statement: &BankStatement) -> serde_json::Value {
 }
 
 impl SetStatementBalanceUseCase {
-    pub fn new(statements: Arc<dyn BankStatementRepository>) -> Self {
-        Self { statements }
+    pub fn new(reader: Arc<ReconciliationReader>) -> Self {
+        Self { reader }
     }
 
     pub async fn handle(
@@ -48,13 +48,12 @@ impl SetStatementBalanceUseCase {
             return Err(UseCaseError::Forbidden(UPLOAD));
         }
         let month = first_day(request.month);
-        let found = self
-            .statements
+        let statements = self.reader.statements();
+        let found = statements
             .account(actor.company_id(), request.account_id)
             .await?
             .ok_or(UseCaseError::NotFound("account"))?;
-        let current = self
-            .statements
+        let current = statements
             .find(actor.company_id(), request.account_id, month)
             .await?
             .ok_or(UseCaseError::NotFound("bank_statement"))?;
@@ -68,11 +67,16 @@ impl SetStatementBalanceUseCase {
         )
         .before(typed_state(&current))
         .after(typed_state(&statement));
-        let write = self.statements.save_balance(&statement, &action).await?;
+        let write = statements.save_balance(&statement, &action).await?;
         written(write, &found.account, &statement)?;
-        Ok(SetStatementBalanceResponse {
-            data: statement.next_version(),
-        })
+        let data = if sees_reconciliation(actor) {
+            self.reader
+                .read_after_write(actor.company_id(), &found, month)
+                .await?
+        } else {
+            None
+        };
+        Ok(SetStatementBalanceResponse { data })
     }
 }
 
@@ -89,8 +93,8 @@ mod tests {
             .set_balance(&bench.member(&[UPLOAD]), 11_880_000)
             .await
             .unwrap();
-        assert_eq!(response.data.typed().unwrap().amount, 11_880_000);
-        assert_eq!(response.data.version(), 1);
+        assert!(response.data.is_none());
+        assert_eq!(bench.stored().version(), 1);
         let stored = bench.stored();
         assert_eq!(stored.typed().unwrap().amount, 11_880_000);
         let action = bench.last_action();
@@ -221,9 +225,9 @@ mod tests {
         let bench = Bench::new();
         bench.stored_without_ledger().await;
         let actor = bench.member(&[UPLOAD]);
-        let response = bench.set_balance(&actor, 5).await.unwrap();
+        bench.set_balance(&actor, 5).await.unwrap();
         assert_eq!(
-            Some(response.data.typed().unwrap().by),
+            Some(bench.stored().typed().unwrap().by),
             actor.caller().user_id()
         );
     }

@@ -7,10 +7,14 @@ use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::*;
+use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
+use crate::application::ports::fakes::owner_count::FakeOwnerCount;
+use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
 use crate::application::repositories::fakes::bank_statement_repository::{
     FakeBankStatementRepository, FakeMatch,
 };
 use crate::application::usecases::bank_statement::RECONCILE;
+use crate::application::usecases::bank_statement::reconciliation::ReconciliationReader;
 use crate::application::usecases::bank_statement::set_balance::{
     SetStatementBalanceRequest, SetStatementBalanceResponse, SetStatementBalanceUseCase,
 };
@@ -29,6 +33,9 @@ pub(crate) struct Bench {
     pub company_id: Uuid,
     pub repository: Arc<FakeBankStatementRepository>,
     pub account: Account,
+    pub partners: Arc<FakePartnerDirectory>,
+    pub members: Arc<FakeMemberDirectory>,
+    pub owners: Arc<FakeOwnerCount>,
 }
 
 pub(crate) fn sample() -> String {
@@ -84,7 +91,19 @@ impl Bench {
             company_id,
             repository,
             account,
+            partners: Arc::new(FakePartnerDirectory::default()),
+            members: Arc::new(FakeMemberDirectory::default()),
+            owners: Arc::new(FakeOwnerCount::default()),
         }
+    }
+
+    pub fn reader(&self) -> Arc<ReconciliationReader> {
+        Arc::new(ReconciliationReader::new(
+            self.repository.clone(),
+            self.partners.clone(),
+            self.members.clone(),
+            self.owners.clone(),
+        ))
     }
 
     pub fn owner(&self) -> Actor {
@@ -124,7 +143,7 @@ impl Bench {
         month: &str,
         bytes: Vec<u8>,
     ) -> Result<UploadStatementResponse, UseCaseError> {
-        let usecase = UploadStatementUseCase::new(self.repository.clone());
+        let usecase = UploadStatementUseCase::new(self.reader());
         let permit = usecase.authorize(actor, account_id, date(month))?;
         usecase
             .handle(
@@ -169,7 +188,7 @@ impl Bench {
         actor: &Actor,
         balance_cents: i64,
     ) -> Result<SetStatementBalanceResponse, UseCaseError> {
-        SetStatementBalanceUseCase::new(self.repository.clone())
+        SetStatementBalanceUseCase::new(self.reader())
             .handle(
                 actor,
                 SetStatementBalanceRequest {
@@ -259,7 +278,7 @@ async fn refuses_a_member_without_the_upload_permission() {
 #[tokio::test]
 async fn refuses_an_integration_key_even_with_the_permission() {
     let bench = Bench::new();
-    let usecase = UploadStatementUseCase::new(bench.repository.clone());
+    let usecase = UploadStatementUseCase::new(bench.reader());
     let refused = usecase
         .authorize(
             &bench.integration(&[UPLOAD]),
@@ -527,11 +546,17 @@ async fn a_replace_keeps_the_matches_whose_lines_remain_and_lists_the_others_onc
             id: kept,
             statement_id: stored.id(),
             line_ids: vec![line("22948916623")],
+            transaction_ids: vec![Uuid::now_v7()],
+            created_by: Uuid::now_v7(),
+            created_at: shared_kernel::now(),
         });
         state.matches.push(FakeMatch {
             id: dropped,
             statement_id: stored.id(),
             line_ids: vec![line("B1"), line("C1")],
+            transaction_ids: vec![Uuid::now_v7()],
+            created_by: Uuid::now_v7(),
+            created_at: shared_kernel::now(),
         });
     });
     let second = edited(
