@@ -1384,3 +1384,13 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
   - Q-13 (a): refused loads keep becoming a sale at the closing, and the stock keeps the same negative.
   - Q-14 (a): the proposed N9 text is used, and N19 and N25 are adjusted the same way.
   - "Everything else as recommended": #129 ruling (3), the intercompany title lock, uses the settlement's date. The reopen notice goes to every owner only, and the accountant would be a separate item.
+- **#129 S1 company-month locks (user 2026-12-19): option (a).**
+  - A month counts as closed for the whole company only when a `finance.month_closes` row exists, never derived from account closes (ADR 0045 R9, PR #33).
+  - Both locks ship in S1-C1: the new-account opening lock and the intercompany title category and planting lock by the payment date. Their tests insert a month-close row directly.
+  - S2-A1 (close the company month) is the next finance slice after S1-C2 and S1-E.
+  - The S1-C1 hand-off notes say plainly that the two locks refuse nothing until the first company month is closed.
+  - Rejected: (b), a month counting as closed once any account close covers it.
+- **#145 Q-15 (negco), the entry into a closed harvest (user 2026-12-19): option (a), on the user's condition.**
+  - After a harvest is closed with "Cobrir com entrada", the missing inbound entry can be posted directly into that closed harvest, for that product only, capped at the remaining negative. It is a "Lançar entrada" button on the closing's line, posting an increase adjustment capped under a lock.
+  - Nothing else in the closed harvest is unlocked. The paths that already accept entries into a closed harvest today stay as they are.
+  - Canonical record: ADR 0052 Amendment 1, A7 (agent/arch-negco2).
