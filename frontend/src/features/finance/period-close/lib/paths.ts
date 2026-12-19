@@ -30,7 +30,7 @@ export function systemRowPath(row: SystemRow): string | null {
   }
   if (row.origin === "manual") return transactionEditPath(row.transaction_id);
   if (row.origin === "transfer" && row.counterpart_account_id) {
-    return reconciliationPath(row.occurred_on.slice(0, 7), row.counterpart_account_id);
+    return monthTransactionsPath(row.counterpart_account_id, row.occurred_on.slice(0, 7));
   }
   return null;
 }

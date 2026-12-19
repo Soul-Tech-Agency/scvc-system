@@ -546,6 +546,18 @@ describe("ReconciliationPage", () => {
     expect(screen.queryByRole("region", { name: "Diferença" })).not.toBeInTheDocument();
   });
 
+  it("counts matched statement lines in the phone toggle (R7.4)", async () => {
+    setViewportWidth(360);
+    serveDefaults(() =>
+      aMatchedReconciliation({
+        matched: [aMatch({ lines: [aSampleLine({ id: "l1" }), aSampleLine({ id: "l2" }), aSampleLine({ id: "l3" })] })],
+        matched_total: { count: 3, total_cents: -15600 },
+      }),
+    );
+    renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />);
+    expect(await screen.findByRole("button", { name: "Conciliados (3)" })).toBeInTheDocument();
+  });
+
   it("shows a single suggestion in the singular (R7.4)", async () => {
     serveDefaults(() =>
       aReconciliation({ missing_in_system: [aSampleLine({ suggestions: [FEE_TX] })], missing_in_statement: [aSystemRow({ transaction_id: FEE_TX })] }),
@@ -589,7 +601,7 @@ describe("ReconciliationPage", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Sicredi Principal · julho de 2026" })).toBeInTheDocument();
   });
 
-  it("links a transfer to the other account's reconciliation (R7.1)", async () => {
+  it("links a transfer to the other account's statement of the month (R7.1)", async () => {
     serveDefaults(() =>
       aReconciliation({
         missing_in_statement: [
@@ -600,7 +612,7 @@ describe("ReconciliationPage", () => {
     renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />);
     expect(await screen.findByRole("link", { name: nb("Abrir lançamento de 20/07/2026, −R$ 52,00") })).toHaveAttribute(
       "href",
-      "/financeiro/fechamento/2026-07/acc-2",
+      "/financeiro/lancamentos?conta=acc-2&periodo=personalizado&de=2026-07-01&ate=2026-07-31",
     );
   });
 

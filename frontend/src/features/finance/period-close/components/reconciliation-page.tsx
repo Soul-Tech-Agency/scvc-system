@@ -168,7 +168,7 @@ function PhoneToggle({
   const options: { value: PhoneList; label: string }[] = [
     { value: "extrato", label: RECONCILIATION_TEXTS.phoneInStatement(data.missing_in_system.length) },
     { value: "sistema", label: RECONCILIATION_TEXTS.phoneInSystem(data.missing_in_statement.length) },
-    { value: "conciliados", label: RECONCILIATION_TEXTS.phoneMatched(data.matched.length) },
+    { value: "conciliados", label: RECONCILIATION_TEXTS.phoneMatched(data.matched_total.count) },
   ];
   return (
     <div role="group" aria-label={RECONCILIATION_TEXTS.listsToggle} className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">

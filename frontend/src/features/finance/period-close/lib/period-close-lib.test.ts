@@ -29,9 +29,9 @@ describe("systemRowPath", () => {
     expect(systemRowPath(aSystemRow({ origin: "settlement", title_id: null }))).toBeNull();
   });
 
-  it("opens the other account's reconciliation of the same month for a transfer (R7.1)", () => {
+  it("opens the other account's statement of the same month for a transfer (R7.1)", () => {
     expect(systemRowPath(aSystemRow({ origin: "transfer", counterpart_account_id: "acc-2", occurred_on: "2026-07-20" }))).toBe(
-      "/financeiro/fechamento/2026-07/acc-2",
+      "/financeiro/lancamentos?conta=acc-2&periodo=personalizado&de=2026-07-01&ate=2026-07-31",
     );
     expect(systemRowPath(aSystemRow({ origin: "transfer", counterpart_account_id: null }))).toBeNull();
   });
