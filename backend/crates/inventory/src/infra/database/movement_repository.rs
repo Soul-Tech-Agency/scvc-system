@@ -5164,4 +5164,196 @@ mod tests {
         );
         assert_eq!(grain_balance(&pool, &soybean, harvest.id()).await, 0);
     }
+
+    async fn movement_count(pool: &PgPool, product: &Product) -> i64 {
+        sqlx::query_scalar(
+            "SELECT count(*) FROM inventory.movement_lines WHERE company_id = $1 AND product_id = $2",
+        )
+        .bind(product.company_id())
+        .bind(product.id())
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_cap_is_exact_one_gram_more_is_refused_and_the_remaining_is_accepted(pool: PgPool) {
+        migrate(&pool).await;
+        let (soybean, harvest, repository) = company_grain_at(&pool, 1_000_000).await;
+        let cover = NegativeCover::new(Uuid::now_v7(), 1_000_000);
+        let before = movement_count(&pool, &soybean).await;
+
+        let above = register(
+            &repository,
+            &cover_entry(&soybean, &harvest, cover, 1_000_001),
+        )
+        .await;
+
+        assert!(
+            matches!(
+                above,
+                Registration::CoverRefused(
+                    Shortfall {
+                        current: -1_000_000,
+                        resulting: 1,
+                        ..
+                    },
+                    CoverRefusal::Exceeds {
+                        remaining: 1_000_000
+                    }
+                )
+            ),
+            "{above:?}"
+        );
+        assert_eq!(movement_count(&pool, &soybean).await, before);
+        assert_eq!(
+            grain_balance(&pool, &soybean, harvest.id()).await,
+            -1_000_000
+        );
+        let exact = settled(
+            &repository,
+            &cover_entry(&soybean, &harvest, cover, 1_000_000),
+        )
+        .await;
+        assert_eq!(
+            exact.negative_cover().and_then(|cover| cover.remaining()),
+            Some(1_000_000)
+        );
+        assert_eq!(grain_balance(&pool, &soybean, harvest.id()).await, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_cover_entry_is_capped_at_the_closings_line_when_the_balance_went_deeper(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let (soybean, harvest, repository) = company_grain_at(&pool, 3_000_000).await;
+        let cover = NegativeCover::new(Uuid::now_v7(), 1_000_000);
+
+        let above = register(
+            &repository,
+            &cover_entry(&soybean, &harvest, cover, 1_000_001),
+        )
+        .await;
+        settled(
+            &repository,
+            &cover_entry(&soybean, &harvest, cover, 1_000_000),
+        )
+        .await;
+
+        assert!(
+            matches!(
+                above,
+                Registration::CoverRefused(
+                    _,
+                    CoverRefusal::Exceeds {
+                        remaining: 1_000_000
+                    }
+                )
+            ),
+            "{above:?}"
+        );
+        assert_eq!(
+            grain_balance(&pool, &soybean, harvest.id()).await,
+            -2_000_000
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_cover_entry_with_no_balance_row_is_refused_as_settled_and_writes_nothing(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let soybean = soybean(Uuid::now_v7());
+        let harvest = soybean_harvest(soybean.company_id());
+        stored(&pool, &[&soybean]).await;
+        stored_harvest(&pool, &harvest).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        let cover = NegativeCover::new(Uuid::now_v7(), 1_000_000);
+
+        let refused = register(
+            &repository,
+            &cover_entry(&soybean, &harvest, cover, 500_000),
+        )
+        .await;
+
+        assert!(
+            matches!(
+                refused,
+                Registration::CoverRefused(Shortfall { current: 0, .. }, CoverRefusal::Settled)
+            ),
+            "{refused:?}"
+        );
+        assert_eq!(movement_count(&pool, &soybean).await, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_cover_entry_changes_only_its_own_harvest_and_product_balance(pool: PgPool) {
+        migrate(&pool).await;
+        let (soybean, harvest, repository) = company_grain_at(&pool, 1_000_000).await;
+        let other = Harvest::new(
+            soybean.company_id(),
+            "Soja 2024/25",
+            crate::enterprise::value_objects::crop::Crop::Soybean,
+            chrono::NaiveDate::from_ymd_opt(2024, 9, 1).unwrap(),
+            chrono::NaiveDate::from_ymd_opt(2025, 4, 30).unwrap(),
+        )
+        .unwrap();
+        stored_harvest(&pool, &other).await;
+        let cover = NegativeCover::new(Uuid::now_v7(), 1_000_000);
+
+        let elsewhere = register(&repository, &cover_entry(&soybean, &other, cover, 100_000)).await;
+
+        assert!(
+            matches!(
+                elsewhere,
+                Registration::CoverRefused(Shortfall { current: 0, .. }, CoverRefusal::Settled)
+            ),
+            "{elsewhere:?}"
+        );
+        assert_eq!(
+            grain_balance(&pool, &soybean, harvest.id()).await,
+            -1_000_000
+        );
+        assert_eq!(grain_balance(&pool, &soybean, other.id()).await, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_netted_load_naming_another_harvest_than_the_closings_adjustment_is_refused(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let (soybean, harvest, repository) = company_grain_at(&pool, 24_414_000).await;
+        let other = Harvest::new(
+            soybean.company_id(),
+            "Soja 2024/25",
+            crate::enterprise::value_objects::crop::Crop::Soybean,
+            chrono::NaiveDate::from_ymd_opt(2024, 9, 1).unwrap(),
+            chrono::NaiveDate::from_ymd_opt(2025, 4, 30).unwrap(),
+        )
+        .unwrap();
+        stored_harvest(&pool, &other).await;
+        let closing_id = Uuid::now_v7();
+        settled(
+            &repository,
+            &closing_adjustment(&soybean, &harvest, closing_id, 6_000_000),
+        )
+        .await;
+
+        let refused = register(
+            &repository,
+            &netted_exit(&soybean, &other, Uuid::now_v7(), closing_id, 3_000_000),
+        )
+        .await;
+
+        assert!(
+            matches!(refused, Registration::InsufficientStock(_)),
+            "{refused:?}"
+        );
+        assert_eq!(
+            grain_balance(&pool, &soybean, harvest.id()).await,
+            -18_414_000
+        );
+        assert_eq!(grain_balance(&pool, &soybean, other.id()).await, 0);
+    }
 }

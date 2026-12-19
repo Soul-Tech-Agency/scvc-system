@@ -3746,4 +3746,138 @@ mod tests {
             COVER_NEGATIVE
         );
     }
+
+    #[tokio::test]
+    async fn a_cover_entry_one_gram_below_the_remaining_negative_is_accepted() {
+        let covered = covered_at(-COVER_NEGATIVE);
+        let world = &covered.world;
+
+        register(world, cover_request(&covered, COVER_NEGATIVE - 1))
+            .await
+            .unwrap();
+
+        assert_eq!(world.movements.balance(company_soybean(world)).0, -1);
+    }
+
+    #[tokio::test]
+    async fn a_cover_entry_one_gram_above_the_remaining_negative_is_refused_and_writes_nothing() {
+        let covered = covered_at(-COVER_NEGATIVE);
+        let world = &covered.world;
+
+        let (code, _, field, balance) =
+            cover_refusal(register(world, cover_request(&covered, COVER_NEGATIVE + 1)).await);
+
+        assert_eq!(code, "negative_cover_exceeds");
+        assert_eq!(field, "lines.0.quantity");
+        assert_eq!((balance.current, balance.resulting), (-COVER_NEGATIVE, 1));
+        assert!(world.movements.stored().is_empty());
+        assert!(world.movements.actions().is_empty());
+        assert!(world.movements.events().is_empty());
+        assert_eq!(
+            world.movements.balance(company_soybean(world)).0,
+            -COVER_NEGATIVE
+        );
+    }
+
+    #[tokio::test]
+    async fn the_cap_is_the_closings_line_when_the_balance_went_deeper() {
+        let covered = covered_at(-2 * COVER_NEGATIVE);
+        let world = &covered.world;
+
+        register(world, cover_request(&covered, COVER_NEGATIVE))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            world.movements.balance(company_soybean(world)).0,
+            -COVER_NEGATIVE
+        );
+        let (code, _, _, _) =
+            cover_refusal(register(world, cover_request(&covered, COVER_NEGATIVE + 1)).await);
+        assert_eq!(code, "negative_cover_exceeds");
+    }
+
+    #[tokio::test]
+    async fn a_cover_entry_records_one_movement_event_and_its_audit_record() {
+        let covered = covered_at(-COVER_NEGATIVE);
+        let world = &covered.world;
+
+        let movement = register(world, cover_request(&covered, 6_000_000))
+            .await
+            .unwrap();
+
+        let events = world.movements.events();
+        assert_eq!(events.len(), 1);
+        let event: MovementRegistered = decode(&events[0]);
+        assert_eq!(event.movement_id, movement.id());
+        assert_eq!(event.kind, MovementKind::Adjustment);
+        assert_eq!(event.product_id, world.soybean.id());
+        assert_eq!(event.changes.len(), 1);
+        assert_eq!(event.changes[0].delta, 6_000_000);
+        let actions = world.movements.actions();
+        assert_eq!(actions.len(), 1);
+        assert_eq!(actions[0].action, "inventory.movement.register");
+        assert_eq!(actions[0].personal_fields, ["/reason"]);
+        assert_eq!(
+            actions[0].after.as_ref().unwrap()["negative_cover_remaining"],
+            COVER_NEGATIVE
+        );
+    }
+
+    #[tokio::test]
+    async fn the_audit_of_a_second_cover_entry_records_the_smaller_remainder() {
+        let covered = covered_at(-COVER_NEGATIVE);
+        let world = &covered.world;
+        register(world, cover_request(&covered, 6_000_000))
+            .await
+            .unwrap();
+
+        register(world, cover_request(&covered, 1_000_000))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            world.movements.actions()[1].after.as_ref().unwrap()["negative_cover_remaining"],
+            COVER_NEGATIVE - 6_000_000
+        );
+    }
+
+    #[tokio::test]
+    async fn a_cover_entry_with_no_balance_row_is_refused_as_settled() {
+        let closing_id = Uuid::now_v7();
+        let world = world_built(true, true, |company_id, soybean, harvest| {
+            (
+                FakeHarvestClosingDirectory::default().with_cover_line(
+                    company_id,
+                    closing_id,
+                    soybean.id(),
+                    harvest.id(),
+                    COVER_NEGATIVE,
+                ),
+                None,
+            )
+        });
+        let covered = Covered { world, closing_id };
+
+        let (code, _, _, balance) =
+            cover_refusal(register(&covered.world, cover_request(&covered, 60_000)).await);
+
+        assert_eq!(code, "negative_cover_settled");
+        assert_eq!((balance.current, balance.resulting), (0, 60_000));
+        assert!(covered.world.movements.stored().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_cover_entry_with_two_lines_is_invalid() {
+        let covered = covered_at(-COVER_NEGATIVE);
+        let world = &covered.world;
+        let mut request = cover_request(&covered, 60_000);
+        request.lines.push(MovementLineInput {
+            harvest_id: Some(world.harvest.id()),
+            ..line(&world.soybean, 60_000)
+        });
+
+        assert_eq!(field_of(world, request).await, "lines");
+        assert!(world.movements.stored().is_empty());
+    }
 }

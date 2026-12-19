@@ -1520,4 +1520,66 @@ mod tests {
         assert_eq!(outcome, Outcome::Rejected("insufficient_stock"));
         assert_eq!(company_balance(&netting), -NEGATIVE + 2 * LOAD);
     }
+
+    #[tokio::test]
+    async fn a_load_as_heavy_as_the_closing_stored_is_netted_and_a_lighter_one_too() {
+        let netting = netting(NettingSetup::default());
+        let lighter = PostTicketStockRequest {
+            quantity_grams: LOAD - 1,
+            ..repost(&netting, netting.tickets[0], Some(netting.current.id()))
+        };
+
+        let outcome = post_netted(&netting, lighter).await;
+
+        assert!(matches!(outcome, Outcome::Registered(_)), "{outcome:?}");
+        assert_eq!(company_balance(&netting), -NEGATIVE + 2 * LOAD - (LOAD - 1));
+    }
+
+    #[tokio::test]
+    async fn an_inbound_ticket_is_never_netted_by_a_cover_closing() {
+        let netting = netting(NettingSetup::default());
+        let entry = PostTicketStockRequest {
+            kind: TicketStockKind::Entry,
+            counterparty_id: None,
+            ..repost(&netting, netting.tickets[0], Some(netting.current.id()))
+        };
+
+        let outcome = post_netted(&netting, entry).await;
+
+        let Outcome::Registered(movements) = outcome else {
+            panic!("expected an entry, got {outcome:?}");
+        };
+        assert_eq!(movements[0].kind(), MovementKind::Entry);
+        assert_eq!(company_balance(&netting), -NEGATIVE + 2 * LOAD + LOAD);
+    }
+
+    #[tokio::test]
+    async fn a_third_load_beyond_the_closings_tickets_is_refused_after_both_are_netted() {
+        let netting = netting(NettingSetup::default());
+        post_netted(&netting, repost(&netting, netting.tickets[0], None)).await;
+        post_netted(&netting, repost(&netting, netting.tickets[1], None)).await;
+
+        assert_refused(&netting, repost(&netting, Uuid::now_v7(), None)).await;
+    }
+
+    #[tokio::test]
+    async fn a_netted_load_records_a_ticket_event_pair_and_a_sale_audit_record() {
+        let netting = netting(NettingSetup::default());
+
+        post_netted(&netting, repost(&netting, netting.tickets[0], None)).await;
+
+        let events = netting.movements.events();
+        assert_eq!(events.len(), 2);
+        let registered: MovementRegistered = decode(&events[0]);
+        assert_eq!(registered.kind, MovementKind::Exit);
+        assert_eq!(registered.source_ticket_id, Some(netting.tickets[0]));
+        assert_eq!(registered.counterparty_id, Some(netting.buyer));
+        assert_eq!(registered.changes[0].delta, -LOAD);
+        let posted: TicketStockPosted = decode(&events[1]);
+        assert_eq!(posted.ticket_id, netting.tickets[0]);
+        assert_eq!(posted.harvest_id, Some(netting.current.id()));
+        let actions = netting.movements.actions();
+        assert_eq!(actions.len(), 1);
+        assert_eq!(actions[0].subject_ids, [netting.buyer]);
+    }
 }
