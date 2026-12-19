@@ -187,7 +187,7 @@ Production: build/first-round = main 3c31c945 (PR #14 merged 2026-12-14: scale B
 
 | Slice | Owner | Status | Branch | Next step |
 |---|---|---|---|---|
-| #129 S1-A finance: migrations D4, OFX parser, upload | backend-dev | in progress | agent/ofx129 | backend-qa, Code Reviewer, DBA, QA [Security] (external input) |
+| #129 S1-A finance: migrations D4, OFX parser, upload | backend-dev | fix round (QA DEFECTS 2 major 2 minor @280e7cc0; CR, DBA, Security findings merged into one round) | agent/ofx129 | backend-qa, Code Reviewer, DBA, QA [Security] (external input) |
 | #129 S1-K kernel period_lock, events, refused list | backend-dev (Integration) | reviewed: CR + QA [Security] APPROVED 0dbec027; adding `account_name` to AccountPeriodReopened (S1-N need) | agent/s1k129 | integration with S1 |
 | NF-e C1/C2 (AC-34..AC-42) fiscal backend | backend-dev | implemented 4c503578; CR APPROVED WITH CHANGES (3 minors); backend-qa running; user: computed lock (Architect option A) vs stored mark | agent/nfe-c2 | fix round after QA; then frontend |
 | #140 N1-M assistant "Prévia de não cobrar" | backend-dev | QA verified, reviewed: backend-qa, QA [Security] (S-1 refuse employee previews fixed), CR APPROVED ff5ce93c; mcp 433 pass | agent/n1m | integration batch (full verification) then PR |
