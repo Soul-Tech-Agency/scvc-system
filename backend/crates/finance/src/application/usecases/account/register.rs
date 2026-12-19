@@ -6,7 +6,7 @@ use shared_kernel::{Actor, UseCaseError};
 use super::{BankInput, NAME_IN_USE, PERSONAL_FIELDS, account_json};
 use crate::application::repositories::traits::account_repository::AccountView;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
-use crate::application::usecases::{Repositories, conflict};
+use crate::application::usecases::{Repositories, conflict, period_lock};
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::value_objects::account_kind::AccountKind;
 
@@ -62,7 +62,13 @@ impl RegisterAccountUseCase {
                 .personal_fields(PERSONAL_FIELDS);
         let mut changes = Changes::audited(action);
         changes.accounts.push(Stored::New(account.clone()));
-        self.repositories.unit_of_work.commit(changes).await?;
+        period_lock::commit_opening(
+            &self.repositories,
+            actor.company_id(),
+            account.opening_on(),
+            changes,
+        )
+        .await?;
 
         Ok(RegisterAccountResponse {
             data: AccountView {

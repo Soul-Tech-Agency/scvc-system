@@ -18,11 +18,11 @@ use crate::application::repositories::traits::shareholder_repository::{
 use crate::application::repositories::traits::sharing_repository::OFFER_TARGET_GONE;
 use crate::application::repositories::traits::unit_of_work::{
     Changes, SALARY_MONTH_CHANGED, SalaryMonthGuard, Stored, TITLE_HAS_OFFSET_HISTORY, UnitOfWork,
-    period_closed_conflict,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
     SettledPayable, settled_event, settled_payables,
 };
+use crate::application::usecases::period_lock::refusal_of;
 use crate::enterprise::entities::employee_payment::EmployeePaymentOrigin;
 use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::settings::Settings;
@@ -643,7 +643,7 @@ fn apply_service(state: &mut State, service: ServiceChanges, actions: &mut Vec<A
     }
 }
 
-fn check_periods(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
+fn closed_period(state: &State, changes: &Changes) -> Option<ClosedPeriod> {
     for change in &changes.accounts {
         if let Stored::Changed(account) = change
             && let Some(stored) = state
@@ -658,10 +658,10 @@ fn check_periods(state: &State, changes: &Changes) -> Result<(), RepositoryError
                 .filter(|close| close.account_id == account.id())
                 .max_by_key(|close| close.month)
         {
-            return Err(period_closed_conflict(ClosedPeriod {
+            return Some(ClosedPeriod::Account {
                 account_id: account.id(),
                 month: close.month,
-            }));
+            });
         }
     }
     let mut touches: Vec<PeriodTouch> = changes.periods.clone();
@@ -673,10 +673,9 @@ fn check_periods(state: &State, changes: &Changes) -> Result<(), RepositoryError
             transaction.occurred_on(),
         ));
         if let Stored::Changed(_) = change
-            && let Some(stored) = state
-                .transactions
-                .iter()
-                .find(|stored| stored.id() == transaction.id())
+            && let Some(stored) = state.transactions.iter().find(|stored| {
+                stored.id() == transaction.id() && stored.company_id() == transaction.company_id()
+            })
         {
             touches.push(PeriodTouch::account(
                 stored.company_id(),
@@ -686,7 +685,7 @@ fn check_periods(state: &State, changes: &Changes) -> Result<(), RepositoryError
         }
     }
     touches.sort_by_key(|touch| (touch.month, touch.account_id));
-    for touch in touches {
+    for touch in &touches {
         if let Some(account_id) = touch.account_id
             && state.period_closes.iter().any(|close| {
                 close.company_id == touch.company_id
@@ -694,13 +693,38 @@ fn check_periods(state: &State, changes: &Changes) -> Result<(), RepositoryError
                     && close.month >= touch.month
             })
         {
-            return Err(period_closed_conflict(ClosedPeriod {
+            return Some(ClosedPeriod::Account {
                 account_id,
                 month: touch.month,
-            }));
+            });
         }
     }
-    Ok(())
+    touches
+        .iter()
+        .filter(|touch| touch.account_id.is_none())
+        .filter(|touch| {
+            state
+                .month_closes
+                .contains(&(touch.company_id, touch.month))
+        })
+        .map(|touch| touch.month)
+        .min()
+        .map(|month| ClosedPeriod::Month { month })
+}
+
+fn check_periods(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
+    let Some(closed) = closed_period(state, changes) else {
+        return Ok(());
+    };
+    let name = match closed {
+        ClosedPeriod::Account { account_id, .. } => state
+            .accounts
+            .iter()
+            .find(|account| account.id() == account_id)
+            .map(|account| account.name().to_string()),
+        ClosedPeriod::Month { .. } => None,
+    };
+    Err(refusal_of(closed, name.as_deref()))
 }
 
 fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {

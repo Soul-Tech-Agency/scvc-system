@@ -20,7 +20,7 @@ const PAYMENT_EXPENSE_SIDE: &str = "UPDATE finance.intercompany_payments
      SET expense_company_id = NULL, settlement_id = NULL, payable_title_id = NULL, link_id = NULL
      WHERE expense_company_id = $1";
 
-const PURGE_ORDER: [&str; 75] = [
+const PURGE_ORDER: [&str; 76] = [
     // ADR 0025 S1-B (Delta 4 D4.3): the company's payment rows locked first, in id order, so the
     // purges of both sides and a reversal take them in one order.
     "SELECT id FROM finance.intercompany_payments
@@ -58,6 +58,7 @@ const PURGE_ORDER: [&str; 75] = [
     "DELETE FROM finance.bank_statements WHERE company_id = $1",
     "DELETE FROM finance.bank_statement_files WHERE company_id = $1",
     "DELETE FROM finance.account_close_settings WHERE company_id = $1",
+    "DELETE FROM finance.month_closes WHERE company_id = $1",
     "DELETE FROM finance.account_period_closes WHERE company_id = $1",
     "DELETE FROM finance.transactions WHERE company_id = $1",
     "DELETE FROM finance.waiver_shortfall_charge_reductions WHERE company_id = $1",

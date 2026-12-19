@@ -1,7 +1,7 @@
 use chrono::NaiveDate;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::capped_money;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, PeriodScope, UseCaseError};
 use uuid::Uuid;
 
 use super::{BankInput, NAME_IN_USE, PERSONAL_FIELDS, account_json};
@@ -101,7 +101,7 @@ impl UpdateAccountUseCase {
                 .await?
                 .get(&account.id())
         {
-            return Err(period_lock::account_closed(account.name(), *last));
+            return Err(period_lock::opening_account_closed(account.id(), *last));
         }
         capped_money("opening_balance", opening_balance)?;
         account.reshape(kind, bank, opening_balance, opening_on)?;
@@ -122,14 +122,36 @@ impl UpdateAccountUseCase {
             .after(account_json(&account))
             .personal_fields(PERSONAL_FIELDS);
         let mut changes = Changes::audited(action);
+        changes.accounts.push(Stored::Changed(account.clone()));
         if opening_changed {
             changes.periods.extend([
                 PeriodTouch::account(actor.company_id(), account.id(), view.account.opening_on()),
                 PeriodTouch::account(actor.company_id(), account.id(), account.opening_on()),
             ]);
+            let from = view.account.opening_on().min(account.opening_on());
+            match period_lock::commit_opening(&self.repositories, actor.company_id(), from, changes)
+                .await
+            {
+                Err(UseCaseError::PeriodClosed {
+                    scope: PeriodScope::Account,
+                    month,
+                    ..
+                }) => {
+                    let last = self
+                        .repositories
+                        .accounts
+                        .closed_through(actor.company_id(), &[account.id()])
+                        .await?
+                        .get(&account.id())
+                        .copied()
+                        .unwrap_or(month);
+                    return Err(period_lock::opening_account_closed(account.id(), last));
+                }
+                other => other?,
+            };
+        } else {
+            period_lock::commit(&self.repositories, changes).await?;
         }
-        changes.accounts.push(Stored::Changed(account.clone()));
-        period_lock::commit(&self.repositories, changes).await?;
 
         Ok(UpdateAccountResponse {
             data: AccountView {

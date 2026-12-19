@@ -67,14 +67,7 @@ pub struct ErrorDetail {
     pub difference_cents: Option<i64>,
 }
 
-/// ADR 0045 D9: the scope of a `period_closed` refusal.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum PeriodScope {
-    Account,
-    Month,
-    Intercompany,
-}
+pub use crate::error::PeriodScope;
 
 /// ADR 0045 D9: a required account still open, in `month_accounts_open`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -219,6 +212,24 @@ impl UseCaseError {
                 let mut body = body(code, &message);
                 body.error.reason = reason.map(str::to_string);
                 body.error.harvest_id = harvest_id;
+                (StatusCode::UNPROCESSABLE_ENTITY, body)
+            }
+            UseCaseError::PeriodClosed {
+                message,
+                scope,
+                month,
+                account_id,
+            }
+            | UseCaseError::Repository(RepositoryError::PeriodClosed {
+                message,
+                scope,
+                month,
+                account_id,
+            }) => {
+                let mut body = body("period_closed", &message);
+                body.error.scope = Some(scope);
+                body.error.month = Some(month.format("%Y-%m").to_string());
+                body.error.account_id = account_id.filter(|_| scope == PeriodScope::Account);
                 (StatusCode::UNPROCESSABLE_ENTITY, body)
             }
             UseCaseError::AtIndex { index, error } => {
@@ -692,6 +703,62 @@ mod tests {
             RepositoryError::Unexpected("relation party.users does not exist".into()).into(),
             StatusCode::INTERNAL_SERVER_ERROR,
             json!({ "error": { "code": "internal", "message": "Erro interno. Tente novamente." } }),
+        )
+        .await;
+    }
+
+    fn period_closed(scope: PeriodScope, account_id: Option<uuid::Uuid>) -> UseCaseError {
+        UseCaseError::PeriodClosed {
+            message: "Período fechado.".to_string(),
+            scope,
+            month: chrono::NaiveDate::from_ymd_opt(2026, 9, 30).unwrap(),
+            account_id,
+        }
+    }
+
+    #[tokio::test]
+    async fn an_account_period_closed_answers_422_with_its_scope_month_and_account() {
+        let account_id = uuid::Uuid::now_v7();
+        assert_error(
+            period_closed(PeriodScope::Account, Some(account_id)),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "error": {
+                "code": "period_closed",
+                "message": "Período fechado.",
+                "scope": "account",
+                "month": "2026-09",
+                "account_id": account_id,
+            } }),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn an_intercompany_period_closed_never_carries_an_account() {
+        assert_error(
+            period_closed(PeriodScope::Intercompany, Some(uuid::Uuid::now_v7())),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "error": {
+                "code": "period_closed",
+                "message": "Período fechado.",
+                "scope": "intercompany",
+                "month": "2026-09",
+            } }),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_month_period_closed_carries_the_month_only() {
+        assert_error(
+            period_closed(PeriodScope::Month, None),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "error": {
+                "code": "period_closed",
+                "message": "Período fechado.",
+                "scope": "month",
+                "month": "2026-09",
+            } }),
         )
         .await;
     }

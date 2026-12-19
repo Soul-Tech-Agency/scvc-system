@@ -1,5 +1,5 @@
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, PeriodScope, UseCaseError};
 use uuid::Uuid;
 
 use super::{
@@ -178,19 +178,28 @@ impl UpdateTitleUseCase {
                     .await?
                     .iter()
                     .filter(|settlement| settlement.deleted_at().is_none())
-                    .filter_map(|settlement| {
-                        settlement.account_id().map(|account_id| {
-                            PeriodTouch::account(
-                                actor.company_id(),
-                                account_id,
-                                settlement.settled_on(),
-                            )
-                        })
+                    .filter_map(|settlement| match settlement.account_id() {
+                        Some(account_id) => Some(PeriodTouch::account(
+                            actor.company_id(),
+                            account_id,
+                            settlement.settled_on(),
+                        )),
+                        None => settlement.intercompany_payment_id().map(|_| {
+                            PeriodTouch::month(actor.company_id(), settlement.settled_on())
+                        }),
                     })
                     .collect();
             }
             changes.titles.push(Stored::Changed(title.clone()));
-            period_lock::commit(&self.repositories, changes).await?;
+            let owner = actor.caller().user_id().is_some() && actor.is_owner();
+            match period_lock::commit(&self.repositories, changes).await {
+                Err(UseCaseError::PeriodClosed {
+                    scope: PeriodScope::Month,
+                    month,
+                    ..
+                }) => return Err(period_lock::title_month_closed(month, owner)),
+                other => other?,
+            };
         }
 
         let title = self

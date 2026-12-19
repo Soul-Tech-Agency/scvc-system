@@ -490,6 +490,10 @@ fn kind_of(error: &UseCaseError) -> String {
         UseCaseError::Domain(DomainError::Rule { code, .. }) => format!("rule:{code}"),
         UseCaseError::Repository(RepositoryError::Conflict(_)) => "conflict".to_string(),
         UseCaseError::Repository(RepositoryError::Unexpected(_)) => "unexpected".to_string(),
+        UseCaseError::PeriodClosed { .. }
+        | UseCaseError::Repository(RepositoryError::PeriodClosed { .. }) => {
+            "rule:period_closed".to_string()
+        }
         UseCaseError::Unauthenticated => "unauthenticated".to_string(),
         UseCaseError::Forbidden(permission) => format!("forbidden:{permission}"),
         UseCaseError::ForbiddenBecause { permission, .. } => format!("forbidden:{permission}"),

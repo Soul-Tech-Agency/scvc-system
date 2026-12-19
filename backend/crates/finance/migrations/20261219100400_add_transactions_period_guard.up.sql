@@ -11,10 +11,11 @@ DECLARE
 BEGIN
   PERFORM pg_advisory_xact_lock_shared(
     hashtextextended(finance.period_key(p_company_id, v_month), 0));
-  PERFORM 1 FROM finance.accounts WHERE id = p_account_id FOR SHARE;
+  PERFORM 1 FROM finance.accounts WHERE id = p_account_id AND company_id = p_company_id FOR SHARE;
   IF EXISTS (
     SELECT 1 FROM finance.account_period_closes
-    WHERE account_id = p_account_id AND month >= v_month AND reopened_at IS NULL
+    WHERE company_id = p_company_id AND account_id = p_account_id AND month >= v_month
+      AND reopened_at IS NULL
   ) THEN
     RAISE EXCEPTION USING
       ERRCODE = 'SC001',

@@ -17,7 +17,7 @@ BEGIN
     NEW.company_id, date_trunc('month', NEW.opening_on)::date), 0));
   SELECT max(month) INTO v_closed
   FROM finance.account_period_closes
-  WHERE account_id = OLD.id AND reopened_at IS NULL;
+  WHERE company_id = OLD.company_id AND account_id = OLD.id AND reopened_at IS NULL;
   IF v_closed IS NOT NULL THEN
     RAISE EXCEPTION USING
       ERRCODE = 'SC001',

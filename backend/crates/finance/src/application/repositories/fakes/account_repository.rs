@@ -118,6 +118,24 @@ impl AccountRepository for FakeFinance {
         Ok(closed)
     }
 
+    async fn live_month_closes(
+        &self,
+        company_id: Uuid,
+        from: NaiveDate,
+    ) -> Result<Vec<NaiveDate>, RepositoryError> {
+        let from = crate::enterprise::value_objects::calendar::first_of_month(from);
+        let mut months: Vec<NaiveDate> = self
+            .state()
+            .month_closes
+            .iter()
+            .filter(|(company, month)| *company == company_id && *month >= from)
+            .map(|(_, month)| *month)
+            .collect();
+        months.sort();
+        months.dedup();
+        Ok(months)
+    }
+
     async fn has_transactions(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError> {
         Ok(self.state().transactions.iter().any(|transaction| {
             transaction.company_id() == company_id && transaction.account_id() == id

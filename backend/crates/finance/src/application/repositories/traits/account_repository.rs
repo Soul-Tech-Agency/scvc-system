@@ -57,6 +57,14 @@ pub trait AccountRepository: Send + Sync {
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, NaiveDate>, RepositoryError>;
 
+    /// ADR 0045 R9.3: the company's months with a live month close, from `from`'s month on, in
+    /// ascending order.
+    async fn live_month_closes(
+        &self,
+        company_id: Uuid,
+        from: NaiveDate,
+    ) -> Result<Vec<NaiveDate>, RepositoryError>;
+
     async fn name_taken(
         &self,
         company_id: Uuid,

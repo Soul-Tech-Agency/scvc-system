@@ -158,7 +158,35 @@ fn sqlstate(result: Result<(), sqlx::Error>) -> Option<String> {
 }
 
 fn closed(error: RepositoryError) -> ClosedPeriod {
+    assert!(
+        matches!(error, RepositoryError::PeriodClosed { .. }),
+        "not an answered refusal: {error:?}"
+    );
     closed_period_of(&error).unwrap_or_else(|| panic!("not a closed period: {error:?}"))
+}
+
+async fn answer_of(error: RepositoryError) -> serde_json::Value {
+    use axum::response::IntoResponse;
+    let response = shared_kernel::UseCaseError::from(error).into_response();
+    assert_eq!(
+        response.status(),
+        axum::http::StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()["error"].clone()
+}
+
+const MONTH_CLOSE: &str = "INSERT INTO finance.month_closes
+   (id, company_id, month, closed_by, closed_at, close_cause)
+ VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), now(), 'manual')";
+
+async fn bounded<T>(task: tokio::task::JoinHandle<T>) -> T {
+    tokio::time::timeout(Duration::from_secs(30), task)
+        .await
+        .expect("the racing side did not finish within 30 s")
+        .unwrap()
 }
 
 async fn wait_for_a_lock(pool: &PgPool) {
@@ -210,7 +238,7 @@ async fn the_unit_of_work_refuses_a_new_transaction_in_a_closed_month(pool: PgPo
 
     assert_eq!(
         closed(refused),
-        ClosedPeriod {
+        ClosedPeriod::Account {
             account_id: pg.account.id(),
             month: date("2026-10-01")
         }
@@ -228,7 +256,7 @@ async fn the_unit_of_work_refuses_a_date_before_the_first_closed_month(pool: PgP
         .await
         .unwrap_err();
 
-    assert_eq!(closed(refused).month, date("2026-08-01"));
+    assert_eq!(closed(refused).month(), date("2026-08-01"));
     assert_eq!(pg.count().await, 0);
 }
 
@@ -266,7 +294,7 @@ async fn the_unit_of_work_refuses_moving_a_transaction_out_of_a_closed_month(poo
         .await
         .unwrap_err();
 
-    assert_eq!(closed(refused).month, date("2026-10-01"));
+    assert_eq!(closed(refused).month(), date("2026-10-01"));
     let on: NaiveDate =
         sqlx::query_scalar("SELECT occurred_on FROM finance.transactions WHERE id = $1")
             .bind(stored.id())
@@ -291,7 +319,7 @@ async fn the_unit_of_work_refuses_an_opening_change_of_a_closed_account(pool: Pg
 
     assert_eq!(
         closed(refused),
-        ClosedPeriod {
+        ClosedPeriod::Account {
             account_id: pg.account.id(),
             month: date("2026-10-01")
         }
@@ -545,11 +573,11 @@ async fn a_trigger_refusal_reaches_the_unit_of_work_as_a_closed_period(pool: PgP
     wait_for_a_lock(&pool).await;
     closer.commit().await.unwrap();
 
-    let refused = write.await.unwrap().unwrap_err();
+    let refused = bounded(write).await.unwrap_err();
 
     assert_eq!(
         closed(refused),
-        ClosedPeriod {
+        ClosedPeriod::Account {
             account_id: pg.account.id(),
             month: date("2026-08-01")
         }
@@ -597,7 +625,7 @@ async fn a_close_waits_for_a_writer_holding_the_key_and_then_sees_its_row(pool: 
     wait_for_a_lock(&pool).await;
     writer.commit().await.unwrap();
 
-    assert_eq!(close.await.unwrap(), 1);
+    assert_eq!(bounded(close).await, 1);
 }
 
 #[sqlx::test(migrations = false)]
@@ -626,9 +654,9 @@ async fn a_writer_waits_for_a_close_holding_the_key_and_then_refuses(pool: PgPoo
     wait_for_a_lock(&pool).await;
     closer.commit().await.unwrap();
 
-    let refused = write.await.unwrap().unwrap_err();
+    let refused = bounded(write).await.unwrap_err();
 
-    assert_eq!(closed(refused).month, month);
+    assert_eq!(closed(refused).month(), month);
     assert_eq!(pg.count().await, 0);
 }
 
@@ -681,23 +709,15 @@ async fn a_late_key_against_a_closer_waiting_for_the_account_ends_one_of_them(po
         closer.commit().await
     }
     .await;
-    let written = write.await.unwrap();
+    let written = bounded(write).await;
 
-    let failures: Vec<String> = [written.err(), close.err()]
-        .into_iter()
-        .flatten()
-        .filter_map(|error| {
-            error
-                .as_database_error()
-                .and_then(|database| database.code())
-                .map(|code| code.into_owned())
-        })
-        .collect();
-    assert_eq!(failures.len(), 1, "{failures:?}");
-    assert!(
-        ["40P01", "55P03", PERIOD_CLOSED].contains(&failures[0].as_str()),
-        "{failures:?}"
-    );
+    let code = |error: &sqlx::Error| {
+        error
+            .as_database_error()
+            .and_then(|database| database.code())
+            .map(|code| code.into_owned())
+            .unwrap_or_default()
+    };
     let closes: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM finance.account_period_closes WHERE account_id = $1",
     )
@@ -705,8 +725,26 @@ async fn a_late_key_against_a_closer_waiting_for_the_account_ends_one_of_them(po
     .fetch_one(&pool)
     .await
     .unwrap();
-    let written: i64 = pg.count().await;
-    assert_eq!(closes + written, 1);
+    let rows: i64 = pg.count().await;
+    match (&written, &close) {
+        (Err(error), Ok(())) => {
+            assert!(["40P01", "55P03", PERIOD_CLOSED].contains(&code(error).as_str()));
+            assert_eq!(
+                (closes, rows),
+                (1, 0),
+                "the close committed, the writer wrote nothing"
+            );
+        }
+        (Ok(()), Err(error)) => {
+            assert!(["40P01", "55P03"].contains(&code(error).as_str()));
+            assert_eq!(
+                (closes, rows),
+                (0, 1),
+                "the writer committed, the close wrote nothing"
+            );
+        }
+        other => panic!("exactly one side must fail: {other:?}"),
+    }
 }
 
 #[sqlx::test(migrations = false)]
@@ -813,9 +851,11 @@ fn every_delete_of_the_closes_runs_in_the_authorized_purge() {
     let deletes = purge.find("for statement in PURGE_ORDER").unwrap();
     assert!(authorize < deletes);
     let order = source.split("const PURGE_ORDER").nth(1).unwrap();
+    let month_closes = order.find("DELETE FROM finance.month_closes").unwrap();
     let closes = order
         .find("DELETE FROM finance.account_period_closes")
         .unwrap();
+    assert!(month_closes < closes);
     let transactions = order.find("DELETE FROM finance.transactions").unwrap();
     let accounts = order.find("DELETE FROM finance.accounts").unwrap();
     assert!(closes < transactions && transactions < accounts);
@@ -922,7 +962,9 @@ async fn the_unit_of_work_writes_nothing_when_one_of_two_rows_is_in_a_closed_mon
 
     let refused = pg.uow.commit(changes).await.unwrap_err();
 
-    assert_eq!(closed(refused).account_id, pg.account.id());
+    assert!(
+        matches!(closed(refused), ClosedPeriod::Account { account_id, .. } if account_id == pg.account.id())
+    );
     assert_eq!(pg.count().await, 0);
     assert_eq!(pg.events().await, events);
 }
@@ -951,7 +993,7 @@ async fn the_unit_of_work_refuses_moving_a_transaction_into_a_closed_month(pool:
         .await
         .unwrap_err();
 
-    assert_eq!(closed(refused).month, date("2026-10-01"));
+    assert_eq!(closed(refused).month(), date("2026-10-01"));
     let on: NaiveDate =
         sqlx::query_scalar("SELECT occurred_on FROM finance.transactions WHERE id = $1")
             .bind(stored.id())
@@ -1025,9 +1067,9 @@ async fn a_commit_waits_for_the_key_of_the_month_a_row_leaves_and_then_sees_the_
         .unwrap();
     holder.commit().await.unwrap();
 
-    let refused = write.await.unwrap().unwrap_err();
+    let refused = bounded(write).await.unwrap_err();
 
-    assert_eq!(closed(refused).month, date("2026-10-01"));
+    assert_eq!(closed(refused).month(), date("2026-10-01"));
     let on: NaiveDate =
         sqlx::query_scalar("SELECT occurred_on FROM finance.transactions WHERE id = $1")
             .bind(stored.id())
@@ -1035,4 +1077,353 @@ async fn a_commit_waits_for_the_key_of_the_month_a_row_leaves_and_then_sees_the_
             .await
             .unwrap();
     assert_eq!(on, date("2026-10-10"));
+}
+
+impl Pg {
+    async fn close_month(&self, company_id: Uuid, month: &str) {
+        sqlx::query(MONTH_CLOSE)
+            .bind(company_id)
+            .bind(date(month))
+            .execute(&self.pool)
+            .await
+            .unwrap();
+    }
+
+    async fn register_account(&self, opening_on: &str) -> Result<(), shared_kernel::UseCaseError> {
+        use crate::application::usecases::account::register::{
+            RegisterAccountRequest, RegisterAccountUseCase,
+        };
+        RegisterAccountUseCase::new(crate::infra::database::repositories(&self.pool))
+            .handle(
+                &crate::application::usecases::fixtures::owner(self.company_id),
+                RegisterAccountRequest {
+                    name: format!("Conta {}", Uuid::now_v7()),
+                    kind: "cash".to_string(),
+                    bank: None,
+                    opening_balance: 0,
+                    opening_on: date(opening_on),
+                },
+            )
+            .await
+            .map(drop)
+    }
+}
+
+fn month_refusal(result: Result<(), shared_kernel::UseCaseError>) -> NaiveDate {
+    match result {
+        Err(shared_kernel::UseCaseError::PeriodClosed {
+            scope: shared_kernel::PeriodScope::Month,
+            month,
+            account_id: None,
+            ..
+        }) => month,
+        other => panic!("expected a month period_closed, got {other:?}"),
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_new_account_in_or_before_a_closed_month_is_refused(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    pg.close_month(pg.company_id, "2026-09-01").await;
+    pg.close_month(pg.company_id, "2026-10-01").await;
+
+    assert_eq!(
+        month_refusal(pg.register_account("2026-10-15").await),
+        date("2026-10-01")
+    );
+    assert_eq!(
+        month_refusal(pg.register_account("2026-08-01").await),
+        date("2026-10-01")
+    );
+    let accounts: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM finance.accounts WHERE company_id = $1")
+            .bind(pg.company_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(accounts, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_new_account_after_the_closes_a_reopened_close_and_another_company_s_pass(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    pg.close_month(pg.company_id, "2026-10-01").await;
+    pg.close_month(Uuid::now_v7(), "2026-11-01").await;
+    sqlx::query(MONTH_CLOSE)
+        .bind(pg.company_id)
+        .bind(date("2026-11-01"))
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE finance.month_closes
+         SET reopened_by = gen_random_uuid(), reopened_at = now(),
+             reopen_reason = 'Nota esquecida no mês', reopen_cause = 'month_reopen'
+         WHERE company_id = $1 AND month = '2026-11-01'",
+    )
+    .bind(pg.company_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    pg.register_account("2026-11-01").await.unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_account_trigger_refuses_a_raw_insert_in_a_closed_month(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    pg.close_month(pg.company_id, "2026-10-01").await;
+
+    let refused = sqlx::query(
+        "INSERT INTO finance.accounts
+           (id, company_id, name, kind, opening_balance, opening_on, version, created_at)
+         VALUES (gen_random_uuid(), $1, 'Bruta', 'cash', 0, '2026-07-01', 1, now())",
+    )
+    .bind(pg.company_id)
+    .execute(&pool)
+    .await
+    .unwrap_err();
+
+    let answer = answer_of(super::unit_of_work::answered(&pool, refused.into()).await).await;
+    assert_eq!(answer["code"], "period_closed");
+    assert_eq!(answer["scope"], "month");
+    assert_eq!(answer["month"], "2026-10");
+    assert!(answer.get("account_id").is_none());
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_writer_bypassing_the_lock_answers_422_from_the_transactions_trigger(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    pg.close("2026-10-01").await;
+
+    let refused = sqlx::query(
+        "INSERT INTO finance.transactions
+           (id, company_id, account_id, direction, amount, occurred_on, description, origin,
+            origin_id, category_id, created_at)
+         VALUES (gen_random_uuid(), $1, $2, 'out', 1000, '2026-09-30', 'x', 'manual', NULL, $3,
+                 now())",
+    )
+    .bind(pg.company_id)
+    .bind(pg.account.id())
+    .bind(pg.category.id())
+    .execute(&pool)
+    .await
+    .unwrap_err();
+
+    let answer = answer_of(super::unit_of_work::answered(&pool, refused.into()).await).await;
+    assert_eq!(answer["code"], "period_closed");
+    assert_eq!(answer["scope"], "account");
+    assert_eq!(answer["month"], "2026-09");
+    assert_eq!(answer["account_id"], serde_json::json!(pg.account.id()));
+    assert_eq!(
+        answer["message"],
+        "A conta Caixa está fechada em 09/2026. Para lançar ou corrigir nesse mês, o dono precisa reabrir a conta."
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_new_account_waits_for_a_month_close_and_then_refuses(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let month = date("2026-10-01");
+    let mut closer = pool.begin().await.unwrap();
+    hold_periods(&mut closer, &[(pg.company_id, month)])
+        .await
+        .unwrap();
+    sqlx::query(MONTH_CLOSE)
+        .bind(pg.company_id)
+        .bind(month)
+        .execute(&mut *closer)
+        .await
+        .unwrap();
+    let (pool_2, company_id) = (pool.clone(), pg.company_id);
+    let write = tokio::spawn(async move {
+        let pg = Pg {
+            pool: pool_2.clone(),
+            uow: PgUnitOfWork::new(pool_2),
+            company_id,
+            account: Account::new(
+                company_id,
+                "x",
+                AccountKind::Cash,
+                None,
+                0,
+                date("2026-01-01"),
+            )
+            .unwrap(),
+            category: Category::new(company_id, "x", CategoryKind::Expense).unwrap(),
+        };
+        pg.register_account("2026-09-10").await
+    });
+    wait_for_a_lock(&pool).await;
+    closer.commit().await.unwrap();
+
+    assert_eq!(month_refusal(bounded(write).await), month);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_month_close_waits_for_a_new_account_and_then_sees_it(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let month = date("2026-10-01");
+    let mut writer = pool.begin().await.unwrap();
+    sqlx::query(
+        "INSERT INTO finance.accounts
+           (id, company_id, name, kind, opening_balance, opening_on, version, created_at)
+         VALUES (gen_random_uuid(), $1, 'Nova', 'cash', 0, '2026-09-10', 1, now())",
+    )
+    .bind(pg.company_id)
+    .execute(&mut *writer)
+    .await
+    .unwrap();
+    let (closing, company_id) = (pool.clone(), pg.company_id);
+    let close = tokio::spawn(async move {
+        let mut tx = closing.begin().await.unwrap();
+        hold_periods(&mut tx, &[(company_id, month)]).await.unwrap();
+        let seen: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM finance.accounts
+             WHERE company_id = $1 AND opening_on <= '2026-10-31'",
+        )
+        .bind(company_id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        seen
+    });
+    wait_for_a_lock(&pool).await;
+    writer.commit().await.unwrap();
+
+    assert_eq!(bounded(close).await, 2);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_title_month_touch_waits_for_the_month_close_and_then_refuses(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let month = date("2026-09-01");
+    let mut closer = pool.begin().await.unwrap();
+    hold_periods(&mut closer, &[(pg.company_id, month)])
+        .await
+        .unwrap();
+    sqlx::query(MONTH_CLOSE)
+        .bind(pg.company_id)
+        .bind(month)
+        .execute(&mut *closer)
+        .await
+        .unwrap();
+    let uow = PgUnitOfWork::new(pool.clone());
+    let company_id = pg.company_id;
+    let write = tokio::spawn(async move {
+        let mut changes = Changes::audited(action(company_id));
+        changes.periods.push(
+            crate::enterprise::value_objects::period_touch::PeriodTouch::month(
+                company_id,
+                date("2026-09-20"),
+            ),
+        );
+        uow.commit(changes).await
+    });
+    wait_for_a_lock(&pool).await;
+    closer.commit().await.unwrap();
+
+    assert_eq!(
+        closed(bounded(write).await.unwrap_err()),
+        ClosedPeriod::Month { month }
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_month_close_is_append_only(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    pg.close_month(pg.company_id, "2026-10-01").await;
+    let run = |sql: &'static str| {
+        let (pool, company_id) = (pool.clone(), pg.company_id);
+        async move {
+            sqlx::query(sql)
+                .bind(company_id)
+                .execute(&pool)
+                .await
+                .map(drop)
+        }
+    };
+    assert_eq!(
+        sqlstate(
+            run(
+                "UPDATE finance.month_closes SET close_cause = 'last_account' WHERE company_id = $1"
+            )
+            .await
+        )
+        .as_deref(),
+        Some(GUARD_MISUSE)
+    );
+    let reopen = "UPDATE finance.month_closes
+                  SET reopened_by = gen_random_uuid(), reopened_at = now(),
+                      reopen_reason = 'Nota esquecida no mês', reopen_cause = 'month_reopen'
+                  WHERE company_id = $1";
+    run(reopen).await.unwrap();
+    assert_eq!(sqlstate(run(reopen).await).as_deref(), Some(GUARD_MISUSE));
+    assert_eq!(
+        sqlstate(run("DELETE FROM finance.month_closes WHERE company_id = $1").await).as_deref(),
+        Some(GUARD_MISUSE)
+    );
+    let truncate = sqlx::query("TRUNCATE finance.month_closes")
+        .execute(&pool)
+        .await
+        .map(drop);
+    assert_eq!(sqlstate(truncate).as_deref(), Some(GUARD_MISUSE));
+
+    let purged = PgCompanyDataRepository::new(pool.clone())
+        .purge(
+            pg.company_id,
+            &action(pg.company_id),
+            &inbox("finance.company_purged"),
+        )
+        .await
+        .unwrap();
+    assert!(purged);
+    let left: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM finance.month_closes WHERE company_id = $1")
+            .bind(pg.company_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(left, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_month_close_migrations_revert_and_apply_again(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let mut conn = pool.acquire().await.unwrap();
+    for sql in [
+        include_str!("../../../migrations/20261219100800_replace_accounts_period_guard.down.sql"),
+        include_str!("../../../migrations/20261219100700_add_month_closes_append_only.down.sql"),
+        include_str!("../../../migrations/20261219100600_add_month_closes.down.sql"),
+    ] {
+        let mut tx = conn.begin().await.unwrap();
+        sqlx::raw_sql(sql).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO finance.accounts
+           (id, company_id, name, kind, opening_balance, opening_on, version, created_at)
+         VALUES (gen_random_uuid(), $1, 'Antes', 'cash', 0, '2026-03-01', 1, now())",
+    )
+    .bind(pg.company_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    for sql in [
+        include_str!("../../../migrations/20261219100600_add_month_closes.up.sql"),
+        include_str!("../../../migrations/20261219100700_add_month_closes_append_only.up.sql"),
+        include_str!("../../../migrations/20261219100800_replace_accounts_period_guard.up.sql"),
+    ] {
+        let mut tx = conn.begin().await.unwrap();
+        sqlx::raw_sql(sql).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    pg.close_month(pg.company_id, "2026-10-01").await;
+    assert_eq!(
+        month_refusal(pg.register_account("2026-03-01").await),
+        date("2026-10-01")
+    );
 }

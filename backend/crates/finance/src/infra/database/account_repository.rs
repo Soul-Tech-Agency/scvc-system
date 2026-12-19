@@ -196,6 +196,23 @@ impl AccountRepository for PgAccountRepository {
         Ok(rows.into_iter().collect())
     }
 
+    async fn live_month_closes(
+        &self,
+        company_id: Uuid,
+        from: NaiveDate,
+    ) -> Result<Vec<NaiveDate>, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT month FROM finance.month_closes
+             WHERE company_id = $1 AND month >= date_trunc('month', $2::date)::date
+               AND reopened_at IS NULL
+             ORDER BY month",
+        )
+        .bind(company_id)
+        .bind(from)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     async fn has_transactions(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError> {
         Ok(sqlx::query_scalar(
             "SELECT EXISTS (

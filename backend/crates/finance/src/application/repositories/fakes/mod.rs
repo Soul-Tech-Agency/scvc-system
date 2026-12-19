@@ -82,6 +82,8 @@ pub struct FakeClose {
 pub struct State {
     /// ADR 0045: the live account closes.
     pub period_closes: Vec<FakeClose>,
+    /// ADR 0045 R9.3: the live month closes, (company, 1st of the month).
+    pub month_closes: Vec<(Uuid, chrono::NaiveDate)>,
     pub accounts: Vec<Account>,
     pub transactions: Vec<Transaction>,
     pub categories: Vec<Category>,
@@ -188,6 +190,13 @@ impl FakeFinance {
             account_id,
             month: crate::enterprise::value_objects::calendar::first_of_month(month),
         });
+    }
+
+    pub fn close_month(&self, company_id: Uuid, month: chrono::NaiveDate) {
+        self.state().month_closes.push((
+            company_id,
+            crate::enterprise::value_objects::calendar::first_of_month(month),
+        ));
     }
 
     pub fn live_titles(&self) -> Vec<Title> {

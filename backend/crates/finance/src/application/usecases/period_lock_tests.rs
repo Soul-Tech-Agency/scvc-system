@@ -1,8 +1,15 @@
-use shared_kernel::{Actor, DomainError, UseCaseError};
+use chrono::NaiveDate;
+use shared_kernel::{Actor, PeriodScope, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::usecases::account::transfer::{
     TransferBetweenAccountsRequest, TransferBetweenAccountsUseCase,
+};
+use shared_kernel::events::ActionPerformed;
+
+use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::account::register::{
+    RegisterAccountRequest, RegisterAccountUseCase,
 };
 use crate::application::usecases::account::update::{UpdateAccountRequest, UpdateAccountUseCase};
 use crate::application::usecases::commercial::PaidFromInput;
@@ -13,6 +20,7 @@ use crate::application::usecases::fixtures::{Kit, date};
 use crate::application::usecases::input_purchase::register::{
     InputItemInput, RegisterInputPurchaseRequest, RegisterInputPurchaseUseCase,
 };
+use crate::application::usecases::period_lock::refusal_of;
 use crate::application::usecases::settlement::register::{
     RegisterSettlementRequest, RegisterSettlementUseCase,
 };
@@ -33,22 +41,34 @@ use crate::application::usecases::transaction::update::{
     UpdateTransactionRequest, UpdateTransactionUseCase,
 };
 use crate::enterprise::entities::account::Account;
+use crate::enterprise::entities::settlement::IntercompanySettlementDraft;
 use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::Title;
+use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
 use crate::enterprise::value_objects::cash_direction::CashDirection;
+use crate::enterprise::value_objects::period_touch::ClosedPeriod;
 use crate::enterprise::value_objects::title_kind::TitleKind;
+use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 
 const LOCKED_TEXT: &str = "A conta Caixa está fechada em 10/2026. Para lançar ou corrigir nesse mês, o dono precisa reabrir a conta.";
 
-fn refused_text<T>(result: Result<T, UseCaseError>) -> String {
+const OPENING_TEXT: &str = "Esta conta tem meses fechados. Um dono precisa reabrir a conta para mudar o saldo de abertura.";
+
+fn refusal<T>(result: Result<T, UseCaseError>) -> (String, PeriodScope, NaiveDate, Option<Uuid>) {
     match result {
-        Err(UseCaseError::Domain(DomainError::Rule {
-            code: "period_closed",
+        Err(UseCaseError::PeriodClosed {
             message,
-        })) => message,
+            scope,
+            month,
+            account_id,
+        }) => (message, scope, month, account_id),
         Err(other) => panic!("expected period_closed, got {other:?}"),
         Ok(_) => panic!("expected period_closed, got a success"),
     }
+}
+
+fn refused_text<T>(result: Result<T, UseCaseError>) -> String {
+    refusal(result).0
 }
 
 struct Locked {
@@ -551,7 +571,7 @@ async fn the_opening_balance_of_an_account_with_a_closed_month_is_refused() {
         })
         .await;
 
-    assert_eq!(refused_text(refused), LOCKED_TEXT);
+    assert_eq!(refused_text(refused), OPENING_TEXT);
     assert_eq!(
         locked.kit.store.state().accounts[0].opening_balance(),
         100_000
@@ -570,7 +590,7 @@ async fn the_opening_date_of_an_account_with_a_closed_month_is_refused() {
         })
         .await;
 
-    assert_eq!(refused_text(refused), LOCKED_TEXT);
+    assert_eq!(refused_text(refused), OPENING_TEXT);
     assert_eq!(locked.commits(), 0);
 }
 
@@ -746,11 +766,12 @@ fn only_the_catalog_s_writers_create_or_change_a_transaction() {
 fn every_catalog_writer_commits_through_the_period_lock() {
     for (file, guard) in [
         ("account/transfer.rs", "period_lock::commit("),
-        ("account/update.rs", "period_lock::commit("),
+        ("account/register.rs", "period_lock::commit_opening("),
+        ("account/update.rs", "period_lock::commit_opening("),
         ("input_purchase/register.rs", "period_lock::commit("),
         ("employee_payment/register.rs", "period_lock::commit("),
-        ("intercompany/register.rs", "first_closed("),
-        ("intercompany/remove.rs", "first_closed("),
+        ("intercompany/register.rs", "counterparties.check("),
+        ("intercompany/remove.rs", "counterparties.check("),
         ("settlement/register.rs", "period_lock::commit("),
         ("settlement/remove.rs", "period_lock::commit("),
         ("settlement/update.rs", "period_lock::commit("),
@@ -766,7 +787,7 @@ fn every_catalog_writer_commits_through_the_period_lock() {
         let code = text.split("#[cfg(test)]").next().unwrap_or_default();
         assert!(code.contains(guard), "{file}");
         assert!(
-            !code.contains("unit_of_work.commit(") || guard == "first_closed(",
+            !code.contains("unit_of_work.commit(") || guard == "counterparties.check(",
             "{file} commits around the period lock"
         );
     }
@@ -800,4 +821,394 @@ async fn correcting_a_settlement_out_of_a_closed_month_is_refused() {
         locked.kit.store.state().settlements[0].settled_on(),
         date("2026-10-10")
     );
+}
+
+fn register_account_request(opening_on: &str) -> RegisterAccountRequest {
+    RegisterAccountRequest {
+        name: "Sicredi Principal".to_string(),
+        kind: "cash".to_string(),
+        bank: None,
+        opening_balance: 50_000,
+        opening_on: date(opening_on),
+    }
+}
+
+async fn register_account(locked: &Locked, opening_on: &str) -> Result<(), UseCaseError> {
+    RegisterAccountUseCase::new(locked.kit.repositories.clone())
+        .handle(&locked.owner(), register_account_request(opening_on))
+        .await
+        .map(drop)
+}
+
+#[tokio::test]
+async fn a_new_account_in_a_closed_month_names_the_latest_closed_month() {
+    let locked = Locked::new();
+    locked
+        .kit
+        .store
+        .close_month(locked.kit.company_id, date("2026-09-01"));
+    locked
+        .kit
+        .store
+        .close_month(locked.kit.company_id, date("2026-10-01"));
+    let accounts = locked.kit.store.state().accounts.len();
+
+    let (message, scope, month, account_id) =
+        refusal(register_account(&locked, "2026-09-15").await);
+
+    assert_eq!(
+        message,
+        "O mês 10/2026 está fechado no financeiro. Escolha uma data de um mês aberto."
+    );
+    assert_eq!(
+        (scope, month, account_id),
+        (PeriodScope::Month, date("2026-10-01"), None)
+    );
+    assert_eq!(locked.kit.store.state().accounts.len(), accounts);
+}
+
+#[tokio::test]
+async fn a_new_account_in_an_open_month_before_a_closed_month_is_refused() {
+    let locked = Locked::new();
+    locked
+        .kit
+        .store
+        .close_month(locked.kit.company_id, date("2026-10-01"));
+
+    let (_, scope, month, _) = refusal(register_account(&locked, "2026-07-01").await);
+
+    assert_eq!((scope, month), (PeriodScope::Month, date("2026-10-01")));
+}
+
+#[tokio::test]
+async fn a_new_account_after_the_last_closed_month_passes() {
+    let locked = Locked::new();
+    locked
+        .kit
+        .store
+        .close_month(locked.kit.company_id, date("2026-10-01"));
+
+    register_account(&locked, "2026-11-01").await.unwrap();
+}
+
+#[tokio::test]
+async fn another_company_s_month_close_leaves_a_new_account_free() {
+    let locked = Locked::new();
+    locked
+        .kit
+        .store
+        .close_month(Uuid::now_v7(), date("2026-10-01"));
+
+    register_account(&locked, "2026-10-01").await.unwrap();
+}
+
+#[tokio::test]
+async fn the_new_account_holds_every_month_from_its_opening_to_now() {
+    let locked = Locked::new();
+
+    register_account(&locked, "2026-01-10").await.unwrap();
+
+    assert_eq!(locked.commits(), 1);
+}
+
+#[tokio::test]
+async fn moving_the_opening_date_into_a_closed_month_is_refused_with_the_month_text() {
+    let locked = Locked::new();
+    locked
+        .kit
+        .store
+        .close_month(locked.kit.company_id, date("2026-03-01"));
+
+    let refused = locked
+        .update_account(UpdateAccountRequest {
+            opening_on: Some(date("2026-03-10")),
+            ..locked.account_request()
+        })
+        .await;
+
+    let (message, scope, month, _) = refusal(refused);
+    assert_eq!(
+        message,
+        "O mês 03/2026 está fechado no financeiro. Escolha uma data de um mês aberto."
+    );
+    assert_eq!((scope, month), (PeriodScope::Month, date("2026-03-01")));
+}
+
+#[tokio::test]
+async fn moving_the_opening_date_out_of_a_closed_month_is_refused() {
+    let locked = Locked::new();
+    locked
+        .kit
+        .store
+        .close_month(locked.kit.company_id, date("2026-01-01"));
+
+    let refused = locked
+        .update_account(UpdateAccountRequest {
+            opening_on: Some(date("2026-02-01")),
+            ..locked.account_request()
+        })
+        .await;
+
+    assert_eq!(refusal(refused).1, PeriodScope::Month);
+}
+
+#[tokio::test]
+async fn an_account_with_account_closes_answers_the_account_text_first() {
+    let locked = Locked::new();
+    locked.close(&locked.cash, "2026-10-01");
+    locked
+        .kit
+        .store
+        .close_month(locked.kit.company_id, date("2026-10-01"));
+
+    let refused = locked
+        .update_account(UpdateAccountRequest {
+            opening_balance: Some(1),
+            ..locked.account_request()
+        })
+        .await;
+
+    let (message, scope, month, account_id) = refusal(refused);
+    assert_eq!(message, OPENING_TEXT);
+    assert_eq!(
+        (scope, month, account_id),
+        (
+            PeriodScope::Account,
+            date("2026-10-01"),
+            Some(locked.cash.id())
+        )
+    );
+}
+
+fn intercompany_settlement(locked: &Locked, title: &Title, settled_on: &str) {
+    let settlement = Settlement::intercompany(IntercompanySettlementDraft {
+        company_id: locked.kit.company_id,
+        payment_id: Uuid::now_v7(),
+        title_id: title.id(),
+        installment_number: 1,
+        amount: 1_000,
+        interest: 0,
+        discount: 0,
+        settled_on: date(settled_on),
+    })
+    .unwrap();
+    let paid = locked.kit.pay(title, 1_000);
+    locked
+        .kit
+        .store
+        .seed(|state| state.settlements.push(settlement));
+    drop(paid);
+}
+
+const TITLE_TEXT: &str = "O mês 09/2026 está fechado no financeiro. Um dono precisa reabrir o mês para mudar a categoria ou o talhão.";
+
+#[tokio::test]
+async fn the_category_under_an_intercompany_payment_in_a_closed_month_does_not_change() {
+    let locked = Locked::new();
+    let title = locked.title();
+    intercompany_settlement(&locked, &title, "2026-09-20");
+    locked
+        .kit
+        .store
+        .close_month(locked.kit.company_id, date("2026-09-01"));
+    let taxes = locked.kit.category("Impostos");
+
+    let refused =
+        UpdateTitleUseCase::new(locked.kit.repositories.clone(), locked.kit.ports.clone())
+            .handle(
+                &locked.kit.member(&["title:update"]),
+                UpdateTitleRequest {
+                    category_id: Some(taxes.id()),
+                    ..locked.title_request(title.id())
+                },
+            )
+            .await;
+
+    let (message, scope, month, account_id) = refusal(refused);
+    assert_eq!(message, TITLE_TEXT);
+    assert_eq!(
+        (scope, month, account_id),
+        (PeriodScope::Month, date("2026-09-01"), None)
+    );
+    assert_eq!(
+        locked.kit.store.state().titles[0].category_id(),
+        title.category_id()
+    );
+}
+
+#[tokio::test]
+async fn an_owner_reads_reabra_for_the_planting_under_an_intercompany_payment() {
+    let locked = Locked::new();
+    let title = locked.title();
+    intercompany_settlement(&locked, &title, "2026-09-20");
+    intercompany_settlement(&locked, &title, "2026-08-05");
+    locked
+        .kit
+        .store
+        .close_month(locked.kit.company_id, date("2026-08-01"));
+    locked
+        .kit
+        .store
+        .close_month(locked.kit.company_id, date("2026-09-01"));
+    let planting = locked.kit.planting("Talhão 3", false);
+
+    let refused = locked
+        .update_title(UpdateTitleRequest {
+            planting_id: Some(Some(planting)),
+            ..locked.title_request(title.id())
+        })
+        .await;
+
+    let (message, _, month, _) = refusal(refused);
+    assert_eq!(
+        message,
+        "Reabra o mês 08/2026 para mudar a categoria ou o talhão."
+    );
+    assert_eq!(month, date("2026-08-01"));
+}
+
+#[tokio::test]
+async fn the_settlement_s_month_decides_not_the_due_date() {
+    let locked = Locked::new();
+    let title = locked.title();
+    intercompany_settlement(&locked, &title, "2026-11-05");
+    locked
+        .kit
+        .store
+        .close_month(locked.kit.company_id, date("2026-10-01"));
+    let taxes = locked.kit.category("Impostos");
+
+    locked
+        .update_title(UpdateTitleRequest {
+            category_id: Some(taxes.id()),
+            ..locked.title_request(title.id())
+        })
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn the_description_under_an_intercompany_payment_in_a_closed_month_stays_free() {
+    let locked = Locked::new();
+    let title = locked.title();
+    intercompany_settlement(&locked, &title, "2026-09-20");
+    locked
+        .kit
+        .store
+        .close_month(locked.kit.company_id, date("2026-09-01"));
+
+    locked
+        .update_title(UpdateTitleRequest {
+            description: Some("Peças do secador".to_string()),
+            ..locked.title_request(title.id())
+        })
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn another_company_s_month_close_leaves_the_category_free() {
+    let locked = Locked::new();
+    let title = locked.title();
+    intercompany_settlement(&locked, &title, "2026-09-20");
+    locked
+        .kit
+        .store
+        .close_month(Uuid::now_v7(), date("2026-09-01"));
+    let taxes = locked.kit.category("Impostos");
+
+    locked
+        .update_title(UpdateTitleRequest {
+            category_id: Some(taxes.id()),
+            ..locked.title_request(title.id())
+        })
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_settlement_with_an_account_under_a_closed_horizon_answers_the_account_text() {
+    let locked = Locked::new();
+    let title = locked.title();
+    locked.settle(&title, "2026-10-10").await.unwrap();
+    intercompany_settlement(&locked, &title, "2026-09-20");
+    locked.close(&locked.cash, "2026-10-01");
+    locked
+        .kit
+        .store
+        .close_month(locked.kit.company_id, date("2026-09-01"));
+    let taxes = locked.kit.category("Impostos");
+
+    let refused = locked
+        .update_title(UpdateTitleRequest {
+            category_id: Some(taxes.id()),
+            ..locked.title_request(title.id())
+        })
+        .await;
+
+    let (message, scope, _, _) = refusal(refused);
+    assert_eq!(message, LOCKED_TEXT);
+    assert_eq!(scope, PeriodScope::Account);
+}
+
+#[tokio::test]
+async fn a_writer_outside_the_period_lock_still_answers_period_closed() {
+    let locked = Locked::new();
+    locked.close(&locked.cash, "2026-10-01");
+    let transaction = Transaction::new(TransactionDraft {
+        company_id: locked.kit.company_id,
+        account_id: locked.cash.id(),
+        direction: CashDirection::Out,
+        amount: 1_000,
+        occurred_on: date("2026-10-10"),
+        description: "Conta de luz",
+        origin: TransactionOrigin::Manual(locked.kit.expense().id()),
+    })
+    .unwrap();
+    let mut changes = Changes::audited(ActionPerformed::new(
+        &locked.owner(),
+        "finance.test",
+        "transaction",
+        transaction.id(),
+    ));
+    changes.transactions.push(Stored::New(transaction));
+
+    let refused: Result<bool, UseCaseError> = locked
+        .kit
+        .repositories
+        .unit_of_work
+        .commit(changes)
+        .await
+        .map_err(UseCaseError::from);
+
+    let (message, scope, month, account_id) = refusal(refused);
+    assert_eq!(message, LOCKED_TEXT);
+    assert_eq!(
+        (scope, month, account_id),
+        (
+            PeriodScope::Account,
+            date("2026-10-01"),
+            Some(locked.cash.id())
+        )
+    );
+}
+
+#[test]
+fn an_unknown_account_reads_a_neutral_sentence() {
+    let account_id = Uuid::now_v7();
+
+    let error = refusal_of(
+        ClosedPeriod::Account {
+            account_id,
+            month: date("2026-10-01"),
+        },
+        None,
+    );
+
+    let (message, scope, _, id) = refusal::<()>(Err(error.into()));
+    assert_eq!(
+        message,
+        "A conta está fechada em 10/2026. Para lançar ou corrigir nesse mês, o dono precisa reabrir a conta."
+    );
+    assert_eq!((scope, id), (PeriodScope::Account, Some(account_id)));
 }

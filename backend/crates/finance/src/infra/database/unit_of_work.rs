@@ -30,11 +30,12 @@ use super::{INBOX, conflict, corrupt, write_error};
 use crate::application::repositories::traits::unit_of_work::{
     Changes, MonthlyWithholdingChange, PERIOD_CLOSED, RecalculatedTax, SALARY_MONTH_CHANGED,
     SalaryMonthGuard, SettingsChange, Stored, TITLE_HAS_OFFSET_HISTORY, UnitOfWork,
-    period_closed_conflict,
+    closed_period_of, period_closed_conflict,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
     settled_event, settled_payables,
 };
+use crate::application::usecases::period_lock::refusal_of;
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::board_price::BoardPrice;
 use crate::enterprise::entities::brokerage::Brokerage;
@@ -252,7 +253,7 @@ async fn write_account(
                 .fetch_one(&mut *conn)
                 .await?;
                 if let Some(month) = closed {
-                    return Err(period_closed_conflict(ClosedPeriod {
+                    return Err(period_closed_conflict(ClosedPeriod::Account {
                         account_id: account.id(),
                         month,
                     }));
@@ -412,11 +413,19 @@ async fn lock_periods(conn: &mut PgConnection, changes: &Changes) -> Result<(), 
         })
         .collect();
     if !changed.is_empty() {
+        let mut companies: Vec<Uuid> = changes
+            .transactions
+            .iter()
+            .map(|change| change.entity().company_id())
+            .collect();
+        companies.sort();
+        companies.dedup();
         let saved: Vec<TouchedRow> = sqlx::query_as(
             "SELECT id, company_id, account_id, occurred_on FROM finance.transactions
-             WHERE id = ANY($1)",
+             WHERE id = ANY($1) AND company_id = ANY($2)",
         )
         .bind(&changed)
+        .bind(&companies)
         .fetch_all(&mut *conn)
         .await?;
         touches.extend(
@@ -444,40 +453,89 @@ async fn lock_periods(conn: &mut PgConnection, changes: &Changes) -> Result<(), 
         .iter()
         .filter(|touch| touch.account_id.is_some())
         .collect();
-    if guarded.is_empty() {
+    if !guarded.is_empty() {
+        let closed: Option<(Uuid, NaiveDate)> = sqlx::query_as(
+            "SELECT n.account_id, n.month
+             FROM UNNEST($1::uuid[], $2::uuid[], $3::date[]) AS n (company_id, account_id, month)
+             WHERE EXISTS (
+               SELECT 1 FROM finance.account_period_closes c
+               WHERE c.company_id = n.company_id AND c.account_id = n.account_id
+                 AND c.month >= n.month AND c.reopened_at IS NULL)
+             ORDER BY n.month, n.account_id
+             LIMIT 1",
+        )
+        .bind(
+            guarded
+                .iter()
+                .map(|touch| touch.company_id)
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            guarded
+                .iter()
+                .filter_map(|touch| touch.account_id)
+                .collect::<Vec<_>>(),
+        )
+        .bind(guarded.iter().map(|touch| touch.month).collect::<Vec<_>>())
+        .fetch_optional(&mut *conn)
+        .await?;
+        if let Some((account_id, month)) = closed {
+            return Err(period_closed_conflict(ClosedPeriod::Account {
+                account_id,
+                month,
+            }));
+        }
+    }
+    let months: Vec<&PeriodTouch> = touches
+        .iter()
+        .filter(|touch| touch.account_id.is_none())
+        .collect();
+    if months.is_empty() {
         return Ok(());
     }
-    let closed: Option<(Uuid, NaiveDate)> = sqlx::query_as(
-        "SELECT n.account_id, n.month
-         FROM UNNEST($1::uuid[], $2::uuid[], $3::date[]) AS n (company_id, account_id, month)
-         WHERE EXISTS (
-           SELECT 1 FROM finance.account_period_closes c
-           WHERE c.company_id = n.company_id AND c.account_id = n.account_id
-             AND c.month >= n.month AND c.reopened_at IS NULL)
-         ORDER BY n.month, n.account_id
-         LIMIT 1",
+    let closed: Option<NaiveDate> = sqlx::query_scalar(
+        "SELECT min(c.month)
+         FROM UNNEST($1::uuid[], $2::date[]) AS n (company_id, month)
+         JOIN finance.month_closes c
+           ON c.company_id = n.company_id AND c.month = n.month AND c.reopened_at IS NULL",
     )
     .bind(
-        guarded
+        months
             .iter()
             .map(|touch| touch.company_id)
             .collect::<Vec<_>>(),
     )
-    .bind(
-        guarded
-            .iter()
-            .filter_map(|touch| touch.account_id)
-            .collect::<Vec<_>>(),
-    )
-    .bind(guarded.iter().map(|touch| touch.month).collect::<Vec<_>>())
-    .fetch_optional(&mut *conn)
+    .bind(months.iter().map(|touch| touch.month).collect::<Vec<_>>())
+    .fetch_one(&mut *conn)
     .await?;
     match closed {
-        Some((account_id, month)) => {
-            Err(period_closed_conflict(ClosedPeriod { account_id, month }))
-        }
+        Some(month) => Err(period_closed_conflict(ClosedPeriod::Month { month })),
         None => Ok(()),
     }
+}
+
+/// ADR 0045 R9.7: a refused period, from the unit of work's probe or from a trigger's `SC001`,
+/// leaves `commit` as `RepositoryError::PeriodClosed`, so every writer answers 422.
+pub(crate) async fn answered(pool: &PgPool, error: RepositoryError) -> RepositoryError {
+    let error = contention_is_conflict(error);
+    if !matches!(error, RepositoryError::Conflict(_)) {
+        return error;
+    }
+    let Some(closed) = closed_period_of(&error) else {
+        return error;
+    };
+    let name = match closed {
+        ClosedPeriod::Account { account_id, .. } => {
+            sqlx::query_scalar::<_, String>("SELECT name FROM finance.accounts WHERE id = $1")
+                .bind(account_id)
+                .fetch_optional(pool)
+                .await
+                .ok()
+                .flatten()
+        }
+        ClosedPeriod::Month { .. } => None,
+    };
+    refusal_of(closed, name.as_deref())
 }
 
 async fn lock_changed_transactions(
@@ -2414,7 +2472,10 @@ pub(super) async fn enqueue(
 #[async_trait]
 impl UnitOfWork for PgUnitOfWork {
     async fn commit(&self, changes: Changes) -> Result<bool, RepositoryError> {
-        self.apply(changes).await.map_err(contention_is_conflict)
+        match self.apply(changes).await {
+            Ok(written) => Ok(written),
+            Err(error) => Err(answered(&self.pool, error).await),
+        }
     }
 }
 
