@@ -188,9 +188,11 @@ Production: build/first-round = main 3c31c945 (PR #14 merged 2026-12-14: scale B
 | Slice | Owner | Status | Branch | Next step |
 |---|---|---|---|---|
 | #129 S1-A finance: migrations D4, OFX parser, upload | backend-dev | in progress | agent/ofx129 | backend-qa, Code Reviewer, DBA, QA [Security] (external input) |
-| #129 S1-K kernel period_lock, events, refused list | backend-dev (Integration) | in progress | agent/s1k129 | Code Reviewer |
-| NF-e C1/C2 (AC-34..AC-42) fiscal backend | backend-dev | in progress | agent/nfe-c2 | backend-qa, CR; then frontend |
-| #140 N1-M assistant "Prévia de não cobrar" | backend-dev | in progress | agent/n1m | QA [Security], CR |
+| #129 S1-K kernel period_lock, events, refused list | backend-dev (Integration) | reviewed: CR + QA [Security] APPROVED 0dbec027; adding `account_name` to AccountPeriodReopened (S1-N need) | agent/s1k129 | integration with S1 |
+| NF-e C1/C2 (AC-34..AC-42) fiscal backend | backend-dev | implemented 4c503578; CR APPROVED WITH CHANGES (3 minors); backend-qa running; user: computed lock (Architect option A) vs stored mark | agent/nfe-c2 | fix round after QA; then frontend |
+| #140 N1-M assistant "Prévia de não cobrar" | backend-dev | QA verified, reviewed: backend-qa, QA [Security] (S-1 refuse employee previews fixed), CR APPROVED ff5ce93c; mcp 433 pass | agent/n1m | integration batch (full verification) then PR |
 | #145 company negative grain | — | held: S1 releases only with the closing (S2/S5), which waits on Q-8..Q-14 (negco) | agent/s1-negco, s2-negco, fe-negco-*, mcp-negco | user answers |
 | Follow-up (Fast, docs) | — | real-backend e2e must run with `--workers=1` and a pause (auth limiter 20/min per IP); note in docs/ops/server-setup.md | — | with the next docs PR |
 | Housekeeping | — | 383 worktrees under scvc-system.wt; remove the integrated ones (`agent rm`) | — | DevOps, after this wave |
+| #129 S1-N reopen notice (notification) | backend-dev | implemented d80e6021 (migration widens deliveries_template_check); texts proposed | agent/s1n129 | backend-qa + CR running |
+| Docs PR #25 (docs-close, arch-alloc) | Maestro | merged 2026-12-19, main 5febc585 | — | — |
