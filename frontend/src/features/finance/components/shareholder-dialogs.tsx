@@ -29,6 +29,7 @@ import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { formatQuantity } from "@/lib/units";
 import { useReturnFocus } from "@/lib/use-return-focus";
+import { valueOf } from "@/lib/grain-value";
 
 import { titleKeys } from "../api/keys";
 import {
@@ -39,7 +40,6 @@ import {
   useUnmarkBill,
   type ShareholderGrainDebtLine,
 } from "../api/shareholder-positions";
-import { valueOf } from "../lib/grain-value";
 import { grainLineName, partnerNameOf } from "../lib/shareholder-texts";
 import {
   UNMARK_REASON_MAX,

@@ -21,6 +21,7 @@ import { GRAMS_PER_KG, formatQuantity, kgDecimalToGrams } from "@/lib/units";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 
+import { isManualTicket } from "../lib/manual-ticket";
 import type { Ticket, TicketParticipant } from "../api/tickets";
 import {
   DIRECTION_LABELS,
@@ -56,6 +57,18 @@ function Section({ id, title, children }: { id: string; title: string; children:
 }
 
 export function TicketFacts({ ticket }: { ticket: Ticket }) {
+  if (isManualTicket(ticket)) {
+    return (
+      <Section id="o-ticket" title="O ticket">
+        <LabeledValueList>
+          <LabeledValue label="Número" value={ticket.scale_code} />
+          <LabeledValue label="Sentido" value={DIRECTION_LABELS[ticket.direction]} />
+          <LabeledValue label="1ª pesagem" value={<DateTime value={ticket.first_weighing_at} />} />
+          <LabeledValue label="2ª pesagem" value={<DateTime value={ticket.second_weighing_at} />} />
+        </LabeledValueList>
+      </Section>
+    );
+  }
   return (
     <Section id="o-ticket" title="O ticket">
       <LabeledValueList>
@@ -381,7 +394,68 @@ function LinkButton({ row, onLink, full }: { row: ParticipantRow; onLink: (code:
   );
 }
 
+function ManualParticipantsSection({ ticket }: { ticket: Ticket }) {
+  const isDesktop = useMediaQuery(DESKTOP, true);
+  const rows: { key: string; role: string; system: ReactNode }[] = [
+    { key: "product", role: "Produto", system: ticket.product ? <ProductSystem ticket={ticket} /> : <EmptyValue /> },
+  ];
+  for (const role of TICKET_ROLE_ORDER) {
+    if (TRANSPORT_ROLES.includes(role)) continue;
+    const participant = participantOf(ticket, role);
+    if (participant) {
+      rows.push({ key: role, role: PARTNER_TYPE_LABELS[role], system: <ParticipantSystem participant={participant} /> });
+    }
+  }
+  return (
+    <Section id="produto-e-participantes" title="Produto e participantes">
+      {isDesktop ? (
+        <div className="rounded-lg border">
+          <Table>
+            <caption className="sr-only">Produto e participantes do ticket</caption>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead scope="col" className={HEAD}>
+                  Papel
+                </TableHead>
+                <TableHead scope="col" className={HEAD}>
+                  No sistema
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((row) => (
+                <TableRow key={row.key}>
+                  <TableHead scope="row" className={cn(CELL, "h-auto font-normal")}>
+                    {row.role}
+                  </TableHead>
+                  <TableCell className={CELL}>{row.system}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      ) : (
+        <ul aria-label="Produto e participantes do ticket" className="flex flex-col gap-2">
+          {rows.map((row) => (
+            <li key={row.key} className="flex flex-col gap-2 rounded-lg border p-3">
+              <h3 className="font-semibold">{row.role}</h3>
+              <LabeledValueList>
+                <LabeledValue label="No sistema" value={row.system} />
+              </LabeledValueList>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
 export function ParticipantsSection({ ticket, onLink }: { ticket: Ticket; onLink: (code: LinkCode) => void }) {
+  if (isManualTicket(ticket)) return <ManualParticipantsSection ticket={ticket} />;
+  return <ScaleParticipantsSection ticket={ticket} onLink={onLink} />;
+}
+
+function ScaleParticipantsSection({ ticket, onLink }: { ticket: Ticket; onLink: (code: LinkCode) => void }) {
   const isDesktop = useMediaQuery(DESKTOP, true);
   const rows = useParticipantRows(ticket);
   return (
@@ -489,7 +563,32 @@ function NotSent() {
   return <>{NOT_SENT_BY_SCALE}</>;
 }
 
+function ManualTransportSection({ ticket }: { ticket: Ticket }) {
+  const driver = participantOf(ticket, "driver");
+  const carrier = participantOf(ticket, "carrier");
+  return (
+    <Section id="transporte" title="Transporte">
+      <div className="max-w-3xl">
+        <LabeledValueList>
+          <LabeledValue label="Motorista" value={driver ? <ParticipantSystem participant={driver} /> : null} />
+          <LabeledValue label="Placa do cavalo" value={ticket.tractor_plate} />
+          <LabeledValue
+            label="Placas da carreta"
+            value={ticket.trailer_plates.length > 0 ? ticket.trailer_plates.join(", ") : null}
+          />
+          <LabeledValue label="Transportadora" value={carrier ? <ParticipantSystem participant={carrier} /> : null} />
+        </LabeledValueList>
+      </div>
+    </Section>
+  );
+}
+
 export function TransportSection({ ticket, onLink }: { ticket: Ticket; onLink: (code: LinkCode) => void }) {
+  if (isManualTicket(ticket)) return <ManualTransportSection ticket={ticket} />;
+  return <ScaleTransportSection ticket={ticket} onLink={onLink} />;
+}
+
+function ScaleTransportSection({ ticket, onLink }: { ticket: Ticket; onLink: (code: LinkCode) => void }) {
   const driver = participantOf(ticket, "driver");
   const carrier = participantOf(ticket, "carrier");
   const filled = lastTransportFill(ticket);

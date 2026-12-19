@@ -5,6 +5,8 @@ use shared_kernel::UseCaseError;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+const SEARCH_LIMIT: u32 = 200;
+
 pub struct PartyPartnerDirectory {
     pool: PgPool,
 }
@@ -75,6 +77,17 @@ impl weighing::PartnerDirectory for PartyPartnerDirectory {
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, String>, UseCaseError> {
         self.names_in(company_id, ids).await
+    }
+    async fn search_ids(
+        &self,
+        company_id: Uuid,
+        term: &str,
+        limit: u32,
+    ) -> Result<Vec<Uuid>, UseCaseError> {
+        Ok(
+            party::search_partner_ids(&self.pool, company_id, term, limit.min(SEARCH_LIMIT))
+                .await?,
+        )
     }
 }
 
@@ -263,6 +276,27 @@ mod tests {
     use crate::adapters::testing::{
         company_of, partner_of, partner_without_document_of, payment_account_of, sign_up,
     };
+
+    #[sqlx::test]
+    async fn weighing_searches_the_company_s_partners_by_name(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
+        let company_id = company_of(&pool, ana, "11.222.333/0001-81").await;
+        let joao = partner_of(&pool, ana, company_id, "João da Silva", "39053344705").await;
+        partner_of(&pool, ana, company_id, "Maria Souza", "11144477735").await;
+        let directory = PartyPartnerDirectory::new(pool);
+
+        let found = weighing::PartnerDirectory::search_ids(&directory, company_id, "silva", 200)
+            .await
+            .unwrap();
+        let elsewhere =
+            weighing::PartnerDirectory::search_ids(&directory, Uuid::now_v7(), "silva", 200)
+                .await
+                .unwrap();
+
+        assert_eq!(found, [joao]);
+        assert!(elsewhere.is_empty());
+    }
 
     #[sqlx::test]
     async fn finds_the_partners_of_the_company_and_their_names(pool: PgPool) {

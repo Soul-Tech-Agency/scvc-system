@@ -26,7 +26,15 @@ export const SHAREHOLDER_ACCOUNT_POST = "shareholder_account:post";
 export type OwnerGrantedPermission = {
   code: string;
   label: string;
-  description: string;
+  description?: string;
+};
+
+export const MANUAL_TICKET_CREATE = "manual_ticket:create";
+export const MANUAL_TICKET_CREATE_LABEL = "Criar ticket manual";
+
+export const MANUAL_TICKET_PERMISSION: OwnerGrantedPermission = {
+  code: MANUAL_TICKET_CREATE,
+  label: MANUAL_TICKET_CREATE_LABEL,
 };
 
 export const SHAREHOLDER_PERMISSIONS: readonly OwnerGrantedPermission[] = [
@@ -44,7 +52,11 @@ export const SHAREHOLDER_PERMISSIONS: readonly OwnerGrantedPermission[] = [
 ];
 
 export function isOwnerGrantedPermission(code: string): boolean {
-  return code === SHARED_ACCOUNT_USE || SHAREHOLDER_PERMISSIONS.some((permission) => permission.code === code);
+  return (
+    code === SHARED_ACCOUNT_USE ||
+    code === MANUAL_TICKET_CREATE ||
+    SHAREHOLDER_PERMISSIONS.some((permission) => permission.code === code)
+  );
 }
 
 export const PERMISSION_ACTIONS = ["read", "create", "update", "delete"] as const;
@@ -65,6 +77,7 @@ export const RESOURCE_LABELS: Readonly<Record<string, string>> = {
   change_record: "Registros de alterações",
   scale: "Balanças",
   ticket: "Tickets",
+  manual_ticket: "Tickets manuais",
   participant_alias: "Participantes da balança",
   product_alias: "Produtos da balança",
   discount_alias: "Descontos da balança",
@@ -175,6 +188,7 @@ export function permissionLabel(code: string): string {
   const extra = extraPermission(code);
   if (extra) return extra.label;
   if (code === SHARED_ACCOUNT_USE) return SHARED_ACCOUNT_USE_LABEL;
+  if (code === MANUAL_TICKET_CREATE) return MANUAL_TICKET_CREATE_LABEL;
   const shareholder = SHAREHOLDER_PERMISSIONS.find((permission) => permission.code === code);
   if (shareholder) return shareholder.label;
   const parsed = parsePermission(code);
@@ -233,11 +247,12 @@ export function permissionLines(permissions: readonly string[]): string[] {
       `${resourceLabel(resource)}: ${actions.map((action) => actionLabel(resource, action)).join(", ")}`,
   );
   const extras = EXTRA_PERMISSIONS.filter((extra) => permissions.includes(extra.code)).map((extra) => extra.label);
+  const manual = permissions.includes(MANUAL_TICKET_CREATE) ? [MANUAL_TICKET_CREATE_LABEL] : [];
   const shared = permissions.includes(SHARED_ACCOUNT_USE) ? [SHARED_ACCOUNT_USE_LABEL] : [];
   const shareholder = SHAREHOLDER_PERMISSIONS.filter((permission) => permissions.includes(permission.code)).map(
     (permission) => permission.label,
   );
-  return [...lines, ...extras, ...shared, ...shareholder];
+  return [...lines, ...extras, ...manual, ...shared, ...shareholder];
 }
 
 export type AppModule =
@@ -285,6 +300,7 @@ export const RESOURCE_MODULES: Readonly<Record<string, AppModule>> = {
   change_record: "audit",
   scale: "weighing",
   ticket: "weighing",
+  manual_ticket: "weighing",
   participant_alias: "weighing",
   product_alias: "weighing",
   discount_alias: "weighing",

@@ -201,6 +201,7 @@ export function aReportLine(overrides: Partial<CategoryReportLineData> = {}): Ca
     system_key: null,
     due: 184_000,
     done: 0,
+    not_charged: 0,
     ...overrides,
   };
 }
@@ -236,6 +237,8 @@ export function anInstallment(overrides: Partial<InstallmentData> = {}): Install
     open: 184_000,
     status: "open",
     overdue: false,
+    settled_money: 0,
+    not_charged: 0,
     ...overrides,
   };
 }
@@ -274,6 +277,8 @@ export function aTitle(overrides: Partial<TitleDetailData> = {}): TitleDetailDat
     partner_payment_account: null,
     shareholder_mark: null,
     counterpart_company_name: null,
+    not_charged_amount: 0,
+    not_charged: [],
     ...overrides,
   };
 }
@@ -295,6 +300,9 @@ export function aSettlement(overrides: Partial<SettlementData> = {}): Settlement
     kind: "payment",
     offset: null,
     intercompany: null,
+    not_charged: false,
+    offset_id: null,
+    offset_purpose: null,
     ...overrides,
   };
 }
@@ -432,6 +440,8 @@ export function aTicket(overrides: Partial<TicketData> = {}): TicketData {
     third_party: false,
     tractor_plate: null,
     trailer_plates: [],
+    origin: "scale",
+    manual: null,
     ...overrides,
   };
 }
@@ -513,6 +523,8 @@ export function aContract(overrides: Partial<ContractData> = {}): ContractData {
     signed: false,
     attachments: [],
     additional_buyers_count: 0,
+    complete: false,
+    over_delivered: false,
     ...overrides,
   };
 }
@@ -702,6 +714,8 @@ export function aSale(overrides: Partial<SaleData> = {}): SaleData {
     ticket_id: null,
     ticket_scale_code: null,
     created_at: "2026-03-12T12:00:00Z",
+    allocations: [],
+    unallocated_quantity: 0,
     ...overrides,
   };
 }

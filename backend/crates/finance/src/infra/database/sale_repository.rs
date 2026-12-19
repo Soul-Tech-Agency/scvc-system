@@ -17,7 +17,7 @@ macro_rules! select_sales {
     () => {
         "SELECT s.id, s.company_id, s.movement_id, s.movement_kind, s.ticket_id, s.buyer_id,
                 s.product_id, s.quantity, s.sold_on, s.occurred_at, s.harvest_id, s.price_per_sack,
-                s.contract_id, s.status, s.version, s.created_at
+                s.contract_id, s.status, s.version, s.created_at, s.grain_debt_action_id
          FROM finance.sales s"
     };
 }
@@ -31,7 +31,10 @@ macro_rules! filter_sales {
             AND ($5::text IS NULL OR s.status = $5)
             AND ($6::date IS NULL OR s.sold_on >= $6)
             AND ($7::date IS NULL OR s.sold_on <= $7)
-            AND ($8::uuid IS NULL OR s.contract_id = $8)
+            AND ($8::uuid IS NULL OR EXISTS (
+              SELECT 1 FROM finance.sale_allocations a
+              WHERE a.sale_id = s.id AND a.company_id = s.company_id
+                AND a.contract_id = $8 AND a.ended_at IS NULL))
             AND ($9::uuid IS NULL OR s.ticket_id = $9)
             AND ($10::uuid IS NULL OR s.movement_id = $10)"
     };
@@ -55,6 +58,7 @@ pub(super) struct SaleRow {
     status: String,
     version: i64,
     created_at: DateTime<Utc>,
+    grain_debt_action_id: Option<Uuid>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -131,6 +135,7 @@ pub(super) async fn assemble(
                 status: row.status.parse::<CommercialStatus>().map_err(corrupt)?,
                 version: row.version,
                 created_at: row.created_at,
+                grain_debt_action_id: row.grain_debt_action_id,
             })
             .map_err(corrupt)
         })
@@ -244,7 +249,11 @@ impl SaleRepository for PgSaleRepository {
         let mut conn = self.pool.acquire().await?;
         let rows = sqlx::query_as::<_, SaleRow>(concat!(
             select_sales!(),
-            " WHERE s.company_id = $1 AND s.contract_id = $2
+            " WHERE s.company_id = $1
+                AND EXISTS (
+                  SELECT 1 FROM finance.sale_allocations a
+                  WHERE a.sale_id = s.id AND a.company_id = s.company_id
+                    AND a.contract_id = $2 AND a.ended_at IS NULL)
               ORDER BY s.sold_on, s.created_at, s.id"
         ))
         .bind(company_id)
@@ -262,10 +271,13 @@ impl SaleRepository for PgSaleRepository {
         let mut conn = self.pool.acquire().await?;
         let rows = sqlx::query_as::<_, SaleRow>(concat!(
             select_sales!(),
-            " WHERE s.company_id = $1 AND s.contract_id = $2 AND s.status = 'pending'
+            " WHERE s.company_id = $1 AND s.status = 'pending'
                 AND EXISTS (
-                  SELECT 1 FROM finance.sale_items i
-                  WHERE i.sale_id = s.id AND i.price_per_sack IS NULL)
+                  SELECT 1 FROM finance.sale_allocations a
+                  JOIN finance.sale_items i ON i.allocation_id = a.id
+                  WHERE a.sale_id = s.id AND a.company_id = s.company_id
+                    AND a.contract_id = $2 AND a.ended_at IS NULL
+                    AND i.price_per_sack IS NULL)
               ORDER BY s.sold_on, s.created_at, s.id"
         ))
         .bind(company_id)
@@ -286,7 +298,11 @@ impl SaleRepository for PgSaleRepository {
             select_sales!(),
             " WHERE s.company_id = $1 AND s.product_id = $2 AND s.occurred_at >= $3
                 AND s.status = 'pending' AND s.movement_kind = 'transfer'
-                AND s.price_per_sack IS NULL AND s.contract_id IS NULL
+                AND s.price_per_sack IS NULL
+                AND NOT EXISTS (
+                  SELECT 1 FROM finance.sale_allocations a
+                  WHERE a.sale_id = s.id AND a.company_id = s.company_id
+                    AND a.ended_at IS NULL)
               ORDER BY s.occurred_at, s.id"
         ))
         .bind(company_id)

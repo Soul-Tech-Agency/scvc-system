@@ -9,6 +9,7 @@ use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{Actor, Caller};
 use uuid::Uuid;
 
+use crate::application::ports::fakes::closed_harvests::FakeClosedHarvests;
 use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
 use crate::application::ports::fakes::membership_directory::FakeMembershipDirectory;
 use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
@@ -246,6 +247,7 @@ impl World {
             products: Arc::new(self.products()),
             harvests: Arc::new(self.harvests()),
             memberships: Arc::new(self.memberships()),
+            closed_harvests: Arc::new(FakeClosedHarvests::default()),
         }
     }
 

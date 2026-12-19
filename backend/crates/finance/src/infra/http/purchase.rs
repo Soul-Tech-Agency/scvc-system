@@ -480,7 +480,7 @@ pub async fn get(
         (status = 403, description = "Missing `purchase:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such purchase, contract, lousa entry, or withholding tax in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "It, the contract, its payable, or a month's withheld-tax payable changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Not pending for a price, or canceled or reverted (`purchase_not_pending`), a payable with settlements (`title_has_settlements`), a change that would lower a month's withheld-tax payable below what was paid on it (`withholding_month_settled`), installments that don't add up to the new net value (`installments_total_mismatch`), the tax rules of `finance_purchase_register`, or the price rules of `finance_purchase_register`", body = ErrorBody),
+        (status = 422, description = "Not pending for a price, or canceled or reverted (`purchase_not_pending`), a payable with settlements (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it), a change that would lower a month's withheld-tax payable below what was paid on it (`withholding_month_settled`), installments that don't add up to the new net value (`installments_total_mismatch`), the tax rules of `finance_purchase_register`, or the price rules of `finance_purchase_register`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

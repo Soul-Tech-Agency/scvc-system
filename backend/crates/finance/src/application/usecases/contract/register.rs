@@ -304,6 +304,7 @@ impl RegisterContractUseCase {
                 .map(|book| BrokerageOwed {
                     commissions_total: book.total(),
                     payable: book.payable().cloned(),
+                    payable_not_charged: 0,
                 }),
             brokerage,
             quality_items: quality

@@ -28,6 +28,7 @@ macro_rules! filtered_titles {
         "WITH summary AS (
            SELECT t.id,
                   SUM(i.amount - i.settled) AS open_amount,
+                  SUM(i.settled) AS settled_amount,
                   MIN(i.due_on) FILTER (WHERE i.settled < i.amount) AS next_due_on,
                   COALESCE(SUM(i.amount - i.settled)
                     FILTER (WHERE i.settled < i.amount AND i.due_on < $9), 0) AS overdue_amount,
@@ -49,7 +50,22 @@ macro_rules! filtered_titles {
              AND ($10::text IS NULL
                OR ($10 = 'open' AND open_amount > 0)
                OR ($10 = 'overdue' AND overdue_amount > 0)
-               OR ($10 = 'settled' AND open_amount = 0))
+               OR ($10 = 'settled' AND open_amount = 0 AND NOT (settled_amount > 0
+                    AND settled_amount = (SELECT COALESCE(SUM(s.amount), 0)
+                      FROM finance.settlements s
+                      JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
+                      WHERE s.company_id = $1 AND s.title_id = summary.id
+                        AND s.deleted_at IS NULL AND o.deleted_at IS NULL
+                        AND o.purpose IN ('not_charged', 'creditor_forgave',
+                                          'intercompany_not_charged'))))
+               OR ($10 = 'not_charged' AND open_amount = 0 AND settled_amount > 0
+                    AND settled_amount = (SELECT COALESCE(SUM(s.amount), 0)
+                      FROM finance.settlements s
+                      JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
+                      WHERE s.company_id = $1 AND s.title_id = summary.id
+                        AND s.deleted_at IS NULL AND o.deleted_at IS NULL
+                        AND o.purpose IN ('not_charged', 'creditor_forgave',
+                                          'intercompany_not_charged'))))
          )"
     };
 }
@@ -200,6 +216,14 @@ pub(super) fn document_clauses(filter: &TitleFilter, q_param: usize) -> String {
         ),
         None => {}
     }
+    if filter.not_charged {
+        clauses.push_str(
+            " AND t.id IN (SELECT s.title_id FROM finance.settlements s
+                          JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
+                          WHERE s.company_id = $1 AND s.deleted_at IS NULL AND o.deleted_at IS NULL
+                            AND o.purpose IN ('not_charged', 'creditor_forgave', 'intercompany_not_charged'))",
+        );
+    }
     if filter.q.is_some() {
         clauses.push_str(&format!(" AND t.description ILIKE ${q_param} ESCAPE '\\'"));
     }
@@ -241,6 +265,7 @@ fn status_text(status: TitleStatusFilter) -> &'static str {
         TitleStatusFilter::Open => "open",
         TitleStatusFilter::Overdue => "overdue",
         TitleStatusFilter::Settled => "settled",
+        TitleStatusFilter::NotCharged => "not_charged",
     }
 }
 

@@ -8,7 +8,36 @@ pub struct TicketInfo {
     pub plates: Vec<String>,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TicketVehicles {
+    pub tractor_plate: Option<String>,
+    pub trailer_plates: Vec<String>,
+}
+
+impl TicketVehicles {
+    pub fn from_plates(plates: Vec<String>) -> Self {
+        let mut plates = plates.into_iter();
+        Self {
+            tractor_plate: plates.next(),
+            trailer_plates: plates.collect(),
+        }
+    }
+}
+
 #[async_trait]
 pub trait TicketDirectory: Send + Sync {
     async fn find(&self, company_id: Uuid, ids: &[Uuid]) -> Result<Vec<TicketInfo>, UseCaseError>;
+
+    async fn vehicles(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<TicketVehicles>, UseCaseError> {
+        Ok(self
+            .find(company_id, &[id])
+            .await?
+            .into_iter()
+            .next()
+            .map(|ticket| TicketVehicles::from_plates(ticket.plates)))
+    }
 }

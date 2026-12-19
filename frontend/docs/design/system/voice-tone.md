@@ -18,6 +18,16 @@ The reader is a clerk, a scale operator, an owner, or a farm manager. They know 
 - **Two alarm texts are written in capitals, exactly as the owners asked (Q149):** "SEM CAIXA — NÃO RECEBA" and "RISCO — você paga antes de receber" (the receiving-capacity panel, 6.25). They are the only strings of the system in capitals; every other label, title, and button keeps sentence case (2.2). They are typed in capitals in the source, not made capital by CSS, and each stands for an action to stop or a risk to avoid.
 - **A message that a screen starts is promised, not delivered.** A screen that starts a message says it **will be sent** ("Quem aprova vai receber um aviso.") and never that it arrived; it names the recipient only when the response says who it is.
 
+### Rules from the screen-text review of 2026-12-15 (user)
+
+They hold for every text, current and future.
+
+1. **"Não cobrado" is the record or status name; "Não cobrar" is the action** (button, dialog, permission). Always written with the capital N.
+2. **"antes", not "primeiro",** when a text asks for a prior action: "Estorne o Não cobrado antes.", "Feche 10/2026 desta conta antes." ("Primeiro mês a fechar" is a label, not a request for a prior action, and stays).
+3. **"mês", not "período",** in every text of the period close: "O mês {MM/AAAA} está fechado na empresa {nome}. Lançamentos entre empresas precisam do mês aberto nas duas."
+4. **Quotes inside a text the user reads are curly, “ ”,** never « » (the docs' straight quotes only delimit a text in a spec).
+5. **Every text with a number {n} has a singular form:** "1 diferença" / "3 diferenças", "1 ticket" / "3 tickets", "1 lançamento lido" / "5 lançamentos lidos".
+
 ### Glossary
 
 | Use | Do not use | Notes |
@@ -53,6 +63,7 @@ The reader is a clerk, a scale operator, an owner, or a farm manager. They know 
 | Padrão de classificação; laudo | tabela de qualidade, especificação | the limits the grain of a sale contract must respect, kept per product and copied to each new sale contract; the **laudo** is each load's own result, issued by the classifier, and is not the standard |
 | Conta para pagamento; forma de pagamento; conta principal; titular | conta de recebimento, dados bancários (as the name of the record), conta padrão, beneficiário | one way to pay a partner (PIX, conta bancária, boleto, cheque, dinheiro), the one used by default, and who receives it when it is not the partner. Always "conta para pagamento", never the bare "conta", which is a conta a pagar or a receber |
 | Etapa; Conferir | passo, fase, página; revisar, resumo (as the name of a step) | one screen of a form with steps (6.20), and its last look before saving. The two dialog flows of 6.4 still say "Passo" and change to "Etapa" in the conversion task (Q113) |
+| Não cobrar, Não cobrado, estornar o Não cobrado; (a payable, W-2 (a)) dívida perdoada pelo credor (#140) | perdoar, anular, cancelar a conta, dar baixa sem pagar, quitado (for a conta not charged) | giving up a charge is the owner's decision, with a reason; it is not a baixa (no money, no account) |
 | Baixa, dar baixa, estornar a baixa | pagamento (as a record), liquidar | the settlement of a parcela; "estornar a baixa" undoes it |
 | Conta de outra companhia; acerto entre companhias; "Contas entre companhias" | conta compartilhada, conta de outra empresa, conta intercompany | #78: an account another company of the same owner offers; the debt between the two companies that a payment with it creates |
 | Conta bancária, caixa, cartão; "Contas e caixa" | cartão corporativo, conta cartão | where the money is (a cartão is the company's card, an account of kind `card`, #78); a "conta" with no more words is a conta a pagar or a receber, so the screens say "conta bancária" or "caixa" when they mean these |

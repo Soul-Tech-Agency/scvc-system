@@ -37,7 +37,13 @@ impl RemoveTitleUseCase {
             .find(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("title"))?;
-        stored.check_removable()?;
+        crate::application::usecases::not_charged::origin_guard::checked(
+            &self.repositories,
+            actor.company_id(),
+            &[stored.id()],
+            stored.check_removable(),
+        )
+        .await?;
         let mut title = stored.clone();
         title.remove();
 

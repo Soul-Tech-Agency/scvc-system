@@ -86,6 +86,10 @@ pub const PAYMENT_SETTLED: &str = "finance.intercompany_payments.settled";
 /// and decides again.
 pub const SALARY_MONTH_CHANGED: &str = "finance.salary_month_changed";
 
+/// ADR 0048 D3.4: a single title's purge refused under the title lock because one of its
+/// settlements, live or reversed, belongs to a non-barter offset.
+pub const TITLE_HAS_OFFSET_HISTORY: &str = "finance.title_has_offset_history";
+
 /// What a use case that creates a Salário payment saw of that employee's reference month. The
 /// unit of work takes the month's advisory lock first, re-reads these facts and refuses the commit
 /// with `SALARY_MONTH_CHANGED` if they differ.

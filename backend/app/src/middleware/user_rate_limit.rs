@@ -18,6 +18,8 @@ const CERTIFICATE_LIMIT: usize = 5;
 const CERTIFICATE_WINDOW: Duration = Duration::from_secs(10 * 60);
 const PRESENCE_LIMIT: usize = 60;
 const PRESENCE_WINDOW: Duration = Duration::from_secs(60);
+const DUPLICATE_CHECK_LIMIT: usize = 60;
+const DUPLICATE_CHECK_WINDOW: Duration = Duration::from_secs(60);
 
 enum Path {
     Exact(&'static str),
@@ -73,6 +75,12 @@ impl UserRateLimit {
                     path: Path::ScalePresence,
                     limiter: RateLimiter::shared(PRESENCE_LIMIT, PRESENCE_WINDOW),
                     retry_after: PRESENCE_WINDOW.as_secs(),
+                },
+                RouteLimit {
+                    method: Method::POST,
+                    path: Path::Exact("/manual-tickets/duplicate-check"),
+                    limiter: RateLimiter::shared(DUPLICATE_CHECK_LIMIT, DUPLICATE_CHECK_WINDOW),
+                    retry_after: DUPLICATE_CHECK_WINDOW.as_secs(),
                 },
             ]),
         }
@@ -134,6 +142,7 @@ mod tests {
         Router::new()
             .route("/members", post(|| async { "ok" }).get(|| async { "ok" }))
             .route("/fiscal-profile/certificate", post(|| async { "ok" }))
+            .route("/manual-tickets/duplicate-check", post(|| async { "ok" }))
             .route(
                 "/scales/{scale_id}/tickets/{external_id}/presence",
                 put(|| async { "ok" }),
@@ -188,6 +197,45 @@ mod tests {
                 .all(|status| *status == StatusCode::OK)
         );
         assert_eq!(statuses[20], StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[tokio::test]
+    async fn a_user_checks_sixty_manual_ticket_duplicates_a_minute_and_then_gets_429() {
+        let router = router();
+        let user = Some(CallerKind::User(Uuid::now_v7()));
+
+        let statuses = statuses(
+            &router,
+            Method::POST,
+            "/manual-tickets/duplicate-check",
+            user,
+            60,
+        )
+        .await;
+        let refused = router
+            .clone()
+            .oneshot(call(Method::POST, "/manual-tickets/duplicate-check", user))
+            .await
+            .unwrap();
+        let other = statuses_of_one(&router, "/manual-tickets/duplicate-check").await;
+
+        assert!(statuses.iter().all(|status| *status == StatusCode::OK));
+        assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(refused.headers()[RETRY_AFTER], "60");
+        assert_eq!(other, StatusCode::OK);
+    }
+
+    async fn statuses_of_one(router: &Router, path: &str) -> StatusCode {
+        router
+            .clone()
+            .oneshot(call(
+                Method::POST,
+                path,
+                Some(CallerKind::User(Uuid::now_v7())),
+            ))
+            .await
+            .unwrap()
+            .status()
     }
 
     #[tokio::test]

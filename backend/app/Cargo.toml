@@ -33,6 +33,7 @@ chrono-tz.workspace = true
 clap.workspace = true
 dotenvy.workspace = true
 futures-util.workspace = true
+hkdf.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
 reqwest = { workspace = true, features = ["stream"] }

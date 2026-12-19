@@ -213,7 +213,13 @@ impl ContractBrokerageData {
             due_on: brokerage.due_on(),
             commissions_total: owed.map(|owed| owed.commissions_total),
             title_id: payable.map(|title| title.id()),
-            title_status: payable.map(|title| title.status().as_str().to_string()),
+            title_status: payable.map(|title| {
+                crate::enterprise::entities::title::title_status(
+                    title,
+                    owed.map_or(0, |owed| owed.payable_not_charged),
+                )
+                .to_string()
+            }),
             title_amount: payable.map(|title| title.amount()),
             title_has_settlements: owed.map(|owed| {
                 owed.payable
@@ -324,6 +330,8 @@ pub struct ContractData {
     #[schema(required = true)]
     closed_at: Option<DateTime<Utc>>,
     delivered: i64,
+    complete: bool,
+    over_delivered: bool,
     fixed: i64,
     covered: i64,
     uncovered: i64,
@@ -402,6 +410,8 @@ impl ContractData {
             },
             closed_at: contract.closed_at(),
             delivered: figures.delivered,
+            complete: figures.complete,
+            over_delivered: figures.over_delivered,
             fixed: figures.fixed,
             covered: figures.covered,
             uncovered: figures.uncovered,
@@ -459,6 +469,8 @@ pub struct ContractListQuery {
     broker_id: Option<Uuid>,
     #[param(example = "false")]
     signed: Option<String>,
+    #[param(example = "false")]
+    complete: Option<String>,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -550,11 +562,11 @@ pub async fn register(
     security(("session" = []), ("integration_key" = [])),
     params(ContractListQuery),
     responses(
-        (status = 200, description = "The company's contracts not removed, latest first (`created_at`, then `id`); `status` is `open` or `closed`; `number` finds the contract with that whole number, compared trimmed and without case; `broker_id` keeps the contracts whose current brokerage has that broker; `partner_id` finds a contract by its principal or by any additional buyer. Each one comes with its figures, its brokerage, and its `additional_buyers_count`, without `buyers` (see `finance_contract_get`)", body = ContractListBody),
+        (status = 200, description = "The company's contracts not removed, latest first (`created_at`, then `id`); `status` is `open` or `closed`; `number` finds the contract with that whole number, compared trimmed and without case; `broker_id` keeps the contracts whose current brokerage has that broker; `partner_id` finds a contract by its principal or by any additional buyer; `complete` (`true` or `false`) keeps the contracts whose `delivered` reaches their `quantity` (\"Contrato completo\") or not, before the page is cut. Each one comes with its figures (`complete` when `delivered` reaches `quantity`, `over_delivered` when it passes it, both derived, never stored), its brokerage, and its `additional_buyers_count`, without `buyers` (see `finance_contract_get`)", body = ContractListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `contract:read` (`forbidden`)", body = ErrorBody),
-        (status = 422, description = "Invalid page, kind, modality, or status (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "Invalid page, kind, modality, status, `signed`, or `complete` (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -578,6 +590,7 @@ pub async fn list(
                 number: query.number,
                 broker_id: query.broker_id,
                 signed: query.signed,
+                complete: query.complete,
             },
         )
         .await?;
@@ -669,7 +682,7 @@ pub async fn get(
         (status = 403, description = "Missing `contract:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such contract, harvest, broker, or added buyer in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another contract of the same kind, not removed, has the number, compared trimmed and without case (`contract_number_in_use`), or it was changed, or got an allocation, at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The terms after an allocation or fixation (`contract_in_use`), the harvest while linked (`contract_linked`), a quantity below what is used (`contract_quantity_below_used`), a harvest of another crop (`harvest_crop_mismatch`), other `quality_items` on a closed contract (`contract_closed`), a `fixed` commission below what its payable already paid (`commission_below_paid`), the date of a `fixed` commission whose payable has a payment (`title_has_settlements`), or invalid data (`invalid`, with `field`): a `number` empty, `null` once the contract has one, past 30 characters, or with a control character, `quality_items` on a purchase contract or with an invalid item, a new broker without `broker_id` or `rate`, or a commission of 0 or less, or a percentage above 100 or with more than 2 decimal places (`rate`), `additional_buyer_ids` as in `finance_contract_register`, or `pricing` `to_be_fixed` on a contract with additional buyers; a barter part with additional buyers (`barter_several_buyers`); removing a buyer that a sale of the contract not canceled names (`contract_buyer_in_use`)", body = ErrorBody),
+        (status = 422, description = "The terms after an allocation or fixation (`contract_in_use`), the harvest while linked (`contract_linked`), a quantity below what is used (`contract_quantity_below_used`), a harvest of another crop (`harvest_crop_mismatch`), other `quality_items` on a closed contract (`contract_closed`), a `fixed` commission below what its payable already paid (`commission_below_paid`, with \"Estorne o Não cobrado antes.\" when only a live Não cobrado puts it below), the date of a `fixed` commission whose payable has a payment (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it), or invalid data (`invalid`, with `field`): a `number` empty, `null` once the contract has one, past 30 characters, or with a control character, `quality_items` on a purchase contract or with an invalid item, a new broker without `broker_id` or `rate`, or a commission of 0 or less, or a percentage above 100 or with more than 2 decimal places (`rate`), `additional_buyer_ids` as in `finance_contract_register`, or `pricing` `to_be_fixed` on a contract with additional buyers; a barter part with additional buyers (`barter_several_buyers`); removing a buyer that a sale of the contract not canceled names (`contract_buyer_in_use`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -757,7 +770,7 @@ pub async fn close(
         (status = 403, description = "Missing `contract:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such contract in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "It was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "It has purchases, sales, or fixations (`contract_in_use`), or a broker's payable of it has a payment (`title_has_settlements`)", body = ErrorBody),
+        (status = 422, description = "It has purchases, sales, or fixations (`contract_in_use`), or a broker's payable of it has a payment (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

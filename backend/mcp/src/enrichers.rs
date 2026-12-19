@@ -28,6 +28,12 @@ pub const SHORTFALL_REASON_GIVEN: &str =
     "Motivo da dispensa: informado (o texto não aparece na prévia)";
 const GRAMS_PER_SACA: u64 = 60_000;
 const SETTINGS_UPDATE: &str = "finance_settings_update";
+const PROFILE_UPDATE: &str = "fiscal_profile_update";
+const PROFILE_SERIES: &str = "Série";
+const PROFILE_NEXT_IN: &str = "Próximo número em";
+const PROFILE_EMPTY: &str = "vazio";
+const PROFILE_HOMOLOGATION: &str = "homologação";
+const PROFILE_PRODUCTION: &str = "produção";
 
 pub const ENRICHED: [&str; 18] = [
     SETTLEMENT_REGISTER,
@@ -39,7 +45,7 @@ pub const ENRICHED: [&str; 18] = [
     COMPANY_REMOVE,
     SETTINGS_UPDATE,
     "procurement_settings_update",
-    "fiscal_profile_update",
+    PROFILE_UPDATE,
     "fiscal_profile_set_environment",
     ASSISTANT_UPDATE,
     CONNECTION_REMOVE,
@@ -50,13 +56,14 @@ pub const ENRICHED: [&str; 18] = [
     crate::attach::DOCUMENT_LINK,
 ];
 
-/// Read by an enricher only, never a tool: a `full_read` that is a `POST`.
+/// A `full_read` POST that is never a tool (read by an enricher, or by none).
 #[cfg(test)]
-pub const PREVIEW_ONLY: [&str; 4] = [
+pub const PREVIEW_ONLY: [&str; 5] = [
     "finance_service_statement_preview",
     "fiscal_invoice_issue_preview",
     "fiscal_invoice_retry_preview",
     "inventory_movement_batch_preview",
+    "weighing_manual_ticket_duplicate_check",
 ];
 
 const BATCHED: [&str; 3] = [SETTLEMENT_REGISTER, SETTLEMENT_UPDATE, SETTLEMENT_REMOVE];
@@ -613,6 +620,46 @@ pub fn settings_lines(body: &Value) -> Vec<String> {
     }
 }
 
+pub fn fiscal_profile_lines(current: &Value, body: &Value) -> Vec<String> {
+    let shown = |value: &Value| match value.as_i64().and_then(|n| u64::try_from(n).ok()) {
+        Some(number) => grouped(number),
+        None => PROFILE_EMPTY.to_owned(),
+    };
+    let mut lines = Vec::new();
+    if let Some(series) = body["series"].as_i64() {
+        let before = match current["series"].as_i64() {
+            Some(stored) => stored.to_string(),
+            None => PROFILE_EMPTY.to_owned(),
+        };
+        lines.push(format!("{PROFILE_SERIES}: {before} → {series}"));
+    }
+    for (field, stored, environment) in [
+        (
+            "last_homologation_number",
+            "next_number",
+            PROFILE_HOMOLOGATION,
+        ),
+        (
+            "last_production_number",
+            "next_production_number",
+            PROFILE_PRODUCTION,
+        ),
+    ] {
+        if let Some(next) = body[field]
+            .as_i64()
+            .and_then(|last| u64::try_from(last).ok())
+            .map(|last| last + 1)
+        {
+            lines.push(format!(
+                "{PROFILE_NEXT_IN} {environment}: {} → {}",
+                shown(&current[stored]),
+                grouped(next)
+            ));
+        }
+    }
+    lines
+}
+
 pub fn note(operation_id: &str) -> Option<&'static str> {
     match operation_id {
         MOVEMENT_REVERSE => Some("Desfaz o movimento no estoque (lança o movimento inverso)"),
@@ -862,6 +909,22 @@ impl Assistant {
                 lines: settings_lines(body),
                 ..Enriched::default()
             }),
+            PROFILE_UPDATE => {
+                let current = match before {
+                    Some(before) => before.clone(),
+                    None => self
+                        .state
+                        .api
+                        .get_json(identity, "/fiscal-profile")
+                        .await
+                        .map(|mut answer| answer["data"].take())
+                        .unwrap_or(Value::Null),
+                };
+                Ok(Enriched {
+                    lines: fiscal_profile_lines(&current, body),
+                    ..Enriched::default()
+                })
+            }
             _ => Ok(Enriched::default()),
         }
     }
@@ -1287,6 +1350,28 @@ mod tests {
         );
         assert!(settings_lines(&json!({ "shareholder_withdrawals_fee_free": null })).is_empty());
         assert!(settings_lines(&json!({ "drying_cleaning_fee_per_sack": 150 })).is_empty());
+    }
+
+    #[test]
+    fn the_profile_preview_shows_the_series_and_each_counter_before_and_after() {
+        let current = json!({ "series": 1, "next_number": 1234, "next_production_number": null });
+
+        assert_eq!(
+            fiscal_profile_lines(
+                &current,
+                &json!({ "series": 2, "last_homologation_number": 1999, "last_production_number": 0 })
+            ),
+            [
+                "Série: 1 → 2",
+                "Próximo número em homologação: 1.234 → 2.000",
+                "Próximo número em produção: vazio → 1",
+            ]
+        );
+        assert_eq!(
+            fiscal_profile_lines(&Value::Null, &json!({ "series": 0 })),
+            ["Série: vazio → 0"]
+        );
+        assert!(fiscal_profile_lines(&current, &json!({ "legal_name": "Outra" })).is_empty());
     }
 
     #[test]

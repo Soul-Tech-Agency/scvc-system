@@ -18,7 +18,7 @@ import { formatDate } from "@/lib/formatters";
 import { fiscalProfileKeys, type FiscalProfile } from "@/lib/records/fiscal-profile";
 import { useNow } from "@/lib/use-now";
 
-import { useFiscalProfile, useIssuedInvoiceTotal } from "../api/fiscal-profile";
+import { useFiscalProfile } from "../api/fiscal-profile";
 import { certificateState } from "../lib/certificate";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import type { IssuerDocumentKind } from "../schemas/fiscal-profile-schema";
@@ -173,7 +173,6 @@ function ProfileContent() {
   const companyDocument = useActiveCompany()?.company.document ?? "";
   const now = useNow();
   const profileQuery = useFiscalProfile();
-  const issuedTotal = useIssuedInvoiceTotal();
   const [certificateParam, setCertificateParam] = useQueryState(
     "certificado",
     parseAsStringLiteral(["enviar"] as const),
@@ -185,6 +184,7 @@ function ProfileContent() {
   const [announcement, setAnnouncement] = useState("");
   const certificateHeading = useRef<HTMLHeadingElement>(null);
   const environmentHeading = useRef<HTMLHeadingElement>(null);
+  const productionInput = useRef<HTMLInputElement>(null);
   const ids = { issuer: useId(), certificate: useId(), environment: useId(), reason: useId() };
 
   if (isForbidden(profileQuery.error)) return <ForbiddenState />;
@@ -240,7 +240,7 @@ function ProfileContent() {
           profile={profile}
           companyDocument={profile?.document ?? companyDocument}
           documentKind={documentKind}
-          numberLocked={(issuedTotal.data ?? 0) > 0}
+          productionInputRef={productionInput}
         />
       </Section>
       <Separator />
@@ -344,6 +344,7 @@ function ProfileContent() {
       <ProductionDialog
         open={confirming}
         onOpenChange={setConfirming}
+        nextProductionNumber={profile?.next_production_number ?? null}
         onChanged={() => {
           setChanged(true);
           setAnnouncement(PROFILE_TEXTS.environmentStatus);
@@ -353,6 +354,10 @@ function ProfileContent() {
           if (!changed) return;
           event.preventDefault();
           environmentHeading.current?.focus();
+        }}
+        onFillProductionNumber={(event) => {
+          event.preventDefault();
+          productionInput.current?.focus();
         }}
       />
     </div>

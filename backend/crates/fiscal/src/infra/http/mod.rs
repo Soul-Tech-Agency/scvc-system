@@ -23,6 +23,7 @@ use crate::application::gateways::certificate_cipher::CertificateCipher;
 use crate::application::gateways::certificate_reader::CertificateReader;
 use crate::application::gateways::nfe_gateway::NfeGateway;
 use crate::application::gateways::note_reader::NoteReader;
+use crate::application::ports::tax_rule_history::{TaxRuleHistory, UnwiredTaxRuleHistory};
 use crate::application::usecases::import::ImportDeps;
 use crate::application::usecases::import::confirm::ConfirmImportUseCase;
 use crate::application::usecases::import::content::ImportFileContentUseCase;
@@ -66,6 +67,10 @@ use crate::application::usecases::tax_rule::list::ListTaxRulesUseCase;
 use crate::application::usecases::tax_rule::register::RegisterTaxRuleUseCase;
 use crate::application::usecases::tax_rule::remove::RemoveTaxRuleUseCase;
 use crate::application::usecases::tax_rule::update::UpdateTaxRuleUseCase;
+use crate::application::usecases::tax_rule::versions::{
+    ListTaxRuleVersionsUseCase, RegisterTaxRuleVersionUseCase, RemoveTaxRuleVersionUseCase,
+    TaxRuleHistoryUseCase, UpdateTaxRuleVersionUseCase,
+};
 use crate::enterprise::value_objects::import::UPLOAD_BODY_LIMIT;
 use crate::infra::database::customer_tax_profile_repository::PgCustomerTaxProfileRepository;
 use crate::infra::database::fiscal_profile_repository::PgFiscalProfileRepository;
@@ -105,6 +110,11 @@ struct UseCases {
     list_tax_rules: ListTaxRulesUseCase,
     update_tax_rule: UpdateTaxRuleUseCase,
     remove_tax_rule: RemoveTaxRuleUseCase,
+    list_tax_rule_versions: ListTaxRuleVersionsUseCase,
+    register_tax_rule_version: RegisterTaxRuleVersionUseCase,
+    update_tax_rule_version: UpdateTaxRuleVersionUseCase,
+    remove_tax_rule_version: RemoveTaxRuleVersionUseCase,
+    tax_rule_history: TaxRuleHistoryUseCase,
     attach_invoice: AttachInvoiceUseCase,
     issue_invoice: IssueInvoiceUseCase,
     retry_invoice: RetryInvoiceUseCase,
@@ -207,12 +217,31 @@ pub fn router(
     file_storage: Arc<dyn FileStorage>,
     retention_purge: bool,
 ) -> Router {
+    router_with_history(
+        pool,
+        ports,
+        gateways,
+        file_storage,
+        retention_purge,
+        Arc::new(UnwiredTaxRuleHistory),
+    )
+}
+
+pub fn router_with_history(
+    pool: PgPool,
+    ports: FiscalPorts,
+    gateways: FiscalGateways,
+    file_storage: Arc<dyn FileStorage>,
+    retention_purge: bool,
+    history: Arc<dyn TaxRuleHistory>,
+) -> Router {
     router_with(
         pool,
         ports,
         gateways.engines(),
         file_storage,
         retention_purge,
+        history,
     )
 }
 
@@ -222,6 +251,7 @@ fn router_with(
     engines: Engines,
     file_storage: Arc<dyn FileStorage>,
     retention_purge: bool,
+    history: Arc<dyn TaxRuleHistory>,
 ) -> Router {
     let deps = Arc::new(issuing_deps(&pool, &ports, &engines));
     let imports = import_router(Arc::new(import_deps(
@@ -282,6 +312,11 @@ fn router_with(
         list_tax_rules: ListTaxRulesUseCase::new(tax_rules.clone(), tax_profiles.clone()),
         update_tax_rule: UpdateTaxRuleUseCase::new(tax_rules.clone(), tax_profiles),
         remove_tax_rule: RemoveTaxRuleUseCase::new(tax_rules.clone()),
+        list_tax_rule_versions: ListTaxRuleVersionsUseCase::new(tax_rules.clone()),
+        register_tax_rule_version: RegisterTaxRuleVersionUseCase::new(tax_rules.clone()),
+        update_tax_rule_version: UpdateTaxRuleVersionUseCase::new(tax_rules.clone()),
+        remove_tax_rule_version: RemoveTaxRuleVersionUseCase::new(tax_rules.clone()),
+        tax_rule_history: TaxRuleHistoryUseCase::new(tax_rules.clone(), history),
         attach_invoice: AttachInvoiceUseCase::new(
             invoices.clone(),
             ports.finance.clone(),
@@ -363,6 +398,15 @@ fn router_with(
                 .delete(tax_rule::remove),
         )
         .route(
+            "/tax-rules/{id}/versions",
+            get(tax_rule::versions).post(tax_rule::register_version),
+        )
+        .route(
+            "/tax-rules/{id}/versions/{version_id}",
+            axum::routing::patch(tax_rule::update_version).delete(tax_rule::remove_version),
+        )
+        .route("/tax-rules/{id}/history", get(tax_rule::history))
+        .route(
             "/invoices",
             post(invoice::attach)
                 .layer(DefaultBodyLimit::max(UPLOAD_LIMIT))
@@ -420,6 +464,11 @@ fn router_with(
         tax_rule::get,
         tax_rule::update,
         tax_rule::remove,
+        tax_rule::versions,
+        tax_rule::register_version,
+        tax_rule::update_version,
+        tax_rule::remove_version,
+        tax_rule::history,
         invoice::attach,
         invoice::issue,
         invoice::issue_preview,
@@ -461,6 +510,13 @@ fn router_with(
         tax_rule::TaxRuleData,
         tax_rule::TaxRuleBody,
         tax_rule::TaxRuleListBody,
+        tax_rule::TaxRuleVersionData,
+        tax_rule::RegisterTaxRuleVersionBody,
+        tax_rule::UpdateTaxRuleVersionBody,
+        tax_rule::TaxRuleVersionBody,
+        tax_rule::TaxRuleVersionListBody,
+        tax_rule::TaxRuleChangeData,
+        tax_rule::TaxRuleHistoryBody,
         invoice::AttachInvoiceForm,
         invoice::IssueInvoiceBody,
         invoice::RetryInvoiceBody,
@@ -468,6 +524,8 @@ fn router_with(
         invoice::RetryPreviewBody,
         invoice::InvoicePreviewTaxRule,
         invoice::InvoicePreviewData,
+        invoice::InvoicePreviewVehicle,
+        invoice::VehicleBody,
         invoice::InvoicePreviewBody,
         invoice::CancelInvoiceBody,
         invoice::UpdateInvoiceBody,
@@ -617,6 +675,7 @@ mod tests {
                 engines,
                 Arc::new(shared_kernel::storage::InMemoryFileStorage::default()),
                 false,
+                Arc::new(UnwiredTaxRuleHistory),
             ),
             company_id,
             user_id: Uuid::now_v7(),
@@ -751,7 +810,10 @@ mod tests {
                         "address": {
                             "street": "Rodovia PR 317", "number": "km 12", "district": "Zona Rural",
                             "city": "Toledo", "city_code": "4127700", "state": "PR", "zip": "85900000"
-                        }
+                        },
+                        "series": 1,
+                        "last_homologation_number": 0,
+                        "last_production_number": 0
                     })),
                 )
                 .await;
@@ -908,9 +970,81 @@ mod tests {
         assert_eq!(listed["meta"]["total"], 1);
         let (_, profile) = api.owner(Method::GET, "/fiscal-profile", None).await;
         assert_eq!(profile["data"]["next_number"], 2);
+        assert_eq!(profile["data"]["next_number_locked"], true);
+        assert_eq!(profile["data"]["next_production_number_locked"], false);
         assert_eq!(profile["data"]["document"], COMPANY_CNPJ);
         assert!(profile["data"]["certificate"]["owner"].is_string());
         assert!(!profile.to_string().contains(PFX_PASSWORD));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_series_change_through_the_api_asks_the_last_number_again_and_unlocks_the_counter(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        ready_to_issue(&api).await;
+
+        let (status, changed) = api
+            .owner(
+                Method::PATCH,
+                "/fiscal-profile",
+                Some(json!({ "series": 2 })),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{changed}");
+        assert_eq!(changed["data"]["series"], 2);
+        assert_eq!(changed["data"]["next_number"], Value::Null);
+        assert_eq!(changed["data"]["next_production_number"], Value::Null);
+        assert_eq!(changed["data"]["next_number_locked"], false);
+        assert_eq!(changed["data"]["next_production_number_locked"], false);
+        let (status, refused) = api
+            .owner(
+                Method::POST,
+                "/invoices/issue",
+                Some(json!({ "sale_id": api.sale_id })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        assert_eq!(refused["error"]["code"], "nfe_data_pending");
+        let (status, refused) = api
+            .owner(
+                Method::POST,
+                "/fiscal-profile/environment",
+                Some(json!({ "environment": "production" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        assert_eq!(refused["error"]["code"], "production_number_missing");
+
+        let (status, filled) = api
+            .owner(
+                Method::PATCH,
+                "/fiscal-profile",
+                Some(json!({ "last_homologation_number": 40 })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{filled}");
+        assert_eq!(filled["data"]["next_number"], 41);
+        assert_eq!(filled["data"]["next_number_locked"], false);
+        let id = issued_id(&api).await;
+        let (_, note) = api
+            .owner(Method::GET, &format!("/invoices/{id}"), None)
+            .await;
+        assert_eq!(note["data"]["series"], "2");
+        assert_eq!(note["data"]["number"], "41");
+        let (_, after) = api.owner(Method::GET, "/fiscal-profile", None).await;
+        assert_eq!(after["data"]["next_number"], 42);
+        assert_eq!(after["data"]["next_number_locked"], true);
+        let (status, locked_again) = api
+            .owner(
+                Method::PATCH,
+                "/fiscal-profile",
+                Some(json!({ "last_homologation_number": 50 })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{locked_again}");
+        assert_eq!(locked_again["error"]["code"], "next_number_locked");
     }
 
     #[sqlx::test(migrations = false)]
@@ -940,6 +1074,7 @@ mod tests {
         );
         let (_, profile) = api.owner(Method::GET, "/fiscal-profile", None).await;
         assert_eq!(profile["data"]["next_number"], 1);
+        assert_eq!(profile["data"]["next_number_locked"], false);
     }
 
     #[sqlx::test(migrations = false)]
@@ -1779,7 +1914,7 @@ mod tests {
             found["data"]["issue"]["cancellation"]["reason"],
             CANCEL_REASON
         );
-        assert_eq!(events(&pool).await - before, 2);
+        assert_eq!(events(&pool).await - before, 4);
     }
 
     #[sqlx::test(migrations = false)]
@@ -1805,15 +1940,24 @@ mod tests {
             },
         );
 
-        assert_eq!(second.0, StatusCode::OK, "{}", second.1);
-        assert_eq!(first.0, StatusCode::CONFLICT, "{}", first.1);
-        assert_eq!(first.1["error"]["code"], "conflict");
+        assert_eq!(first.0, StatusCode::OK, "{}", first.1);
+        assert_eq!(second.0, StatusCode::BAD_GATEWAY, "{}", second.1);
+        assert_eq!(second.1["error"]["code"], "cancel_status_unknown");
         let (_, found) = api
             .owner(Method::GET, &format!("/invoices/{id}"), None)
             .await;
         assert_eq!(found["data"]["issue"]["status"], "canceled");
-        assert_eq!(found["data"]["issue"]["cancellation"]["reason"], SECOND);
-        assert_eq!(events(&pool).await - before, 2);
+        assert_eq!(
+            found["data"]["issue"]["cancellation"]["reason"],
+            CANCEL_REASON
+        );
+        assert_eq!(events(&pool).await - before, 4);
+        let cancels = gateway
+            .calls()
+            .iter()
+            .filter(|call| matches!(call, Call::Cancel { .. }))
+            .count();
+        assert_eq!(cancels, 1);
         let rows: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM fiscal.invoice_cancellations WHERE invoice_id = $1",
         )
@@ -1822,6 +1966,145 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(rows, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_lost_cancellation_answer_is_kept_and_sefaz_is_asked_before_the_next_cancellation(
+        pool: PgPool,
+    ) {
+        let gateway = Arc::new(
+            FakeNfeGateway::authorizing()
+                .failing_cancellation()
+                .failing_cancellation_status()
+                .answering_cancellation_status(
+                    crate::application::gateways::fakes::nfe_gateway::registered_cancellation(),
+                ),
+        );
+        let api = api_with(&pool, gateway.clone()).await;
+        ready_to_issue(&api).await;
+        let id = issued_id(&api).await;
+        let uri = format!("/invoices/{id}/cancel");
+
+        let (lost, lost_body) = api
+            .owner(Method::POST, &uri, Some(json!({ "reason": CANCEL_REASON })))
+            .await;
+        assert_eq!(lost, StatusCode::BAD_GATEWAY, "{lost_body}");
+        assert_eq!(lost_body["error"]["code"], "gateway_error");
+        assert_eq!(
+            unanswered_reason(&pool, &id).await.as_deref(),
+            Some(CANCEL_REASON)
+        );
+        let (_, marked) = api
+            .owner(Method::GET, &format!("/invoices/{id}"), None)
+            .await;
+        assert!(
+            marked["data"]["issue"]["cancellation_pending_since"].is_string(),
+            "{marked}"
+        );
+        let (_, listed) = api
+            .owner(Method::GET, "/invoices?direction=issued", None)
+            .await;
+        assert!(listed["data"][0]["issue"]["cancellation_pending_since"].is_string());
+        sqlx::query(
+            "UPDATE fiscal.issued_invoices
+             SET unanswered_cancel_sent_at = unanswered_cancel_sent_at - interval '10 minutes'
+             WHERE invoice_id = $1",
+        )
+        .bind(Uuid::parse_str(&id).unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let (unknown, unknown_body) = api
+            .owner(Method::POST, &uri, Some(json!({ "reason": CANCEL_REASON })))
+            .await;
+        assert_eq!(unknown, StatusCode::BAD_GATEWAY, "{unknown_body}");
+        assert_eq!(unknown_body["error"]["code"], "cancel_status_unknown");
+        assert_eq!(
+            unknown_body["error"]["message"],
+            "Não foi possível confirmar com a SEFAZ se o cancelamento anterior foi registrado. Tente de novo em alguns minutos."
+        );
+        assert_eq!(
+            unanswered_reason(&pool, &id).await.as_deref(),
+            Some(CANCEL_REASON)
+        );
+
+        let (settled, settled_body) = api
+            .owner(Method::POST, &uri, Some(json!({ "reason": CANCEL_REASON })))
+            .await;
+        assert_eq!(settled, StatusCode::OK, "{settled_body}");
+        assert_eq!(settled_body["data"]["issue"]["status"], "canceled");
+        assert_eq!(
+            settled_body["data"]["issue"]["cancellation"]["reason"],
+            CANCEL_REASON
+        );
+        assert!(settled_body["data"]["issue"]["cancellation_pending_since"].is_null());
+        assert_eq!(unanswered_reason(&pool, &id).await, None);
+        assert_eq!(
+            files_of(&pool, &id).await,
+            ["authorized_xml", "cancellation_xml", "danfe", "signed_xml"]
+        );
+        let cancels = gateway
+            .calls()
+            .iter()
+            .filter(|call| matches!(call, Call::Cancel { .. }))
+            .count();
+        assert_eq!(cancels, 1);
+    }
+
+    async fn unanswered_reason(pool: &PgPool, id: &str) -> Option<String> {
+        sqlx::query_scalar(
+            "SELECT unanswered_cancel_reason FROM fiscal.issued_invoices WHERE invoice_id = $1",
+        )
+        .bind(Uuid::parse_str(id).unwrap())
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_issue_and_its_preview_take_vehicles_and_refuse_more_than_twenty(pool: PgPool) {
+        let gateway = Arc::new(FakeNfeGateway::authorizing());
+        let api = api_with(&pool, gateway.clone()).await;
+        ready_to_issue(&api).await;
+
+        let (status, previewed) = api
+            .owner(
+                Method::POST,
+                "/invoices/issue/preview",
+                Some(json!({ "sale_id": api.sale_id, "vehicles": [] })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{previewed}");
+        assert_eq!(previewed["data"]["vehicles"], json!([]));
+
+        let (status, refused) = api
+            .owner(
+                Method::POST,
+                "/invoices/issue",
+                Some(json!({
+                    "sale_id": api.sale_id,
+                    "vehicles": (0..21)
+                        .map(|index| json!({ "plate": format!("ABC{index:04}"), "uf": "SP" }))
+                        .collect::<Vec<_>>(),
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        assert_eq!(refused["error"]["code"], "invalid");
+        assert_eq!(refused["error"]["field"], "vehicles");
+
+        let (status, unknown) = api
+            .owner(
+                Method::POST,
+                "/invoices/issue",
+                Some(json!({
+                    "sale_id": api.sale_id,
+                    "vehicles": [{ "plate": "ABC1D23", "uf": "SP", "rntc": "1" }],
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{unknown}");
     }
 
     fn cancel_answer(accepted: bool) -> CancelReply {
@@ -1841,7 +2124,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn a_refusal_saved_after_the_cancellation_never_writes_authorized_over_canceled(
+    async fn a_refusal_keeps_its_answer_clears_its_mark_and_the_note_can_be_canceled_after(
         pool: PgPool,
     ) {
         let gateway = Arc::new(
@@ -1853,64 +2136,18 @@ mod tests {
         ready_to_issue(&api).await;
         let id = issued_id(&api).await;
         let before = events(&pool).await;
-        let hold = gateway.hold_next_cancellation();
         let uri = format!("/invoices/{id}/cancel");
 
-        let (refused, accepted) = tokio::join!(
-            api.owner(Method::POST, &uri, Some(json!({ "reason": CANCEL_REASON }))),
-            async {
-                hold.asked().await;
-                let accepted = api
-                    .owner(Method::POST, &uri, Some(json!({ "reason": CANCEL_REASON })))
-                    .await;
-                hold.answer();
-                accepted
-            },
-        );
-
-        assert_eq!(accepted.0, StatusCode::OK, "{}", accepted.1);
-        assert_eq!(refused.0, StatusCode::CONFLICT, "{}", refused.1);
-        let (_, found) = api
-            .owner(Method::GET, &format!("/invoices/{id}"), None)
+        let refused = api
+            .owner(Method::POST, &uri, Some(json!({ "reason": CANCEL_REASON })))
             .await;
-        assert_eq!(found["data"]["issue"]["status"], "canceled");
-        assert_eq!(
-            found["data"]["issue"]["answers"].as_array().unwrap().len(),
-            2
-        );
-        assert_eq!(events(&pool).await - before, 2);
-    }
-
-    #[sqlx::test(migrations = false)]
-    async fn a_refusal_saved_before_the_cancellation_keeps_its_answer_and_the_note_ends_canceled(
-        pool: PgPool,
-    ) {
-        let gateway = Arc::new(
-            FakeNfeGateway::authorizing()
-                .canceling_in_turn(cancel_answer(true))
-                .canceling_in_turn(cancel_answer(false)),
-        );
-        let api = api_with(&pool, gateway.clone()).await;
-        ready_to_issue(&api).await;
-        let id = issued_id(&api).await;
-        let before = events(&pool).await;
-        let hold = gateway.hold_next_cancellation();
-        let uri = format!("/invoices/{id}/cancel");
-
-        let (accepted, refused) = tokio::join!(
-            api.owner(Method::POST, &uri, Some(json!({ "reason": CANCEL_REASON }))),
-            async {
-                hold.asked().await;
-                let refused = api
-                    .owner(Method::POST, &uri, Some(json!({ "reason": CANCEL_REASON })))
-                    .await;
-                hold.answer();
-                refused
-            },
-        );
-
         assert_eq!(refused.0, StatusCode::UNPROCESSABLE_ENTITY, "{}", refused.1);
         assert_eq!(refused.1["error"]["code"], "cancel_rejected");
+        assert_eq!(unanswered_reason(&pool, &id).await, None);
+
+        let accepted = api
+            .owner(Method::POST, &uri, Some(json!({ "reason": CANCEL_REASON })))
+            .await;
         assert_eq!(accepted.0, StatusCode::OK, "{}", accepted.1);
         let (_, found) = api
             .owner(Method::GET, &format!("/invoices/{id}"), None)
@@ -1920,7 +2157,8 @@ mod tests {
             found["data"]["issue"]["answers"].as_array().unwrap().len(),
             3
         );
-        assert_eq!(events(&pool).await - before, 4);
+        assert_eq!(unanswered_reason(&pool, &id).await, None);
+        assert_eq!(events(&pool).await - before, 8);
     }
 
     #[sqlx::test(migrations = false)]
@@ -2181,6 +2419,51 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn the_cancellation_pending_since_is_null_without_a_mark_and_stays_in_its_company(
+        pool: PgPool,
+    ) {
+        let gateway = Arc::new(FakeNfeGateway::authorizing().failing_cancellation());
+        let api = api_with(&pool, gateway).await;
+        ready_to_issue(&api).await;
+        let id = issued_id(&api).await;
+
+        let (_, plain) = api
+            .owner(Method::GET, &format!("/invoices/{id}"), None)
+            .await;
+        assert!(plain["data"]["issue"]["cancellation_pending_since"].is_null());
+        assert!(
+            plain["data"]["issue"]
+                .as_object()
+                .unwrap()
+                .contains_key("cancellation_pending_since")
+        );
+
+        let (lost, _) = api
+            .owner(
+                Method::POST,
+                &format!("/invoices/{id}/cancel"),
+                Some(json!({ "reason": CANCEL_REASON })),
+            )
+            .await;
+        assert_eq!(lost, StatusCode::BAD_GATEWAY);
+        let (_, marked) = api
+            .owner(Method::GET, &format!("/invoices/{id}"), None)
+            .await;
+        assert!(marked["data"]["issue"]["cancellation_pending_since"].is_string());
+
+        let other = api.company(Uuid::now_v7());
+        let (status, body) = other
+            .owner(Method::GET, &format!("/invoices/{id}"), None)
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+        let (_, listed) = other
+            .owner(Method::GET, "/invoices?direction=issued", None)
+            .await;
+        assert!(listed["data"].as_array().unwrap().is_empty(), "{listed}");
+        assert!(!listed.to_string().contains("cancellation_pending_since"));
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn a_record_of_another_company_is_not_found(pool: PgPool) {
         let api = api(&pool).await;
         let other = api.company(Uuid::now_v7());
@@ -2224,5 +2507,132 @@ mod tests {
             assert_eq!(status, StatusCode::NOT_FOUND, "{method} {uri}");
             assert_eq!(answer["error"]["code"], "not_found", "{method} {uri}");
         }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_version_routes_keep_the_rules_of_dates_last_version_and_company(pool: PgPool) {
+        let api = api(&pool).await;
+        let other = api.company(Uuid::now_v7());
+        let rule = api.producer_rule().await;
+        let id = rule["id"].as_str().unwrap().to_string();
+        let tomorrow = (Utc::now() + TimeDelta::days(1))
+            .format("%Y-%m-%d")
+            .to_string();
+        let yesterday = (Utc::now() - TimeDelta::days(2))
+            .format("%Y-%m-%d")
+            .to_string();
+        let version = |valid_from: &str| {
+            json!({
+                "valid_from": valid_from,
+                "nature": "Venda de produção do estabelecimento",
+                "cfop": "5102",
+                "taxes": { "from": "accountant" }
+            })
+        };
+
+        let (status, body) = api
+            .owner(
+                Method::POST,
+                &format!("/tax-rules/{id}/versions"),
+                Some(version(&yesterday)),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body["error"]["code"], "invalid");
+        assert_eq!(body["error"]["field"], "valid_from");
+
+        let (status, created) = api
+            .owner(
+                Method::POST,
+                &format!("/tax-rules/{id}/versions"),
+                Some(version(&tomorrow)),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let (status, again) = api
+            .owner(
+                Method::POST,
+                &format!("/tax-rules/{id}/versions"),
+                Some(version(&tomorrow)),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{again}");
+
+        let (_, listed) = api
+            .owner(Method::GET, &format!("/tax-rules/{id}/versions"), None)
+            .await;
+        let versions = listed["data"].as_array().unwrap();
+        assert_eq!(versions.len(), 2);
+        assert!(versions[0]["valid_from"].is_null());
+        assert_eq!(versions[1]["valid_from"], tomorrow);
+        let (_, shown) = api
+            .owner(Method::GET, &format!("/tax-rules/{id}"), None)
+            .await;
+        assert_eq!(shown["data"]["next_change_on"], tomorrow);
+        assert_eq!(shown["data"]["current_version"]["cfop"], "5101");
+
+        let first = versions[0]["id"].as_str().unwrap().to_string();
+        let second = created["data"]["id"].as_str().unwrap().to_string();
+        let (status, _) = api
+            .owner(
+                Method::DELETE,
+                &format!("/tax-rules/{id}/versions/{second}"),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (status, last) = api
+            .owner(
+                Method::DELETE,
+                &format!("/tax-rules/{id}/versions/{first}"),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{last}");
+        assert_eq!(last["error"]["code"], "tax_rule_last_version");
+
+        for (method, uri) in [
+            (Method::GET, format!("/tax-rules/{id}/versions")),
+            (Method::DELETE, format!("/tax-rules/{id}/versions/{first}")),
+            (Method::GET, format!("/tax-rules/{id}/history")),
+        ] {
+            let (status, answer) = other.owner(method.clone(), &uri, None).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{method} {uri}");
+            assert_eq!(answer["error"]["code"], "not_found", "{method} {uri}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_history_answers_404_before_reading_the_audit_and_refuses_pages_above_100(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let rule = api.producer_rule().await;
+        let id = rule["id"].as_str().unwrap().to_string();
+
+        let (status, answer) = api
+            .owner(
+                Method::GET,
+                &format!("/tax-rules/{}/history", Uuid::now_v7()),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{answer}");
+        assert_eq!(answer["error"]["code"], "not_found");
+
+        let (status, answer) = api
+            .owner(
+                Method::GET,
+                &format!("/tax-rules/{id}/history?per_page=101"),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
+        assert_eq!(answer["error"]["code"], "invalid");
+
+        let (status, answer) = api
+            .owner(Method::GET, &format!("/tax-rules/{id}/history"), None)
+            .await;
+        assert_eq!(status, StatusCode::BAD_GATEWAY, "{answer}");
     }
 }

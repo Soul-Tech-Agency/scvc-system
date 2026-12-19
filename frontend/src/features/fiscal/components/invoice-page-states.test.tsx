@@ -497,17 +497,36 @@ describe("InvoicePage retry refusals", () => {
     );
   });
 
-  it("explains the pending tax data with no link", async () => {
+  const PENDING_LINES = [
+    "Falta preencher os impostos na regra fiscal Venda a produtor rural. Preencha em Fiscal > Regras fiscais.",
+    "Falta preencher a série da nota fiscal. Preencha no Perfil fiscal.",
+    "Falta preencher o número da última nota emitida em produção. Preencha no Perfil fiscal.",
+  ];
+
+  it("lists each pending item on its own line with one link to the profile for an owner", async () => {
     serveInvoice(rejected);
-    retryRefusal(
-      "nfe_data_pending",
-      "Os impostos da regra fiscal (CST ou CSOSN, alíquotas de ICMS, PIS, COFINS, IBS e CBS) e o meio de pagamento das parcelas ainda não foram definidos com o contador. A nota não pode ser montada.",
-    );
+    retryRefusal("nfe_data_pending", PENDING_LINES.join("\n"));
     renderPage(<InvoicePage id={ID} />);
 
     await clickRetry();
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Enquanto os impostos não forem definidos com o contador, nenhuma nota pode ser emitida.");
+    const items = within(alert).getAllByRole("listitem");
+    expect(items.map((item) => item.textContent)).toEqual(PENDING_LINES);
+    expect(within(alert).getAllByRole("link", { name: "Abrir o perfil fiscal" })).toHaveLength(1);
+    expect(within(alert).getByRole("link", { name: "Abrir o perfil fiscal" })).toHaveAttribute("href", "/fiscal/perfil");
+    expect(within(alert).getByRole("link", { name: "Abrir as regras fiscais" })).toHaveAttribute("href", "/fiscal/regras");
+    expect(alert).not.toHaveTextContent("contador");
+  });
+
+  it("asks someone who is not an owner to have the profile filled", async () => {
+    serveInvoice(rejected);
+    retryRefusal("nfe_data_pending", PENDING_LINES.slice(1).join("\n"));
+    renderPage(<InvoicePage id={ID} />, { membership: restrictedTo("invoice:read", "invoice:create") });
+
+    await clickRetry();
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getAllByRole("listitem")).toHaveLength(2);
+    expect(alert).toHaveTextContent("Peça a um dono da companhia para preencher o perfil fiscal.");
     expect(within(alert).queryByRole("link")).toBeNull();
   });
 

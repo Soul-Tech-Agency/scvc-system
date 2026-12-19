@@ -14,7 +14,7 @@ use super::{PERSONAL_FIELDS, invoice_json};
 use crate::application::gateways::certificate_cipher::{CertificateCipher, SecretField};
 use crate::application::gateways::nfe_gateway::{
     FreightMode, NfeCarrier, NfeDocument, NfeEmitter, NfeGateway, NfeInstallment, NfeItem,
-    NfeParty, NfeRecipient, NfeTransport, SefazReply,
+    NfeParty, NfeRecipient, NfeTransport, NfeVehicle, SefazReply,
 };
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::finance_directory::{FinanceDirectory, FreightTerms, SaleInfo};
@@ -24,7 +24,7 @@ use crate::application::ports::ticket_directory::TicketDirectory;
 use crate::application::repositories::traits::customer_tax_profile_repository::CustomerTaxProfileRepository;
 use crate::application::repositories::traits::fiscal_profile_repository::FiscalProfileRepository;
 use crate::application::repositories::traits::invoice_repository::{
-    ACTIVE_SALE_CONFLICT, InvoiceRepository, NewFile,
+    ACTIVE_SALE_CONFLICT, InvoiceRepository, NewFile, RULE_CHANGED_CONFLICT,
 };
 use crate::application::repositories::traits::partner_tax_profile_repository::PartnerTaxProfileRepository;
 use crate::application::repositories::traits::product_tax_repository::ProductTaxRepository;
@@ -36,7 +36,7 @@ use crate::application::usecases::tax_profile::ensure_defaults;
 use crate::enterprise::entities::certificate::brasilia_date;
 use crate::enterprise::entities::fiscal_profile::{FiscalProfile, incomplete};
 use crate::enterprise::entities::invoice::{Invoice, SefazAnswer};
-use crate::enterprise::entities::tax_rule::{TaxRule, missing_rule};
+use crate::enterprise::entities::tax_rule::{RULE_CHANGED, TaxRule, missing_rule};
 use crate::enterprise::value_objects::destination::Destination;
 use crate::enterprise::value_objects::fiscal_operation::FiscalOperation;
 use crate::enterprise::value_objects::invoice::{
@@ -46,6 +46,9 @@ use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
 use crate::enterprise::value_objects::sealed_secret::CertificateSecret;
 use crate::enterprise::value_objects::state_registration::StateRegistration;
 use crate::enterprise::value_objects::unit_price::price_per_kilogram;
+use crate::enterprise::value_objects::vehicle::{
+    NoteVehicle, VehicleRole, VehicleUf, plate_invalid, plate_key, uf_missing,
+};
 
 pub const HOMOLOGATION_RECIPIENT: &str =
     "NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL";
@@ -106,6 +109,12 @@ pub fn sale_conflict(error: RepositoryError) -> UseCaseError {
     match error {
         RepositoryError::Conflict(name) if name == ACTIVE_SALE_CONFLICT => {
             rule("sale_already_invoiced", ALREADY_INVOICED)
+        }
+        RepositoryError::Conflict(name) if name == RULE_CHANGED_CONFLICT => {
+            UseCaseError::Conflict {
+                code: "conflict",
+                message: RULE_CHANGED.to_string(),
+            }
         }
         other => other.into(),
     }
@@ -179,14 +188,131 @@ pub enum PrepareMode {
     Preview,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypedVehicle {
+    pub plate: String,
+    pub uf: String,
+}
+
+const MAX_VEHICLES: usize = 20;
+const MAX_PLATE_LENGTH: usize = 20;
+pub const TOO_MANY_VEHICLES: &str = "Informe no máximo 20 placas.";
+pub const PLATE_TOO_LONG: &str = "Uma placa informada passa de 20 caracteres.";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VehicleSource {
+    Typed(Vec<TypedVehicle>),
+    Stored(Vec<NoteVehicle>),
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct VehicleInput {
+    pub plate: String,
+    pub uf: String,
+}
+
+pub fn typed_vehicles(input: Vec<VehicleInput>) -> Result<Vec<TypedVehicle>, UseCaseError> {
+    if input.len() > MAX_VEHICLES {
+        return Err(vehicles_invalid(TOO_MANY_VEHICLES));
+    }
+    input
+        .into_iter()
+        .map(|vehicle| {
+            if vehicle.plate.chars().count() > MAX_PLATE_LENGTH {
+                return Err(vehicles_invalid(PLATE_TOO_LONG));
+            }
+            Ok(TypedVehicle {
+                plate: vehicle.plate,
+                uf: vehicle.uf,
+            })
+        })
+        .collect()
+}
+
+fn vehicles_invalid(message: &str) -> UseCaseError {
+    UseCaseError::Domain(DomainError::Invalid {
+        field: "vehicles",
+        message: message.to_string(),
+    })
+}
+
+pub fn check_plates(vehicles: &[NfeVehicle]) -> Result<(), UseCaseError> {
+    match vehicles
+        .iter()
+        .find_map(|vehicle| plate_invalid(&vehicle.plate))
+    {
+        Some(refusal) => Err(UseCaseError::from(refusal).on_field("vehicles")),
+        None => Ok(()),
+    }
+}
+
+pub fn note_vehicles(vehicles: &[NfeVehicle]) -> Result<Vec<NoteVehicle>, UseCaseError> {
+    vehicles
+        .iter()
+        .map(|vehicle| {
+            let uf = vehicle.uf.clone().ok_or_else(|| {
+                UseCaseError::from(uf_missing(&vehicle.plate)).on_field("vehicles")
+            })?;
+            Ok(NoteVehicle {
+                role: vehicle.role,
+                plate: vehicle.plate.clone(),
+                uf,
+            })
+        })
+        .collect()
+}
+
+async fn ticket_vehicles(
+    deps: &IssuingDeps,
+    company_id: Uuid,
+    ticket_id: Option<Uuid>,
+    typed: &[TypedVehicle],
+) -> Result<Vec<NfeVehicle>, UseCaseError> {
+    let Some(ticket_id) = ticket_id else {
+        return Ok(Vec::new());
+    };
+    let Some(found) = deps.tickets.vehicles(company_id, ticket_id).await? else {
+        return Ok(Vec::new());
+    };
+    let uf_of = |plate: &str| -> Result<Option<VehicleUf>, UseCaseError> {
+        let key = plate_key(plate);
+        typed
+            .iter()
+            .find(|vehicle| plate_key(&vehicle.plate) == key)
+            .map(|vehicle| VehicleUf::new(plate, &vehicle.uf))
+            .transpose()
+            .map_err(UseCaseError::from)
+    };
+    found
+        .tractor_plate
+        .into_iter()
+        .map(|plate| (VehicleRole::Tractor, plate))
+        .chain(
+            found
+                .trailer_plates
+                .into_iter()
+                .map(|plate| (VehicleRole::Trailer, plate)),
+        )
+        .map(|(role, plate)| {
+            Ok(NfeVehicle {
+                role,
+                uf: uf_of(&plate)?,
+                plate,
+            })
+        })
+        .collect()
+}
+
 pub struct PrepareInput {
     pub mode: PrepareMode,
     pub profile: FiscalProfile,
     pub sale: SaleInfo,
+    pub series: i32,
     pub number: i64,
     pub environment: NfeEnvironment,
     pub additional_info: Option<String>,
-    pub stored_rule: Option<Uuid>,
+    pub stored_version: Option<Uuid>,
+    pub vehicles: VehicleSource,
     pub now: DateTime<Utc>,
 }
 
@@ -200,10 +326,12 @@ pub async fn prepare(
         mode,
         profile,
         sale,
+        series,
         number,
         environment,
         additional_info,
-        stored_rule,
+        stored_version,
+        vehicles,
         now,
     } = input;
     let issuer_document = company_document(deps.companies.as_ref(), company_id).await?;
@@ -262,13 +390,12 @@ pub async fn prepare(
         .ok_or(UseCaseError::NotFound("product"))?;
 
     let destination = Destination::between(profile.address().state(), buyer_address.state());
-    let chosen = match stored_rule {
-        Some(rule_id) => deps
+    let on = today(now);
+    let chosen = match stored_version {
+        Some(version_id) => deps
             .tax_rules
-            .find_many(company_id, &[rule_id])
+            .find_with_version(company_id, version_id)
             .await?
-            .into_iter()
-            .next()
             .ok_or(UseCaseError::NotFound("tax_rule"))?,
         None => {
             if mode == PrepareMode::Issue {
@@ -305,6 +432,7 @@ pub async fn prepare(
                     FiscalOperation::Sale,
                     tax_profile.id(),
                     destination,
+                    on,
                 )
                 .await?;
             TaxRule::choose(&rules, tax.ncm()).cloned().ok_or_else(|| {
@@ -313,11 +441,16 @@ pub async fn prepare(
         }
     };
 
+    let version = chosen
+        .version()
+        .cloned()
+        .ok_or(UseCaseError::NotFound("tax_rule_version"))?;
+
     let transport = match &sale.freight {
         None => NfeTransport {
             mode: FreightMode::NoFreight,
             carrier: None,
-            plates: Vec::new(),
+            vehicles: Vec::new(),
         },
         Some(freight) => {
             let carrier = carrier.map(|(carrier, document)| NfeCarrier {
@@ -328,16 +461,18 @@ pub async fn prepare(
                     .flatten(),
                 address: carrier.address,
             });
-            let plates = match sale.ticket_id {
-                Some(ticket_id) => deps
-                    .tickets
-                    .find(company_id, &[ticket_id])
-                    .await?
+            let vehicles = match vehicles {
+                VehicleSource::Typed(typed) => {
+                    ticket_vehicles(deps, company_id, sale.ticket_id, &typed).await?
+                }
+                VehicleSource::Stored(stored) => stored
                     .into_iter()
-                    .next()
-                    .map(|ticket| ticket.plates)
-                    .unwrap_or_default(),
-                None => Vec::new(),
+                    .map(|vehicle| NfeVehicle {
+                        role: vehicle.role,
+                        plate: vehicle.plate,
+                        uf: Some(vehicle.uf),
+                    })
+                    .collect(),
             };
             NfeTransport {
                 mode: match freight.terms {
@@ -345,7 +480,7 @@ pub async fn prepare(
                     FreightTerms::Fob => FreightMode::ByRecipient,
                 },
                 carrier,
-                plates,
+                vehicles,
             }
         }
     };
@@ -354,17 +489,17 @@ pub async fn prepare(
         NfeEnvironment::Homologation => HOMOLOGATION_RECIPIENT.to_string(),
         NfeEnvironment::Production => buyer.name.clone(),
     };
-    let additional_info = [chosen.additional_info(), additional_info.as_deref()]
+    let additional_info = [version.additional_info(), additional_info.as_deref()]
         .into_iter()
         .flatten()
         .collect::<Vec<_>>()
         .join(" ");
     let document = NfeDocument {
         environment,
-        series: profile.series(),
+        series,
         number,
         issued_at: now,
-        nature: chosen.nature().to_string(),
+        nature: version.nature().to_string(),
         destination,
         emitter: NfeEmitter {
             document: issuer_document.clone(),
@@ -391,11 +526,11 @@ pub async fn prepare(
                 description: product.name.clone(),
                 ncm: tax.ncm().as_str().to_string(),
                 unit: tax.unit().as_str().to_string(),
-                cfop: chosen.cfop().as_str().to_string(),
+                cfop: version.cfop().as_str().to_string(),
                 quantity_grams: item.quantity,
                 unit_price: price_per_kilogram(item.price_per_sack),
                 value: item.value,
-                taxes: chosen.taxes().clone(),
+                taxes: version.taxes().clone(),
             })
             .collect(),
         transport,
@@ -693,7 +828,11 @@ pub fn preview_document(document: &NfeDocument) -> Value {
                 "state_registration": registration_json(carrier.state_registration.as_ref()),
                 "address": carrier.address.as_ref().map(address_json),
             })),
-            "plates": document.transport.plates,
+            "vehicles": document.transport.vehicles.iter().map(|vehicle| json!({
+                "role": vehicle.role.as_str(),
+                "plate": vehicle.plate,
+                "uf": vehicle.uf.as_ref().map(VehicleUf::as_str),
+            })).collect::<Vec<_>>(),
         },
         "installments": document.installments.iter().map(|installment| json!({
             "number": installment.number,

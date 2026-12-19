@@ -104,7 +104,8 @@ Three notices come with the origins that grow (the first two) and with a payment
 | Pedido de compra | only when the conta is the expense of a purchase request (a manual payable; slice 2 of `purchase-requests-and-quotes.md`): "Pedido 012/2026" as a link to `/comercial/compras/pedidos/{purchase_request_id}` (with `purchase_request:read`; plain text otherwise); "Pedido não encontrado" when `purchase_request_number` is `null` and the id is not. Under it, in `text-muted-foreground`: "Esta conta é a despesa do pedido. Se ela for removida, o pedido volta para «Falta lançar»." | `purchase_request_id`, `purchase_request_number` |
 | Pago em nome do sócio | (#128 S0) only when `shareholder_mark` is not `null` (the API fills it only for the owner or `shareholder_account:read`): "{partner_name}, desde {dd/MM/yyyy}", with the link "Ver a posição" (`/financeiro/posicao-de-socios/{partner_id}`, with `shareholder_account:read`) and the button "Desmarcar" (`outline`, `sm`; name "Desmarcar a conta {descrição}") for whoever may mark. The conta's amount, category, payee, baixas and the reports do not change | `shareholder_mark` (`id`, `partner_id`, `partner_name`, `marked_at`) |
 | Total | `Money` | `amount` |
-| Pago (or Recebido) | `Money`: the sum of the parcelas' settled values | `settled_amount` |
+| Pago (or Recebido) | `Money`: the money settled, **never reduced** by a Não cobrado | `settled_amount` |
+| Não cobrado (a payable: Perdoado pelo credor) | only when `not_charged_amount` is above 0 (#140), between "Pago" and "Em aberto": `Money`, a link to the section "Não cobrado" | `not_charged_amount` |
 | Em aberto | `Money` | `open_amount` |
 
 ### Como pagar (a conta a pagar only)
@@ -137,14 +138,15 @@ Phone (360 px): the pairs stack and each "Copiar" is a full-width 44 px button u
 | Nº | the number | right | `installments[].number` |
 | Vencimento | date; in `text-destructive` when overdue | right, `tabular-nums` | `due_on` |
 | Valor | `Money` | right | `amount` |
-| Pago (or Recebido) | `Money` | right | `settled` |
+| Recebido/Pago (the column's text, both kinds) | `Money`: the money only | right | `settled_money` (not `settled`, which also holds the Não cobrado) |
+| Não cobrado (a payable: Perdoado) | #140: drawn only when the conta's `not_charged_amount` is above 0; `Money`, "R$ 0,00" when none | right | `not_charged` |
 | Em aberto | `Money` | right | `open` |
-| Situação | the situation badge of the parcela and the mark Vencida | left | `status` (`open`, `partial`, `settled`), `overdue` |
+| Situação | the situation badge of the parcela and the mark Vencida; a parcela closed only by Não cobrado shows "Não cobrado" ("Perdoado pelo credor") | left | `status` (`open`, `partial`, `settled`), `overdue`, with `settled_money` and `not_charged` to choose the word |
 | (Ações) | "Dar baixa" (`outline`, `sm`) on a parcela not settled, with `settlement:create`; its name carries the number ("Dar baixa na parcela 2") | right | — |
 
 ### Baixas
 
-One row per baixa not removed, in the order the API sends (`settlements` of `GET /titles/{id}`: by date). A baixa that was estornada is not listed; the audit has it ("Ver o histórico desta conta"). With none, the section shows the line "Nenhuma baixa nesta conta." in `text-muted-foreground` instead of an empty table.
+One row per baixa not removed, in the order the API sends (`settlements` of `GET /titles/{id}`: by date), **leaving out every row with `not_charged: true`** (a Não cobrado is not a baixa: its own section lists it). A baixa that was estornada is not listed; the audit has it ("Ver o histórico desta conta"). With none, the section shows the line "Nenhuma baixa nesta conta." in `text-muted-foreground` instead of an empty table.
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
@@ -164,6 +166,10 @@ Under the table: "O que sai da conta é o valor, mais juros e multa, menos o des
 **Conta de outra companhia (#78):** a baixa of kind `intercompany` reads "Paga com a conta {conta} da {companhia}" (no link), its estorno goes through the payment, and an inter-company conta (origin `intercompany_payable` / `intercompany_receivable`) shows the other company's name instead of a parceiro, its origin "Acerto entre companhias", and no "Como pagar": `intercompany-payment.md` sections 3 and 4.
 
 **Troca por insumos (barter, #60 slice 1):** a baixa of kind "Compensado na troca" in this table, and its estorno is specified in `contract-barter.md`.
+
+### Não cobrado (#140)
+
+For the owner, with `can_not_charge` `true`, "Mais ações" gains **Não cobrar** (a payable: **Dívida perdoada pelo credor**); "A conta" gains the row "Não cobrado" ("Pago"/"Recebido" are never reduced by it: `settled_amount` is money only); "Parcelas" gains the column "Não cobrado" and its footnote when there is one; the badges gain the status or the selo; after "Baixas" comes the section "Não cobrado" with its lines and "Estornar"; "Remover" is disabled with "Estorne o Não cobrado antes." while a live one exists. A Não cobrado is never a row of "Baixas". All of it, with the dialogs: `not-charged-dialog.md` (one company) and `not-charged-pair.md` (an inter-company conta).
 
 ### Ver o histórico desta conta
 

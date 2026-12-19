@@ -1,0 +1,178 @@
+import type { LucideIcon } from "lucide-react";
+import { ArrowLeftRight, Ban, CheckCircle2, PencilLine, Receipt } from "lucide-react";
+
+import type { StatusBadgeVariant } from "@/components/shared/status-badge";
+import { formatCount, formatMoney } from "@/lib/formatters";
+import { isGrain } from "@/lib/product-categories";
+import { formatQuantity, productUnitSymbol, type QuantityUnit } from "@/lib/units";
+
+import type {
+  GrainDebt,
+  GrainDebtHistoryAction,
+  GrainDebtHistoryEntry,
+} from "../api/grain-debts";
+import { REMOVED_PARTNER_LABEL, WITHOUT_HARVEST_LABEL } from "./labels";
+
+export const GRAIN_DEBTS_PATH = "/estoque/dividas-de-grao";
+export const GRAIN_DEBTS_TITLE = "Dívidas de grão";
+
+export const GRAIN_DEBT_TEXTS = {
+  description:
+    "Parceiros que tiraram mais grão do que tinham. Cada dívida pode ser cobrada, deixada de cobrar ou abatida com o grão que ele tem em outra safra.",
+  openTab: "Em aberto",
+  historyTab: "Histórico",
+  summaryHeading: "Por produto",
+  summaryCaption: "Total por produto",
+  openCaption: "Dívidas de grão em aberto",
+  historyCaption: "Histórico das dívidas de grão",
+  summaryError: "Não foi possível ver os totais.",
+  retry: "Tentar de novo",
+  openBadge: "Em aberto",
+  reversedBadge: "Estornado",
+  shareholderBadge: "Sócio",
+  charge: "Cobrar",
+  chargedInGrain: "Cobrada em grão",
+  residueNote: "A quirera é cobrada em grão, nunca em dinheiro.",
+  shareholderAccount: "Ver na conta do sócio",
+  shareholderTooltip: "A dívida de sócio é cobrada pela conta do sócio.",
+  shareholderUnavailable: "Disponível com a conta do sócio.",
+  seeBalance: "Ver saldo",
+  seeMovements: "Ver movimentos",
+  negativeHidden: "negativo",
+  owesHidden: "deve ",
+  referenceHidden: "valor de referência, não lançado",
+  receivable: "conta a receber",
+  formerMember: "Ex-membro",
+  historyNote:
+    "O histórico das entregas que cobriram dívidas começa na data da liberação desta tela.",
+  emptyOpenTitle: "Nenhuma dívida de grão em aberto",
+  emptyOpenText:
+    "Nenhum parceiro está devendo grão agora. Quando um saldo ficar abaixo de zero, ele aparece aqui.",
+  seeHistory: "Ver o histórico",
+  filteredText:
+    "Nenhuma dívida corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
+  emptyHistoryTitle: "Nenhuma decisão registrada",
+  emptyHistoryText: "Quando uma dívida for cobrada, não cobrada ou abatida, ela aparece aqui.",
+  actionFilter: "Ação",
+  actionAll: "Todas",
+  actionAllOption: "Todas as ações",
+};
+
+export const HISTORY_ACTION_OPTIONS: readonly { value: GrainDebtHistoryAction; label: string }[] = [
+  { value: "charged", label: "Cobrada" },
+  { value: "waived", label: "Não cobrado" },
+  { value: "paid_with_grain", label: "Quitada com grão" },
+  { value: "covered", label: "Coberta" },
+];
+
+export type HistoryBadge = { label: string; variant: StatusBadgeVariant; icon: LucideIcon };
+
+const CHARGED: HistoryBadge = { label: "Cobrada", variant: "info", icon: Receipt };
+const WAIVED: HistoryBadge = { label: "Não cobrado", variant: "outline", icon: Ban };
+const PAID: HistoryBadge = { label: "Quitada com grão", variant: "success", icon: CheckCircle2 };
+const FROM_PARTNER: HistoryBadge = {
+  label: "Coberta por outro parceiro",
+  variant: "outline",
+  icon: ArrowLeftRight,
+};
+const MANUAL: HistoryBadge = {
+  label: "Coberta por lançamento manual",
+  variant: "outline",
+  icon: PencilLine,
+};
+const SOLD: HistoryBadge = { label: "Vendida ao parceiro", variant: "outline", icon: Receipt };
+
+export function historyBadge(entry: Pick<GrainDebtHistoryEntry, "action" | "source">): HistoryBadge {
+  switch (entry.action) {
+    case "charged":
+      return CHARGED;
+    case "waived":
+      return WAIVED;
+    case "paid_with_grain":
+      return PAID;
+    case "covered":
+      if (entry.source === "correction_from_partner") return FROM_PARTNER;
+      if (entry.source === "sale") return SOLD;
+      return MANUAL;
+  }
+}
+
+export function partnerName(name: string | null): string {
+  return name ?? REMOVED_PARTNER_LABEL;
+}
+
+export function harvestName(debt: { harvest_id: string | null; harvest_name: string | null }): string {
+  if (debt.harvest_id === null) return WITHOUT_HARVEST_LABEL;
+  return debt.harvest_name ?? WITHOUT_HARVEST_LABEL;
+}
+
+export function productHarvestText(debt: {
+  product_name: string;
+  harvest_id: string | null;
+  harvest_name: string | null;
+}): string {
+  return `${debt.product_name} · ${harvestName(debt)}`;
+}
+
+export function debtName(debt: GrainDebt): string {
+  return [partnerName(debt.owner_name), debt.product_name, harvestName(debt)].join(", ");
+}
+
+export function debtKey(debt: Pick<GrainDebt, "owner_id" | "product_id" | "harvest_id">): string {
+  return `${debt.owner_id}:${debt.product_id}:${debt.harvest_id ?? ""}`;
+}
+
+export function debtUnit(debt: { unit: string; category: string }): QuantityUnit | null {
+  const unit = productUnitSymbol(debt.unit);
+  if (unit === "kg" && isGrain(debt.category)) return "sc";
+  return unit;
+}
+
+export function sacks(grams: number): string {
+  return formatQuantity(grams, "sc");
+}
+
+export function debtLine(debt: GrainDebt): string {
+  return `${partnerName(debt.owner_name)} · ${debt.product_name} · ${harvestName(debt)} · deve ${sacks(debt.open_quantity)}`;
+}
+
+export function openCountText(total: number): string {
+  return total === 1 ? "1 dívida em aberto" : `${formatCount(total)} dívidas em aberto`;
+}
+
+export function openTabLabel(total: number | undefined): string {
+  return total === undefined ? GRAIN_DEBT_TEXTS.openTab : `${GRAIN_DEBT_TEXTS.openTab} (${formatCount(total)})`;
+}
+
+export function openTabName(total: number | undefined): string {
+  return total === undefined ? GRAIN_DEBT_TEXTS.openTab : `${GRAIN_DEBT_TEXTS.openTab}, ${formatCount(total)}`;
+}
+
+export function negativeTotalText(productName: string, total: number, unit: QuantityUnit): string {
+  return `O total de ${productName} no sistema está negativo (${formatQuantity(total, unit)}). Falta registrar entradas (estoque anterior ao sistema ou grão vindo da fazenda): confira antes de decidir sobre as dívidas.`;
+}
+
+export type PartialCharge = { left: number; unit: QuantityUnit };
+
+export function chargedStatusText(
+  ownerName: string,
+  remaining: number | undefined,
+  partial: PartialCharge | null = null,
+): string {
+  if (partial) {
+    return `Dívida de ${ownerName} cobrada em parte. Ficam ${formatQuantity(partial.left, partial.unit)} em aberto.`;
+  }
+  const done = `Dívida de ${ownerName} cobrada.`;
+  if (remaining === undefined) return done;
+  const left =
+    remaining === 0
+      ? "Nenhuma dívida em aberto."
+      : remaining === 1
+        ? "Resta 1 dívida em aberto."
+        : `Restam ${formatCount(remaining)} dívidas em aberto.`;
+  return `${done} ${left}`;
+}
+
+export function pricePerSackText(cents: number): string {
+  return `${formatMoney(cents)} / sc`;
+}

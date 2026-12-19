@@ -1,0 +1,208 @@
+"use client";
+
+import { CircleSlash, Undo2 } from "lucide-react";
+import { useRef, useState, type ReactNode, type RefObject } from "react";
+
+import { Money } from "@/components/shared/formatted-values";
+import { LabeledValue } from "@/components/shared/labeled-value";
+import { StatusBadge } from "@/components/shared/status-badge";
+import { TextLink } from "@/components/shared/text-link";
+import { Button } from "@/components/ui/button";
+import { useIsOwner } from "@/lib/account/active-company-context";
+import { formatDate } from "@/lib/formatters";
+
+import {
+  canOfferNotCharged,
+  isNotChargedSettlement,
+  liveNotChargedAmount,
+  notChargedEntriesOf,
+  type NotChargedEntry,
+  type NotChargedTitle,
+} from "../api/not-charged";
+import type { TitleKind } from "../lib/labels";
+import {
+  NOT_CHARGED_KIND_TEXTS,
+  NOT_CHARGED_REVERSE_TEXTS,
+  NOT_CHARGED_TEXTS,
+  notChargedLineText,
+  notChargedSeal,
+  reverseKindOf,
+} from "../lib/not-charged-texts";
+import { NotChargedDialog } from "./not-charged-dialog";
+import type { RowAction } from "./row-actions";
+import { ReverseNotChargedDialog, type ReverseNotChargedTarget } from "./reverse-not-charged-dialog";
+
+export const NOT_CHARGED_SECTION_ID = "nao-cobrado";
+
+export function NotChargedSealBadge({ kind, amount }: { kind: TitleKind; amount: number }) {
+  return <StatusBadge variant="secondary" icon={CircleSlash} label={notChargedSeal(kind, amount)} />;
+}
+
+function linePrefix(entry: NotChargedEntry, kind: TitleKind): string {
+  if (entry.purpose === "intercompany_not_charged") return NOT_CHARGED_TEXTS.intercompanyPrefix;
+  return NOT_CHARGED_KIND_TEXTS[kind].state;
+}
+
+export function NotChargedLine({
+  entry,
+  kind,
+  action,
+}: {
+  entry: NotChargedEntry;
+  kind: TitleKind;
+  action?: ReactNode;
+}) {
+  return (
+    <li className="flex flex-col gap-2 p-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+      <div className="flex min-w-0 flex-col gap-1 text-sm wrap-anywhere">
+        <p className="tabular-nums">
+          {notChargedLineText(linePrefix(entry, kind), entry.amount, entry.reason, entry.created_by_name, entry.settled_on)}
+        </p>
+        {entry.reversed ? (
+          <p className="text-muted-foreground">
+            {NOT_CHARGED_TEXTS.reversedLine(entry.reversed.by_name, formatDate(entry.reversed.at), entry.reversed.reason)}
+          </p>
+        ) : null}
+      </div>
+      {entry.reversed ? (
+        <StatusBadge
+          variant="secondary"
+          icon={Undo2}
+          label={NOT_CHARGED_TEXTS.reversedBadge}
+          className="shrink-0 self-start"
+        />
+      ) : (
+        action
+      )}
+    </li>
+  );
+}
+
+function NotChargedSection({
+  title,
+  kind,
+  canReverse,
+  headingRef,
+  onReverse,
+}: {
+  title: NotChargedTitle;
+  kind: TitleKind;
+  canReverse: boolean;
+  headingRef: RefObject<HTMLHeadingElement | null>;
+  onReverse: (entry: NotChargedEntry) => void;
+}) {
+  const entries = notChargedEntriesOf(title);
+  if (entries.length === 0) return null;
+  return (
+    <section aria-labelledby={NOT_CHARGED_SECTION_ID} data-full-width className="flex flex-col gap-3">
+      <h2
+        id={NOT_CHARGED_SECTION_ID}
+        ref={headingRef}
+        tabIndex={-1}
+        className="rounded-sm text-lg font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+      >
+        {NOT_CHARGED_TEXTS.section}
+      </h2>
+      <ul aria-labelledby={NOT_CHARGED_SECTION_ID} className="flex flex-col divide-y rounded-lg border">
+        {entries.map((entry) => (
+          <NotChargedLine
+            key={entry.offset_id}
+            entry={entry}
+            kind={kind}
+            action={
+              canReverse && entry.purpose !== "intercompany_not_charged" ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-label={NOT_CHARGED_REVERSE_TEXTS[reverseKindOf(entry.purpose)].buttonName(entry.settled_on, entry.amount)}
+                  className="shrink-0 max-sm:h-11 max-sm:w-full"
+                  onClick={() => onReverse(entry)}
+                >
+                  {NOT_CHARGED_TEXTS.reverse}
+                </Button>
+              ) : null
+            }
+          />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+export function useTitleNotCharged(title: NotChargedTitle, kind: TitleKind) {
+  const isOwner = useIsOwner();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const done = useRef(false);
+  const [charging, setCharging] = useState(false);
+  const [reversing, setReversing] = useState<ReverseNotChargedTarget | null>(null);
+  const live = liveNotChargedAmount(title);
+  const texts = NOT_CHARGED_KIND_TEXTS[kind];
+
+  const action: RowAction | null = canOfferNotCharged(title, isOwner)
+    ? { kind: "select", label: texts.action, onSelect: () => setCharging(true) }
+    : null;
+
+  const focusSection = (event: Event) => {
+    if (!done.current) return;
+    done.current = false;
+    if (!headingRef.current) return;
+    event.preventDefault();
+    headingRef.current.focus();
+  };
+
+  const moneySettlements = title.settlements.some(
+    (settlement) => !settlement.deleted_at && !isNotChargedSettlement(settlement),
+  );
+
+  return {
+    action,
+    live,
+    removeHint: live > 0 && !moneySettlements ? NOT_CHARGED_TEXTS.hasNotCharged : null,
+    seal: live > 0 && title.status !== "not_charged" ? <NotChargedSealBadge kind={kind} amount={live} /> : null,
+    row:
+      live > 0 ? (
+        <LabeledValue
+          label={texts.state}
+          value={
+            <TextLink href={`#${NOT_CHARGED_SECTION_ID}`}>
+              <Money value={live} />
+            </TextLink>
+          }
+        />
+      ) : null,
+    section: (
+      <NotChargedSection
+        title={title}
+        kind={kind}
+        canReverse={isOwner}
+        headingRef={headingRef}
+        onReverse={(entry) =>
+          setReversing({ entry, titleId: title.id, description: title.description, version: title.version })
+        }
+      />
+    ),
+    dialogs: (
+      <>
+        <NotChargedDialog
+          titleId={charging ? title.id : null}
+          onOpenChange={setCharging}
+          onDone={() => {
+            done.current = true;
+          }}
+          onCloseAutoFocus={focusSection}
+        />
+        <ReverseNotChargedDialog
+          target={reversing}
+          onOpenChange={(open) => {
+            if (!open) setReversing(null);
+          }}
+          onDone={() => {
+            done.current = true;
+          }}
+          onCloseAutoFocus={focusSection}
+        />
+      </>
+    ),
+  };
+}

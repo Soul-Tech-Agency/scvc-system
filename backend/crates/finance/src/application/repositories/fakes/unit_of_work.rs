@@ -17,7 +17,7 @@ use crate::application::repositories::traits::shareholder_repository::{
 };
 use crate::application::repositories::traits::sharing_repository::OFFER_TARGET_GONE;
 use crate::application::repositories::traits::unit_of_work::{
-    Changes, SALARY_MONTH_CHANGED, SalaryMonthGuard, Stored, UnitOfWork,
+    Changes, SALARY_MONTH_CHANGED, SalaryMonthGuard, Stored, TITLE_HAS_OFFSET_HISTORY, UnitOfWork,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
     SettledPayable, settled_event, settled_payables,
@@ -487,6 +487,11 @@ fn check_purged_marks(state: &State, changes: &Changes) -> Result<(), Repository
                 "finance.shareholder_bill_marks".to_string(),
             ));
         }
+        if super::settlement_repository::has_offset_history(state, title.company_id(), title.id()) {
+            return Err(RepositoryError::Conflict(
+                TITLE_HAS_OFFSET_HISTORY.to_string(),
+            ));
+        }
     }
     Ok(())
 }
@@ -650,6 +655,17 @@ fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
                 .any(|stored| stored.id() == transaction.id() && stored.is_removed())
         {
             return Err(conflict("transactions"));
+        }
+    }
+    for change in &changes.offsets {
+        if let Stored::Changed(offset) = change
+            && !state.offsets.iter().any(|stored| {
+                stored.id() == offset.id()
+                    && stored.company_id() == offset.company_id()
+                    && stored.deleted_at().is_none()
+            })
+        {
+            return Err(conflict("offsets"));
         }
     }
     check_versions!(state.contracts, &changes.contracts, "contracts");

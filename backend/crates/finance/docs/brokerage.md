@@ -63,7 +63,7 @@ The broker, the rate, and the date can change at any time, through contract `upd
 
 - **No settlement yet** on the brokerage's payable (or no payable): the change applies to the whole brokerage. A new broker takes every commission and the payable; a new rate values every commission not `Canceled` again (switching to or from `Fixed` replaces them); a new date moves the payable's due date, or generates the payable. Removing the broker (`brokerage: null`) removes the brokerage, its commissions, and its payable.
 - **After a settlement:** the commissions already earned, their broker, and their date never change. A new broker, rate, or date ends the brokerage (`ended_at`), which keeps its commissions and its payable, and starts a new one with the new terms, for the deliveries from then on. A `Percentage` commission still `Pending` when its brokerage ends stays on it and is valued later at the old rate, into the old payable. Removing the broker ends it the same way, and later deliveries earn nothing.
-- **A `Fixed` amount** belongs to the whole contract, not to deliveries: after a settlement, changing the amount (same broker) changes that commission's value and the payable, never below what was already paid (`commission_below_paid`); a new broker starts a new brokerage with the amount given for him, which the request must bring (without it, `invalid` on `rate`, "Informe a comissão do corretor."); the date doesn't change (`title_has_settlements`).
+- **A `Fixed` amount** belongs to the whole contract, not to deliveries: after a settlement, changing the amount (same broker) changes that commission's value and the payable, never below what was already paid (`commission_below_paid`); a new broker starts a new brokerage with the amount given for him, which the request must bring (without it, `invalid` on `rate`, "Informe a comissão do corretor."); the date doesn't change (`title_has_settlements`). A live "Perdoado pelo credor" on the broker's payable answers these refusals, and those of contract `remove` and of a pending sale moved off the contract, with "Estorne o Não cobrado antes." (see Waiving a charge or debt in `docs/titles-and-settlements.md`).
 - Closing a contract keeps its brokerages. Removing a contract (only without allocations or fixations) removes its brokerages, commissions, and payables, and is refused while one of those payables has a settlement (`title_has_settlements`).
 
 ## The margin after the commission
@@ -95,6 +95,7 @@ They are partial when the margin is partial or a `Percentage` side isn't priced 
 | Code | Status | Message | When |
 |---|---|---|---|
 | `commission_below_paid` | 422 | O valor da comissão não pode ficar abaixo do que já foi pago ao corretor. | contract `update` lowering a `Fixed` amount below what its payable already settled |
+| `commission_below_paid` | 422 | Estorne o Não cobrado antes. | the same, when the amount is below what was settled only because of a live "Perdoado pelo credor" on the payable (#140 A11.2) |
 
 A broker without a rate is `invalid` on `rate` ("Informe a comissão do corretor."); a rate out of range, or a percentage with more than 2 decimal places, is `invalid` on `rate`.
 

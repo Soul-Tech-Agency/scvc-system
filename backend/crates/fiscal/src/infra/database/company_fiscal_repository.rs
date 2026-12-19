@@ -81,6 +81,10 @@ impl CompanyFiscalRepository for PgCompanyFiscalRepository {
             .bind(company_id)
             .execute(&mut *tx)
             .await?;
+        sqlx::query("DELETE FROM fiscal.tax_rule_versions WHERE company_id = $1")
+            .bind(company_id)
+            .execute(&mut *tx)
+            .await?;
         sqlx::query(
             "WITH partners AS (DELETE FROM fiscal.partner_tax_profiles WHERE company_id = $1)
              DELETE FROM fiscal.tax_rules WHERE company_id = $1",
@@ -119,12 +123,17 @@ mod tests {
     use crate::application::repositories::traits::partner_tax_profile_repository::PartnerTaxProfileRepository;
     use crate::application::repositories::traits::product_tax_repository::ProductTaxRepository;
     use crate::application::repositories::traits::tax_rule_repository::TaxRuleRepository;
+    use crate::application::repositories::traits::tax_rule_repository::VersionChange;
     use crate::application::usecases::fixtures::{
-        inbox as entry, product_tax, ready_profile, received, tax_profile, tax_rule,
+        COMPANY_CNPJ, FARMER_CPF, date, document, inbox as entry, product_tax, ready_profile,
+        received, tax_profile, tax_rule,
     };
+    use crate::enterprise::entities::invoice::{Invoice, IssuedDraft};
     use crate::enterprise::entities::partner_tax_profile::PartnerTaxProfile;
+    use crate::enterprise::entities::tax_rule::{TaxRuleVersion, VersionData};
     use crate::enterprise::value_objects::destination::Destination;
     use crate::enterprise::value_objects::invoice::FileKind;
+    use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
     use crate::infra::database::customer_tax_profile_repository::PgCustomerTaxProfileRepository;
     use crate::infra::database::fiscal_profile_repository::PgFiscalProfileRepository;
     use crate::infra::database::invoice_repository::PgInvoiceRepository;
@@ -194,8 +203,39 @@ mod tests {
             .await
             .unwrap();
         let rule = tax_rule(company_id, profile.id(), Destination::InState, None, "5101");
-        PgTaxRuleRepository::new(pool.clone())
-            .register(&rule, &action(rule.id()))
+        let rules = PgTaxRuleRepository::new(pool.clone());
+        rules.register(&rule, &action(rule.id())).await.unwrap();
+        let later = TaxRuleVersion::new(
+            company_id,
+            rule.id(),
+            VersionData {
+                valid_from: Some("2099-01-01".parse().unwrap()),
+                ..rule.version().unwrap().data()
+            },
+        )
+        .unwrap();
+        rules
+            .change_version(VersionChange::Register(&later), &action(rule.id()))
+            .await
+            .unwrap();
+        let issued = Invoice::issued(IssuedDraft {
+            company_id,
+            number: 1,
+            series: 1,
+            issuer_document: document(COMPANY_CNPJ),
+            issuer_name: "Cerealista Boa Safra Ltda".to_string(),
+            recipient_document: document(FARMER_CPF),
+            issued_on: date("2026-10-15"),
+            total: 100,
+            sale_id: Uuid::now_v7(),
+            environment: NfeEnvironment::Homologation,
+            tax_rule_id: rule.id(),
+            additional_info: None,
+        })
+        .unwrap()
+        .with_rule_version(rule.id(), 1);
+        PgInvoiceRepository::new(pool.clone())
+            .register_issued(&issued, 1, &action(issued.id()))
             .await
             .unwrap();
         let invoice = received(company_id, None);
@@ -230,7 +270,7 @@ mod tests {
                 tax_profiles: 1,
                 partner_tax_profiles: 1,
                 tax_rules: 1,
-                invoices: 1,
+                invoices: 2,
                 invoice_imports: 1,
                 invoice_import_idempotency: 1,
             }
@@ -255,5 +295,21 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(files, 1);
+        let versions: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM fiscal.tax_rule_versions WHERE company_id = $1",
+        )
+        .bind(company_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(versions, 0);
+        let kept: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM fiscal.tax_rule_versions WHERE company_id = $1",
+        )
+        .bind(other)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(kept, 2);
     }
 }

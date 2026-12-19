@@ -3,9 +3,35 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{NAME_IN_USE, category_json};
+use crate::application::repositories::traits::settlement_repository::ForgivenPayables;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
-use crate::application::usecases::{Repositories, conflict};
+use crate::application::usecases::{Repositories, brl, conflict};
 use crate::enterprise::entities::category::Category;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CategoryUpdateWarning {
+    pub code: &'static str,
+    pub count: i64,
+    pub amount: i64,
+    pub message: String,
+}
+
+fn made_payroll_warning(forgiven: ForgivenPayables) -> CategoryUpdateWarning {
+    let accounts = if forgiven.count == 1 {
+        "1 conta".to_string()
+    } else {
+        format!("{} contas", forgiven.count)
+    };
+    CategoryUpdateWarning {
+        code: "forgiven_category_made_payroll",
+        count: forgiven.count,
+        amount: forgiven.amount,
+        message: format!(
+            "Esta categoria tem {accounts} com {} perdoados pelo credor, e contas de folha de pagamento não podem ser perdoadas. A mudança é permitida, mas o valor perdoado vai aparecer marcado no relatório de gastos.",
+            brl(forgiven.amount)
+        ),
+    }
+}
 
 pub struct UpdateCategoryRequest {
     pub id: Uuid,
@@ -15,6 +41,7 @@ pub struct UpdateCategoryRequest {
 
 pub struct UpdateCategoryResponse {
     pub data: Category,
+    pub warnings: Vec<CategoryUpdateWarning>,
 }
 
 pub struct UpdateCategoryUseCase {
@@ -50,7 +77,10 @@ impl UpdateCategoryUseCase {
             category.mark_payroll(is_payroll)?;
         }
         if category == stored {
-            return Ok(UpdateCategoryResponse { data: stored });
+            return Ok(UpdateCategoryResponse {
+                data: stored,
+                warnings: Vec::new(),
+            });
         }
         if self
             .repositories
@@ -70,7 +100,21 @@ impl UpdateCategoryUseCase {
         changes.categories.push(Stored::Changed(category.clone()));
         self.repositories.unit_of_work.commit(changes).await?;
 
-        Ok(UpdateCategoryResponse { data: category })
+        let mut warnings = Vec::new();
+        if category.is_payroll() && !stored.is_payroll() {
+            let forgiven = self
+                .repositories
+                .settlements
+                .forgiven_payables(actor.company_id(), category.id())
+                .await?;
+            if forgiven.count > 0 {
+                warnings.push(made_payroll_warning(forgiven));
+            }
+        }
+        Ok(UpdateCategoryResponse {
+            data: category,
+            warnings,
+        })
     }
 }
 
@@ -163,5 +207,167 @@ mod tests {
         let action = &kit.store.actions()[0];
         assert_typed_text_is_personal(action, &["Energia", "Eletricidade"]);
         assert!(action.subject_ids.is_empty());
+    }
+
+    mod forgiven {
+        use super::*;
+        use crate::application::usecases::not_charged::origin_guard::testing::not_charge;
+        use crate::enterprise::entities::title::Title;
+        use crate::enterprise::value_objects::title_kind::TitleKind;
+
+        async fn forgiven_payable(kit: &Kit, amount: i64, forgiven: i64) -> Title {
+            let title = kit.manual_title(TitleKind::Payable, "2026-12-31", amount);
+            not_charge(kit, &title, forgiven).await
+        }
+
+        async fn toggle(
+            kit: &Kit,
+            category: &Category,
+            is_payroll: bool,
+        ) -> UpdateCategoryResponse {
+            UpdateCategoryUseCase::new(kit.repositories.clone())
+                .handle(
+                    &kit.owner(),
+                    UpdateCategoryRequest {
+                        id: category.id(),
+                        name: None,
+                        is_payroll: Some(is_payroll),
+                    },
+                )
+                .await
+                .unwrap()
+        }
+
+        #[test]
+        fn amounts_are_written_as_reais_in_pt_br() {
+            assert_eq!(brl(0), "R$ 0,00");
+            assert_eq!(brl(5), "R$ 0,05");
+            assert_eq!(brl(140_500), "R$ 1.405,00");
+            assert_eq!(brl(123_456_789), "R$ 1.234.567,89");
+        }
+
+        #[tokio::test]
+        async fn turning_payroll_on_with_forgiven_payables_warns_with_count_and_sum() {
+            let kit = Kit::new();
+            forgiven_payable(&kit, 200_000, 140_500).await;
+            forgiven_payable(&kit, 1_000, 500).await;
+            kit.manual_title(TitleKind::Payable, "2026-12-31", 9_000);
+
+            let response = toggle(&kit, &kit.expense(), true).await;
+
+            assert!(response.data.is_payroll());
+            assert_eq!(
+                response.warnings,
+                vec![CategoryUpdateWarning {
+                    code: "forgiven_category_made_payroll",
+                    count: 2,
+                    amount: 141_000,
+                    message: "Esta categoria tem 2 contas com R$ 1.410,00 perdoados pelo credor, e contas de folha de pagamento não podem ser perdoadas. A mudança é permitida, mas o valor perdoado vai aparecer marcado no relatório de gastos.".to_string(),
+                }]
+            );
+        }
+
+        #[tokio::test]
+        async fn one_forgiven_payable_is_written_in_the_singular() {
+            let kit = Kit::new();
+            forgiven_payable(&kit, 200_000, 140_500).await;
+
+            let response = toggle(&kit, &kit.expense(), true).await;
+
+            assert_eq!(
+                response.warnings[0].message,
+                "Esta categoria tem 1 conta com R$ 1.405,00 perdoados pelo credor, e contas de folha de pagamento não podem ser perdoadas. A mudança é permitida, mas o valor perdoado vai aparecer marcado no relatório de gastos."
+            );
+        }
+
+        #[tokio::test]
+        async fn turning_payroll_off_a_rename_or_no_forgiveness_gives_no_warning() {
+            let kit = Kit::new();
+            let none = toggle(&kit, &kit.category("Combustível"), true).await;
+            forgiven_payable(&kit, 1_000, 500).await;
+            let on = toggle(&kit, &kit.expense(), true).await;
+            assert_eq!(on.warnings.len(), 1);
+
+            let off = toggle(&kit, &kit.expense(), false).await;
+            let renamed = UpdateCategoryUseCase::new(kit.repositories.clone())
+                .handle(
+                    &kit.owner(),
+                    UpdateCategoryRequest {
+                        id: kit.expense().id(),
+                        name: Some("Energia elétrica".to_string()),
+                        is_payroll: None,
+                    },
+                )
+                .await
+                .unwrap();
+
+            for response in [none, off, renamed] {
+                assert!(response.warnings.is_empty());
+            }
+        }
+
+        #[tokio::test]
+        async fn a_fully_reversed_forgiveness_gives_no_warning_when_turning_payroll_on() {
+            use crate::application::usecases::not_charged::reverse::{
+                ReverseOffsetRequest, ReverseOffsetUseCase,
+            };
+
+            let kit = Kit::new();
+            let title = forgiven_payable(&kit, 1_000, 500).await;
+            let offset_id = kit.store.state().offsets[0].id();
+            ReverseOffsetUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    ReverseOffsetRequest {
+                        id: offset_id,
+                        reason: "Lançado por engano.".to_string(),
+                        version: title.version(),
+                    },
+                )
+                .await
+                .unwrap();
+
+            let response = toggle(&kit, &kit.expense(), true).await;
+
+            assert!(response.data.is_payroll());
+            assert!(response.warnings.is_empty());
+        }
+
+        #[tokio::test]
+        async fn a_member_with_category_update_cannot_turn_payroll_on_and_nothing_is_counted() {
+            let kit = Kit::new();
+            forgiven_payable(&kit, 1_000, 500).await;
+
+            let result = UpdateCategoryUseCase::new(kit.repositories.clone())
+                .handle(
+                    &kit.member(&["category:update"]),
+                    UpdateCategoryRequest {
+                        id: kit.expense().id(),
+                        name: None,
+                        is_payroll: Some(true),
+                    },
+                )
+                .await;
+
+            assert!(matches!(result, Err(UseCaseError::Forbidden(_))));
+            assert!(!kit.expense().is_payroll());
+        }
+
+        #[tokio::test]
+        async fn a_not_charged_receivable_is_never_counted() {
+            use crate::application::repositories::traits::settlement_repository::SettlementRepository;
+
+            let kit = Kit::new();
+            let receivable = kit.manual_title(TitleKind::Receivable, "2026-12-31", 1_000);
+            not_charge(&kit, &receivable, 1_000).await;
+
+            let found = kit
+                .store
+                .forgiven_payables(kit.company_id, kit.income().id())
+                .await
+                .unwrap();
+
+            assert_eq!(found, ForgivenPayables::default());
+        }
     }
 }

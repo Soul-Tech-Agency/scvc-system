@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Gauge, ReceiptText, Scale as ScaleIcon } from "lucide-react";
+import { Gauge, PenLine, Plus, ReceiptText, Scale as ScaleIcon } from "lucide-react";
 import Link from "next/link";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useRef, useState } from "react";
@@ -31,6 +31,7 @@ import { PARTNER_TYPES, partnerQueryOptions } from "@/lib/records/partners";
 import { productQueryOptions } from "@/lib/records/products";
 
 import { participantAliasQueryOptions, productAliasQueryOptions } from "../api/aliases";
+import { isManualTicket, manualOf } from "../lib/manual-ticket";
 import { useScales } from "../api/scales";
 import {
   useTicketCount,
@@ -39,14 +40,24 @@ import {
   type StockStatus,
   type Ticket,
   type TicketListParams,
+  type TicketParticipant,
 } from "../api/tickets";
+import type { TicketOrigin } from "../lib/manual-ticket";
 import {
   DIRECTIONS,
   DIRECTION_LABELS,
+  MANUAL_PERMISSION,
+  NEW_MANUAL_TICKET_LABEL,
+  NEW_MANUAL_TICKET_PATH,
   NEW_SCALE_PATH,
+  OWN_STOCK_LABEL,
+  ORIGINS,
+  ORIGIN_LABELS,
   PARTICIPANT_CODES_PATH,
   PARTNER_TYPE_LABELS,
   PRODUCT_CODES_PATH,
+  REMOVED_PARTNER,
+  REMOVED_PRODUCT,
   ROLE_FILTER_ORDER,
   STOCK_STATUSES,
   STOCK_STATUS_LABELS,
@@ -63,7 +74,7 @@ import { SENT_BEFORE_RULE, discountsTotal, participantOf, sentBeforeRule } from 
 import { ActionsMenu } from "@/components/shared/actions-menu";
 import { CodeName } from "./code-text";
 import { CreateLink, FilteredEmpty, FoundAnnouncement } from "@/components/shared/list-parts";
-import { DirectionBadge, SituationWithMarks } from "./ticket-badges";
+import { DirectionBadge, ManualBadge, SituationWithMarks } from "./ticket-badges";
 import { TicketDialogs, useTicketListEntries, type TicketDialog } from "./ticket-dialogs";
 import { TextLink } from "@/components/shared/text-link";
 
@@ -74,6 +85,9 @@ export const AWAITING_EMPTY_TEXT =
 export const FILTERED_EMPTY_TEXT =
   "Nenhum ticket corresponde ao período, à busca e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.";
 export const TICKET_GONE = "Esse ticket não existe mais.";
+export const MANUAL_DESCRIPTION_LINE = "Para a carga que a balança não registrou, use Novo ticket manual.";
+export const MANUAL_NO_SCALE_HELP = "Tickets manuais não têm balança.";
+const DOC_MAX = 20;
 const DEFAULT_PERIOD = "7d";
 const BOOLEAN_VALUES = ["true", "false"] as const;
 const SCALE_STATUSES = ["excluidos", "revisar", "mantidos", "sem-motivo"] as const;
@@ -98,6 +112,7 @@ const ticketFilters = {
   situacao: parseAsStringLiteral(STOCK_STATUSES),
   sentido: parseAsStringLiteral(DIRECTIONS),
   balanca: parseAsString,
+  origem: parseAsStringLiteral(ORIGINS),
   produto: parseAsString,
   parceiro: parseAsString,
   papel: parseAsStringLiteral(PARTNER_TYPES),
@@ -108,12 +123,13 @@ const ticketFilters = {
   participante: parseAsString,
 };
 
-const SHEET_KEYS = ["situacao", "sentido", "balanca_status", "balanca", "produto", "parceiro", "papel", "avulsa", "corrigido"] as const;
+const SHEET_KEYS = ["situacao", "sentido", "balanca_status", "origem", "balanca", "produto", "parceiro", "papel", "avulsa", "corrigido"] as const;
 
 const periodKeys = { periodo: parseAsString, de: parseAsString, ate: parseAsString };
 
 const STATUS_OPTIONS = STOCK_STATUSES.map((value) => ({ value, label: STOCK_STATUS_LABELS[value] }));
 const DIRECTION_OPTIONS = DIRECTIONS.map((value) => ({ value, label: DIRECTION_LABELS[value] }));
+const ORIGIN_OPTIONS = ORIGINS.map((value) => ({ value, label: ORIGIN_LABELS[value] }));
 const ROLE_OPTIONS = ROLE_FILTER_ORDER.map((value) => ({ value, label: PARTNER_TYPE_LABELS[value] }));
 const THIRD_PARTY_OPTIONS = [
   { value: "true", label: "Só avulsas" },
@@ -131,6 +147,7 @@ type FilterValues = {
   situacao: StockStatus | null;
   sentido: Direction | null;
   balanca: string | null;
+  origem: TicketOrigin | null;
   produto: string | null;
   parceiro: string | null;
   papel: PartnerType | null;
@@ -145,10 +162,51 @@ function pick<T extends string>(values: readonly T[], value: string | null): T |
 
 function ProductText({ ticket }: { ticket: Ticket }) {
   if (!ticket.product) return <EmptyValue />;
+  if (isManualTicket(ticket)) return <>{ticket.product.product_name ?? REMOVED_PRODUCT}</>;
   return <CodeName name={ticket.product.name} code={ticket.product.external_id} />;
 }
 
+function manualPartnerName(participant: TicketParticipant): string {
+  if (participant.own_stock) return OWN_STOCK_LABEL;
+  return participant.partner_name ?? REMOVED_PARTNER;
+}
+
+function ManualProducerText({ ticket }: { ticket: Ticket }) {
+  const producer = participantOf(ticket, "producer");
+  const customer = ticket.direction === "outbound" ? participantOf(ticket, "customer") : null;
+  return (
+    <span className="flex flex-col">
+      {producer ? manualPartnerName(producer) : <EmptyValue />}
+      {customer ? <span className="text-muted-foreground">{`Cliente: ${manualPartnerName(customer)}`}</span> : null}
+    </span>
+  );
+}
+
+function SourceDocument({ ticket }: { ticket: Ticket }) {
+  const document = manualOf(ticket)?.source_document;
+  if (!document) return null;
+  const shown = [...document].length > DOC_MAX ? `${[...document].slice(0, DOC_MAX).join("")}…` : document;
+  return (
+    <span className="text-muted-foreground" title={document}>
+      {`Doc. ${shown}`}
+    </span>
+  );
+}
+
+function OriginLine({ ticket, scaleShown }: { ticket: Ticket; scaleShown: boolean }) {
+  if (isManualTicket(ticket)) {
+    return (
+      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <ManualBadge />
+        <SourceDocument ticket={ticket} />
+      </span>
+    );
+  }
+  return scaleShown && ticket.scale_name ? <span className="text-muted-foreground">{ticket.scale_name}</span> : null;
+}
+
 function ProducerText({ ticket }: { ticket: Ticket }) {
+  if (isManualTicket(ticket)) return <ManualProducerText ticket={ticket} />;
   const producer = participantOf(ticket, "producer");
   const customer = ticket.direction === "outbound" ? participantOf(ticket, "customer") : null;
   return (
@@ -169,7 +227,11 @@ function ProducerText({ ticket }: { ticket: Ticket }) {
 
 function PlateText({ ticket }: { ticket: Ticket }) {
   const driver = participantOf(ticket, "driver");
-  const name = driver ? (driver.name ?? `Código ${driver.external_id ?? ""}`) : null;
+  const name = driver
+    ? isManualTicket(ticket)
+      ? manualPartnerName(driver)
+      : (driver.name ?? `Código ${driver.external_id ?? ""}`)
+    : null;
   return (
     <span className="flex max-w-40 flex-col">
       {ticket.tractor_plate ?? <EmptyValue />}
@@ -229,6 +291,7 @@ function chipText(label: string, name: string | null): string {
 function TicketsList() {
   const canReadScales = useCan("scale:read");
   const canCreateScale = useCan("scale:create");
+  const canCreateManual = useCan(MANUAL_PERMISSION);
   const merchant = useActiveCompany()?.company.kind === "grain_merchant";
   const canSeeCapacity = useCan("receiving_capacity:read") && merchant;
   const canSeeCodes = useCanAny(["participant_alias:read", "product_alias:read"]);
@@ -254,13 +317,14 @@ function TicketsList() {
     ...(filters.busca ? { search: filters.busca } : {}),
     ...(filters.situacao ? { stock_status: filters.situacao } : {}),
     ...(filters.sentido ? { direction: filters.sentido } : {}),
-    ...(filters.balanca ? { scale_id: filters.balanca } : {}),
+    ...(filters.origem ? { origin: filters.origem } : {}),
+    ...(filters.balanca && filters.origem !== "manual" ? { scale_id: filters.balanca } : {}),
     ...(filters.produto ? { product_id: filters.produto } : {}),
     ...(filters.parceiro ? { partner_id: filters.parceiro } : {}),
     ...(filters.parceiro && filters.papel ? { partner_type: filters.papel } : {}),
     ...(filters.avulsa ? { third_party: filters.avulsa === "true" } : {}),
     ...(filters.corrigido ? { corrected: filters.corrigido === "true" } : {}),
-    ...(filters.balanca_status ? SCALE_STATUS_PARAMS[filters.balanca_status] : {}),
+    ...(filters.balanca_status && filters.origem !== "manual" ? SCALE_STATUS_PARAMS[filters.balanca_status] : {}),
     ...(filters.produto_balanca ? { product_alias_id: filters.produto_balanca } : {}),
     ...(filters.participante ? { participant_alias_id: filters.participante } : {}),
   };
@@ -340,7 +404,7 @@ function TicketsList() {
               <DateTime value={ticket.second_weighing_at} />
             </span>
             <DirectionBadge direction={ticket.direction} />
-            {ticket.scale_name ? <span className="text-muted-foreground">{ticket.scale_name}</span> : null}
+            <OriginLine ticket={ticket} scaleShown />
           </span>
         );
       },
@@ -433,12 +497,43 @@ function TicketsList() {
 
   const total = tickets.data?.meta.total;
   const noScale = canReadScales && scaleTotal === 0;
+  const manualLink = canCreateManual ? <CreateLink href={NEW_MANUAL_TICKET_PATH}>{NEW_MANUAL_TICKET_LABEL}</CreateLink> : null;
+  const periodButton = (
+    <Button type="button" variant="outline" onClick={() => openPeriod(filtersRef.current)}>
+      Mudar o período
+    </Button>
+  );
+  const onlyManualFilter =
+    filters.origem === "manual" && !periodChanged && activeKeys.every((key) => key === "origem");
   const empty = noScale ? (
     <EmptyState
       icon={ScaleIcon}
       title="Nenhum ticket ainda"
-      description="Cadastre a balança e ligue a automação a ela. Os tickets chegam sozinhos depois de cada pesagem."
-      action={canCreateScale ? <CreateLink href={NEW_SCALE_PATH}>Cadastrar balança</CreateLink> : null}
+      description={
+        canCreateManual
+          ? "Cadastre a balança e ligue a automação a ela, ou digite um ticket manual."
+          : "Cadastre a balança e ligue a automação a ela. Os tickets chegam sozinhos depois de cada pesagem."
+      }
+      action={
+        canCreateScale || canCreateManual ? (
+          <span className="flex flex-wrap justify-center gap-2">
+            {canCreateScale ? <CreateLink href={NEW_SCALE_PATH}>Cadastrar balança</CreateLink> : null}
+            {manualLink}
+          </span>
+        ) : null
+      }
+    />
+  ) : onlyManualFilter ? (
+    <EmptyState
+      icon={PenLine}
+      title="Nenhum ticket manual neste período"
+      description="Os tickets que você digitar à mão aparecem aqui. Escolha um período maior para ver mais."
+      action={
+        <span className="flex flex-wrap justify-center gap-2">
+          {manualLink}
+          {periodButton}
+        </span>
+      }
     />
   ) : isFiltered ? (
     <FilteredEmpty
@@ -450,11 +545,7 @@ function TicketsList() {
       icon={ReceiptText}
       title="Nenhum ticket neste período"
       description="Os tickets chegam sozinhos, assim que a balança termina cada pesagem. Escolha um período maior para ver mais."
-      action={
-        <Button type="button" variant="outline" onClick={() => openPeriod(filtersRef.current)}>
-          Mudar o período
-        </Button>
-      }
+      action={periodButton}
     />
   );
 
@@ -463,6 +554,7 @@ function TicketsList() {
     situacao: filters.situacao,
     sentido: filters.sentido,
     balanca: filters.balanca,
+    origem: filters.origem,
     produto: filters.produto,
     parceiro: filters.parceiro,
     papel: filters.papel,
@@ -470,8 +562,8 @@ function TicketsList() {
     corrigido: filters.corrigido,
     balanca_status: filters.balanca_status,
   };
-  const filterCount = 7 + (showScaleFilter ? 1 : 0) + (filters.parceiro ? 1 : 0);
-  const moreKeys = ["balanca_status", "balanca", "produto", "parceiro", "papel", "avulsa", "corrigido"] as const;
+  const filterCount = 8 + (showScaleFilter ? 1 : 0) + (filters.parceiro ? 1 : 0);
+  const moreKeys = ["balanca_status", "origem", "balanca", "produto", "parceiro", "papel", "avulsa", "corrigido"] as const;
   const moreActive = moreKeys.filter((key) => key !== "papel" || filters.parceiro).filter((key) => filters[key] !== null).length;
   const chipOf = (key: string, label: string, value: string, patch: Partial<FilterValues>): FilterChip => ({
     key,
@@ -498,6 +590,9 @@ function TicketsList() {
     const text = SCALE_STATUS_OPTIONS.find((option) => option.value === filters.balanca_status)?.label ?? "";
     filterChips.push(chipOf("balanca_status", "Na balança", text, { balanca_status: null }));
   }
+  if (filters.origem) {
+    filterChips.push(chipOf("origem", "Origem", ORIGIN_LABELS[filters.origem], { origem: null }));
+  }
   if (filters.balanca) {
     const name = scaleList.find((scale) => scale.id === filters.balanca)?.name ?? NOT_FOUND_TEXT;
     filterChips.push(chipOf("balanca", "Balança", name, { balanca: null }));
@@ -523,15 +618,35 @@ function TicketsList() {
       <PageHeader
         title="Tickets"
         count={total === undefined ? undefined : ticketCountText(total)}
-        description={TICKETS_DESCRIPTION}
+        description={
+          canCreateManual ? (
+            <>
+              {TICKETS_DESCRIPTION} {MANUAL_DESCRIPTION_LINE}
+            </>
+          ) : (
+            TICKETS_DESCRIPTION
+          )
+        }
         actions={
-          canSeeCapacity ? (
-            <Button asChild variant="outline" className="max-md:h-11 max-md:w-full">
-              <Link href="/comercial/capacidade-de-recebimento">
-                <Gauge aria-hidden="true" />
-                Ver capacidade de recebimento
-              </Link>
-            </Button>
+          canCreateManual || canSeeCapacity ? (
+            <>
+              {canCreateManual ? (
+                <Button asChild className="max-md:h-11 max-md:w-full">
+                  <Link href={NEW_MANUAL_TICKET_PATH}>
+                    <Plus aria-hidden="true" />
+                    {NEW_MANUAL_TICKET_LABEL}
+                  </Link>
+                </Button>
+              ) : null}
+              {canSeeCapacity ? (
+                <Button asChild variant="outline" className="max-md:h-11 max-md:w-full">
+                  <Link href="/comercial/capacidade-de-recebimento">
+                    <Gauge aria-hidden="true" />
+                    Ver capacidade de recebimento
+                  </Link>
+                </Button>
+              ) : null}
+            </>
           ) : null
         }
       />
@@ -546,12 +661,18 @@ function TicketsList() {
               value={filters.busca}
               onSearch={(busca) => setFilters({ busca: busca || null })}
               label="Buscar tickets"
-              placeholder="Buscar por código, placa ou nome"
+              placeholder="Buscar por código, placa, nome ou documento"
             />
           }
           values={values}
           onChange={({ period: nextPeriod, ...rest }) => {
-            setFilters({ ...rest, papel: rest.parceiro ? rest.papel : null });
+            const manualOnly = rest.origem === "manual";
+            setFilters({
+              ...rest,
+              papel: rest.parceiro ? rest.papel : null,
+              balanca: manualOnly ? null : rest.balanca,
+              balanca_status: manualOnly ? null : rest.balanca_status,
+            });
             if (nextPeriod !== period.value) period.setValue(nextPeriod);
           }}
           renderFilters={(draft, change) => (
@@ -586,8 +707,26 @@ function TicketsList() {
                   label="Na balança"
                   allLabel="Todos"
                   options={SCALE_STATUS_OPTIONS}
-                  value={draft.balanca_status}
+                  disabled={draft.origem === "manual"}
+                  description={draft.origem === "manual" ? MANUAL_NO_SCALE_HELP : undefined}
+                  value={draft.origem === "manual" ? null : draft.balanca_status}
                   onChange={(next) => change({ balanca_status: pick(SCALE_STATUSES, next) })}
+                />
+              </FilterField>
+              <FilterField kind="select">
+                <FilterSelect
+                  label="Origem"
+                  allLabel="Todas"
+                  options={ORIGIN_OPTIONS}
+                  value={draft.origem}
+                  onChange={(next) => {
+                    const origem = pick(ORIGINS, next);
+                    change(
+                      origem === "manual"
+                        ? { origem, balanca: null, balanca_status: null }
+                        : { origem },
+                    );
+                  }}
                 />
               </FilterField>
               {showScaleFilter ? (
@@ -597,7 +736,9 @@ function TicketsList() {
                     allLabel="Todas"
                     allOptionLabel="Todas as balanças"
                     options={scaleList.map((scale) => ({ value: scale.id, label: scale.name }))}
-                    value={draft.balanca}
+                    disabled={draft.origem === "manual"}
+                    description={draft.origem === "manual" ? MANUAL_NO_SCALE_HELP : undefined}
+                    value={draft.origem === "manual" ? null : draft.balanca}
                     onChange={(balanca) => change({ balanca })}
                   />
                 </FilterField>
@@ -681,6 +822,7 @@ function TicketsList() {
           }}
           mobileRow={(ticket) => {
             const producer = participantOf(ticket, "producer");
+            const manual = isManualTicket(ticket);
             return (
               <div className="flex flex-col gap-1">
                 <div className="flex items-start justify-between gap-3">
@@ -695,7 +837,13 @@ function TicketsList() {
                 <span className="text-sm">
                   <ProductText ticket={ticket} />
                   {" · "}
-                  {producer ? (
+                  {manual ? (
+                    producer ? (
+                      manualPartnerName(producer)
+                    ) : (
+                      <EmptyValue />
+                    )
+                  ) : producer ? (
                     <CodeName name={producer.name} code={producer.external_id} />
                   ) : (
                     <span className="text-muted-foreground">Sem produtor</span>
@@ -704,12 +852,18 @@ function TicketsList() {
                 <span className="text-sm text-muted-foreground">
                   <DateTime value={ticket.second_weighing_at} />
                   {ticket.tractor_plate ? ` · ${ticket.tractor_plate}` : null}
+                  {manualOf(ticket)?.source_document ? (
+                    <>
+                      {" · "}
+                      <SourceDocument ticket={ticket} />
+                    </>
+                  ) : null}
                 </span>
                 <span className="text-sm">
                   Líquido <Kilos value={ticket.net_weight_kg} />
                 </span>
-                <SituationWithMarks ticket={ticket} />
-                {showScaleLine && ticket.scale_name ? (
+                <SituationWithMarks ticket={ticket} manual={manual} />
+                {!manual && showScaleLine && ticket.scale_name ? (
                   <span className="text-sm text-muted-foreground">{ticket.scale_name}</span>
                 ) : null}
               </div>

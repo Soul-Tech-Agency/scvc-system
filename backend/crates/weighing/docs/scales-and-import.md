@@ -8,6 +8,7 @@ A scale of the company. Each scale has its own automation and its own registrati
 |---|---|---|
 | id | `Uuid` | generated in `new` |
 | company_id | `Uuid` | |
+| kind | `ScaleKind` | `Scale` for every scale of the routes; `Manual` only for the company's hidden manual scale, which no scale route or flow ever finds (`kind`, see `docs/manual-tickets.md`) |
 | name | `String` | required; unique within the company among scales not removed (e.g., "Balança da matriz") |
 | responsible_user_id | `Uuid` | required; the member who receives the scale's alerts (see `docs/stock.md`); must be able to read the company's tickets, checked with `MembershipDirectory` for `ticket:read` (`DomainError::Rule` with code `invalid_responsible`) |
 | created_at | `DateTime<Utc>` | set in `new` |

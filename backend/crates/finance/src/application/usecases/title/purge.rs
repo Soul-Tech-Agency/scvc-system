@@ -5,7 +5,7 @@ use uuid::Uuid;
 use super::title_json;
 use crate::application::repositories::traits::unit_of_work::Changes;
 use crate::application::usecases::document::link_json as document_link_json;
-use crate::application::usecases::{Repositories, shareholder};
+use crate::application::usecases::{Repositories, rule, shareholder};
 use crate::enterprise::entities::title::Title;
 
 /// Audits the document links a hard title purge deletes, its settlements' included (M2), and
@@ -45,6 +45,13 @@ pub async fn audit_purged_links(
     Ok(())
 }
 
+pub const OFFSET_HISTORY_MESSAGE: &str =
+    "Esta conta tem compensações no histórico e não pode ser excluída definitivamente.";
+
+pub fn title_has_offset_history() -> UseCaseError {
+    rule("title_has_offset_history", OFFSET_HISTORY_MESSAGE)
+}
+
 pub struct PurgeTitleRequest {
     pub id: Uuid,
 }
@@ -75,7 +82,21 @@ impl PurgeTitleUseCase {
             .find_any(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("title"))?;
-        title.check_removable()?;
+        crate::application::usecases::not_charged::origin_guard::checked(
+            &self.repositories,
+            actor.company_id(),
+            &[title.id()],
+            title.check_removable(),
+        )
+        .await?;
+        if self
+            .repositories
+            .settlements
+            .has_offset_history(actor.company_id(), title.id())
+            .await?
+        {
+            return Err(title_has_offset_history());
+        }
 
         let action = ActionPerformed::new(actor, "finance.title.purge", "title", title.id())
             .before(title_json(&title))

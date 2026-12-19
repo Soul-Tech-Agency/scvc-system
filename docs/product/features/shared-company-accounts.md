@@ -112,7 +112,7 @@ Settled by the existing decisions (no question to the user):
 
 ### S6 — closed periods (a requirement on a future feature; nothing to build now)
 
-- **AC-24** Given a settlement with another company's account (or its reversal) whose date falls in a period **closed** in A **or** in B, then it is refused with 422 `period_closed` ("O período está fechado em uma das companhias.") and nothing is written. Applies as soon as a company has closed periods; the future closing feature names this usecase as a caller (ADR 0025, Decision 8).
+- **AC-24** Given a settlement with another company's account (or its reversal) whose date falls in a period **closed** in A **or** in B, then it is refused with 422 `period_closed` ("O mês {MM/AAAA} está fechado na empresa {nome}. Lançamentos entre empresas precisam do mês aberto nas duas.", user 2026-12-19; [period-close](period-close.md) AC-27) and nothing is written. Applies as soon as a company has closed periods; the future closing feature names this usecase as a caller (ADR 0025, Decision 8).
 
 ### S5 — the assistant (after S1)
 
