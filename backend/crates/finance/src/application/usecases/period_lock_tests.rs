@@ -771,3 +771,33 @@ fn every_catalog_writer_commits_through_the_period_lock() {
         );
     }
 }
+
+#[tokio::test]
+async fn correcting_a_settlement_out_of_a_closed_month_is_refused() {
+    let locked = Locked::new();
+    let title = locked.title();
+    let settlement = locked.settle(&title, "2026-10-10").await.unwrap();
+    locked.close(&locked.cash, "2026-10-01");
+
+    let refused =
+        UpdateSettlementUseCase::new(locked.kit.repositories.clone(), locked.kit.ports.clone())
+            .handle(
+                &locked.owner(),
+                UpdateSettlementRequest {
+                    id: settlement.id(),
+                    version: None,
+                    account_id: None,
+                    amount: None,
+                    interest: None,
+                    discount: None,
+                    settled_on: Some(date("2026-11-10")),
+                },
+            )
+            .await;
+
+    assert_eq!(refused_text(refused), LOCKED_TEXT);
+    assert_eq!(
+        locked.kit.store.state().settlements[0].settled_on(),
+        date("2026-10-10")
+    );
+}

@@ -820,3 +820,219 @@ fn every_delete_of_the_closes_runs_in_the_authorized_purge() {
     let accounts = order.find("DELETE FROM finance.accounts").unwrap();
     assert!(closes < transactions && transactions < accounts);
 }
+
+impl Pg {
+    async fn another_account(&self) -> Account {
+        let account = Account::new(
+            self.company_id,
+            "Banco",
+            AccountKind::Cash,
+            None,
+            0,
+            date("2026-01-01"),
+        )
+        .unwrap();
+        let mut changes = Changes::audited(action(account.id()));
+        changes.accounts.push(Stored::New(account.clone()));
+        assert!(self.uow.commit(changes).await.unwrap());
+        account
+    }
+
+    fn on(&self, account: &Account, occurred_on: &str) -> Transaction {
+        Transaction::new(TransactionDraft {
+            company_id: self.company_id,
+            account_id: account.id(),
+            direction: CashDirection::Out,
+            amount: 500,
+            occurred_on: date(occurred_on),
+            description: "Tarifa",
+            origin: TransactionOrigin::Manual(self.category.id()),
+        })
+        .unwrap()
+    }
+
+    async fn events(&self) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM outbox.events")
+            .fetch_one(&self.pool)
+            .await
+            .unwrap()
+    }
+
+    async fn reopen(&self) {
+        sqlx::query(
+            "UPDATE finance.account_period_closes
+             SET reopened_by = gen_random_uuid(), reopened_at = now(),
+                 reopen_reason = 'Lançamento esquecido', reopen_cause = 'account'
+             WHERE account_id = $1",
+        )
+        .bind(self.account.id())
+        .execute(&self.pool)
+        .await
+        .unwrap();
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_trigger_checks_both_accounts_when_a_row_changes_account(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let other = pg.another_account().await;
+    let from_open = pg.on(&other, "2026-10-10");
+    let from_closed = pg.on(&pg.account, "2026-10-12");
+    for transaction in [&from_open, &from_closed] {
+        pg.commit_transaction(Stored::New(transaction.clone()))
+            .await
+            .unwrap();
+    }
+    pg.close("2026-10-01").await;
+
+    let into_closed = sqlx::query("UPDATE finance.transactions SET account_id = $2 WHERE id = $1")
+        .bind(from_open.id())
+        .bind(pg.account.id())
+        .execute(&pool)
+        .await
+        .map(drop);
+    let out_of_closed =
+        sqlx::query("UPDATE finance.transactions SET account_id = $2 WHERE id = $1")
+            .bind(from_closed.id())
+            .bind(other.id())
+            .execute(&pool)
+            .await
+            .map(drop);
+
+    assert_eq!(sqlstate(into_closed).as_deref(), Some(PERIOD_CLOSED));
+    assert_eq!(sqlstate(out_of_closed).as_deref(), Some(PERIOD_CLOSED));
+    pg.commit_transaction(Stored::New(pg.on(&other, "2026-10-20")))
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_unit_of_work_writes_nothing_when_one_of_two_rows_is_in_a_closed_month(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let other = pg.another_account().await;
+    pg.close("2026-10-01").await;
+    let events = pg.events().await;
+    let mut changes = Changes::audited(action(Uuid::now_v7()));
+    changes
+        .transactions
+        .push(Stored::New(pg.on(&other, "2026-10-10")));
+    changes
+        .transactions
+        .push(Stored::New(pg.on(&pg.account, "2026-10-10")));
+
+    let refused = pg.uow.commit(changes).await.unwrap_err();
+
+    assert_eq!(closed(refused).account_id, pg.account.id());
+    assert_eq!(pg.count().await, 0);
+    assert_eq!(pg.events().await, events);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_unit_of_work_refuses_moving_a_transaction_into_a_closed_month(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let stored = pg.stored("2026-11-10").await;
+    pg.close("2026-10-01").await;
+    let mut moved = stored.clone();
+    moved
+        .correct(
+            crate::enterprise::entities::transaction::TransactionCorrection {
+                account_id: pg.account.id(),
+                amount: 1_000,
+                occurred_on: date("2026-10-20"),
+                description: "Conta de luz",
+                category_id: pg.category.id(),
+                planting_id: None,
+            },
+        )
+        .unwrap();
+
+    let refused = pg
+        .commit_transaction(Stored::Changed(moved))
+        .await
+        .unwrap_err();
+
+    assert_eq!(closed(refused).month, date("2026-10-01"));
+    let on: NaiveDate =
+        sqlx::query_scalar("SELECT occurred_on FROM finance.transactions WHERE id = $1")
+            .bind(stored.id())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(on, date("2026-11-10"));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_reopen_frees_the_writes_and_the_opening_of_the_account(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    pg.close("2026-10-01").await;
+    let opening = "UPDATE finance.accounts SET opening_balance = 77 WHERE id = $1";
+    assert_eq!(
+        sqlstate(pg.raw(opening, pg.account.id()).await).as_deref(),
+        Some(PERIOD_CLOSED)
+    );
+    assert!(
+        pg.commit_transaction(Stored::New(pg.transaction("2026-10-05")))
+            .await
+            .is_err()
+    );
+
+    pg.reopen().await;
+
+    pg.raw(opening, pg.account.id()).await.unwrap();
+    pg.commit_transaction(Stored::New(pg.transaction("2026-10-05")))
+        .await
+        .unwrap();
+    assert_eq!(pg.count().await, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_commit_waits_for_the_key_of_the_month_a_row_leaves_and_then_sees_the_close(
+    pool: PgPool,
+) {
+    let pg = Pg::new(&pool).await;
+    let stored = pg.stored("2026-10-10").await;
+    let mut holder = pool.begin().await.unwrap();
+    hold_periods(&mut holder, &[(pg.company_id, date("2026-10-01"))])
+        .await
+        .unwrap();
+    let mut moved = stored.clone();
+    moved
+        .correct(
+            crate::enterprise::entities::transaction::TransactionCorrection {
+                account_id: pg.account.id(),
+                amount: 1_000,
+                occurred_on: date("2026-11-10"),
+                description: "Conta de luz",
+                category_id: pg.category.id(),
+                planting_id: None,
+            },
+        )
+        .unwrap();
+    let uow = PgUnitOfWork::new(pool.clone());
+    let write = tokio::spawn(async move {
+        let mut changes = Changes::audited(action(moved.id()));
+        changes.transactions.push(Stored::Changed(moved));
+        uow.commit(changes).await
+    });
+    wait_for_a_lock(&pool).await;
+    sqlx::query(CLOSE)
+        .bind(Uuid::now_v7())
+        .bind(pg.company_id)
+        .bind(pg.account.id())
+        .bind(date("2026-10-01"))
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    holder.commit().await.unwrap();
+
+    let refused = write.await.unwrap().unwrap_err();
+
+    assert_eq!(closed(refused).month, date("2026-10-01"));
+    let on: NaiveDate =
+        sqlx::query_scalar("SELECT occurred_on FROM finance.transactions WHERE id = $1")
+            .bind(stored.id())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(on, date("2026-10-10"));
+}
