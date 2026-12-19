@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{RepositoryError, outbox};
+use shared_kernel::{RepositoryError, contention, outbox};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -205,7 +205,8 @@ async fn open_period(
     .bind(statement.account_id())
     .bind(statement.company_id())
     .fetch_optional(&mut *conn)
-    .await?;
+    .await
+    .map_err(|error| contention(error.into()))?;
     if account.is_none() {
         return Err(conflict("accounts"));
     }
@@ -551,7 +552,8 @@ impl BankStatementRepository for PgBankStatementRepository {
         .bind(statement.id())
         .bind(statement.company_id())
         .fetch_optional(&mut *tx)
-        .await?;
+        .await
+        .map_err(|error| contention(error.into()))?;
         let Some((version, old_file_id)) = locked else {
             return Err(conflict("bank_statements"));
         };

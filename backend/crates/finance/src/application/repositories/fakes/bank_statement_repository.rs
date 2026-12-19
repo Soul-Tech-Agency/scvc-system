@@ -28,6 +28,7 @@ pub struct FakeStatementState {
     pub matches: Vec<FakeMatch>,
     pub actions: Vec<ActionPerformed>,
     pub writes: usize,
+    pub concurrent: Option<(BankStatement, Vec<u8>)>,
 }
 
 #[derive(Default)]
@@ -127,6 +128,9 @@ impl BankStatementRepository for FakeBankStatementRepository {
         action: &ActionPerformed,
     ) -> Result<StatementWrite<()>, RepositoryError> {
         self.with(|state| {
+            if let Some(concurrent) = state.concurrent.take() {
+                state.statements.push(concurrent);
+            }
             if state.closed(statement) {
                 return Ok(StatementWrite::PeriodClosed);
             }

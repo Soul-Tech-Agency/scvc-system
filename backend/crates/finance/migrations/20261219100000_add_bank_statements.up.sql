@@ -50,7 +50,9 @@ CREATE TABLE finance.bank_statements (
   CONSTRAINT bank_statements_file_id_key UNIQUE (file_id),
   CONSTRAINT bank_statements_company_id_key UNIQUE (company_id, id),
   CONSTRAINT bank_statements_file_fkey FOREIGN KEY (company_id, file_id)
-    REFERENCES finance.bank_statement_files (company_id, id)
+    REFERENCES finance.bank_statement_files (company_id, id),
+  CONSTRAINT bank_statements_account_fkey FOREIGN KEY (account_id, company_id)
+    REFERENCES finance.accounts (id, company_id)
 );
 
 CREATE INDEX bank_statements_retain_until_idx ON finance.bank_statements (retain_until);
@@ -82,10 +84,13 @@ CREATE TABLE finance.statement_matches (
   created_at   TIMESTAMPTZ NOT NULL,
   CONSTRAINT statement_matches_company_id_key UNIQUE (company_id, id),
   CONSTRAINT statement_matches_statement_fkey FOREIGN KEY (company_id, statement_id)
-    REFERENCES finance.bank_statements (company_id, id) ON DELETE CASCADE
+    REFERENCES finance.bank_statements (company_id, id) ON DELETE CASCADE,
+  CONSTRAINT statement_matches_account_fkey FOREIGN KEY (account_id, company_id)
+    REFERENCES finance.accounts (id, company_id)
 );
 
 CREATE INDEX statement_matches_statement_idx ON finance.statement_matches (statement_id);
+CREATE INDEX statement_matches_account_idx ON finance.statement_matches (account_id);
 
 CREATE TABLE finance.statement_match_lines (
   match_id   UUID NOT NULL,

@@ -34,12 +34,17 @@ fn check_digit_forms(text: &str) -> Vec<String> {
     forms
 }
 
-fn with_variants(text: &str) -> Vec<String> {
-    check_digit_forms(text)
-        .iter()
-        .map(|form| digits(form))
-        .filter(|form| !form.is_empty())
-        .collect()
+fn without_last(normalized: &str) -> Option<String> {
+    let mut shorter = normalized.to_string();
+    shorter.pop()?;
+    let shorter = shorter.trim_start_matches('0');
+    (!shorter.is_empty()).then(|| shorter.to_string())
+}
+
+fn one_sided(file: &str, account: &str) -> bool {
+    file == account
+        || without_last(account).as_deref() == Some(file)
+        || without_last(file).as_deref() == Some(account)
 }
 
 fn file_digits(file: &OfxAccount) -> Result<Digits, Unreadable> {
@@ -77,19 +82,13 @@ fn variant(file: &Digits, details: &BankDetails) -> bool {
     if file.bank != digits(details.bank_code()) {
         return false;
     }
-    let accounts = with_variants(&file.account);
-    let hits = |pool: &[String]| accounts.iter().any(|account| pool.contains(account));
-    let numbers = with_variants(details.number());
+    let number = digits(details.number());
     match &file.branch {
         Some(branch) => {
-            let branches = with_variants(details.branch());
-            with_variants(branch)
-                .iter()
-                .any(|candidate| branches.contains(candidate))
-                && hits(&numbers)
+            one_sided(branch, &digits(details.branch())) && one_sided(&file.account, &number)
         }
         None => {
-            let joined_forms: Vec<String> = check_digit_forms(details.branch())
+            let concatenations = check_digit_forms(details.branch())
                 .iter()
                 .flat_map(|branch| {
                     check_digit_forms(details.number())
@@ -97,8 +96,11 @@ fn variant(file: &Digits, details: &BankDetails) -> bool {
                         .map(move |number| joined(branch, &number))
                 })
                 .filter(|form| !form.is_empty())
-                .collect();
-            hits(&numbers) || hits(&joined_forms)
+                .any(|form| form == file.account);
+            one_sided(&file.account, &number)
+                || concatenations
+                || without_last(&file.account)
+                    .is_some_and(|shorter| shorter == joined(details.branch(), details.number()))
         }
     }
 }
@@ -251,7 +253,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "defect: a check digit that differs from the account's is accepted when only one account matches"]
     fn refuses_a_file_whose_check_digit_differs_from_the_only_account() {
         let accounts = [account("0101", "23456-8")];
         assert_eq!(

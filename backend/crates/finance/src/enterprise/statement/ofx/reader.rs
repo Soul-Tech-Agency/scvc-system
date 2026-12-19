@@ -6,6 +6,49 @@ pub const MAX_TAG_BYTES: usize = 32;
 pub const MAX_VALUE_BYTES: usize = 1024;
 const MAX_MARKUP_BYTES: usize = 256;
 
+const AGGREGATES: [&str; 40] = [
+    "OFX",
+    "SIGNONMSGSRSV1",
+    "SONRS",
+    "STATUS",
+    "FI",
+    "SIGNUPMSGSRSV1",
+    "BANKMSGSRSV1",
+    "CREDITCARDMSGSRSV1",
+    "INVSTMTMSGSRSV1",
+    "STMTTRNRS",
+    "STMTRS",
+    "CCSTMTTRNRS",
+    "CCSTMTRS",
+    "STMTENDTRNRS",
+    "STMTENDRS",
+    "BANKACCTFROM",
+    "BANKACCTTO",
+    "CCACCTFROM",
+    "CCACCTTO",
+    "BANKTRANLIST",
+    "STMTTRN",
+    "PAYEE",
+    "CURRENCY",
+    "ORIGCURRENCY",
+    "LEDGERBAL",
+    "AVAILBAL",
+    "BALLIST",
+    "BAL",
+    "MKTGINFO",
+    "CLOSING",
+    "IMAGEDATA",
+    "EXTBANKDESC",
+    "MSGSETLIST",
+    "MSGSETCORE",
+    "SIGNONINFOLIST",
+    "SIGNONINFO",
+    "ACCTINFORS",
+    "ACCTINFO",
+    "BANKACCTINFO",
+    "PROFRS",
+];
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Node<'a> {
     Open(&'a str),
@@ -100,6 +143,9 @@ impl<'a> Reader<'a> {
         }
         if !text.trim().is_empty() {
             return self.leaf(name, text, line);
+        }
+        if self.syntax == Syntax::Sgml && !AGGREGATES.contains(&name) {
+            return self.leaf(name, "", line);
         }
         self.stack.push(name);
         if self.stack.len() > MAX_DEPTH {
@@ -280,15 +326,15 @@ mod tests {
 
     #[test]
     fn reads_closed_and_open_leaves_alike() {
-        let closed = nodes("<A>\n<B>1</B>\n<C>x </C>\n</A>", Syntax::Sgml).unwrap();
-        let open = nodes("<A>\n<B>1\n<C>x \n</A>", Syntax::Sgml).unwrap();
+        let closed = nodes("<OFX>\n<B>1</B>\n<C>x </C>\n</OFX>", Syntax::Sgml).unwrap();
+        let open = nodes("<OFX>\n<B>1\n<C>x \n</OFX>", Syntax::Sgml).unwrap();
         assert_eq!(
             closed,
             vec![
-                Node::Open("A"),
+                Node::Open("OFX"),
                 leaf("B", "1", 2),
                 leaf("C", "x ", 3),
-                Node::Close("A")
+                Node::Close("OFX")
             ]
         );
         assert_eq!(open, closed);
@@ -297,20 +343,25 @@ mod tests {
     #[test]
     fn refuses_an_unclosed_or_crossed_aggregate() {
         assert_eq!(
-            nodes("<A>\n<B>\n<C>1</C>\n</A>", Syntax::Sgml),
+            nodes("<OFX>\n<STMTRS>\n<C>1</C>\n</OFX>", Syntax::Sgml),
             Err(Unreadable::Malformed)
         );
         assert_eq!(
-            nodes("<A>\n<B>1</B>\n", Syntax::Sgml),
+            nodes("<OFX>\n<B>1</B>\n", Syntax::Sgml),
             Err(Unreadable::Malformed)
         );
-        assert_eq!(nodes("</A>", Syntax::Sgml), Err(Unreadable::Malformed));
+        assert_eq!(nodes("</OFX>", Syntax::Sgml), Err(Unreadable::Malformed));
     }
 
     #[test]
     fn counts_depth_by_aggregates_only() {
-        let deep =
-            |depth: usize| format!("{}<L>1{}", "<A>\n".repeat(depth), "</A>\n".repeat(depth));
+        let deep = |depth: usize| {
+            format!(
+                "{}<L>1{}",
+                "<OFX>\n".repeat(depth),
+                "</OFX>\n".repeat(depth)
+            )
+        };
         assert!(nodes(&deep(MAX_DEPTH), Syntax::Sgml).is_ok());
         assert_eq!(
             nodes(&deep(MAX_DEPTH + 1), Syntax::Sgml),
@@ -321,33 +372,46 @@ mod tests {
     #[test]
     fn limits_tag_names_and_values() {
         let tag = "T".repeat(MAX_TAG_BYTES);
-        assert!(nodes(&format!("<A><{tag}>1</{tag}></A>"), Syntax::Sgml).is_ok());
+        assert!(nodes(&format!("<OFX><{tag}>1</{tag}></OFX>"), Syntax::Sgml).is_ok());
         let long = "T".repeat(MAX_TAG_BYTES + 1);
         assert_eq!(
-            nodes(&format!("<A><{long}>1</{long}></A>"), Syntax::Sgml),
+            nodes(&format!("<OFX><{long}>1</{long}></OFX>"), Syntax::Sgml),
             Err(Unreadable::Malformed)
         );
         let value = "v".repeat(MAX_VALUE_BYTES);
-        assert!(nodes(&format!("<A><B>{value}</B></A>"), Syntax::Sgml).is_ok());
+        assert!(nodes(&format!("<OFX><B>{value}</B></OFX>"), Syntax::Sgml).is_ok());
         let over = "v".repeat(MAX_VALUE_BYTES + 1);
         assert_eq!(
-            nodes(&format!("<A><B>{over}</B></A>"), Syntax::Sgml),
+            nodes(&format!("<OFX><B>{over}</B></OFX>"), Syntax::Sgml),
             Err(Unreadable::Malformed)
+        );
+    }
+
+    #[test]
+    fn reads_an_empty_open_leaf_as_an_empty_value() {
+        assert_eq!(
+            nodes("<OFX>\n<MEMO>\n<NAME>X</NAME>\n</OFX>", Syntax::Sgml).unwrap(),
+            vec![
+                Node::Open("OFX"),
+                leaf("MEMO", "", 2),
+                leaf("NAME", "X", 3),
+                Node::Close("OFX")
+            ]
         );
     }
 
     #[test]
     fn refuses_a_doctype_and_unknown_entities_in_xml() {
         assert_eq!(
-            nodes("<!DOCTYPE x [<!ENTITY e \"y\">]><A></A>", Syntax::Xml),
+            nodes("<!DOCTYPE x [<!ENTITY e \"y\">]><OFX></OFX>", Syntax::Xml),
             Err(Unreadable::Malformed)
         );
         assert_eq!(
-            nodes("<A><B>&e;</B></A>", Syntax::Xml),
+            nodes("<OFX><B>&e;</B></OFX>", Syntax::Xml),
             Err(Unreadable::Malformed)
         );
         assert_eq!(
-            nodes("<A><B>a &amp; b &#67;&#x43;</B></A>", Syntax::Xml).unwrap()[1],
+            nodes("<OFX><B>a &amp; b &#67;&#x43;</B></OFX>", Syntax::Xml).unwrap()[1],
             leaf("B", "a & b CC", 1)
         );
     }
@@ -355,7 +419,7 @@ mod tests {
     #[test]
     fn keeps_an_unknown_ampersand_in_sgml() {
         assert_eq!(
-            nodes("<A><B>A & B &amp; C</B></A>", Syntax::Sgml).unwrap()[1],
+            nodes("<OFX><B>A & B &amp; C</B></OFX>", Syntax::Sgml).unwrap()[1],
             leaf("B", "A & B & C", 1)
         );
     }
@@ -363,8 +427,8 @@ mod tests {
     #[test]
     fn skips_processing_instructions_and_xml_comments() {
         assert_eq!(
-            nodes("<?OFX x?><!-- c --><A><B/></A>", Syntax::Xml).unwrap(),
-            vec![Node::Open("A"), leaf("B", "", 1), Node::Close("A")]
+            nodes("<?OFX x?><!-- c --><OFX><B/></OFX>", Syntax::Xml).unwrap(),
+            vec![Node::Open("OFX"), leaf("B", "", 1), Node::Close("OFX")]
         );
     }
 }

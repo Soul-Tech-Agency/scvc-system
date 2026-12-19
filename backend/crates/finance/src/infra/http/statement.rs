@@ -1,5 +1,4 @@
 use std::sync::Arc;
-use std::time::Duration;
 
 use axum::extract::multipart::{Multipart, MultipartRejection};
 use axum::extract::{DefaultBodyLimit, State};
@@ -9,6 +8,7 @@ use axum::routing::{post, put};
 use axum::{Json, Router};
 use bytes::{Bytes, BytesMut};
 use chrono::{DateTime, NaiveDate, Utc};
+use futures_util::{Stream, StreamExt};
 use serde::{Deserialize, Serialize};
 use shared_kernel::Actor;
 use shared_kernel::http::{ApiJson, ApiPath, ErrorBody};
@@ -16,7 +16,7 @@ use sqlx::PgPool;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use super::contract_attachment::{Upload, bad_request, ended, next_part, too_slow};
+use super::contract_attachment::{Throughput, Upload, bad_request, ended, next_part, too_slow};
 use crate::application::repositories::traits::bank_statement_repository::{
     BankStatementRepository, DroppedMatch,
 };
@@ -33,7 +33,6 @@ use crate::infra::database::bank_statement_repository::PgBankStatementRepository
 
 pub const BODY_LIMIT: usize = MAX_FILE_BYTES + 64 * 1024;
 const FILE_PART: &str = "file";
-const CHUNK_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub struct Statements {
     repository: Arc<dyn BankStatementRepository>,
@@ -156,28 +155,38 @@ pub struct StatementBalanceBody {
     balance_cents: i64,
 }
 
+async fn collected<S>(stream: S) -> Result<Bytes, Upload>
+where
+    S: Stream<Item = Result<Bytes, Upload>>,
+{
+    let mut stream = std::pin::pin!(stream);
+    let mut throughput = Throughput::new();
+    let mut content = BytesMut::new();
+    loop {
+        let chunk = match tokio::time::timeout_at(throughput.deadline(), stream.next()).await {
+            Err(_) if throughput.keeps_up(0) => continue,
+            Err(_) => return Err(Upload::TooSlow),
+            Ok(None) => return Ok(content.freeze()),
+            Ok(Some(chunk)) => chunk?,
+        };
+        if !throughput.keeps_up(chunk.len()) {
+            return Err(Upload::TooSlow);
+        }
+        if content.len() + chunk.len() > MAX_FILE_BYTES {
+            return Err(Upload::TooLarge);
+        }
+        content.extend_from_slice(&chunk);
+    }
+}
+
 async fn file_content(multipart: &mut Multipart) -> Result<Bytes, Upload> {
-    let mut field = match next_part(multipart).await? {
+    let field = match next_part(multipart).await? {
         Some(field) if field.name() == Some(FILE_PART) => field,
         _ => return Err(Upload::Malformed),
     };
-    let mut content = BytesMut::new();
-    loop {
-        match tokio::time::timeout(CHUNK_TIMEOUT, field.chunk()).await {
-            Err(_) => return Err(Upload::TooSlow),
-            Ok(Err(error)) => return Err(ended(&error)),
-            Ok(Ok(None)) => break,
-            Ok(Ok(Some(chunk))) => {
-                if content.len() + chunk.len() > MAX_FILE_BYTES {
-                    return Err(Upload::TooLarge);
-                }
-                content.extend_from_slice(&chunk);
-            }
-        }
-    }
-    drop(field);
+    let content = collected(field.map(|chunk| chunk.map_err(|error| ended(&error)))).await?;
     match next_part(multipart).await? {
-        None => Ok(content.freeze()),
+        None => Ok(content),
         Some(_) => Err(Upload::Malformed),
     }
 }
@@ -326,6 +335,44 @@ mod tests {
         for text in ["2026-13", "2026-7", "26-07", "2026-07-01", "abcd-ef", ""] {
             assert_eq!(month(text), None, "{text}");
         }
+    }
+
+    fn chunks(
+        pause: std::time::Duration,
+        size: usize,
+        count: usize,
+    ) -> impl Stream<Item = Result<Bytes, Upload>> {
+        futures_util::stream::unfold(0, move |sent| async move {
+            if sent == count {
+                return None;
+            }
+            tokio::time::sleep(pause).await;
+            Some((Ok(Bytes::from(vec![b'x'; size])), sent + 1))
+        })
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reads_a_body_that_keeps_up() {
+        let body = collected(chunks(std::time::Duration::from_secs(1), 64 * 1024, 20)).await;
+        assert_eq!(body.ok().map(|body| body.len()), Some(20 * 64 * 1024));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn stops_a_body_below_the_minimum_rate() {
+        let body = collected(chunks(std::time::Duration::from_secs(10), 16, 100)).await;
+        assert!(matches!(body, Err(Upload::TooSlow)));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn stops_a_body_that_never_sends() {
+        let body = collected(futures_util::stream::pending()).await;
+        assert!(matches!(body, Err(Upload::TooSlow)));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn stops_a_body_above_2_mb() {
+        let body = collected(chunks(std::time::Duration::from_millis(1), 1024 * 1024, 3)).await;
+        assert!(matches!(body, Err(Upload::TooLarge)));
     }
 
     #[test]

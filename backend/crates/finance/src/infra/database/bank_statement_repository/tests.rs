@@ -663,7 +663,6 @@ async fn a_write_for_an_account_of_another_company_is_refused_writing_nothing(po
 }
 
 #[sqlx::test(migrations = false)]
-#[ignore = "defect: account_period_closes is missing from PURGE_ORDER and nothing sets finance.purging_company"]
 async fn the_company_purge_succeeds_when_the_company_has_account_closes(pool: PgPool) {
     let pg = Pg::new(&pool).await;
     let statement = pg.statement(SAMPLE);
@@ -962,4 +961,92 @@ async fn the_schema_refuses_rows_that_break_the_statement_checks(pool: PgPool) {
         );
     }
     assert_eq!(pg.stored().await, statement);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_row_lock_timeout_answers_the_contention_conflict(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let options = (*pool.connect_options())
+        .clone()
+        .options([("lock_timeout", "200ms")]);
+    let impatient = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect_with(options)
+        .await
+        .unwrap();
+    let mut holder = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM finance.accounts WHERE id = $1 FOR UPDATE")
+        .bind(pg.account.id())
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    let statement = pg.statement(SAMPLE);
+    let refused = PgBankStatementRepository::new(impatient)
+        .create(&statement, SAMPLE, &action(statement.id()))
+        .await;
+    match refused {
+        Err(RepositoryError::Conflict(code)) => assert_eq!(code, shared_kernel::CONTENTION),
+        other => panic!("expected the contention conflict, got {other:?}"),
+    }
+    holder.rollback().await.unwrap();
+    assert_eq!(pg.count("bank_statements").await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_statement_or_match_must_name_an_account_of_its_company(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let file_id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO finance.bank_statement_files (id, company_id, content, sha256, size_bytes)
+         VALUES ($1, $2, 'x'::bytea, decode(repeat('00', 32), 'hex'), 1)",
+    )
+    .bind(file_id)
+    .bind(pg.company_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let foreign = |account_id: Uuid, company_id: Uuid| {
+        sqlx::query(
+            "INSERT INTO finance.bank_statements
+               (id, company_id, account_id, month, format, file_id, period_start, period_end,
+                line_count_file, uploaded_by, uploaded_at, retain_until)
+             VALUES (gen_random_uuid(), $1, $2, '2026-07-01', 'ofx', $3, '2026-07-01',
+                     '2026-07-31', 0, gen_random_uuid(), now(), '2031-12-31')",
+        )
+        .bind(company_id)
+        .bind(account_id)
+        .bind(file_id)
+    };
+    let missing = foreign(Uuid::now_v7(), pg.company_id)
+        .execute(&pool)
+        .await
+        .unwrap_err();
+    assert!(
+        missing
+            .as_database_error()
+            .unwrap()
+            .is_foreign_key_violation()
+    );
+    let statement = pg.statement(SAMPLE);
+    pg.repository
+        .create(&statement, SAMPLE, &action(statement.id()))
+        .await
+        .unwrap();
+    let other_company = sqlx::query(
+        "INSERT INTO finance.statement_matches
+           (id, company_id, statement_id, account_id, month, created_by, created_at)
+         VALUES (gen_random_uuid(), $1, $2, $3, '2026-07-01', gen_random_uuid(), now())",
+    )
+    .bind(pg.company_id)
+    .bind(statement.id())
+    .bind(Uuid::now_v7())
+    .execute(&pool)
+    .await
+    .unwrap_err();
+    assert!(
+        other_company
+            .as_database_error()
+            .unwrap()
+            .is_foreign_key_violation()
+    );
 }

@@ -336,11 +336,11 @@ fn p15_refuses_a_value_above_1024_bytes() {
 
 #[test]
 fn p15_refuses_aggregate_depth_33() {
-    let nest = |depth: usize| edited("<FI>", &format!("{}<FI>", "<X>\n".repeat(depth)));
+    let nest = |depth: usize| edited("<FI>", &format!("{}<FI>", "<BAL>\n".repeat(depth)));
     let close = |bytes: Vec<u8>, depth: usize| {
         String::from_utf8(bytes)
             .unwrap()
-            .replacen("</FI>", &format!("</FI>{}", "</X>\n".repeat(depth)), 1)
+            .replacen("</FI>", &format!("</FI>{}", "</BAL>\n".repeat(depth)), 1)
             .into_bytes()
     };
     let base_depth = 4;
@@ -750,4 +750,43 @@ fn p17_never_panics_on_multibyte_mutations_of_utf_8_and_xml_files() {
             bounded(text.as_bytes(), &statement);
         }
     }
+}
+
+#[test]
+fn refuses_a_fitid_above_255_characters_instead_of_cutting_it() {
+    let long = "9".repeat(256);
+    assert_eq!(
+        parse(&edited(
+            "<FITID>22948916623</FITID>",
+            &format!("<FITID>{long}</FITID>")
+        )),
+        Err(Unreadable::FitidTooLong(44))
+    );
+    let limit = "9".repeat(255);
+    let statement = parse(&edited(
+        "<FITID>22948916623</FITID>",
+        &format!("<FITID>{limit}</FITID>"),
+    ))
+    .unwrap();
+    assert_eq!(statement.lines[0].fitid, limit);
+    assert_eq!(
+        Unreadable::FitidTooLong(44).message(),
+        "Não foi possível ler o extrato: identificador com mais de 255 caracteres na linha 44."
+    );
+}
+
+#[test]
+fn reads_an_empty_open_memo_as_empty_and_falls_back_to_the_name() {
+    let statement = parse(&edited(
+        "<MEMO>CESTA DE RELACIONAMENTO-          </MEMO>",
+        "<MEMO>\n<NAME>TARIFA</NAME>",
+    ))
+    .unwrap();
+    assert_eq!(statement.lines[0].memo, "TARIFA");
+    let empty = parse(&edited(
+        "<MEMO>CESTA DE RELACIONAMENTO-          </MEMO>",
+        "<MEMO>",
+    ))
+    .unwrap();
+    assert_eq!(empty.lines[0].memo, "");
 }

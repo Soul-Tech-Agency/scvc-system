@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use shared_kernel::events::{ActionPerformed, InboxEntry};
 use shared_kernel::{RepositoryError, inbox, outbox};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::INBOX;
@@ -20,7 +20,7 @@ const PAYMENT_EXPENSE_SIDE: &str = "UPDATE finance.intercompany_payments
      SET expense_company_id = NULL, settlement_id = NULL, payable_title_id = NULL, link_id = NULL
      WHERE expense_company_id = $1";
 
-const PURGE_ORDER: [&str; 74] = [
+const PURGE_ORDER: [&str; 75] = [
     // ADR 0025 S1-B (Delta 4 D4.3): the company's payment rows locked first, in id order, so the
     // purges of both sides and a reversal take them in one order.
     "SELECT id FROM finance.intercompany_payments
@@ -58,6 +58,7 @@ const PURGE_ORDER: [&str; 74] = [
     "DELETE FROM finance.bank_statements WHERE company_id = $1",
     "DELETE FROM finance.bank_statement_files WHERE company_id = $1",
     "DELETE FROM finance.account_close_settings WHERE company_id = $1",
+    "DELETE FROM finance.account_period_closes WHERE company_id = $1",
     "DELETE FROM finance.transactions WHERE company_id = $1",
     "DELETE FROM finance.waiver_shortfall_charge_reductions WHERE company_id = $1",
     "DELETE FROM finance.waiver_shortfall_charges WHERE company_id = $1",
@@ -111,6 +112,19 @@ const PURGE_ORDER: [&str; 74] = [
     PAYMENT_ACCOUNT_SIDE,
     PAYMENT_EXPENSE_SIDE,
 ];
+
+pub(crate) async fn authorize_purge(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "SELECT set_config('finance.purging_company', $1 || ':' || txid_current()::text, true)",
+    )
+    .bind(company_id.to_string())
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
 
 pub struct PgCompanyDataRepository {
     pool: PgPool,
@@ -305,6 +319,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         if !inbox::record(&mut tx, INBOX, inbox_entry).await? {
             return Ok(false);
         }
+        authorize_purge(&mut tx, company_id).await?;
         for statement in PURGE_ORDER {
             sqlx::query(statement)
                 .bind(company_id)

@@ -749,3 +749,73 @@ async fn a_replace_with_the_ledger_of_the_last_day_drops_the_typed_balance() {
         39_500
     );
 }
+
+#[tokio::test]
+async fn a_concurrent_upload_of_the_same_file_answers_the_stored_statement() {
+    let bench = Bench::new();
+    bench.upload_sample(&bench.owner()).await.unwrap();
+    let stored = bench
+        .repository
+        .with(|state| state.statements.pop().unwrap());
+    let stored_id = stored.0.id();
+    bench
+        .repository
+        .with(|state| state.concurrent = Some(stored));
+    let replayed = bench.upload_sample(&bench.owner()).await.unwrap();
+    assert!(!replayed.created);
+    assert!(!replayed.data.replaced);
+    assert_eq!(replayed.data.statement.id(), stored_id);
+    assert_eq!(bench.statements(), 1);
+    assert_eq!(bench.writes(), 1);
+}
+
+#[tokio::test]
+async fn a_concurrent_upload_of_another_file_conflicts() {
+    let bench = Bench::new();
+    bench.upload_sample(&bench.owner()).await.unwrap();
+    let stored = bench
+        .repository
+        .with(|state| state.statements.pop().unwrap());
+    bench
+        .repository
+        .with(|state| state.concurrent = Some(stored));
+    let other = edited(
+        TRANSACTION,
+        &format!("{TRANSACTION}{}", transaction("B1", "20260728", "8.00")),
+    );
+    let refused = bench.upload(&bench.owner(), other).await.unwrap_err();
+    assert!(matches!(
+        refused,
+        UseCaseError::Repository(shared_kernel::RepositoryError::Conflict(_))
+    ));
+}
+
+#[tokio::test]
+async fn refuses_an_account_with_statement_but_no_bank_details() {
+    let bench = Bench::new();
+    let cash = Account::new(
+        bench.company_id,
+        "Caixa",
+        AccountKind::Cash,
+        None,
+        0,
+        date("2026-01-01"),
+    )
+    .unwrap();
+    bench.add_account(cash.clone(), StatementMode::WithStatement);
+    let refused = bench
+        .upload_to(&bench.owner(), cash.id(), JULY, sample().into_bytes())
+        .await
+        .unwrap_err();
+    assert_eq!(code(&refused), "statement_not_expected");
+}
+
+#[tokio::test]
+async fn a_stopped_parser_answers_a_fixed_text_without_its_panic() {
+    let joined = tokio::spawn(async { panic!("CESTA 22948916623") })
+        .await
+        .unwrap_err();
+    let error = parser_stopped(joined);
+    assert!(!format!("{error:?}").contains("CESTA"));
+    assert_eq!(error.to_string(), "unexpected repository error");
+}

@@ -1,6 +1,7 @@
 use chrono::{Duration, NaiveDate, NaiveTime, TimeZone, Utc};
 use chrono_tz::America::Sao_Paulo;
 use shared_kernel::value_objects::MONEY_CAP_CENTS;
+use unicode_normalization::UnicodeNormalization;
 
 pub const TEXT_MAX_CHARS: usize = 255;
 
@@ -147,11 +148,14 @@ fn is_hidden(character: char) -> bool {
         )
 }
 
-pub fn clean_text(raw: &str) -> String {
-    raw.chars()
+pub fn without_hidden(raw: &str) -> String {
+    raw.nfc()
         .filter(|character| !is_hidden(*character))
-        .take(TEXT_MAX_CHARS)
         .collect()
+}
+
+pub fn clean_text(raw: &str) -> String {
+    without_hidden(raw).chars().take(TEXT_MAX_CHARS).collect()
 }
 
 #[cfg(test)]
@@ -233,6 +237,11 @@ mod tests {
         assert_eq!(clean_text("A\u{202E}B\u{0007}C\u{2028}D"), "ABCD");
         assert_eq!(clean_text(&"x".repeat(300)).chars().count(), 255);
         assert_eq!(clean_text("  keeps spaces  "), "  keeps spaces  ");
+    }
+
+    #[test]
+    fn normalizes_the_text_to_nfc() {
+        assert_eq!(clean_text("JOA\u{0303}O"), "JO\u{00C3}O");
     }
 
     #[test]

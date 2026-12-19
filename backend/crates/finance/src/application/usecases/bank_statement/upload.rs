@@ -55,6 +55,26 @@ fn unreadable(reason: Unreadable) -> UseCaseError {
     rule("statement_invalid", &reason.message())
 }
 
+fn parser_stopped(_: tokio::task::JoinError) -> UseCaseError {
+    UseCaseError::Repository(RepositoryError::Unexpected(
+        "the statement parser stopped".into(),
+    ))
+}
+
+fn replay(current: &BankStatement, duplicates: usize) -> UploadStatementResponse {
+    UploadStatementResponse {
+        data: UploadedStatement {
+            statement: current.clone(),
+            replaced: false,
+            lines_read: current.lines().len(),
+            auto_matched: 0,
+            duplicates,
+            dropped_matches: Vec::new(),
+        },
+        created: false,
+    }
+}
+
 fn wrong_account(actor: &Actor, account: &Account) -> UseCaseError {
     let message = match account.bank() {
         Some(bank) if actor.has("account:read") => format!(
@@ -132,7 +152,7 @@ impl UploadStatementUseCase {
             .account(actor.company_id(), permit.account_id)
             .await?
             .ok_or(UseCaseError::NotFound("account"))?;
-        if found.mode != StatementMode::WithStatement {
+        if found.mode != StatementMode::WithStatement || found.account.bank().is_none() {
             return Err(rule(
                 "statement_not_expected",
                 "Esta conta está marcada como sem extrato.",
@@ -148,9 +168,7 @@ impl UploadStatementUseCase {
         let bytes = content.clone();
         tokio::task::spawn_blocking(move || parse(&bytes))
             .await
-            .map_err(|error| {
-                UseCaseError::Repository(RepositoryError::Unexpected(Box::new(error)))
-            })?
+            .map_err(parser_stopped)?
             .map_err(unreadable)
     }
 
@@ -178,17 +196,7 @@ impl UploadStatementUseCase {
             .as_ref()
             .filter(|current| *current.sha256() == sha256)
         {
-            return Ok(UploadStatementResponse {
-                data: UploadedStatement {
-                    statement: current.clone(),
-                    replaced: false,
-                    lines_read: current.lines().len(),
-                    auto_matched: 0,
-                    duplicates,
-                    dropped_matches: Vec::new(),
-                },
-                created: false,
-            });
+            return Ok(replay(current, duplicates));
         }
         let fresh = BankStatement::read(
             StatementUpload {
@@ -205,7 +213,19 @@ impl UploadStatementUseCase {
         let (statement, dropped_matches, replaced) = match current {
             None => {
                 let action = audit(actor, &fresh, None);
-                let write = self.statements.create(&fresh, &content, &action).await?;
+                let write = match self.statements.create(&fresh, &content, &action).await {
+                    Err(RepositoryError::Conflict(constraint)) => {
+                        let raced = self
+                            .statements
+                            .find(actor.company_id(), account.id(), permit.month)
+                            .await?;
+                        if let Some(raced) = raced.filter(|raced| *raced.sha256() == sha256) {
+                            return Ok(replay(&raced, duplicates));
+                        }
+                        return Err(RepositoryError::Conflict(constraint).into());
+                    }
+                    other => other?,
+                };
                 written(write, account, &fresh)?;
                 (fresh, Vec::new(), false)
             }

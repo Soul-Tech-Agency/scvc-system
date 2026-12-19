@@ -8,7 +8,7 @@ use std::fmt;
 use chrono::NaiveDate;
 
 use decode::{Decoded, decode};
-use fields::{amount, clean_text, date};
+use fields::{TEXT_MAX_CHARS, amount, clean_text, date, without_hidden};
 use reader::{Node, Reader};
 
 pub const MAX_FILE_BYTES: usize = 2 * 1024 * 1024;
@@ -33,6 +33,7 @@ pub enum Unreadable {
     InvalidDate(usize),
     MissingFitid(usize),
     FitidRepeated(usize),
+    FitidTooLong(usize),
 }
 
 impl Unreadable {
@@ -58,6 +59,9 @@ impl Unreadable {
             Unreadable::InvalidDate(line) => format!("data inválida na linha {line}"),
             Unreadable::MissingFitid(line) => {
                 format!("lançamento sem identificador na linha {line}")
+            }
+            Unreadable::FitidTooLong(line) => {
+                format!("identificador com mais de 255 caracteres na linha {line}")
             }
             Unreadable::FitidRepeated(line) => {
                 format!("identificador repetido com outro valor na linha {line}")
@@ -273,9 +277,12 @@ impl Extractor {
         let line = pending.line;
         let fitid = pending
             .fitid
-            .map(|fitid| clean_text(fitid.trim()))
+            .map(|fitid| without_hidden(fitid.trim()))
             .filter(|fitid| !fitid.is_empty())
             .ok_or(Unreadable::MissingFitid(line))?;
+        if fitid.chars().count() > TEXT_MAX_CHARS {
+            return Err(Unreadable::FitidTooLong(line));
+        }
         let (posted, posted_line) = pending.posted.ok_or(Unreadable::InvalidDate(line))?;
         let posted_on = date(&posted).ok_or(Unreadable::InvalidDate(posted_line))?;
         let (raw_amount, amount_line) = pending.amount.ok_or(Unreadable::InvalidAmount(line))?;
