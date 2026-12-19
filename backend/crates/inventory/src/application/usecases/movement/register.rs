@@ -169,11 +169,13 @@ pub const NEGATIVE_COVER_EXCEEDS: &str = "negative_cover_exceeds";
 const COVERS_CLOSING_ID: &str = "covers_closing_id";
 const SACK_GRAMS: i128 = 60_000;
 
-/// A quantity in grams as sacas of 60 kg with two decimals, in pt-BR
-/// ("406,90"), rounded half up.
-fn sacks(grams: i64) -> String {
-    let hundredths = (i128::from(grams).abs() * 100 + SACK_GRAMS / 2) / SACK_GRAMS;
-    let digits = (hundredths / 100).to_string();
+const HUNDREDTH_OF_A_SACK: i64 = 600;
+
+/// A non-negative scaled integer in pt-BR with `decimals` decimals
+/// ("1.234,56").
+fn pt_br(scaled: i128, decimals: u32) -> String {
+    let unit = 10_i128.pow(decimals);
+    let digits = (scaled / unit).to_string();
     let mut whole = String::new();
     for (position, digit) in digits.chars().enumerate() {
         if position > 0 && (digits.len() - position).is_multiple_of(3) {
@@ -181,8 +183,31 @@ fn sacks(grams: i64) -> String {
         }
         whole.push(digit);
     }
-    let sign = if grams < 0 { "-" } else { "" };
-    format!("{sign}{whole},{:02}", hundredths % 100)
+    format!(
+        "{whole},{:0width$}",
+        scaled % unit,
+        width = decimals as usize
+    )
+}
+
+/// A quantity in grams as sacas of 60 kg with two decimals ("406,90"),
+/// rounded half up.
+fn sacks(grams: i64) -> String {
+    pt_br(
+        (i128::from(grams).abs() * 100 + SACK_GRAMS / 2) / SACK_GRAMS,
+        2,
+    )
+}
+
+/// ADR 0052 A7.1 R3: sacas rounded down to 0,01 sc, so the figure is always
+/// accepted when typed.
+fn sacks_down(grams: i64) -> String {
+    pt_br(i128::from(grams).abs() * 100 / SACK_GRAMS, 2)
+}
+
+/// A quantity in grams as kg with three decimals ("24.414,001").
+fn kilograms(grams: i64) -> String {
+    pt_br(i128::from(grams).abs(), 3)
 }
 const CONTENTION: &str = "contention";
 
@@ -874,30 +899,51 @@ impl RegisterMovementUseCase {
                 .harvest_repository
                 .find_by_id(actor.company_id(), harvest_id)
                 .await?
-                .map(|harvest| harvest.name().to_string())
+                .map(|harvest| harvest.name().trim().to_string())
+                .filter(|name| !name.is_empty())
+                .map(|name| format!(" na safra {name}"))
                 .unwrap_or_default(),
             None => String::new(),
         };
+        let product_name = product.name();
         let (code, message, field) = match refused {
             CoverRefusal::Settled => (
                 NEGATIVE_COVER_SETTLED,
                 format!(
-                    "O saldo negativo de {} na safra {harvest} já foi coberto. Não há mais entrada a lançar por este fechamento.",
-                    product.name()
+                    "O saldo negativo de {product_name}{harvest} já foi coberto. Não há mais entrada a lançar por este fechamento."
                 ),
                 COVERS_CLOSING_ID,
             ),
-            CoverRefusal::Exceeds { remaining } => (
-                NEGATIVE_COVER_EXCEEDS,
-                format!(
-                    "A entrada de {} sc passa do que falta cobrir do saldo negativo de {} na safra {harvest}: {} sc. Lance no máximo {} sc.",
-                    sacks(quantity),
-                    product.name(),
-                    sacks(remaining),
-                    sacks(remaining)
-                ),
-                quantity_field(shortfall.line),
-            ),
+            CoverRefusal::Exceeds { remaining } => {
+                let (entry, left) = if quantity.saturating_sub(remaining) < HUNDREDTH_OF_A_SACK {
+                    (
+                        format!("{} kg", kilograms(quantity)),
+                        format!("{} kg", kilograms(remaining)),
+                    )
+                } else {
+                    (
+                        format!("{} sc", sacks(quantity)),
+                        format!("{} sc", sacks_down(remaining)),
+                    )
+                };
+                let field = quantity_field(shortfall.line);
+                if !actor.has("stock_balance:read") {
+                    return Ok(UseCaseError::FieldRule {
+                        code: NEGATIVE_COVER_EXCEEDS,
+                        field,
+                        message: format!(
+                            "A entrada de {entry} passa do que falta cobrir do saldo negativo de {product_name}{harvest}."
+                        ),
+                    });
+                }
+                (
+                    NEGATIVE_COVER_EXCEEDS,
+                    format!(
+                        "A entrada de {entry} passa do que falta cobrir do saldo negativo de {product_name}{harvest}: {left}. Lance no máximo {left}."
+                    ),
+                    field,
+                )
+            }
         };
         Ok(stock_shortfall_at(
             actor,
@@ -3345,7 +3391,7 @@ mod tests {
 
     fn covered_at(balance: i64) -> Covered {
         let closing_id = Uuid::now_v7();
-        let world = world_built(true, true, |company_id, soybean, harvest| {
+        let mut world = world_built(true, true, |company_id, soybean, harvest| {
             (
                 FakeHarvestClosingDirectory::default().with_cover_line(
                     company_id,
@@ -3357,6 +3403,7 @@ mod tests {
                 Some(balance),
             )
         });
+        world.actor = member(world.company_id, &["movement:create", "stock_balance:read"]);
         Covered { world, closing_id }
     }
 
@@ -3473,7 +3520,7 @@ mod tests {
 
         assert_eq!(code, "negative_cover_exceeds");
         assert!(
-            message.ends_with(": 73,57 sc. Lance no máximo 73,57 sc."),
+            message.ends_with(": 73,56 sc. Lance no máximo 73,56 sc."),
             "{message}"
         );
     }
@@ -3792,9 +3839,12 @@ mod tests {
             world.movements.balance(company_soybean(world)).0,
             -COVER_NEGATIVE
         );
-        let (code, _, _, _) =
-            cover_refusal(register(world, cover_request(&covered, COVER_NEGATIVE + 1)).await);
-        assert_eq!(code, "negative_cover_exceeds");
+        let (code, _, _, _) = cover_refusal(register(world, cover_request(&covered, 1)).await);
+        assert_eq!(code, "negative_cover_settled");
+        assert_eq!(
+            world.movements.balance(company_soybean(world)).0,
+            -COVER_NEGATIVE
+        );
     }
 
     #[tokio::test]
@@ -3879,5 +3929,124 @@ mod tests {
 
         assert_eq!(field_of(world, request).await, "lines");
         assert!(world.movements.stored().is_empty());
+    }
+
+    #[tokio::test]
+    async fn without_stock_balance_read_the_refusal_shows_no_remaining_and_no_balance() {
+        let covered = covered_at(-COVER_NEGATIVE);
+        let world = &covered.world;
+
+        let result = world
+            .usecase
+            .handle(
+                &member(world.company_id, &["movement:create"]),
+                cover_request(&covered, COVER_NEGATIVE + 60_000),
+            )
+            .await;
+
+        match result {
+            Err(UseCaseError::FieldRule {
+                code,
+                field,
+                message,
+            }) => {
+                assert_eq!(code, "negative_cover_exceeds");
+                assert_eq!(field, "lines.0.quantity");
+                assert_eq!(
+                    message,
+                    "A entrada de 407,90 sc passa do que falta cobrir do saldo negativo de Soja na safra Soja 2025/26."
+                );
+            }
+            other => panic!("expected a refusal without numbers, got {:?}", other.err()),
+        }
+        assert!(world.movements.stored().is_empty());
+    }
+
+    async fn exceeds_message(remaining: i64, quantity: i64) -> String {
+        let covered = covered_at(-remaining);
+        let world = &covered.world;
+        let reader = member(world.company_id, &["movement:create", "stock_balance:read"]);
+        match world
+            .usecase
+            .handle(&reader, cover_request(&covered, quantity))
+            .await
+        {
+            Err(UseCaseError::StockShortfall { code, message, .. }) => {
+                assert_eq!(code, "negative_cover_exceeds");
+                message
+            }
+            other => panic!("expected negative_cover_exceeds, got {:?}", other.err()),
+        }
+    }
+
+    #[tokio::test]
+    async fn the_most_to_post_is_rounded_down_to_a_hundredth_of_a_sack() {
+        let message = exceeds_message(24_413_700, 24_414_300).await;
+
+        assert_eq!(
+            message,
+            "A entrada de 406,91 sc passa do que falta cobrir do saldo negativo de Soja na safra Soja 2025/26: 406,89 sc. Lance no máximo 406,89 sc."
+        );
+    }
+
+    #[tokio::test]
+    async fn an_excess_below_a_hundredth_of_a_sack_is_shown_in_kg() {
+        let half = exceeds_message(24_413_700, 24_414_000).await;
+        let gram = exceeds_message(24_414_000, 24_414_001).await;
+
+        assert_eq!(
+            half,
+            "A entrada de 24.414,000 kg passa do que falta cobrir do saldo negativo de Soja na safra Soja 2025/26: 24.413,700 kg. Lance no máximo 24.413,700 kg."
+        );
+        assert_eq!(
+            gram,
+            "A entrada de 24.414,001 kg passa do que falta cobrir do saldo negativo de Soja na safra Soja 2025/26: 24.414,000 kg. Lance no máximo 24.414,000 kg."
+        );
+    }
+
+    #[tokio::test]
+    async fn a_reversed_cover_entry_gives_its_quantity_back_to_the_cap() {
+        use crate::application::usecases::movement::reverse::{
+            ReverseMovementRequest, ReverseMovementUseCase,
+        };
+        let covered = covered_at(-2 * COVER_NEGATIVE);
+        let world = &covered.world;
+        let first = register(world, cover_request(&covered, COVER_NEGATIVE))
+            .await
+            .unwrap();
+        let reverse = ReverseMovementUseCase::new(
+            world.movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![world.soybean.clone()])),
+            Arc::new(FakeHarvestRepository::with(vec![world.harvest.clone()])),
+            Arc::new(FakePartnerDirectory::default()),
+            Arc::new(FakeHarvestClosingDirectory::default()),
+        );
+        reverse
+            .handle(
+                &world.actor,
+                ReverseMovementRequest {
+                    id: first.id(),
+                    reason: None,
+                    confirm_negative_balance: true,
+                },
+            )
+            .await
+            .unwrap();
+
+        register(world, cover_request(&covered, COVER_NEGATIVE))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            world.movements.balance(company_soybean(world)).0,
+            -COVER_NEGATIVE
+        );
+    }
+
+    #[test]
+    fn kilograms_and_sacks_down_are_written_in_pt_br() {
+        assert_eq!(kilograms(24_414_001), "24.414,001");
+        assert_eq!(sacks_down(24_414_599), "406,90");
+        assert_eq!(sacks_down(24_414_600), "406,91");
     }
 }

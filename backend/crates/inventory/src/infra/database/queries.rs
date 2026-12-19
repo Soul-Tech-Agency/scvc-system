@@ -298,6 +298,27 @@ fn grain_balance_summaries(
         .collect()
 }
 
+/// ADR 0052 A7.1 R1: what a harvest closing's cover entries of a product in
+/// its harvest, not reversed, already covered, in grams; for `finance`'s live
+/// "Falta cobrir" (display only, no lock).
+pub async fn find_covered_by_closing(
+    pool: &PgPool,
+    company_id: Uuid,
+    closing_id: Uuid,
+    product_id: Uuid,
+    harvest_id: Uuid,
+) -> Result<i64, RepositoryError> {
+    let mut conn = pool.acquire().await?;
+    crate::infra::database::movement_repository::covered_by_closing(
+        &mut conn,
+        company_id,
+        closing_id,
+        product_id,
+        Some(harvest_id),
+    )
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

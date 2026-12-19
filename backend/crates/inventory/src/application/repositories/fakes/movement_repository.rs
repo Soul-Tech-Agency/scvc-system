@@ -155,11 +155,14 @@ impl FakeMovementRepository {
             let netting = movement
                 .netted_surplus()
                 .is_some_and(|netted| Self::netting_holds(&stored, movement, netted.closing_id()));
+            let covered = movement.negative_cover().map_or(0, |cover| {
+                Self::covered(&stored, movement, cover.closing_id())
+            });
             let mut remaining = None;
             let costs = match Self::apply(
                 &mut balances,
                 &grains,
-                (index, netting, &mut remaining),
+                (index, netting, covered, &mut remaining),
                 movement,
                 &mut negatives,
                 confirmation,
@@ -190,6 +193,31 @@ impl FakeMovementRepository {
         }
     }
 
+    fn covered(stored: &[Movement], movement: &Movement, closing_id: Uuid) -> i64 {
+        let Some(line) = movement.lines().first() else {
+            return 0;
+        };
+        stored
+            .iter()
+            .filter(|candidate| {
+                candidate
+                    .negative_cover()
+                    .is_some_and(|cover| cover.closing_id() == closing_id)
+                    && !stored
+                        .iter()
+                        .any(|other| other.origin() == MovementOrigin::Reversal(candidate.id()))
+            })
+            .flat_map(Movement::lines)
+            .filter(|covered| {
+                covered.company_id() == line.company_id()
+                    && covered.product_id() == line.product_id()
+                    && covered.owner_id().is_none()
+                    && covered.harvest_id() == line.harvest_id()
+            })
+            .map(MovementLine::quantity)
+            .sum()
+    }
+
     fn netting_holds(stored: &[Movement], movement: &Movement, closing_id: Uuid) -> bool {
         let Some(line) = movement.lines().first() else {
             return false;
@@ -214,7 +242,7 @@ impl FakeMovementRepository {
     fn apply(
         balances: &mut HashMap<BalanceKey, (i64, i64)>,
         grains: &HashSet<Uuid>,
-        (index, netting, remaining): (usize, bool, &mut Option<i64>),
+        (index, netting, covered, remaining): (usize, bool, i64, &mut Option<i64>),
         movement: &Movement,
         negatives: &mut Vec<NegativeBalance>,
         confirmation: Confirmation,
@@ -333,7 +361,7 @@ impl FakeMovementRepository {
                 if let Some(cover) = movement.negative_cover()
                     && owner_id.is_none()
                 {
-                    match cover.admit(line.quantity(), balance.0) {
+                    match cover.admit(line.quantity(), balance.0, covered) {
                         Ok(left) => *remaining = Some(left),
                         Err(refusal) => return Err(Registration::CoverRefused(shortfall, refusal)),
                     }

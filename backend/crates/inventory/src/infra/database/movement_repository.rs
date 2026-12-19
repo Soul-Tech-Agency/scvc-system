@@ -330,14 +330,18 @@ async fn insert_headers(
     let used_in: Vec<Option<Uuid>> = movements.iter().map(Movement::used_in_harvest_id).collect();
     let occurred: Vec<DateTime<Utc>> = movements.iter().map(Movement::occurred_at).collect();
     let created: Vec<DateTime<Utc>> = movements.iter().map(Movement::created_at).collect();
+    let covers: Vec<Option<Uuid>> = movements
+        .iter()
+        .map(|movement| movement.negative_cover().map(|cover| cover.closing_id()))
+        .collect();
 
     sqlx::query(
         "INSERT INTO inventory.movements
            (id, company_id, kind, origin, origin_id, transfer_purpose, reason, counterparty_id,
-            used_in_harvest_id, occurred_at, created_at)
+            used_in_harvest_id, occurred_at, created_at, covers_closing_id)
          SELECT * FROM UNNEST($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::uuid[],
                               $6::text[], $7::text[], $8::uuid[], $9::uuid[], $10::timestamptz[],
-                              $11::timestamptz[])",
+                              $11::timestamptz[], $12::uuid[])",
     )
     .bind(&ids)
     .bind(&companies)
@@ -350,6 +354,7 @@ async fn insert_headers(
     .bind(&used_in)
     .bind(&occurred)
     .bind(&created)
+    .bind(&covers)
     .execute(&mut *conn)
     .await?;
     Ok(())
@@ -544,6 +549,35 @@ type Applied = (
     Vec<Option<i64>>,
 );
 
+/// ADR 0052 A7.1 R1: what this closing's cover entries of the balance's
+/// product and harvest, not reversed, already covered. Under the balance row's
+/// lock when a cover entry is applied; without it for display.
+pub(crate) async fn covered_by_closing(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    closing_id: Uuid,
+    product_id: Uuid,
+    harvest_id: Option<Uuid>,
+) -> Result<i64, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT COALESCE(SUM(l.quantity), 0)::bigint
+         FROM inventory.movements m
+         JOIN inventory.movement_lines l ON l.company_id = m.company_id AND l.movement_id = m.id
+         WHERE m.company_id = $1 AND m.covers_closing_id = $2
+           AND l.product_id = $3 AND l.owner_id IS NULL
+           AND l.harvest_id IS NOT DISTINCT FROM $4
+           AND NOT EXISTS (
+             SELECT 1 FROM inventory.movements r
+             WHERE r.company_id = m.company_id AND r.origin = 'reversal' AND r.origin_id = m.id)",
+    )
+    .bind(company_id)
+    .bind(closing_id)
+    .bind(product_id)
+    .bind(harvest_id)
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
 /// ADR 0052 A5, step 3, under the balance row's lock: inventory holds the
 /// closing's adjustment of the line's product and harvest, and the ticket has
 /// no earlier stock movement.
@@ -703,7 +737,9 @@ async fn apply_lines(
                 && line.owner_id().is_none()
             {
                 let locked = shortfall(conn, key, index, number, line.quantity()).await?;
-                match cover.admit(line.quantity(), locked.current) {
+                let covered =
+                    covered_by_closing(conn, key.0, cover.closing_id(), key.1, key.3).await?;
+                match cover.admit(line.quantity(), locked.current, covered) {
                     Ok(remaining) => remainders[index] = Some(remaining),
                     Err(refusal) => return Ok(Err(Registration::CoverRefused(locked, refusal))),
                 }
@@ -5253,6 +5289,11 @@ mod tests {
             ),
             "{above:?}"
         );
+        let second = register(&repository, &cover_entry(&soybean, &harvest, cover, 1)).await;
+        assert!(
+            matches!(second, Registration::CoverRefused(_, CoverRefusal::Settled)),
+            "{second:?}"
+        );
         assert_eq!(
             grain_balance(&pool, &soybean, harvest.id()).await,
             -2_000_000
@@ -5355,5 +5396,159 @@ mod tests {
             -18_414_000
         );
         assert_eq!(grain_balance(&pool, &soybean, other.id()).await, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn simultaneous_cover_entries_never_pass_what_is_left_of_the_closing_line(pool: PgPool) {
+        migrate(&pool).await;
+        let (soybean, harvest, repository) = company_grain_at(&pool, 2_000_000).await;
+        let repository = std::sync::Arc::new(repository);
+        let cover = NegativeCover::new(Uuid::now_v7(), 1_000_000);
+
+        let results = exits_at_once(
+            &repository,
+            (0..4)
+                .map(|_| cover_entry(&soybean, &harvest, cover, 300_000))
+                .collect(),
+        )
+        .await;
+
+        let registered = results
+            .iter()
+            .filter(|result| matches!(result, Registration::Registered(..)))
+            .count();
+        let refused: Vec<&Registration> = results
+            .iter()
+            .filter(|result| !matches!(result, Registration::Registered(..)))
+            .collect();
+        assert_eq!(registered, 3);
+        assert!(
+            matches!(
+                refused[..],
+                [Registration::CoverRefused(
+                    _,
+                    CoverRefusal::Exceeds { remaining: 100_000 }
+                )]
+            ),
+            "{refused:?}"
+        );
+        assert_eq!(
+            grain_balance(&pool, &soybean, harvest.id()).await,
+            -1_100_000
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_reversed_cover_entry_gives_its_quantity_back(pool: PgPool) {
+        migrate(&pool).await;
+        let (soybean, harvest, repository) = company_grain_at(&pool, 2_000_000).await;
+        let cover = NegativeCover::new(Uuid::now_v7(), 1_000_000);
+        let first = settled(
+            &repository,
+            &cover_entry(&soybean, &harvest, cover, 1_000_000),
+        )
+        .await;
+        let reversal = Movement::reversal(&first, shared_kernel::now())
+            .unwrap()
+            .confirming_negative_balance(true);
+        settled(&repository, &reversal).await;
+
+        settled(
+            &repository,
+            &cover_entry(&soybean, &harvest, cover, 1_000_000),
+        )
+        .await;
+
+        assert_eq!(
+            grain_balance(&pool, &soybean, harvest.id()).await,
+            -1_000_000
+        );
+        let stored: Vec<Option<Uuid>> = sqlx::query_scalar(
+            "SELECT covers_closing_id FROM inventory.movements
+             WHERE company_id = $1 AND kind = 'adjustment' ORDER BY created_at, id",
+        )
+        .bind(soybean.company_id())
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(stored, [Some(cover.closing_id()), Some(cover.closing_id())]);
+        let mut conn = pool.acquire().await.unwrap();
+        assert_eq!(
+            covered_by_closing(
+                &mut conn,
+                soybean.company_id(),
+                cover.closing_id(),
+                soybean.id(),
+                Some(harvest.id())
+            )
+            .await
+            .unwrap(),
+            1_000_000
+        );
+    }
+
+    const BEFORE_COVERS_CLOSING: i64 = 20261217200100;
+
+    async fn covers_closing_shape(pool: &PgPool) -> (bool, Option<bool>, bool) {
+        sqlx::query_as(
+            "SELECT
+               EXISTS (SELECT 1 FROM information_schema.columns
+                       WHERE table_schema = 'inventory' AND table_name = 'movements'
+                         AND column_name = 'covers_closing_id'),
+               (SELECT convalidated FROM pg_constraint
+                WHERE conrelid = 'inventory.movements'::regclass
+                  AND conname = 'movements_covers_closing_shape'),
+               EXISTS (SELECT 1 FROM pg_indexes
+                       WHERE schemaname = 'inventory' AND indexname = 'movements_covers_closing_idx')",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_covers_closing_migration_keeps_every_movement_and_goes_down_and_up(pool: PgPool) {
+        let migrator = sqlx::migrate!();
+        migrator.run_to(BEFORE_COVERS_CLOSING, &pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO inventory.movements
+               (id, company_id, kind, origin, origin_id, occurred_at, created_at, reason)
+             VALUES ($1, $2, 'adjustment', 'manual', NULL, now(), now(), 'Contagem'),
+                    ($3, $2, 'exit', 'ticket', $4, now(), now(), NULL)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(company_id)
+        .bind(Uuid::now_v7())
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert_eq!(covers_closing_shape(&pool).await, (false, None, false));
+
+        migrator.run(&pool).await.unwrap();
+
+        assert_eq!(covers_closing_shape(&pool).await, (true, Some(true), true));
+        let unset: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM inventory.movements WHERE covers_closing_id IS NULL",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(unset, 2);
+        let refused = sqlx::query(
+            "UPDATE inventory.movements SET covers_closing_id = $1 WHERE kind = 'exit'",
+        )
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await;
+        assert!(refused.is_err());
+
+        migrator.undo(&pool, BEFORE_COVERS_CLOSING).await.unwrap();
+        assert_eq!(covers_closing_shape(&pool).await, (false, None, false));
+        assert_eq!(count(&pool, "inventory.movements").await, 2);
+
+        migrator.run(&pool).await.unwrap();
+        assert_eq!(covers_closing_shape(&pool).await, (true, Some(true), true));
     }
 }

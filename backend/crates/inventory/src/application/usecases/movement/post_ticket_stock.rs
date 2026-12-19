@@ -283,6 +283,13 @@ impl PostTicketStockUseCase {
                     .map(|harvest| harvest.id()),
             ));
         }
+        if let Some(cover) = cover
+            && harvests
+                .iter()
+                .any(|harvest| harvest.id() == cover.harvest_id)
+        {
+            return Ok(Harvest::Chosen(Some(cover.harvest_id)));
+        }
 
         let balances = self
             .stock_balance_repository
@@ -306,10 +313,7 @@ impl PostTicketStockUseCase {
             return Ok(Harvest::Chosen(None));
         }
         if !stock_policy::balance_may_go_negative(request.owner_id) {
-            return Ok(match cover {
-                Some(cover) => Harvest::Chosen(Some(cover.harvest_id)),
-                None => Harvest::InsufficientStock,
-            });
+            return Ok(Harvest::InsufficientStock);
         }
         let has_some =
             |harvest_id: Option<Uuid>| balances.get(&harvest_id).copied().unwrap_or_default() > 0;
@@ -1235,6 +1239,8 @@ mod tests {
         stored_quantity: i64,
         posted_before: bool,
         other_product: bool,
+        old_balance: Option<i64>,
+        unknown_closing_harvest: bool,
     }
 
     impl Default for NettingSetup {
@@ -1244,6 +1250,8 @@ mod tests {
                 stored_quantity: LOAD,
                 posted_before: false,
                 other_product: false,
+                old_balance: None,
+                unknown_closing_harvest: false,
             }
         }
     }
@@ -1322,7 +1330,19 @@ mod tests {
                 line(-LOAD),
             ));
         }
+        if let Some(quantity) = setup.old_balance {
+            movements = movements.with_balance(
+                (company_id, soybean.id(), None, Some(old.id())),
+                quantity,
+                0,
+            );
+        }
         let movements = Arc::new(movements);
+        let closing_harvest = if setup.unknown_closing_harvest {
+            Uuid::now_v7()
+        } else {
+            current.id()
+        };
         let product_id = if setup.other_product {
             Uuid::now_v7()
         } else {
@@ -1337,7 +1357,7 @@ mod tests {
                     CoverSurplusTicket {
                         closing_id,
                         product_id,
-                        harvest_id: current.id(),
+                        harvest_id: closing_harvest,
                         quantity: setup.stored_quantity,
                     },
                 )
@@ -1581,5 +1601,54 @@ mod tests {
         let actions = netting.movements.actions();
         assert_eq!(actions.len(), 1);
         assert_eq!(actions[0].subject_ids, [netting.buyer]);
+    }
+
+    #[tokio::test]
+    async fn a_netted_repost_without_harvest_takes_the_closings_harvest_before_the_usual_pick() {
+        let netting = netting(NettingSetup {
+            old_balance: Some(10 * LOAD),
+            ..NettingSetup::default()
+        });
+
+        let outcome = post_netted(&netting, repost(&netting, netting.tickets[0], None)).await;
+
+        assert_eq!(harvest_of(&outcome), Some(netting.current.id()));
+        assert_eq!(company_balance(&netting), -NEGATIVE + LOAD);
+        assert_eq!(
+            netting
+                .movements
+                .balance((
+                    netting.company_id,
+                    netting.soybean.id(),
+                    None,
+                    Some(netting.old.id())
+                ))
+                .0,
+            10 * LOAD
+        );
+    }
+
+    #[tokio::test]
+    async fn a_closing_harvest_the_product_cannot_take_falls_back_to_the_usual_pick_and_never() {
+        let netting = netting(NettingSetup {
+            unknown_closing_harvest: true,
+            ..NettingSetup::default()
+        });
+
+        assert_refused(&netting, repost(&netting, netting.tickets[0], None)).await;
+    }
+
+    #[tokio::test]
+    async fn a_closing_harvest_the_product_cannot_take_falls_back_to_a_harvest_with_enough() {
+        let netting = netting(NettingSetup {
+            unknown_closing_harvest: true,
+            old_balance: Some(10 * LOAD),
+            ..NettingSetup::default()
+        });
+
+        let outcome = post_netted(&netting, repost(&netting, netting.tickets[0], None)).await;
+
+        assert_eq!(harvest_of(&outcome), Some(netting.old.id()));
+        assert_eq!(company_balance(&netting), -NEGATIVE + 2 * LOAD);
     }
 }
