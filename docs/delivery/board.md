@@ -187,7 +187,7 @@ Production: build/first-round = main 3c31c945 (PR #14 merged 2026-12-14: scale B
 
 | Slice | Owner | Status | Branch | Next step |
 |---|---|---|---|---|
-| #129 S1-A finance: migrations D4, OFX parser, upload | backend-dev | fixed 5aa476a7; CR + DBA APPROVED (nit NFC after hidden-char strip, and cargo fuzz run → S1-B); backend-qa + Security re-checks running | agent/ofx129 | backend-qa, Code Reviewer, DBA, QA [Security] (external input) |
+| #129 S1-A finance: migrations D4, OFX parser, upload | backend-dev | fixed 5aa476a7; CR + DBA APPROVED (nit NFC after hidden-char strip, and cargo fuzz run → S1-B); Security APPROVED (audit/deny clean); backend-qa re-check running | agent/ofx129 | backend-qa, Code Reviewer, DBA, QA [Security] (external input) |
 | #129 S1-K kernel period_lock, events, refused list | backend-dev (Integration) | APPROVED 37de1998 (incl. `account_name` on AccountPeriodReopened) | agent/s1k129 | S1 integration |
 | NF-e C1/C2 (AC-34..AC-42) fiscal backend | backend-dev | APPROVED 794c46bf (backend-qa, CR) | agent/nfe-c2 | integration int-1219 running; user: AC-35 computed lock (A, recommended) vs stored column (B) |
 | #140 N1-M assistant "Prévia de não cobrar" | backend-dev | APPROVED ff5ce93c | agent/n1m | integration int-1219 running |
