@@ -90,9 +90,21 @@ One line to several transactions, several lines to one, and one-to-one are the v
 | | R$ 13.200,00         | | [ R$ 13.200,00 ]     |  [ Fechar Caixa da balança em 11/2026 ] |
 | +----------------------+ +----------------------+                                    |
 | Movimentos de novembro de 2026 (46)     table as `transactions.md`, read-only        |
+| ...                                                                                  |
+| Ver no extrato completo                                  (46 or fewer: link only)    |
 ```
 
-The `MoneyInput` "Saldo contado em {dd/mm/aaaa}" (required, no default, owner only; others see the value "—" and "Falta o dono informar o saldo contado."). Diferença is computed live as contado − sistema; the close button is enabled only at R$ 0,00; otherwise the line: "O saldo contado ({valor}) difere do saldo do sistema ({valor}). Acerte os lançamentos antes de fechar." (AC-12). Below, the account's lançamentos of the month (newest first, `balance_after` column, as the extrato of `transactions.md`; no filters, no pager beyond 50 per page) with the link "Ver no extrato completo". The counted value is saved when the close is confirmed (it is part of the close, not a draft); if the owner leaves, it is not kept (a counted balance is a fact of the day).
+With more than 50 entries in the month:
+
+```
+| Movimentos de novembro de 2026 (132)    table, the 50 newest rows                    |
+| ...                                                                                  |
+| Mostrando 50 de 132 · Ver no extrato completo                                        |
+```
+
+The `MoneyInput` "Saldo contado em {dd/mm/aaaa}" (required, no default, owner only; others see the value "—" and "Falta o dono informar o saldo contado."). Diferença is computed live as contado − sistema; the close button is enabled only at R$ 0,00; otherwise the line: "O saldo contado ({valor}) difere do saldo do sistema ({valor}). Acerte os lançamentos antes de fechar." (AC-12). Below, the account's lançamentos of the month (newest first, `balance_after` column, as the extrato of `transactions.md`; no filters; the list stays at the 50 newest, no pager) with the link "Ver no extrato completo".
+
+**Partial list (user decision 2026-12-19).** When the month has more than 50 entries (`N > 50`), the line "Mostrando 50 de {N}" sits in the footer of the list, on the same line as the link and before it, separated by " · ": "Mostrando 50 de 132 · Ver no extrato completo". Style: `text-sm text-muted-foreground`, `tabular-nums`, `N` formatted pt-BR with the thousands separator ("1.250"), no icon, no `Alert`, not a toast. It is plain text, not a live region (it is there on load, nothing changes it). The heading count always shows the total N ("Movimentos de novembro de 2026 (132)"), so the owner reads that the list is partial from the heading too, before reaching the counted-balance field. Singular and plural: none, since the line appears only above 50, always plural. With N of 50 or fewer the line is not drawn and the footer has only the link; the link is always drawn. Phone: the text on its own line, the link under it (44 px target). The link goes to `/financeiro/lancamentos?conta={id}&periodo=...` of the month, as the row menu "Ver lançamentos do mês" of `period-close-month.md`. The counted value is saved when the close is confirmed (it is part of the close, not a draft); if the owner leaves, it is not kept (a counted balance is a fact of the day).
 
 **Account with no movements in the month** (the "Movimentos de novembro de 2026" list is empty): the figures stay (system balance carried from the previous month, counted field, Diferença), and the list is replaced by `Empty`, icon `Inbox`, title "Sem movimentos em {mês por extenso}", text "Nenhum lançamento nesta conta no mês. Se o saldo contado for igual ao saldo do sistema, você pode fechar.", and the link "Ver no extrato completo". The heading reads "Movimentos de {mês por extenso} (0)". Closing is not blocked by the empty list; only by the counted balance rule above.
 
@@ -125,6 +137,8 @@ The selection lives in the page's state, not in the URL; changing the month, the
 | Desfazer conciliação | removes a match; no confirmation (it only moves rows back to the lists and can be redone); toast "Conciliação desfeita." with no undo | `DELETE /accounts/{id}/reconciliations/{yyyy-MM}/matches/{match_id}` |
 | Fechar {conta} em {mm/aaaa} | `CloseAccountDialog` | `POST /accounts/{id}/period-closes` |
 | Reabrir | `ReopenAccountDialog` | `POST /accounts/{id}/period-closes/{yyyy-MM}/reopen` |
+
+**Contract needs (sem extrato list).** The page needs the number of the account's entries in the month, `N`, independent of the 50 returned. Expected field: `meta.total` on the month's entries list of the sem-extrato reconciliation (the same name `meta.total` that `commissions.md` uses), or `movements_total` in `finance_reconciliation_get` if the list is embedded in it. Count of all the entries the list would show (same filter as the rows), not only the page. Without the field the page cannot draw "Mostrando 50 de {N}"; it then falls back to the link alone and the heading count of the rows received.
 
 After "Conciliar", the selection clears, the rows move to Conciliados, the figures update, focus goes to the first remaining row of the left pane (or the heading of the empty pane), and a polite status announces: "Conciliado: {n} linhas do extrato com {m} lançamentos. Diferença {valor}." (singular: "1 linha do extrato", "1 lançamento"). A change made elsewhere that drops a match (AC-9) shows after the next load; the page refetches on focus and after any write, and an info `Alert` "Uma conciliação foi desfeita porque o lançamento mudou." is shown once when the refetch finds fewer matches than before.
 
