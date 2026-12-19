@@ -6,8 +6,10 @@
 # reopen_preview, can_close per account, 409 period_not_closed on a repeated reopen, required fields. Nullable fields are required (sent as null).
 # Revision 7 (2026-12-19, ADR R7): SystemRow.counterpart_account_id, nullable data on the typed balance, descriptions of suggestions,
 # CanClose.month and matched_total.count.
+# Revision 8 (2026-12-19, ADR R8): nullable data on match and undo (StatementMatchResultBody), period_closed ErrorDetail fields,
+# the intercompany period_closed text.
 openapi: 3.1.0
-info: { title: ADR 0045 period close (fragment), version: 0.3.0 }
+info: { title: ADR 0045 period close (fragment), version: 0.4.0 }
 paths:
   /accounts/{id}/statements/{month}:
     post:
@@ -108,7 +110,7 @@ paths:
                 transaction_ids: { type: array, minItems: 1, maxItems: 50, items: { type: string, format: uuid } }
             example: { line_ids: [ 0c000000-0000-4000-8000-000000000001 ], transaction_ids: [ 0d000000-0000-4000-8000-000000000001, 0d000000-0000-4000-8000-000000000002 ] }
       responses:
-        "201": { description: The reconciliation after the match., content: { application/json: { schema: { $ref: '#/components/schemas/ReconciliationResponse' } } } }
+        "201": { description: "The reconciliation after the match; data is null when it could not be read after the committed write (busy, too large): refetch GET reconciliation (ADR R8.1)", content: { application/json: { schema: { $ref: '#/components/schemas/StatementMatchResultBody' } } } }
         "409": { description: already_matched }
         "422":
           description: "match_totals_differ; invalid (n:m, empty side, id of another statement/account/month or removed); period_closed"
@@ -124,7 +126,7 @@ paths:
         - { $ref: '#/components/parameters/Month' }
         - { name: match_id, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
-        "200": { description: The reconciliation after the undo., content: { application/json: { schema: { $ref: '#/components/schemas/ReconciliationResponse' } } } }
+        "200": { description: "The reconciliation after the undo; data is null when it could not be read after the committed write (busy, too large): refetch GET reconciliation (ADR R8.1)", content: { application/json: { schema: { $ref: '#/components/schemas/StatementMatchResultBody' } } } }
         "404": { description: "not_found (no such match)" }
         "422": { description: period_closed }
   /accounts/{id}/close-settings:
@@ -393,6 +395,11 @@ components:
         reopen_preview: { oneOf: [ { $ref: '#/components/schemas/ReopenedMonths' }, { type: 'null' } ], description: "null unless state is closed" }
         owner_count: { type: integer, minimum: 1, description: "owners of the company (a count, no names): 1 switches the reopen dialogs' line to \"Fica registrado quem reabriu e o motivo.\"" }
     ReconciliationResponse: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/Reconciliation' } } }
+    StatementMatchResultBody:
+      type: object
+      required: [data]
+      properties:
+        data: { oneOf: [ { $ref: '#/components/schemas/Reconciliation' }, { type: 'null' } ], description: "null when the read after the committed match or undo is refused by the busy gate or is too large; the write stands and the client refetches GET reconciliation (ADR R8.1)" }
     StatementUploadResponse:
       type: object
       required: [data, replaced, lines_read, auto_matched, duplicates, dropped_matches]
@@ -509,12 +516,15 @@ components:
     ErrorDetailAdditions:
       description: >-
         Optional fields ErrorDetail gains (shared_kernel); each is present only with the codes that use it, so none is required.
-        period_closed carries scope, month and, for scope account, account_id.
+        period_closed (422) carries scope, month and, for scope account, account_id (UseCaseError::PeriodClosed, ADR R8.2). month is the month
+        being written; for an opening_balance or opening_on change, the account's last closed month (ADR R8.3 a). An intercompany write answers
+        scope intercompany with month and no account_id, and the text "O mês {MM/AAAA} está fechado na empresa {nome}. Lançamentos entre
+        empresas precisam do mês aberto nas duas." (ADR R8.4).
       type: object
       properties:
-        scope: { type: string, enum: [account, month, intercompany] }
-        month: { type: string }
-        account_id: { type: string, format: uuid }
+        scope: { type: string, enum: [account, month, intercompany], description: "period_closed: what is closed" }
+        month: { type: string, pattern: '^\d{4}-\d{2}$', description: "period_closed: the refused month, yyyy-MM (ADR R8.3 a); also period_close_order and statement_incomplete_period" }
+        account_id: { type: string, format: uuid, description: "period_closed with scope account only" }
         open_accounts: { type: array, items: { type: object, required: [id, name], properties: { id: { type: string, format: uuid }, name: { type: string } } } }
         differences: { type: integer }
         difference_cents: { type: integer, format: int64 }
