@@ -132,12 +132,12 @@ describe("Perfil fiscal numbering", () => {
     expect(series).toHaveAttribute("aria-invalid", "true");
   });
 
-  it("shows an exhausted counter as its stored value, locked", async () => {
+  it("shows an exhausted counter as the series text, locked", async () => {
     serveProfile(aFiscalProfile({ next_number: 1_000_000_000, next_number_locked: true }));
     renderPage(<ProfilePage />);
 
     const homologation = await screen.findByRole("group", { name: "Homologação" });
-    expect(homologation).toHaveTextContent("Próximo número: 1.000.000.000");
+    expect(homologation).toHaveTextContent("A série chegou ao último número. Mude a série para continuar emitindo.");
     expect(within(homologation).queryByRole("textbox")).toBeNull();
   });
 
