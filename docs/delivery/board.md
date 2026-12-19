@@ -180,3 +180,17 @@ Production: build/first-round = main 3c31c945 (PR #14 merged 2026-12-14: scale B
 | #140 N1-I agent/int-n1 3ca09f8c | full verification green (12279 tests, gate OK, audit 0); CR + Security APPROVED (lows folded into int-s1); ADR 0042 questions (preview not exposed as MCP tool; AUTH_CODE_SECRET for HKDF) with Architect | after int-1216; then frontend integration with fe-waive |
 | #132 S1-I agent/int-s1 b0df57d7 (on int-n1) | backend green (12407 tests; gate OK; audit 0); CR + Security APPROVED (coverage test follow-up); frontend typecheck red → fixed in agent/int-fe-final | int-fe-final, then one PR chain |
 | #140 N1-M (assistant preview as MCP tool) | specified ADR 0042 A15.1 | Owns: mcp, ½ d, QA [Security] + CR; after N1 ships |
+
+## Wave 2026-12-19 (Maestro, account 3; user asleep, "manter o máximo de carga")
+
+`build/first-round` = main b5699ef3 (full e2e matrix GREEN, [log](log/2026-12-19-e2e-matrix-main-b5699ef3.md)); the deploy is the user's. Disk is at 85%, so the backend tasks share `CARGO_TARGET_DIR=/home/dev/projects/scvc-system.wt/.target-1219`.
+
+| Slice | Owner | Status | Branch | Next step |
+|---|---|---|---|---|
+| #129 S1-A finance: migrations D4, OFX parser, upload | backend-dev | in progress | agent/ofx129 | backend-qa, Code Reviewer, DBA, QA [Security] (external input) |
+| #129 S1-K kernel period_lock, events, refused list | backend-dev (Integration) | in progress | agent/s1k129 | Code Reviewer |
+| NF-e C1/C2 (AC-34..AC-42) fiscal backend | backend-dev | in progress | agent/nfe-c2 | backend-qa, CR; then frontend |
+| #140 N1-M assistant "Prévia de não cobrar" | backend-dev | in progress | agent/n1m | QA [Security], CR |
+| #145 company negative grain | — | held: S1 releases only with the closing (S2/S5), which waits on Q-8..Q-14 (negco) | agent/s1-negco, s2-negco, fe-negco-*, mcp-negco | user answers |
+| Follow-up (Fast, docs) | — | real-backend e2e must run with `--workers=1` and a pause (auth limiter 20/min per IP); note in docs/ops/server-setup.md | — | with the next docs PR |
+| Housekeeping | — | 383 worktrees under scvc-system.wt; remove the integrated ones (`agent rm`) | — | DevOps, after this wave |
