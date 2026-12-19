@@ -8,11 +8,12 @@ use axum::Router;
 use axum::extract::Path;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Json};
-use axum::routing::post;
+use axum::routing::{get, post};
 use serde_json::{Value, json};
 
 use super::{
-    BOTH, COMPANY, COMPANY_B, EMPLOYEE, FULL, MULTI, TOKEN, WRITER, fake_api, server_with,
+    BOTH, COMPANY, COMPANY_B, EMPLOYEE, FULL, MULTI, TOKEN, WRITER, authorized, fake_api,
+    fake_api_with, server_with,
 };
 
 const ID: &str = "finance_title_not_charged_preview";
@@ -20,7 +21,13 @@ const TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000140";
 
 type Calls = Arc<Mutex<Vec<(Option<String>, Value)>>>;
 
+const PAYROLL_TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000150";
+
 async fn server() -> (super::Server, Calls) {
+    server_with_payroll(None).await
+}
+
+async fn server_with_payroll(payroll: Option<&'static str>) -> (super::Server, Calls) {
     let calls: Calls = Arc::default();
     let recorded = calls.clone();
     let server = server_with(move |resource| {
@@ -62,7 +69,21 @@ async fn server() -> (super::Server, Calls) {
                     },
                 ),
             )
-            .fallback_service(fake_api(resource))
+            .fallback_service(match payroll {
+                None => fake_api(resource),
+                Some(id) => fake_api_with(
+                    resource,
+                    get(move |headers: HeaderMap| async move {
+                        if !authorized(&headers) {
+                            return StatusCode::UNAUTHORIZED.into_response();
+                        }
+                        Json(json!({ "data": [
+                            { "id": EMPLOYEE, "name": "Funcionário", "document": "11144477735" },
+                        ], "payroll_record_ids": [id], "payroll_category_ids": [] }))
+                        .into_response()
+                    }),
+                ),
+            })
     })
     .await;
     (server, calls)
@@ -293,5 +314,31 @@ async fn apply_confirmed_cannot_name_the_preview() {
 
     assert!(error, "{text}");
     assert!(text.contains("O lote mudou"), "{text}");
+    assert!(calls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_path_naming_a_payroll_title_is_refused_before_any_call() {
+    let (server, calls) = server_with_payroll(Some(PAYROLL_TITLE)).await;
+    let mut arguments = arguments(COMPANY);
+    arguments["path"] = json!({ "id": PAYROLL_TITLE });
+
+    let (error, answer) = read(&server, FULL, arguments).await;
+
+    assert!(error, "{answer}");
+    assert_eq!(answer, json!(crate::privacy::UNAVAILABLE));
+    assert!(calls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_path_naming_an_employee_partner_is_refused_before_any_call() {
+    let (server, calls) = server().await;
+    let mut arguments = arguments(COMPANY);
+    arguments["path"] = json!({ "id": EMPLOYEE });
+
+    let (error, answer) = read(&server, FULL, arguments).await;
+
+    assert!(error, "{answer}");
+    assert_eq!(answer, json!(crate::privacy::UNAVAILABLE));
     assert!(calls.lock().unwrap().is_empty());
 }
