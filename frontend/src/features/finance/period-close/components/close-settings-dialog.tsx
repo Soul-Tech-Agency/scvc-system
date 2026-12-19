@@ -18,7 +18,7 @@ import { notify } from "@/lib/notify";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
 import { useSaveCloseSettings } from "../api/period-close";
-import type { CloseAccountKind, StatementMode } from "../api/types";
+import type { CloseAccountKind, CloseSettingsBody, StatementMode } from "../api/types";
 import { DIALOG_TEXTS } from "../lib/texts";
 import {
   closeSettingsSchema,
@@ -54,6 +54,19 @@ function modeOptions(kind: CloseAccountKind, locked: boolean) {
       disabled: locked,
     },
   ];
+}
+
+export function changedSettings(
+  values: CloseSettingsValues,
+  statementMode: StatementMode,
+  firstCloseMonth: string | null,
+): Omit<CloseSettingsBody, "version"> {
+  return {
+    ...(values.statement_mode !== statementMode ? { statement_mode: values.statement_mode } : {}),
+    ...(values.first_close_month !== undefined && values.first_close_month !== firstCloseMonth
+      ? { first_close_month: values.first_close_month }
+      : {}),
+  };
 }
 
 export type CloseSettingsDialogProps = {
@@ -108,8 +121,13 @@ export function CloseSettingsDialog({
 
   const onSubmit = async (values: CloseSettingsValues) => {
     setAlert(null);
+    const changes = changedSettings(values, statementMode, firstCloseMonth);
+    if (Object.keys(changes).length === 0) {
+      onOpenChange(false);
+      return;
+    }
     try {
-      await save.mutateAsync({ accountId, ...values, version });
+      await save.mutateAsync({ accountId, ...changes, version });
     } catch (error) {
       if (isHandledByTheShell(error)) throw error;
       const toField =

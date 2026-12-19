@@ -24,11 +24,12 @@ export function monthTransactionsPath(accountId: string, month: string): string 
   return `${FINANCE_PATHS.transactions}?${params.toString()}`;
 }
 
-export function systemRowPath(row: SystemRow): string {
-  if (row.origin === "settlement" && row.title_id) {
-    return titlePath(row.title_id, row.amount_cents < 0 ? "out" : "in");
+export function systemRowPath(row: SystemRow): string | null {
+  if (row.origin === "settlement") {
+    return row.title_id ? titlePath(row.title_id, row.amount_cents < 0 ? "out" : "in") : null;
   }
-  return transactionEditPath(row.transaction_id);
+  if (row.origin === "manual") return transactionEditPath(row.transaction_id);
+  return null;
 }
 
 export function invoicePath(id: string): string {

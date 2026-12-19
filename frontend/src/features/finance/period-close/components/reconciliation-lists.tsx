@@ -166,10 +166,12 @@ export function LinesPane({
 }
 
 function OpenRowLink({ row }: { row: SystemRow }) {
+  const href = systemRowPath(row);
+  if (href === null) return null;
   return (
     <Button asChild variant="ghost" size="icon" className="max-md:size-11">
       <Link
-        href={systemRowPath(row)}
+        href={href}
         aria-label={RECONCILIATION_TEXTS.openTransaction(formatCalendarDate(row.occurred_on), formatMoney(row.amount_cents))}
       >
         <ArrowUpRight aria-hidden="true" />

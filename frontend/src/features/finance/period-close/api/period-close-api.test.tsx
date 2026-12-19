@@ -22,13 +22,14 @@ import {
   fetchCloseMonths,
   useCloseAccount,
   useCloseMonth,
+  useCloseMonthAction,
   useCloseMonths,
   useCreateMatch,
   useReconciliation,
   useReopenAccount,
   useSaveCloseSettings,
   useUploadStatement,
-  fetchLastClosedMonth,
+  fetchCloseProgress,
 } from "./period-close";
 
 function wrapperWith(queryClient = createTestQueryClient()) {
@@ -74,13 +75,18 @@ describe("period close reads", () => {
       if (year < 2020) return [];
       return [aMonthSummary({ month: `${year}-01` })];
     });
-    await expect(fetchLastClosedMonth(2026)).resolves.toBe("2023-05");
+    await expect(fetchCloseProgress(2026)).resolves.toEqual({ lastClosed: "2023-05", nextToClose: "2023-06" });
     expect(served.queries.map((query) => query.get("year"))).toEqual(["2026", "2025", "2024", "2023"]);
+  });
+
+  it("takes the first close month as the next to close when none is closed", async () => {
+    serveMonths((year) => (year >= 2025 ? [aMonthSummary({ month: `${year}-12` }), aMonthSummary({ month: `${year}-02` })] : []));
+    await expect(fetchCloseProgress(2026)).resolves.toEqual({ lastClosed: null, nextToClose: "2025-02" });
   });
 
   it("stops at a year with no months", async () => {
     serveMonths(() => []);
-    await expect(fetchLastClosedMonth(2026)).resolves.toBeNull();
+    await expect(fetchCloseProgress(2026)).resolves.toEqual({ lastClosed: null, nextToClose: null });
   });
 });
 
@@ -127,6 +133,19 @@ describe("period close writes", () => {
     expect(fileName).toBe("extrato.ofx");
     expect(queryClient.getQueryData(periodCloseKeys.uploadOutcome(ACCOUNT_ID, MONTH))).toBeUndefined();
     expect(queryClient.getQueryData(periodCloseKeys.reconciliation(ACCOUNT_ID, MONTH))).toEqual(aReconciliation());
+  });
+
+  it("closing the month marks the last closed month stale (m4)", async () => {
+    server.use(
+      closeHttp.post("/period-closes/months/{month}/close", ({ response }) =>
+        response(200).json({ data: aMonthDetail({ state: "closed" }) }),
+      ),
+    );
+    const { wrapper, queryClient } = wrapperWith();
+    queryClient.setQueryData(periodCloseKeys.lastClosed(2026), { lastClosed: null, nextToClose: MONTH });
+    const { result } = renderHook(() => useCloseMonthAction(), { wrapper });
+    await act(() => result.current.mutateAsync(MONTH));
+    expect(queryClient.getQueryState(periodCloseKeys.lastClosed(2026))?.isInvalidated).toBe(true);
   });
 
   it("closes, reopens with a reason and saves the settings with the version", async () => {

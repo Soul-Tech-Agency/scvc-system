@@ -272,8 +272,6 @@ export const RECONCILIATION_TEXTS = {
       : `${count} conciliações feitas à mão foram desfeitas porque a linha mudou no novo extrato:`,
   dismiss: "Fechar",
   noPermissionFull: "Para conciliar, você também precisa ver lançamentos e contas. Peça a um dono da companhia.",
-  forbiddenTitle: "Sem permissão para ver esta página",
-  home: "Voltar ao início",
   countedMissing: "Informe o saldo contado.",
   countedDiffers: (counted: number, system: number) =>
     `O saldo contado (${formatMoney(counted)}) difere do saldo do sistema (${formatMoney(system)}). Acerte os lançamentos antes de fechar.`,

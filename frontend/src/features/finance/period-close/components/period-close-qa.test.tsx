@@ -145,9 +145,10 @@ describe("period close dialogs: accessibility and focus", () => {
     expect(within(dialog).getByRole("group", { name: "Como esta conta é conferida" })).toBeInTheDocument();
     expect(within(dialog).getByText("Escolha depois de acertar os lançamentos antigos.")).toBeInTheDocument();
     expect(await seriousAxeViolations(dialog, { modalOpen: true })).toEqual([]);
-    await user.click(within(dialog).getByRole("button", { name: "Salvar" }));
     const field = within(dialog).getByLabelText("Primeiro mês a fechar");
-    expect(await within(dialog).findByText("Informe o mês.")).toBeInTheDocument();
+    await user.type(field, "132026");
+    await user.click(within(dialog).getByRole("button", { name: "Salvar" }));
+    expect(await within(dialog).findByText("Mês inválido. Use mm/aaaa.")).toBeInTheDocument();
     expect(field).toBeInvalid();
   });
 });

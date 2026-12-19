@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { aReconciliation, aSampleLine, aSyntheticLine, aSystemRow } from "../test/factories";
 import { alsoReopens } from "./months";
+import { systemRowPath } from "./paths";
 import {
   closeReason,
   memoOf,
@@ -16,6 +17,23 @@ import { DIALOG_TEXTS, MONTH_TEXTS, MONTHS_TEXTS, RECONCILIATION_TEXTS } from ".
 function text(value: string): string {
   return value.replace(/ /g, " ");
 }
+
+describe("systemRowPath", () => {
+  it("opens a manual transaction's edit page", () => {
+    expect(systemRowPath(aSystemRow({ transaction_id: "tx-1" }))).toBe("/financeiro/lancamentos/tx-1/editar");
+  });
+
+  it("opens the settled title, never an edit form", () => {
+    expect(systemRowPath(aSystemRow({ origin: "settlement", title_id: "t-1", amount_cents: -100 }))).toBe("/financeiro/contas-a-pagar/t-1");
+    expect(systemRowPath(aSystemRow({ origin: "settlement", title_id: "t-2", amount_cents: 100 }))).toBe("/financeiro/contas-a-receber/t-2");
+    expect(systemRowPath(aSystemRow({ origin: "settlement", title_id: null }))).toBeNull();
+  });
+
+  it("has no link for transfers and intercompany rows", () => {
+    expect(systemRowPath(aSystemRow({ origin: "transfer" }))).toBeNull();
+    expect(systemRowPath(aSystemRow({ origin: "intercompany" }))).toBeNull();
+  });
+});
 
 describe("memoOf", () => {
   it("shows the API's memo_display", () => {

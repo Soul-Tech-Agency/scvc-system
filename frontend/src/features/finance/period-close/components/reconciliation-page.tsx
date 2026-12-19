@@ -20,7 +20,7 @@ import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-err
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import type { NumberFieldValue } from "@/lib/form-schemas";
 import { formatCalendarDate, formatDate, formatMoney } from "@/lib/formatters";
-import { formatYearMonth, spokenMonth } from "@/lib/month";
+import { formatYearMonth, monthTitle, spokenMonth } from "@/lib/month";
 import { notify } from "@/lib/notify";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
@@ -83,15 +83,6 @@ function ReconciliationSkeleton() {
   );
 }
 
-function NoReadsState() {
-  return (
-    <div className="flex flex-col items-center gap-2">
-      <ForbiddenState />
-      <p className="max-w-prose text-center text-sm text-muted-foreground">{RECONCILIATION_TEXTS.noPermissionFull}</p>
-    </div>
-  );
-}
-
 function UploadOutcome({ result, onDismiss }: { result: StatementUploadResult; onDismiss: () => void }) {
   const duplicates = result.duplicates ?? 0;
   return (
@@ -103,6 +94,25 @@ function UploadOutcome({ result, onDismiss }: { result: StatementUploadResult; o
           {duplicates > 0 ? ` ${RECONCILIATION_TEXTS.duplicates(duplicates)}` : null}
         </p>
       </AlertDescription>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        aria-label={RECONCILIATION_TEXTS.dismiss}
+        className="absolute top-1.5 right-1.5"
+        onClick={onDismiss}
+      >
+        <X aria-hidden="true" />
+      </Button>
+    </Alert>
+  );
+}
+
+function MatchDroppedNotice({ onDismiss }: { onDismiss: () => void }) {
+  return (
+    <Alert variant="info" role="status" className="pr-12">
+      <Info aria-hidden="true" />
+      <AlertDescription>{RECONCILIATION_TEXTS.matchDropped}</AlertDescription>
       <Button
         type="button"
         variant="ghost"
@@ -160,7 +170,7 @@ function PhoneToggle({
     { value: "conciliados", label: RECONCILIATION_TEXTS.phoneMatched(data.matched.length) },
   ];
   return (
-    <div role="group" className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">
+    <div role="group" aria-label={RECONCILIATION_TEXTS.listsToggle} className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">
       {options.map((option) => (
         <Button
           key={option.value}
@@ -214,6 +224,7 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
   const [undoing, setUndoing] = useState<string | null>(null);
   const [matchedOpen, setMatchedOpen] = useState<boolean | null>(null);
   const [seen, setSeen] = useState<{ data: Reconciliation | undefined; ids: string[] }>({ data: undefined, ids: [] });
+  const [seenUpdatedAt, setSeenUpdatedAt] = useState(0);
   const [ownRemoved, setOwnRemoved] = useState<ReadonlySet<string>>(new Set());
   const [dropNotice, setDropNotice] = useState(false);
   const [matchError, setMatchError] = useState<string | null>(null);
@@ -227,15 +238,20 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
   const data = query.data;
   if (data && data !== seen.data) {
     const ids = matchIds(data);
-    if (seen.data && !writing) {
-      const lost = seen.ids.filter((id) => !ids.includes(id) && !ownRemoved.has(id));
-      if (lost.length > 0) setDropNotice(true);
+    if (seen.data) {
+      const lost = writing ? [] : seen.ids.filter((id) => !ids.includes(id) && !ownRemoved.has(id));
+      setDropNotice(lost.length > 0);
     }
     setSeen({ data, ids });
     const pruned = pruneSelection(data, selection);
     if (pruned.lines.size !== selection.lines.size || pruned.transactions.size !== selection.transactions.size) {
       setSelection(pruned);
     }
+  }
+
+  if (query.dataUpdatedAt !== seenUpdatedAt) {
+    setSeenUpdatedAt(query.dataUpdatedAt);
+    setMatchError(null);
   }
 
   if (isForbidden(query.error)) return <ForbiddenState />;
@@ -257,7 +273,22 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
   }
 
   if (query.isError) {
-    return <ErrorAlert message={errorMessage(query.error)} onRetry={() => void query.refetch()} />;
+    const knownName = monthDetail.data?.accounts.find((row) => row.account.id === accountId)?.account.name;
+    return (
+      <div className="flex flex-col gap-4">
+        <PageHeader
+          title={knownName ? RECONCILIATION_TEXTS.title(knownName, month) : monthTitle(month)}
+          breadcrumb={
+            knownName ? (
+              <PageBreadcrumb trail={breadcrumbTrail} current={knownName} />
+            ) : (
+              <PageBreadcrumb trail={[breadcrumbTrail[0]]} current={spokenMonth(month)} />
+            )
+          }
+        />
+        <ErrorAlert message={errorMessage(query.error)} onRetry={() => void query.refetch()} />
+      </div>
+    );
   }
 
   const reconciliation = query.data;
@@ -284,11 +315,11 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
   } else if (withStatement) {
     reason = reconciliation.can_close.ok ? null : closeReason(reconciliation.can_close, reconciliationFallback(reconciliation));
     canClose = reconciliation.can_close.ok;
+  } else if (!reconciliation.can_close.ok) {
+    reason = closeReason(reconciliation.can_close, reconciliationFallback(reconciliation));
+    canClose = false;
   } else {
-    const serverBlock =
-      reconciliation.can_close.reason === "period_close_order" || reconciliation.can_close.reason === "first_close_month_missing";
-    if (serverBlock) reason = closeReason(reconciliation.can_close, reconciliationFallback(reconciliation));
-    else if (countedCents === null) reason = RECONCILIATION_TEXTS.countedMissing;
+    if (countedCents === null) reason = RECONCILIATION_TEXTS.countedMissing;
     else if (countedCents !== reconciliation.balances.system_cents) {
       reason = RECONCILIATION_TEXTS.countedDiffers(countedCents, reconciliation.balances.system_cents);
     } else reason = null;
@@ -533,12 +564,7 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
           <AlertDescription>{lockMessage}</AlertDescription>
         </Alert>
       ) : null}
-      {dropNotice ? (
-        <Alert variant="info" role="status">
-          <Info aria-hidden="true" />
-          <AlertDescription>{RECONCILIATION_TEXTS.matchDropped}</AlertDescription>
-        </Alert>
-      ) : null}
+      {dropNotice ? <MatchDroppedNotice onDismiss={() => setDropNotice(false)} /> : null}
       {outcome && outcomeShown ? <UploadOutcome result={outcome} onDismiss={() => setOutcomeShown(false)} /> : null}
       {outcome && replaced && droppedCount > 0 && droppedShown ? (
         <DroppedNotice result={outcome} onDismiss={() => setDroppedShown(false)} />
@@ -648,7 +674,9 @@ export function ReconciliationPage({ accountId, month }: { accountId: string; mo
     return <NotFoundState listName={MONTH_TEXTS.backToList} listHref={PERIOD_CLOSE_PATH} />;
   }
   if (!isOwner && !canReconcile) return <ForbiddenState />;
-  if (!isOwner && !(canReadTransactions && canReadAccounts)) return <NoReadsState />;
+  if (!isOwner && !(canReadTransactions && canReadAccounts)) {
+    return <ForbiddenState description={RECONCILIATION_TEXTS.noPermissionFull} />;
+  }
   return <ReconciliationView key={`${month}-${accountId}`} accountId={accountId} month={month} />;
 }
 

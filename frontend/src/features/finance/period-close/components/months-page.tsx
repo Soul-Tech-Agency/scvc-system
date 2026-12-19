@@ -23,7 +23,7 @@ import { addMonths, currentMonthInBrasilia, formatYearMonth } from "@/lib/month"
 import { FINANCE_PATHS } from "@/features/finance/lib/paths";
 import { isForbidden } from "@/features/finance/lib/page-errors";
 
-import { useCloseMonths, useLastClosedMonth } from "../api/period-close";
+import { useCloseMonths, useCloseProgress } from "../api/period-close";
 import type { MonthSummary } from "../api/types";
 import { closeMonthPath } from "../lib/paths";
 import { MONTHS_TEXTS } from "../lib/texts";
@@ -33,12 +33,12 @@ export const PERIOD_CLOSE_READ = ["account:read"] as const;
 export const YEARS_SHOWN = 6;
 const YEAR_PARAM = "ano";
 
-export function defaultCloseYear(today: string = currentMonthInBrasilia()): number {
-  return Number(addMonths(today, -1).slice(0, 4));
+export function defaultCloseYear(nextToClose: string | null, today: string = currentMonthInBrasilia()): number {
+  return Number((nextToClose ?? addMonths(today, -1)).slice(0, 4));
 }
 
-export function lastClosedMonth(rows: readonly MonthSummary[]): string | null {
-  return [...rows].filter((row) => row.state === "closed").sort((a, b) => b.month.localeCompare(a.month))[0]?.month ?? null;
+function currentYear(): number {
+  return Number(currentMonthInBrasilia().slice(0, 4));
 }
 
 function StateCell({ row }: { row: MonthSummary }) {
@@ -63,24 +63,26 @@ function actionLabel(row: MonthSummary): string {
 }
 
 function LastClosedLine() {
-  const thisYear = Number(currentMonthInBrasilia().slice(0, 4));
-  const last = useLastClosedMonth(thisYear);
-  if (last.data === undefined) return null;
-  return <>{last.data ? MONTHS_TEXTS.lastClosed(last.data) : MONTHS_TEXTS.noneClosed}</>;
+  const progress = useCloseProgress(currentYear());
+  if (progress.data === undefined) return null;
+  const last = progress.data.lastClosed;
+  return <>{last ? MONTHS_TEXTS.lastClosed(last) : MONTHS_TEXTS.noneClosed}</>;
 }
 
 function MonthsList() {
   const canCreateAccount = useCan("account:create");
-  const fallbackYear = defaultCloseYear();
+  const thisYear = currentYear();
+  const progress = useCloseProgress(thisYear);
+  const fallbackYear = defaultCloseYear(progress.data?.nextToClose ?? null);
   const [yearParam, setYear] = useQueryState(YEAR_PARAM, parseAsInteger);
   const year = yearParam ?? fallbackYear;
-  const months = useCloseMonths(year);
+  const yearKnown = yearParam !== null || !progress.isPending;
+  const months = useCloseMonths(year, { enabled: yearKnown });
   const firstLink = useRef<HTMLAnchorElement>(null);
   const [status, setStatus] = useState("");
   const [focusAfterLoad, setFocusAfterLoad] = useState(false);
   const yearChanged = useRef(false);
 
-  const thisYear = Number(currentMonthInBrasilia().slice(0, 4));
   const years = Array.from({ length: YEARS_SHOWN }, (_, index) => thisYear - index);
   if (!years.includes(year)) years.push(year);
 
@@ -180,7 +182,7 @@ function MonthsList() {
       <p className="sr-only" role="status" aria-live="polite">
         {status}
       </p>
-      {months.isPending ? (
+      {!yearKnown || months.isPending ? (
         <LoadingState rows={6} mobileRows={4} />
       ) : months.isError ? (
         <ErrorAlert message={errorMessage(months.error)} onRetry={() => void months.refetch()} />

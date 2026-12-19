@@ -175,7 +175,7 @@ export function StatementFigures({
 }) {
   const date = formatCalendarDate(data.balances.as_of);
   return (
-    <section aria-label={RECONCILIATION_TEXTS.difference} className="grid gap-3 md:grid-cols-3">
+    <section className="grid gap-3 md:grid-cols-3">
       <StatementBalanceFigure data={data} editable={editable} onLocked={onLocked} />
       <Figure label={RECONCILIATION_TEXTS.systemBalance(date)}>
         <DisplayValue value={data.balances.system_cents} />
@@ -201,7 +201,7 @@ export function CashFigures({
   const countedValue = closed ? (data.close?.compared_balance_cents ?? null) : typeof counted === "number" ? counted : null;
   const difference = countedValue === null ? null : countedValue - data.balances.system_cents;
   return (
-    <section aria-label={RECONCILIATION_TEXTS.difference} className="grid gap-3 md:grid-cols-3">
+    <section className="grid gap-3 md:grid-cols-3">
       <Figure label={RECONCILIATION_TEXTS.systemBalance(date)}>
         <DisplayValue value={data.balances.system_cents} />
       </Figure>

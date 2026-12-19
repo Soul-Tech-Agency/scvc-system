@@ -191,13 +191,15 @@ describe("ReconciliationPage", () => {
     expect(screen.queryByRole("button", { name: /^Fechar Sicredi/ })).not.toBeInTheDocument();
   });
 
-  it("asks for the read permissions a reconciler lacks (F1)", () => {
+  it("asks for the read permissions a reconciler lacks, once (F1, m3)", () => {
     renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />, {
       membership: restrictedTo("bank_statement:reconcile"),
     });
+    expect(screen.getByRole("heading", { name: "Sem permissão para ver esta página" })).toBeInTheDocument();
     expect(
-      screen.getByText("Para conciliar, você também precisa ver lançamentos e contas. Peça a um dono da companhia."),
-    ).toBeInTheDocument();
+      screen.getAllByText("Para conciliar, você também precisa ver lançamentos e contas. Peça a um dono da companhia."),
+    ).toHaveLength(1);
+    expect(screen.queryByText("Peça a um dono da companhia para liberar o acesso.")).not.toBeInTheDocument();
   });
 
   it("does not open for a member who only uploads", () => {
@@ -353,6 +355,24 @@ describe("ReconciliationPage", () => {
     await queryClient.refetchQueries();
     await waitFor(() => expect(served.requests).toBeGreaterThan(1));
     expect(await screen.findByText("Uma conciliação foi desfeita porque o lançamento mudou.")).toBeInTheDocument();
+    data = aReconciliation({ missing_in_system: [] });
+    await queryClient.refetchQueries();
+    await waitFor(() =>
+      expect(screen.queryByText("Uma conciliação foi desfeita porque o lançamento mudou.")).not.toBeInTheDocument(),
+    );
+  });
+
+  it("closes the dropped-match notice when the person dismisses it (m12)", async () => {
+    let data = aMatchedReconciliation();
+    serveDefaults(() => data);
+    const user = userEvent.setup();
+    const { queryClient } = renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />);
+    await screen.findByText("Tudo conciliado. Saldos iguais.");
+    data = aReconciliation();
+    await queryClient.refetchQueries();
+    const notice = (await screen.findByText("Uma conciliação foi desfeita porque o lançamento mudou.")).closest("[role='status']");
+    await user.click(within(notice as HTMLElement).getByRole("button", { name: "Fechar" }));
+    expect(screen.queryByText("Uma conciliação foi desfeita porque o lançamento mudou.")).not.toBeInTheDocument();
   });
 
   it("closes a cash account by the counted balance (AC-12, AC-35)", async () => {
@@ -452,6 +472,93 @@ describe("ReconciliationPage", () => {
     const bar = screen.getByRole("region", { name: "Conciliação da seleção" });
     expect(await within(bar).findByText("Os valores não batem.")).toBeInTheDocument();
     expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(2);
+  });
+
+  it("clears the API's refusal when the reconciliation is read again (m13)", async () => {
+    serveDefaults(() => aReconciliation());
+    failWith("post", "/accounts/{id}/reconciliations/{month}/matches", 422, apiError("match_totals_differ", "Os valores não batem."));
+    const user = userEvent.setup();
+    const { queryClient } = renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />);
+    for (const box of await screen.findAllByRole("checkbox", { name: nb("Selecionar 27/07/2026, −R$ 52,00") })) await user.click(box);
+    await user.click(screen.getByRole("button", { name: "Conciliar" }));
+    expect(await screen.findByText("Os valores não batem.")).toBeInTheDocument();
+    await queryClient.refetchQueries({ queryKey: periodCloseKeys.reconciliation(ACCOUNT_ID, MONTH) });
+    await waitFor(() => expect(screen.queryByText("Os valores não batem.")).not.toBeInTheDocument());
+  });
+
+  it("keeps a sem-extrato close disabled while the server refuses it, even with equal balances (m1)", async () => {
+    serveDefaults(() =>
+      aReconciliation({
+        account: { id: ACCOUNT_ID, name: "Caixa da balança", kind: "cash" },
+        statement_mode: "without_statement",
+        statement: null,
+        missing_in_system: [],
+        missing_in_statement: [],
+        balances: { as_of: "2026-07-31", statement_cents: null, system_cents: 1320000, difference_cents: null },
+        can_close: { ok: false, reason: "period_close_order", differences: null, difference_cents: null, month: "2026-06" },
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />);
+    const close = await screen.findByRole("button", { name: "Fechar Caixa da balança em 07/2026" });
+    await user.type(screen.getByLabelText("Saldo contado em 31/07/2026"), "1320000");
+    expect(close).toBeDisabled();
+    expect(close).toHaveAccessibleDescription("Feche 06/2026 desta conta antes.");
+  });
+
+  it("keeps a sem-extrato close disabled when the server refuses without an approved text (m1)", async () => {
+    serveDefaults(() =>
+      aReconciliation({
+        account: { id: ACCOUNT_ID, name: "Caixa da balança", kind: "cash" },
+        statement_mode: "without_statement",
+        statement: null,
+        missing_in_system: [],
+        missing_in_statement: [],
+        balances: { as_of: "2026-07-31", statement_cents: null, system_cents: 1320000, difference_cents: null },
+        can_close: { ok: false, reason: "period_not_ended", differences: null, difference_cents: null, month: null },
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />);
+    const close = await screen.findByRole("button", { name: "Fechar Caixa da balança em 07/2026" });
+    await user.type(screen.getByLabelText("Saldo contado em 31/07/2026"), "1320000");
+    expect(close).toBeDisabled();
+  });
+
+  it("keeps the header and the breadcrumb when the reconciliation fails to load (m8)", async () => {
+    serveMonth(() => aMonthDetail());
+    serveMovements();
+    failWith("get", "/accounts/{id}/reconciliations/{month}", 500, apiError("internal", "Não foi possível carregar."));
+    renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />);
+    expect(await screen.findByText("Não foi possível carregar.")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Sicredi Principal · julho de 2026" })).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Fechamento" }).length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
+  });
+
+  it("names the phone toggle and drops the wrong Diferença region (m9, m10)", async () => {
+    setViewportWidth(360);
+    serveDefaults(() => aReconciliation());
+    renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />);
+    expect(await screen.findByRole("group", { name: "Listas" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Diferença" })).not.toBeInTheDocument();
+  });
+
+  it("links a manual row to its edit page and gives a transfer no link (M1)", async () => {
+    serveDefaults(() =>
+      aReconciliation({
+        missing_in_statement: [
+          aSystemRow(),
+          aSystemRow({ transaction_id: "t-transfer", origin: "transfer", counterpart_account_name: "Caixa", occurred_on: "2026-07-20" }),
+        ],
+      }),
+    );
+    renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />);
+    expect(await screen.findByRole("link", { name: nb("Abrir lançamento de 27/07/2026, −R$ 52,00") })).toHaveAttribute(
+      "href",
+      expect.stringContaining("/editar"),
+    );
+    expect(screen.queryByRole("link", { name: nb("Abrir lançamento de 20/07/2026, −R$ 52,00") })).not.toBeInTheDocument();
   });
 
   it("shows the empty movements of a cash account (m9)", async () => {

@@ -33,12 +33,19 @@ describe("statementBalanceSchema", () => {
 });
 
 describe("closeSettingsSchema", () => {
+  it("leaves the first month optional (m2)", () => {
+    expect(closeSettingsSchema.parse({ statement_mode: "without_statement", first_close_month: "" })).toEqual({
+      statement_mode: "without_statement",
+      first_close_month: undefined,
+    });
+    expect(closeSettingsSchema.parse({ statement_mode: "with_statement", first_close_month: "2026-07" }).first_close_month).toBe(
+      "2026-07",
+    );
+  });
+
   it("asks for the mode and a valid month", () => {
     expect(closeSettingsSchema.safeParse({ statement_mode: "", first_close_month: "2026-07" }).error?.issues[0]?.message).toBe(
       "Escolha como a conta é conferida.",
-    );
-    expect(closeSettingsSchema.safeParse({ statement_mode: "with_statement", first_close_month: "" }).error?.issues[0]?.message).toBe(
-      "Informe o mês.",
     );
     expect(
       closeSettingsSchema.safeParse({ statement_mode: "with_statement", first_close_month: "13/2026" }).error?.issues[0]?.message,

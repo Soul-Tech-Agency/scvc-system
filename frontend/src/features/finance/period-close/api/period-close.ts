@@ -6,6 +6,7 @@ import { API_BASE_URL, createApiClient, dataOf } from "@/lib/api/client";
 import { uploadWithProgress } from "@/lib/api/upload";
 import { monthEnd } from "@/lib/month";
 
+import { lastClosedMonth, nextMonthToClose, oldestMonth } from "../lib/months";
 import { periodCloseKeys } from "./keys";
 import type { PeriodClosePaths } from "./paths";
 import type {
@@ -60,17 +61,18 @@ export async function fetchMonthMovements(
   );
 }
 
-export async function fetchLastClosedMonth(fromYear: number, signal?: AbortSignal): Promise<string | null> {
+export type CloseProgress = { lastClosed: string | null; nextToClose: string | null };
+
+export async function fetchCloseProgress(fromYear: number, signal?: AbortSignal): Promise<CloseProgress> {
+  let firstMonth: string | null = null;
   for (let year = fromYear; year >= OLDEST_YEAR; year -= 1) {
     const rows = await fetchCloseMonths(year, signal);
-    if (rows.length === 0) return null;
-    const closed = rows
-      .filter((row) => row.state === "closed")
-      .map((row) => row.month)
-      .sort((a, b) => b.localeCompare(a))[0];
-    if (closed) return closed;
+    if (rows.length === 0) break;
+    const closed = lastClosedMonth(rows);
+    if (closed) return { lastClosed: closed, nextToClose: nextMonthToClose(closed, null) };
+    firstMonth = oldestMonth(rows);
   }
-  return null;
+  return { lastClosed: null, nextToClose: nextMonthToClose(null, firstMonth) };
 }
 
 export async function uploadStatement({
@@ -189,10 +191,10 @@ export function useMonthMovements(accountId: string, month: string, { enabled = 
   });
 }
 
-export function useLastClosedMonth(fromYear: number) {
+export function useCloseProgress(fromYear: number) {
   return useQuery({
     queryKey: periodCloseKeys.lastClosed(fromYear),
-    queryFn: ({ signal }) => fetchLastClosedMonth(fromYear, signal),
+    queryFn: ({ signal }) => fetchCloseProgress(fromYear, signal),
   });
 }
 
@@ -278,6 +280,7 @@ function useMonthWrite<TInput>(write: (input: TInput) => Promise<MonthDetail>) {
       return Promise.all([
         queryClient.invalidateQueries({ queryKey: periodCloseKeys.months() }),
         queryClient.invalidateQueries({ queryKey: periodCloseKeys.reconciliations() }),
+        queryClient.invalidateQueries({ queryKey: periodCloseKeys.lastClosedAll() }),
       ]);
     },
   });

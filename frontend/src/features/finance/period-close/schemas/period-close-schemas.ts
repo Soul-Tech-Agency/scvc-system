@@ -56,8 +56,8 @@ export const closeSettingsSchema = z.object({
   statement_mode: z.string().pipe(z.enum(["with_statement", "without_statement"], { error: DIALOG_TEXTS.modeRequired })),
   first_close_month: z
     .string()
-    .min(1, { error: MONTH_MESSAGES.required })
-    .refine((value) => isYearMonth(value), { error: MONTH_MESSAGES.invalid }),
+    .refine((value) => value === "" || isYearMonth(value), { error: MONTH_MESSAGES.invalid })
+    .transform((value) => (value === "" ? undefined : value)),
 });
 
 export type CloseSettingsInput = z.input<typeof closeSettingsSchema>;

@@ -10,7 +10,8 @@ import { renderPage } from "@/features/finance/test/helpers";
 
 import { aMonthSummary } from "../test/factories";
 import { apiError, failWith, serveMonths } from "../test/serve";
-import { MonthsPage, defaultCloseYear, lastClosedMonth } from "./months-page";
+import { lastClosedMonth, nextMonthToClose } from "../lib/months";
+import { MonthsPage, defaultCloseYear } from "./months-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
@@ -88,8 +89,32 @@ describe("MonthsPage", () => {
   });
 
   it("starts at the year of the month to close next", () => {
-    expect(defaultCloseYear("2027-01")).toBe(2026);
-    expect(defaultCloseYear("2026-12")).toBe(2026);
     expect(lastClosedMonth(ROWS)).toBe("2026-10");
+    expect(nextMonthToClose("2024-12", null)).toBe("2025-01");
+    expect(nextMonthToClose(null, "2023-04")).toBe("2023-04");
+    expect(defaultCloseYear("2025-01")).toBe(2025);
+    expect(defaultCloseYear(null, "2027-01")).toBe(2026);
+  });
+
+  it("opens on the year after the last closed month (m5)", async () => {
+    const served = serveMonths((year) => {
+      if (year === 2024) return [aMonthSummary({ month: "2024-12", state: "closed" })];
+      if (year < 2024) return [];
+      return [aMonthSummary({ month: `${year}-12` })];
+    });
+    renderPage(<MonthsPage />);
+    expect(await screen.findByRole("link", { name: "Abrir dezembro de 2025" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Ano" })).toHaveTextContent("2025");
+    expect(served.queries.filter((query) => query.get("year") === "2025").length).toBeGreaterThan(0);
+  });
+
+  it("opens on the first close month's year when nothing is closed (m5)", async () => {
+    serveMonths((year) => {
+      if (year === 2025) return [aMonthSummary({ month: "2025-12" }), aMonthSummary({ month: "2025-03" })];
+      if (year < 2025) return [];
+      return [aMonthSummary({ month: `${year}-12` })];
+    });
+    renderPage(<MonthsPage />);
+    expect(await screen.findByRole("link", { name: "Abrir março de 2025" })).toBeInTheDocument();
   });
 });

@@ -1,4 +1,6 @@
-import type { MonthAccount, MonthDetail, ReopenedMonths } from "../api/types";
+import { addMonths } from "@/lib/month";
+
+import type { MonthAccount, MonthDetail, MonthSummary, ReopenedMonths } from "../api/types";
 import { DIALOG_TEXTS } from "./texts";
 
 export function alsoReopens({
@@ -38,4 +40,16 @@ export function isLastOpenAccount(detail: MonthDetail | undefined, accountId: st
   if (!detail) return false;
   const open = openRequired(detail);
   return open.length === 1 && open[0]?.account.id === accountId;
+}
+
+export function lastClosedMonth(rows: readonly MonthSummary[]): string | null {
+  return [...rows].filter((row) => row.state === "closed").sort((a, b) => b.month.localeCompare(a.month))[0]?.month ?? null;
+}
+
+export function oldestMonth(rows: readonly MonthSummary[]): string | null {
+  return [...rows].sort((a, b) => a.month.localeCompare(b.month))[0]?.month ?? null;
+}
+
+export function nextMonthToClose(lastClosed: string | null, firstMonth: string | null): string | null {
+  return lastClosed ? addMonths(lastClosed, 1) : firstMonth;
 }

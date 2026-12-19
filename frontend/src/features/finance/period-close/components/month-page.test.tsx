@@ -174,12 +174,52 @@ describe("MonthPage", () => {
     await user.click(screen.getByRole("button", { name: "Configurar fechamento" }));
     const dialog = await screen.findByRole("dialog", { name: "Configurar o fechamento de Sicredi Principal" });
     expect(within(dialog).getByRole("radio", { name: "Com extrato do banco" })).toBeChecked();
-    await user.click(within(dialog).getByRole("button", { name: "Salvar" }));
-    expect(await within(dialog).findByText("Informe o mês.")).toBeInTheDocument();
     await user.type(within(dialog).getByLabelText("Primeiro mês a fechar"), "072026");
     await user.click(within(dialog).getByRole("button", { name: "Salvar" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Configuração salva."));
-    expect(body).toEqual({ statement_mode: "with_statement", first_close_month: "2026-07", version: 0 });
+    expect(body).toEqual({ first_close_month: "2026-07", version: 0 });
+  });
+
+  it("switches to Sem extrato without choosing a month, sending only what changed (m2)", async () => {
+    serveMonth(() =>
+      aMonthDetail({
+        accounts: [
+          aMonthAccount({
+            state: "reconciled",
+            first_close_month: null,
+            last_closed_month: null,
+            close_settings_version: 3,
+            can_close: { ok: false, reason: "first_close_month_missing", differences: null, difference_cents: null, month: null },
+          }),
+        ],
+      }),
+    );
+    const user = userEvent.setup();
+    let body: unknown = null;
+    server.use(
+      closeHttp.patch("/accounts/{id}/close-settings", async ({ request, response }) => {
+        body = await request.json();
+        return response(200).json({
+          data: {
+            id: ACCOUNT_ID,
+            name: "Sicredi Principal",
+            kind: "bank",
+            statement_mode: "without_statement",
+            first_close_month: null,
+            last_closed_month: null,
+            close_settings_version: 4,
+          },
+        });
+      }),
+    );
+    const success = vi.spyOn(notify, "success");
+    renderPage(<MonthPage month={MONTH} />);
+    await user.click(await screen.findByRole("button", { name: "Configurar fechamento" }));
+    const dialog = await screen.findByRole("dialog", { name: "Configurar o fechamento de Sicredi Principal" });
+    await user.click(within(dialog).getByRole("radio", { name: "Sem extrato" }));
+    await user.click(within(dialog).getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Configuração salva."));
+    expect(body).toEqual({ statement_mode: "without_statement", version: 3 });
   });
 
   it("locks the settings of an account with a closed month", async () => {
