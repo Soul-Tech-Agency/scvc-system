@@ -22,6 +22,7 @@ export type SystemRow = {
   origin: SystemOrigin;
   description: string;
   partner_name: string | null;
+  counterpart_account_id: string | null;
   counterpart_account_name: string | null;
   category_name: string | null;
   title_id: string | null;

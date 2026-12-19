@@ -47,6 +47,7 @@ import {
 } from "../lib/reconciliation";
 import { MONTH_TEXTS, RECONCILIATION_TEXTS } from "../lib/texts";
 import { CloseAccountDialog } from "./close-account-dialog";
+import { CloseSettingsDialog } from "./close-settings-dialog";
 import { isValidCloseMonth } from "./month-page";
 import { AccountStateBadge, NoStatementBadge } from "./period-badges";
 import { PeriodLockNotice } from "./period-lock-notice";
@@ -60,7 +61,7 @@ const PHONE_LISTS = ["extrato", "sistema", "conciliados"] as const;
 type PhoneList = (typeof PHONE_LISTS)[number];
 const DESKTOP_QUERY = "(min-width: 768px)";
 
-type DialogKind = "upload" | "close" | "reopen";
+type DialogKind = "upload" | "close" | "reopen" | "settings";
 
 function ReconciliationSkeleton() {
   return (
@@ -306,6 +307,9 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
   const detail = monthDetail.data;
   const stockLocked = detail?.locks.stock ?? false;
 
+  const settingsRow = detail?.accounts.find((row) => row.account.id === accountId) ?? null;
+  const beforeFirstMonth =
+    !closed && reconciliation.can_close.reason === "period_close_order" && reconciliation.can_close.month === null;
   const countedCents = typeof counted === "number" ? counted : null;
   let reason: string | null;
   let canClose: boolean;
@@ -439,6 +443,14 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
         {reason ? (
           <p id={closeReasonId} className="text-sm text-muted-foreground">
             {reason}
+            {beforeFirstMonth && settingsRow ? (
+              <>
+                {" "}
+                <Button type="button" variant="link" className="h-auto p-0" onClick={() => openDialog("settings")}>
+                  {RECONCILIATION_TEXTS.settings}
+                </Button>
+              </>
+            ) : null}
           </p>
         ) : null}
       </div>
@@ -637,6 +649,22 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
             setCounted(null);
             setFocusHeading(true);
           }}
+          onRefresh={refresh}
+          onCloseAutoFocus={onCloseAutoFocus}
+        />
+      ) : null}
+      {dialog === "settings" && settingsRow ? (
+        <CloseSettingsDialog
+          open={dialogOpen}
+          onOpenChange={setDialogOpen}
+          accountId={accountId}
+          accountName={accountName}
+          accountKind={settingsRow.account.kind}
+          version={settingsRow.close_settings_version}
+          statementMode={settingsRow.statement_mode}
+          firstCloseMonth={settingsRow.first_close_month}
+          locked={settingsRow.last_closed_month !== null}
+          onSaved={() => setFocusHeading(true)}
           onRefresh={refresh}
           onCloseAutoFocus={onCloseAutoFocus}
         />

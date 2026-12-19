@@ -110,7 +110,7 @@ export function closeReason(
     case "statement_balance_missing":
       return RECONCILIATION_TEXTS.typeBalance;
     case "period_close_order":
-      return canClose.month ? RECONCILIATION_TEXTS.closeOrder(canClose.month) : null;
+      return canClose.month ? RECONCILIATION_TEXTS.closeOrder(canClose.month) : RECONCILIATION_TEXTS.beforeFirstMonth;
     case "first_close_month_missing":
       return RECONCILIATION_TEXTS.firstMonth;
     default:

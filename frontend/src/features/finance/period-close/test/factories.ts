@@ -61,6 +61,7 @@ export function aSystemRow(overrides: Partial<SystemRow> = {}): SystemRow {
     origin: "manual",
     description: "Tarifa bancária",
     partner_name: null,
+    counterpart_account_id: null,
     counterpart_account_name: null,
     category_name: "Tarifas",
     title_id: null,

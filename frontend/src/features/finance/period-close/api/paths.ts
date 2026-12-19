@@ -39,7 +39,7 @@ export type PeriodClosePaths = {
     >;
   };
   "/accounts/{id}/statements/{month}/balance": {
-    put: Operation<AccountMonth, never, Json<{ balance_cents: number }>, { 200: Reply<Data<Reconciliation>> }>;
+    put: Operation<AccountMonth, never, Json<{ balance_cents: number }>, { 200: Reply<Data<Reconciliation | null>> }>;
   };
   "/accounts/{id}/reconciliations/{month}": {
     get: Operation<AccountMonth, never, never, { 200: Reply<Data<Reconciliation>> }>;

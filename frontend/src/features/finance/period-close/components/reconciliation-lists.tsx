@@ -131,7 +131,7 @@ export function LinesPane({
                       <span className="line-clamp-2 wrap-anywhere" title={memo}>
                         {memo}
                       </span>
-                      {suggestions.length >= 2 || line.suggestions_truncated ? (
+                      {suggestions.length > 0 || line.suggestions_truncated ? (
                         <span className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
                           <Lightbulb aria-hidden="true" className="size-4 shrink-0" />
                           {line.suggestions_truncated

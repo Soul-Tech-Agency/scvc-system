@@ -29,8 +29,14 @@ describe("systemRowPath", () => {
     expect(systemRowPath(aSystemRow({ origin: "settlement", title_id: null }))).toBeNull();
   });
 
-  it("has no link for transfers and intercompany rows", () => {
-    expect(systemRowPath(aSystemRow({ origin: "transfer" }))).toBeNull();
+  it("opens the other account's reconciliation of the same month for a transfer (R7.1)", () => {
+    expect(systemRowPath(aSystemRow({ origin: "transfer", counterpart_account_id: "acc-2", occurred_on: "2026-07-20" }))).toBe(
+      "/financeiro/fechamento/2026-07/acc-2",
+    );
+    expect(systemRowPath(aSystemRow({ origin: "transfer", counterpart_account_id: null }))).toBeNull();
+  });
+
+  it("has no link for intercompany rows", () => {
     expect(systemRowPath(aSystemRow({ origin: "intercompany" }))).toBeNull();
   });
 });
@@ -123,6 +129,9 @@ describe("closeReason", () => {
     expect(closeReason({ ...base, reason: "statement_missing" }, reconciliationFallback(data))).toBe("Envie o extrato para conciliar.");
     expect(closeReason({ ...base, reason: "statement_balance_missing" }, reconciliationFallback(data))).toBe("Informe o saldo do extrato.");
     expect(closeReason({ ...base, reason: "period_close_order", month: "2026-06" }, reconciliationFallback(data))).toBe("Feche 06/2026 desta conta antes.");
+    expect(closeReason({ ...base, reason: "period_close_order", month: null }, reconciliationFallback(data))).toBe(
+      "Esta conta só fecha a partir do primeiro mês escolhido nas configurações.",
+    );
     expect(closeReason({ ...base, reason: "first_close_month_missing" }, reconciliationFallback(data))).toBe("Escolha o primeiro mês a fechar desta conta.");
   });
 });
@@ -168,6 +177,11 @@ describe("alsoReopens", () => {
 });
 
 describe("texts", () => {
+  it("reads one suggestion in the singular (R7.4)", () => {
+    expect(RECONCILIATION_TEXTS.suggestions(1)).toBe("Sugestão: 1 lançamento");
+    expect(RECONCILIATION_TEXTS.suggestions(3)).toBe("Sugestão: 3 lançamentos");
+  });
+
   it("lists what a reopened month frees for each kind of company (T-73, T-112)", () => {
     expect(DIALOG_TEXTS.alsoMonth("2026-11", DIALOG_TEXTS.alsoMonthDetail(false))).toBe(
       "O mês 11/2026 (notas fiscais, folha, encontros de contas e pagamentos entre companhias)",

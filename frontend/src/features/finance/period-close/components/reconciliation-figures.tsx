@@ -82,14 +82,15 @@ function BalanceForm({
   });
 
   const onSubmit = async ({ balance_cents }: StatementBalanceValues) => {
+    let next: Reconciliation | null;
     try {
-      await save.mutateAsync({ accountId: data.account.id, month: data.month, balanceCents: balance_cents });
+      next = await save.mutateAsync({ accountId: data.account.id, month: data.month, balanceCents: balance_cents });
     } catch (error) {
       if (isApiError(error) && error.code === "period_closed") onLocked(error.message);
       throw error;
     }
     notify.success(RECONCILIATION_TEXTS.balanceSaved);
-    onSaved();
+    if (next) onSaved();
   };
 
   return (

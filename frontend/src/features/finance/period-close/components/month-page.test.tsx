@@ -136,6 +136,56 @@ describe("MonthPage", () => {
     expect(screen.queryByRole("button", { name: /^Fechar/ })).not.toBeInTheDocument();
   });
 
+  it("offers Fechar on a reopened account that is ready, and Conciliar when it is not (R7.4)", async () => {
+    serveMonth(() =>
+      aMonthDetail({
+        accounts: [
+          aMonthAccount({ state: "reopened", can_close: { ok: true, reason: null, differences: null, difference_cents: null, month: null } }),
+        ],
+      }),
+    );
+    const owner = renderPage(<MonthPage month={MONTH} />);
+    expect(await screen.findByRole("button", { name: "Fechar Sicredi Principal em 07/2026" })).toBeEnabled();
+    owner.unmount();
+
+    const member = renderPage(<MonthPage month={MONTH} />, { membership: restrictedTo("account:read", "bank_statement:reconcile") });
+    expect(await screen.findByText("Falta o dono fechar.")).toBeInTheDocument();
+    member.unmount();
+
+    serveMonth(() =>
+      aMonthDetail({
+        accounts: [
+          aMonthAccount({
+            state: "reopened",
+            can_close: { ok: false, reason: "period_not_reconciled", differences: 2, difference_cents: 0, month: null },
+          }),
+        ],
+      }),
+    );
+    renderPage(<MonthPage month={MONTH} />);
+    expect(await screen.findByRole("link", { name: "Conciliar Sicredi Principal em 07/2026" })).toBeInTheDocument();
+  });
+
+  it("explains a month before the first close month and offers the settings (R7.4)", async () => {
+    serveMonth(() =>
+      aMonthDetail({
+        accounts: [
+          aMonthAccount({
+            state: "reconciled",
+            can_close: { ok: false, reason: "period_close_order", differences: null, difference_cents: null, month: null },
+          }),
+        ],
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage(<MonthPage month={MONTH} />);
+    const close = await screen.findByRole("button", { name: "Fechar Sicredi Principal em 07/2026" });
+    expect(close).toBeDisabled();
+    expect(close).toHaveAccessibleDescription(/^Esta conta só fecha a partir do primeiro mês escolhido nas configurações\./);
+    await user.click(screen.getByRole("button", { name: "Configurar fechamento" }));
+    expect(await screen.findByRole("dialog", { name: "Configurar o fechamento de Sicredi Principal" })).toBeInTheDocument();
+  });
+
   it("offers to choose the first month when there is none", async () => {
     serveMonth(() =>
       aMonthDetail({

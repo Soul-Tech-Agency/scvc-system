@@ -91,7 +91,7 @@ export async function setStatementBalance({
   accountId,
   month,
   balanceCents,
-}: AccountMonth & { balanceCents: number }): Promise<Reconciliation> {
+}: AccountMonth & { balanceCents: number }): Promise<Reconciliation | null> {
   return dataOf(
     await periodCloseApi.PUT("/accounts/{id}/statements/{month}/balance", {
       params: { path: { id: accountId, month } },
@@ -225,7 +225,16 @@ function useReconciliationWrite<TInput extends AccountMonth>(write: (input: TInp
 }
 
 export function useSetStatementBalance() {
-  return useReconciliationWrite(setStatementBalance);
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationKey: periodCloseKeys.writes(),
+    mutationFn: setStatementBalance,
+    onSuccess: (data, { accountId, month }) => {
+      if (!data) return;
+      queryClient.setQueryData(periodCloseKeys.reconciliation(accountId, month), data);
+      return refreshSummaries(queryClient, month);
+    },
+  });
 }
 
 export function useCreateMatch() {

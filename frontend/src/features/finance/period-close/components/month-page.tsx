@@ -146,7 +146,7 @@ function AccountAction({
   if (row.state === "closed") return pageLink(MONTH_TEXTS.view);
   if (row.statement_mode === "without_statement") return pageLink(MONTH_TEXTS.checkBalance);
 
-  if (row.state === "reconciled") {
+  if (row.state === "reconciled" || (row.state === "reopened" && row.can_close?.ok === true)) {
     if (!isOwner) return <span className="text-sm text-muted-foreground">{MONTH_TEXTS.ownerCloses}</span>;
     const check = row.can_close;
     const blocked = check !== null && !check.ok;
@@ -181,6 +181,19 @@ function AccountAction({
         {blocked && check.reason === "period_close_order" && check.month ? (
           <ReasonLine id={reasonId}>
             <TextLink href={closeMonthPath(check.month)}>{MONTH_TEXTS.closeOrder(check.month)}</TextLink>
+          </ReasonLine>
+        ) : null}
+        {blocked && check.reason === "period_close_order" && !check.month ? (
+          <ReasonLine id={reasonId}>
+            {MONTH_TEXTS.beforeFirstMonth}{" "}
+            <Button
+              type="button"
+              variant="link"
+              className="h-auto p-0"
+              onClick={() => onOpen({ kind: "settings", row })}
+            >
+              {MONTH_TEXTS.settings}
+            </Button>
           </ReasonLine>
         ) : null}
         {blocked && check.reason !== "first_close_month_missing" && check.reason !== "period_close_order" ? (

@@ -33,6 +33,8 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
+const FEE_TX = aSystemRow().transaction_id;
+
 function nb(value: string): string {
   return value.replace(/R\$ /g, "R$\u00a0");
 }
@@ -542,6 +544,64 @@ describe("ReconciliationPage", () => {
     renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />);
     expect(await screen.findByRole("group", { name: "Listas" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Diferença" })).not.toBeInTheDocument();
+  });
+
+  it("shows a single suggestion in the singular (R7.4)", async () => {
+    serveDefaults(() =>
+      aReconciliation({ missing_in_system: [aSampleLine({ suggestions: [FEE_TX] })], missing_in_statement: [aSystemRow({ transaction_id: FEE_TX })] }),
+    );
+    renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />);
+    expect(await screen.findByText("Sugestão: 1 lançamento")).toBeInTheDocument();
+  });
+
+  it("explains a month before the first close month and opens the settings for the owner (R7.4)", async () => {
+    serveDefaults(() =>
+      aReconciliation({
+        can_close: { ok: false, reason: "period_close_order", differences: null, difference_cents: null, month: null },
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />);
+    const close = await screen.findByRole("button", { name: "Fechar Sicredi Principal em 07/2026" });
+    expect(close).toBeDisabled();
+    expect(close).toHaveAccessibleDescription(/^Esta conta só fecha a partir do primeiro mês escolhido nas configurações\./);
+    await user.click(await screen.findByRole("button", { name: "Configurar fechamento" }));
+    expect(await screen.findByRole("dialog", { name: "Configurar o fechamento de Sicredi Principal" })).toBeInTheDocument();
+  });
+
+  it("shows only the toast when the typed balance answers without data (R7.2)", async () => {
+    const data = aReconciliation({
+      statement: { ...aReconciliation().statement!, balance_source: null },
+      balances: { as_of: "2026-07-31", statement_cents: null, system_cents: 39500, difference_cents: null },
+    });
+    const served = serveDefaults(() => data);
+    server.use(
+      closeHttp.put("/accounts/{id}/statements/{month}/balance", ({ response }) => response(200).json({ data: null })),
+    );
+    const success = vi.spyOn(notify, "success");
+    const user = userEvent.setup();
+    renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />);
+    await user.type(await screen.findByLabelText("Saldo do extrato em 31/07/2026"), "39500");
+    const reads = served.requests;
+    await user.click(screen.getByRole("button", { name: "Salvar saldo" }));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Saldo informado."));
+    expect(served.requests).toBe(reads);
+    expect(screen.getByRole("heading", { level: 1, name: "Sicredi Principal · julho de 2026" })).toBeInTheDocument();
+  });
+
+  it("links a transfer to the other account's reconciliation (R7.1)", async () => {
+    serveDefaults(() =>
+      aReconciliation({
+        missing_in_statement: [
+          aSystemRow({ transaction_id: "t-transfer", origin: "transfer", counterpart_account_id: "acc-2", counterpart_account_name: "Caixa", occurred_on: "2026-07-20" }),
+        ],
+      }),
+    );
+    renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />);
+    expect(await screen.findByRole("link", { name: nb("Abrir lançamento de 20/07/2026, −R$ 52,00") })).toHaveAttribute(
+      "href",
+      "/financeiro/fechamento/2026-07/acc-2",
+    );
   });
 
   it("links a manual row to its edit page and gives a transfer no link (M1)", async () => {
