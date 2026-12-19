@@ -108,7 +108,7 @@ A partner may be registered without a CPF/CNPJ (`PartnerInfo.document` is `None`
 | `invalid` (`field: vehicles`) | 422 | A UF da placa {placa} não é uma UF do Brasil. | issue or preview with a UF that is not one of the 27 states, for a plate of the ticket (text approved by the user, 2026-12-16) |
 | `invalid` (`field: vehicles`) | 422 | Informe no máximo 20 placas. / Uma placa informada passa de 20 caracteres. | issue or preview with more than 20 vehicles or a plate over 20 characters (texts approved by the user, 2026-12-16) |
 | `invoice_not_rejected` | 422 | Só uma nota rejeitada pela SEFAZ pode ser enviada de novo. Uma nota denegada mantém o número e não é reenviada. | retry |
-| `invoice_preview_changed` | 409 | A nota mudou depois da prévia. Gere uma nova prévia. | issue or retry with a `document_sha256` that is no longer the note's; no number is taken |
+| `invoice_preview_changed` | 409 | A nota mudou depois da prévia. Gere uma nova prévia. | issue or retry with a `document_sha256` that is no longer the note's; also an issue whose profile's series changed between its read and its numbering (Changing the series in `docs/profile-and-certificate.md`); no number is taken |
 | `invoice_not_authorized` | 422 | Só uma nota autorizada pela SEFAZ pode ser cancelada. | cancel |
 | `cancel_rejected` | 422 | SEFAZ's message | cancel refused by SEFAZ |
 | `cancel_status_unknown` | 502 | Não foi possível confirmar com a SEFAZ se o cancelamento anterior foi registrado. Tente de novo em alguns minutos. | cancel of a note whose earlier cancellation got no answer, when the status query fails (text approved by the user, 2026-11-27, #94) |

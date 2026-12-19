@@ -120,6 +120,7 @@ pub trait InvoiceRepository: Send + Sync {
         &self,
         company_id: Uuid,
         environment: NfeEnvironment,
+        series: i32,
     ) -> Result<bool, RepositoryError>;
 
     async fn details(
