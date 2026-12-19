@@ -450,6 +450,11 @@ impl Assistant {
                 )
                 .await;
         }
+        if arguments.get("body").is_some_and(|body| !body.is_null()) {
+            return Err(ToolFailure::new(
+                "body só vale para uma prévia (method POST).",
+            ));
+        }
         if operation_id == "party_partner_list"
             && args("query")?.get("type").and_then(Value::as_str) == Some("employee")
         {
@@ -516,8 +521,7 @@ impl Assistant {
         }
         let mut answer = self.state.api.post(identity, &path, body).await?.json()?;
         without_preview_tokens(&mut answer);
-        privacy::filter_employees(&operation.id, &mut answer, &employees)
-            .map_err(ToolFailure::new)?;
+        privacy::check_preview(&answer, &employees).map_err(ToolFailure::new)?;
         privacy::apply_full(&operation.id, &mut answer).map_err(ToolFailure::new)?;
         Ok(answer)
     }

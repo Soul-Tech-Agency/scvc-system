@@ -22,6 +22,17 @@ const TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000140";
 type Calls = Arc<Mutex<Vec<(Option<String>, Value)>>>;
 
 const PAYROLL_TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000150";
+const EMPLOYEE_TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000151";
+const NAMED_TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000152";
+const PRODUCER: &str = "0190a8a8-7b1c-7c3e-8f00-000000000153";
+
+fn partner(title: &str) -> (&'static str, &'static str) {
+    match title {
+        EMPLOYEE_TITLE => (EMPLOYEE, "Produtor"),
+        NAMED_TITLE => (PRODUCER, "Funcionário"),
+        _ => (PRODUCER, "Produtor"),
+    }
+}
 
 async fn server() -> (super::Server, Calls) {
     server_with_payroll(None).await
@@ -50,10 +61,11 @@ async fn server_with_payroll(payroll: Option<&'static str>) -> (super::Server, C
                                 )
                                     .into_response();
                             }
+                            let (partner_id, partner_name) = partner(&id);
                             Json(json!({ "data": {
                                 "title": {
                                     "id": id, "number": 42, "kind": "receivable",
-                                    "partner_id": EMPLOYEE, "partner_name": "Funcionário",
+                                    "partner_id": partner_id, "partner_name": partner_name,
                                 },
                                 "purpose": "not_charged",
                                 "amount": body["amount"],
@@ -62,7 +74,7 @@ async fn server_with_payroll(payroll: Option<&'static str>) -> (super::Server, C
                                 "settled_on": body["settled_on"],
                                 "reason": body["reason"],
                                 "commission": { "present": false },
-                                "preview_token": "0190a8a8-7b1c-7c3e-8f00-000000000141.c2VjcmV0",
+                                "preview_token": "0190a8a8-7b1c-7c3e-8f00-000000000141.c2VjcmV0c2VjcmV0c2VjcmV0",
                             } }))
                             .into_response()
                         }
@@ -152,15 +164,20 @@ async fn a_full_company_gets_the_preview_with_a_null_token() {
 
 #[tokio::test]
 async fn the_preview_answer_never_carries_employee_data() {
-    let (server, _) = server().await;
+    let (server, calls) = server().await;
+    for title in [EMPLOYEE_TITLE, NAMED_TITLE] {
+        let mut arguments = arguments(COMPANY);
+        arguments["path"]["id"] = json!(title);
 
+        let (error, answer) = read(&server, FULL, arguments).await;
+
+        assert!(error, "{title} {answer}");
+        assert_eq!(answer, json!(crate::privacy::UNAVAILABLE), "{title}");
+    }
+    assert_eq!(calls.lock().unwrap().len(), 2);
     let (error, answer) = read(&server, FULL, arguments(COMPANY)).await;
-
     assert!(!error, "{answer}");
-    let text = answer.to_string();
-    assert!(!text.contains(EMPLOYEE), "{answer}");
-    assert!(!text.contains("Funcionário"), "{answer}");
-    assert_eq!(answer["data"]["title"]["number"], 42);
+    assert_eq!(answer["data"]["title"]["partner_name"], "Produtor");
 }
 
 #[tokio::test]
@@ -290,7 +307,7 @@ async fn preview_write_cannot_name_the_preview() {
         .await;
 
     assert!(
-        error || text.contains("Operação não disponível para o assistente."),
+        error && text.contains("Operação não disponível para o assistente."),
         "{text}"
     );
     assert!(!text.contains("\"confirmation\""), "{text}");
@@ -340,5 +357,21 @@ async fn a_path_naming_an_employee_partner_is_refused_before_any_call() {
 
     assert!(error, "{answer}");
     assert_eq!(answer, json!(crate::privacy::UNAVAILABLE));
+    assert!(calls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_get_read_with_a_body_is_refused() {
+    let (server, calls) = server().await;
+
+    let (error, answer) = read(
+        &server,
+        FULL,
+        json!({ "operation_id": "party_partner_list", "body": { "type": "producer" } }),
+    )
+    .await;
+
+    assert!(error, "{answer}");
+    assert_eq!(answer, json!("body só vale para uma prévia (method POST)."));
     assert!(calls.lock().unwrap().is_empty());
 }
