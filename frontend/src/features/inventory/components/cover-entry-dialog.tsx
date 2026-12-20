@@ -39,6 +39,7 @@ import {
 import {
   COVER_REASON_MAX,
   coverEntrySchema,
+  coverQuantityValue,
   coverReasonLength,
   type CoverEntryInput,
   type CoverEntryValues,
@@ -311,7 +312,7 @@ export function CoverEntryDialog({
                     ref={field.ref}
                     name={field.name}
                     value={field.value}
-                    onChange={field.onChange}
+                    onChange={(next) => field.onChange(coverQuantityValue(next))}
                     onBlur={field.onBlur}
                     unit="kg"
                   />

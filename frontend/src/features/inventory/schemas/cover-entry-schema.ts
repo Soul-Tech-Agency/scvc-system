@@ -10,7 +10,20 @@ export const COVER_ENTRY_MESSAGES = {
   quantityPositive: "Informe um valor maior que zero.",
   reasonRequired: "Informe o motivo.",
   reasonTooLong: "Use no máximo 200 caracteres.",
+  quantityDecimals: "Use até 2 casas decimais.",
 } as const;
+
+const GRAMS_PER_HUNDREDTH_OF_A_KG = 10;
+
+export function hasTwoKgDecimalsAtMost(grams: number): boolean {
+  return grams % GRAMS_PER_HUNDREDTH_OF_A_KG === 0;
+}
+
+export function coverQuantityValue(value: NumberFieldValue): NumberFieldValue {
+  return typeof value === "number" && !hasTwoKgDecimalsAtMost(value)
+    ? { invalid: COVER_ENTRY_MESSAGES.quantityDecimals }
+    : value;
+}
 
 const HUNDREDTH_OF_A_SACK = GRAMS_PER_SACA / 100;
 
@@ -51,6 +64,8 @@ export function coverEntrySchema({ remaining, productName, harvestName }: CoverE
         context.addIssue({ code: "custom", path: ["quantity"], message: COVER_ENTRY_MESSAGES.quantityRequired });
       } else if (isInvalidNumber(quantity)) {
         context.addIssue({ code: "custom", path: ["quantity"], message: quantity.invalid });
+      } else if (!hasTwoKgDecimalsAtMost(quantity)) {
+        context.addIssue({ code: "custom", path: ["quantity"], message: COVER_ENTRY_MESSAGES.quantityDecimals });
       } else if (quantity <= 0) {
         context.addIssue({ code: "custom", path: ["quantity"], message: COVER_ENTRY_MESSAGES.quantityPositive });
       } else if (quantity > remaining) {

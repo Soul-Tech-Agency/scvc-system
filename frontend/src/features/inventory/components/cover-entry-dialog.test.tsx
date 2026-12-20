@@ -162,6 +162,24 @@ describe("CoverEntryDialog — the missing entry into a closed harvest, capped (
     await waitFor(() => expect(within(dialog).queryByText(EXCEEDS)).toBeNull());
   });
 
+  it("takes at most two decimals in kg", async () => {
+    const sent = serveCover();
+    renderPage(<Harness />);
+
+    const dialog = await openDialog();
+    await typeQuantity(dialog, "100,125");
+    await submit(dialog);
+
+    expect(await within(dialog).findByText("Use até 2 casas decimais.")).toBeInTheDocument();
+    expect(quantity(dialog)).toHaveValue("100,125");
+    expect(sent).toHaveLength(0);
+
+    await typeQuantity(dialog, "100,12");
+    await submit(dialog);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ lines: [{ quantity: 100_120 }] });
+  });
+
   it("asks for a quantity above zero and a reason", async () => {
     const sent = serveCover();
     renderPage(<Harness />);
