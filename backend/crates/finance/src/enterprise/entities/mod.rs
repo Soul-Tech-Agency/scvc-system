@@ -1,5 +1,6 @@
 pub mod account;
 pub mod account_offer;
+pub mod bank_statement;
 pub mod board_price;
 pub mod brokerage;
 pub mod category;

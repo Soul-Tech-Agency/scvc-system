@@ -8,10 +8,11 @@ use uuid::Uuid;
 
 use super::corrupt;
 use crate::application::repositories::traits::account_repository::{
-    AccountRepository, AccountView,
+    AccountCloseView, AccountRepository, AccountView,
 };
 use crate::enterprise::entities::account::{Account, AccountRecord, BankDetails};
 use crate::enterprise::value_objects::account_kind::AccountKind;
+use crate::enterprise::value_objects::statement_mode::StatementMode;
 
 macro_rules! select_accounts {
     () => {
@@ -22,9 +23,16 @@ macro_rules! select_accounts {
                    FROM finance.transactions t
                    WHERE t.account_id = a.id AND t.deleted_at IS NULL), 0))::bigint AS balance,
                 EXISTS (SELECT 1 FROM finance.transactions t WHERE t.account_id = a.id)
-                  AS has_transactions
+                  AS has_transactions,
+                s.statement_mode, s.first_close_month,
+                COALESCE(s.version, 0) AS close_settings_version,
+                (SELECT max(c.month) FROM finance.account_period_closes c
+                 WHERE c.company_id = a.company_id AND c.account_id = a.id
+                   AND c.reopened_at IS NULL) AS last_closed_month
          FROM finance.accounts a
-         LEFT JOIN finance.bank_accounts b ON b.account_id = a.id"
+         LEFT JOIN finance.bank_accounts b ON b.account_id = a.id
+         LEFT JOIN finance.account_close_settings s
+           ON s.account_id = a.id AND s.company_id = a.company_id"
     };
 }
 
@@ -44,6 +52,10 @@ struct AccountRow {
     number: Option<String>,
     balance: i64,
     has_transactions: bool,
+    statement_mode: Option<String>,
+    first_close_month: Option<NaiveDate>,
+    close_settings_version: i64,
+    last_closed_month: Option<NaiveDate>,
 }
 
 impl AccountRow {
@@ -54,11 +66,18 @@ impl AccountRow {
             }
             _ => None,
         };
+        let kind = self.kind.parse::<AccountKind>().map_err(corrupt)?;
+        let setting = self
+            .statement_mode
+            .as_deref()
+            .map(str::parse::<StatementMode>)
+            .transpose()
+            .map_err(corrupt)?;
         let account = Account::restore(AccountRecord {
             id: self.id,
             company_id: self.company_id,
             name: self.name,
-            kind: self.kind.parse::<AccountKind>().map_err(corrupt)?,
+            kind,
             bank,
             opening_balance: self.opening_balance,
             opening_on: self.opening_on,
@@ -71,6 +90,13 @@ impl AccountRow {
             account,
             balance: self.balance,
             has_transactions: self.has_transactions,
+            close: AccountCloseView {
+                setting,
+                statement_mode: StatementMode::of(kind, setting),
+                first_close_month: self.first_close_month,
+                version: self.close_settings_version,
+                last_closed_month: self.last_closed_month,
+            },
         })
     }
 }
@@ -177,6 +203,40 @@ impl AccountRepository for PgAccountRepository {
         .fetch_all(&self.pool)
         .await?;
         Ok(rows.into_iter().collect())
+    }
+
+    async fn closed_through(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, NaiveDate>, RepositoryError> {
+        let rows: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
+            "SELECT account_id, max(month) FROM finance.account_period_closes
+             WHERE company_id = $1 AND account_id = ANY($2) AND reopened_at IS NULL
+             GROUP BY account_id",
+        )
+        .bind(company_id)
+        .bind(ids)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().collect())
+    }
+
+    async fn live_month_closes(
+        &self,
+        company_id: Uuid,
+        from: NaiveDate,
+    ) -> Result<Vec<NaiveDate>, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT month FROM finance.month_closes
+             WHERE company_id = $1 AND month >= date_trunc('month', $2::date)::date
+               AND reopened_at IS NULL
+             ORDER BY month",
+        )
+        .bind(company_id)
+        .bind(from)
+        .fetch_all(&self.pool)
+        .await?)
     }
 
     async fn has_transactions(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError> {

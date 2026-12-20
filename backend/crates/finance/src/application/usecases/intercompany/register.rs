@@ -5,7 +5,7 @@ use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{account_not_offered, before_opening, commit_error, payable_only, title_own_account};
+use super::{Counterparties, account_not_offered, before_opening, payable_only, title_own_account};
 use crate::application::repositories::traits::sharing_repository::{OfferState, PaymentView};
 use crate::application::repositories::traits::unit_of_work::{Changes, OfferUse, Stored};
 use crate::application::usecases::settlement::settlement_json;
@@ -263,11 +263,17 @@ impl RegisterIntercompanyPaymentUseCase {
             transactions: vec![Stored::New(transaction)],
             ..Changes::default()
         };
+        let counterparties = Counterparties {
+            account_company_id: account_company,
+            account_company_name: &account_company_name,
+            expense_company_name: &expense_company_name,
+        };
+        counterparties.check(repositories, &changes).await?;
         repositories
             .unit_of_work
             .commit(changes)
             .await
-            .map_err(commit_error)?;
+            .map_err(|error| counterparties.commit_error(error))?;
 
         repositories
             .sharing

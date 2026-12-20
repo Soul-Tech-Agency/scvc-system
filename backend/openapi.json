@@ -587,6 +587,392 @@
         ]
       }
     },
+    "/accounts/{id}/close-settings": {
+      "patch": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_account_close_settings",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The account's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCloseSettingsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The account with its close settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountCloseSettingsBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed body (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an owner; an integration key; the assistant (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such live account in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The settings changed meanwhile (`conflict`, version)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`close_settings_locked` (the account has a closed month, or leaving the statement while one was sent); `invalid` (`with_statement` on a cash or card account, a malformed month or mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/accounts/{id}/period-closes": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_account_period_close",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The account's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseAccountPeriodBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The close of (account, month), checked again under the lock on current data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountPeriodCloseBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed month or body (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an owner; an integration key; the assistant (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such live account in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`period_already_closed`; `conflict` (the checked data changed before the lock, a lock timeout or a deadlock: nothing written, try again)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`period_not_reconciled`; `counted_balance_differs`; `period_close_order`; `first_close_month_missing`; `period_not_ended`; `invalid` (`counted_balance_cents` missing, refused or above the cap)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Two reconciliation reads of this company already running for 5 s (`timeout`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/accounts/{id}/period-closes/{month}/reopen": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_account_period_reopen",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The account's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "month",
+            "in": "path",
+            "description": "The month, `yyyy-MM`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2026-11"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReopenAccountPeriodBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The months reopened: the account's live closes from the month on, and the company's live month closes among them",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReopenedMonthsBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed month or body (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an owner; an integration key; the assistant (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such live account in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`period_not_closed` (already reopened, or never closed); `conflict` (the closes changed before the lock, a lock timeout or a deadlock)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid` (`reason`: 10 to 200 characters, no control characters)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/accounts/{id}/purge": {
       "post": {
         "tags": [
@@ -671,6 +1057,683 @@
           },
           "422": {
             "description": "The account has transactions, even removed ones (`account_has_transactions`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/accounts/{id}/reconciliations/{month}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_reconciliation_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The account's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "month",
+            "in": "path",
+            "description": "The month, `yyyy-MM`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2026-07"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The statement summary, the balances, the three lists and the matches of (account, month); automatic matches are computed on each read. One bounded document, not paged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementReconciliationBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed month (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `bank_statement:reconcile` or `bank_statement:create`, or `transaction:read` or `account:read`; an integration key; the assistant (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such live account in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`reconciliation_too_large` (over 10.000 system rows or 50.000 candidate pairs), `period_not_ended`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Two reconciliation reads of this company already running for 5 s (`timeout`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/accounts/{id}/reconciliations/{month}/matches": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_statement_match_create",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The account's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "month",
+            "in": "path",
+            "description": "The month, `yyyy-MM`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2026-07"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateStatementMatchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The reconciliation after the manual match; `data` is null when it could not be read after the write (busy, too large)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementMatchResultBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed month or body (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `bank_statement:reconcile`, `transaction:read` or `account:read`; an integration key; the assistant (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such live account in the company, or no statement for the month (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A line or transaction already in a manual match (`already_matched`), or one changed meanwhile (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`match_totals_differ`; `invalid` (an empty side, more than 50 ids on a side, n:m, or an id that is not a line of this statement or a live transaction of the account in the month); `period_closed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Two reconciliation reads of this company already running for 5 s (`timeout`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/accounts/{id}/reconciliations/{month}/matches/{match_id}": {
+      "delete": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_statement_match_remove",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The account's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "month",
+            "in": "path",
+            "description": "The month, `yyyy-MM`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2026-07"
+          },
+          {
+            "name": "match_id",
+            "in": "path",
+            "description": "A manual match's id, or the line's id of an automatic match",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The reconciliation after the undo; an automatic pair is not proposed again while the statement lasts; `data` is null when it could not be read after the write (busy, too large)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementMatchResultBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed month or id (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `bank_statement:reconcile`, `transaction:read` or `account:read`; an integration key; the assistant (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such live account, statement or match (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The pair changed meanwhile (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`period_closed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Two reconciliation reads of this company already running for 5 s (`timeout`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/accounts/{id}/statements/{month}": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_statement_upload",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The account's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "month",
+            "in": "path",
+            "description": "The month, `yyyy-MM`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2026-07"
+          }
+        ],
+        "requestBody": {
+          "description": "One part `file`: the account's Sicredi OFX of the month, up to 2 MB and 5.000 lançamentos",
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/StatementUploadForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Replaced (`replaced` true), or the same file again (`replaced` false, nothing written)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementUploadBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Stored; `data` is the reconciliation after the automatic match, null without `transaction:read` and `account:read`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementUploadBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No `file` part, a body cut midway, or a malformed month (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `bank_statement:create`, an integration key, or the assistant (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such live account in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another upload of the same account and month at the same moment (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`statement_invalid` (unreadable, over 2 MB, over 5.000 lançamentos, more than one account, unsupported encoding, no period, no bank or account), `period_not_ended`, `statement_wrong_account` (names the account's bank, branch and number only with `account:read`), `statement_incomplete_period`, `statement_not_expected`, `period_closed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/TimeoutOrBusy"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/accounts/{id}/statements/{month}/balance": {
+      "put": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_statement_balance_set",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The account's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "month",
+            "in": "path",
+            "description": "The month, `yyyy-MM`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2026-07"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatementBalanceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The reconciliation after the typed balance (the `GET` body); `data` is null without `transaction:read` and `account:read`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementBalanceResultBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed month or body (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `bank_statement:create` and `bank_statement:reconcile`, an integration key, or the assistant (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such live account in the company, or no statement for the month (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The statement changed meanwhile (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid` on `balance_cents` (over the cap, or the file already has the balance of the month's last day), `period_closed`",
             "content": {
               "application/json": {
                 "schema": {
@@ -62320,6 +63383,40 @@
           }
         }
       },
+      "AccountCloseSettingsBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AccountCloseSettingsData"
+          }
+        }
+      },
+      "AccountCloseSettingsData": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AccountData"
+          },
+          {
+            "type": "object",
+            "required": [
+              "first_transaction_on"
+            ],
+            "properties": {
+              "first_transaction_on": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "description": "The first live transaction's date; `null` when none"
+              }
+            }
+          }
+        ]
+      },
       "AccountData": {
         "type": "object",
         "required": [
@@ -62332,7 +63429,11 @@
           "balance",
           "has_transactions",
           "created_at",
-          "deleted_at"
+          "deleted_at",
+          "statement_mode",
+          "first_close_month",
+          "last_closed_month",
+          "close_settings_version"
         ],
         "properties": {
           "balance": {
@@ -62350,6 +63451,11 @@
               }
             ]
           },
+          "close_settings_version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The version `PATCH /accounts/{id}/close-settings` expects (0 while the account has the default)"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -62360,6 +63466,14 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "first_close_month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The first month to close, `yyyy-MM`; null while not chosen",
+            "example": "2026-10"
           },
           "has_transactions": {
             "type": "boolean"
@@ -62372,6 +63486,14 @@
             "type": "string",
             "example": "bank"
           },
+          "last_closed_month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The account's last live closed month, `yyyy-MM`; null without one (\"Fechada até {mm/aaaa}\")",
+            "example": "2026-11"
+          },
           "name": {
             "type": "string"
           },
@@ -62382,6 +63504,11 @@
           "opening_on": {
             "type": "string",
             "format": "date"
+          },
+          "statement_mode": {
+            "type": "string",
+            "description": "`with_statement` or `without_statement` (ADR 0045 AccountReadAdditions)",
+            "example": "with_statement"
           }
         }
       },
@@ -62435,6 +63562,71 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "AccountPeriodCloseBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AccountPeriodCloseData"
+          }
+        }
+      },
+      "AccountPeriodCloseData": {
+        "type": "object",
+        "required": [
+          "id",
+          "account_id",
+          "month",
+          "closed_at",
+          "closed_by_name",
+          "system_balance_cents",
+          "compared_balance_cents",
+          "compared_source",
+          "month_closed"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "closed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "closed_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "compared_balance_cents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "compared_source": {
+            "type": "string",
+            "description": "`ledger`, `typed` or `counted`"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "month": {
+            "type": "string",
+            "example": "2026-07"
+          },
+          "month_closed": {
+            "type": "boolean",
+            "description": "True when this close also closed the month"
+          },
+          "system_balance_cents": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -63980,6 +65172,43 @@
           }
         }
       },
+      "BalancesData": {
+        "type": "object",
+        "required": [
+          "as_of",
+          "statement_cents",
+          "system_cents",
+          "difference_cents"
+        ],
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "description": "The month's last day"
+          },
+          "difference_cents": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Statement minus system; null while `statement_cents` is null"
+          },
+          "statement_cents": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The compared balance (ledger of the last day, or typed); null while there is none, and always null for `without_statement`"
+          },
+          "system_cents": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Opening balance plus the live transactions up to `as_of`"
+          }
+        }
+      },
       "BankBody": {
         "type": "object",
         "required": [
@@ -64583,6 +65812,50 @@
           },
           "publish": {
             "$ref": "#/components/schemas/PublishUrlsData"
+          }
+        }
+      },
+      "CanCloseData": {
+        "type": "object",
+        "required": [
+          "ok",
+          "reason",
+          "differences",
+          "difference_cents",
+          "month"
+        ],
+        "properties": {
+          "difference_cents": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "differences": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "For `period_not_reconciled`: items in both falta lists",
+            "minimum": 0
+          },
+          "month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For `period_close_order`: the account's next month to close, `yyyy-MM`; null when the month is before the first month to close"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`period_not_reconciled`, `statement_missing`, `statement_balance_missing`, `period_close_order`, `first_close_month_missing`, `period_not_ended` or `period_already_closed`"
           }
         }
       },
@@ -65601,6 +66874,29 @@
             "example": 3
           }
         }
+      },
+      "CloseAccountPeriodBody": {
+        "type": "object",
+        "required": [
+          "month"
+        ],
+        "properties": {
+          "counted_balance_cents": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Required for `without_statement`; refused (`invalid`) for `with_statement`",
+            "example": 1320000
+          },
+          "month": {
+            "type": "string",
+            "description": "The month to close, `yyyy-MM`",
+            "example": "2026-11"
+          }
+        },
+        "additionalProperties": false
       },
       "CloseHarvestBody": {
         "type": "object",
@@ -68491,6 +69787,34 @@
           }
         }
       },
+      "CreateStatementMatchBody": {
+        "type": "object",
+        "required": [
+          "line_ids",
+          "transaction_ids"
+        ],
+        "properties": {
+          "line_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 50,
+            "minItems": 1
+          },
+          "transaction_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 50,
+            "minItems": 1
+          }
+        },
+        "additionalProperties": false
+      },
       "DailyReportBody": {
         "type": "object",
         "required": [
@@ -69423,6 +70747,36 @@
           },
           "removed": {
             "type": "boolean"
+          }
+        }
+      },
+      "DroppedMatchData": {
+        "type": "object",
+        "required": [
+          "match_id",
+          "posted_on",
+          "total_cents",
+          "line_count"
+        ],
+        "properties": {
+          "line_count": {
+            "type": "integer",
+            "example": 1,
+            "minimum": 1
+          },
+          "match_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "posted_on": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-07-12"
+          },
+          "total_cents": {
+            "type": "integer",
+            "format": "int64",
+            "example": 120000
           }
         }
       },
@@ -70424,6 +71778,14 @@
           "message"
         ],
         "properties": {
+          "account_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "ADR 0045 D9: the account of a `period_closed` with scope `account`; omitted otherwise."
+          },
           "balance": {
             "oneOf": [
               {
@@ -70436,6 +71798,22 @@
           },
           "code": {
             "type": "string"
+          },
+          "difference_cents": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "ADR 0045 D9: the balance difference of `period_not_reconciled`, in cents; omitted\notherwise."
+          },
+          "differences": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "ADR 0045 D9: the number of differences of `period_not_reconciled`; omitted otherwise."
           },
           "field": {
             "type": [
@@ -70461,11 +71839,57 @@
           "message": {
             "type": "string"
           },
+          "month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ADR 0045 D9: the closed month (`yyyy-MM`) of `period_closed`; omitted otherwise.",
+            "example": "2026-10"
+          },
+          "open_accounts": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ErrorOpenAccount"
+            },
+            "description": "ADR 0045 D9: the required accounts still open of `month_accounts_open`; omitted otherwise."
+          },
           "reason": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "scope": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PeriodScope",
+                "description": "ADR 0045 D9: what a `period_closed` refusal is about; omitted otherwise."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ErrorOpenAccount": {
+        "type": "object",
+        "description": "ADR 0045 D9: a required account still open, in `month_accounts_open`.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
           }
         }
       },
@@ -74892,6 +76316,23 @@
           }
         }
       },
+      "ListTotalData": {
+        "type": "object",
+        "required": [
+          "count",
+          "total_cents"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total_cents": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "ManualPartnersBody": {
         "type": "object",
         "properties": {
@@ -78796,6 +80237,15 @@
           }
         }
       },
+      "PeriodScope": {
+        "type": "string",
+        "description": "ADR 0045 D9: the scope of a `period_closed` refusal.",
+        "enum": [
+          "account",
+          "month",
+          "intercompany"
+        ]
+      },
       "PermissionsBody": {
         "type": "object",
         "required": [
@@ -82114,6 +83564,28 @@
           }
         }
       },
+      "ReconciliationAccountData": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`bank`, `cash` or `card`",
+            "example": "bank"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "ReconciliationBody": {
         "type": "object",
         "required": [
@@ -82219,6 +83691,70 @@
             "items": {
               "$ref": "#/components/schemas/UnmatchedTitleData"
             }
+          }
+        }
+      },
+      "ReconciliationStatementData": {
+        "type": "object",
+        "required": [
+          "id",
+          "uploaded_at",
+          "uploaded_by_name",
+          "line_count",
+          "period_start",
+          "period_end",
+          "balance_source",
+          "balance_typed_by_name",
+          "retain_until",
+          "version"
+        ],
+        "properties": {
+          "balance_source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`file` or `typed`; null while the statement has no balance of the month's last day"
+          },
+          "balance_typed_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "line_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date"
+          },
+          "retain_until": {
+            "type": "string",
+            "format": "date"
+          },
+          "uploaded_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "uploaded_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -85347,6 +86883,22 @@
           }
         }
       },
+      "ReopenAccountPeriodBody": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Trimmed, 10 to 200 characters, no line breaks or control characters",
+            "example": "Nota de compra de outubro chegou atrasada.",
+            "maxLength": 200,
+            "minLength": 10
+          }
+        },
+        "additionalProperties": false
+      },
       "ReopenHarvestClosingBody": {
         "type": "object",
         "required": [
@@ -85369,6 +86921,40 @@
               "null"
             ],
             "example": "Faltou a saída do dia 16"
+          }
+        }
+      },
+      "ReopenedMonthsBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ReopenedMonthsData"
+          }
+        }
+      },
+      "ReopenedMonthsData": {
+        "type": "object",
+        "required": [
+          "account_months",
+          "company_months"
+        ],
+        "properties": {
+          "account_months": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "`yyyy-MM`, ascending, the month first"
+          },
+          "company_months": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "`yyyy-MM`, ascending"
           }
         }
       },
@@ -90528,6 +92114,38 @@
           }
         }
       },
+      "StatementBalanceBody": {
+        "type": "object",
+        "required": [
+          "balance_cents"
+        ],
+        "properties": {
+          "balance_cents": {
+            "type": "integer",
+            "format": "int64",
+            "example": 11880000
+          }
+        }
+      },
+      "StatementBalanceResultBody": {
+        "type": "object",
+        "description": "The reconciliation after the typed balance; `data` is null without `transaction:read` and `account:read`",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StatementReconciliationData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "StatementBody": {
         "type": "object",
         "required": [
@@ -90717,6 +92335,54 @@
           }
         }
       },
+      "StatementLineData": {
+        "type": "object",
+        "required": [
+          "id",
+          "posted_on",
+          "amount_cents",
+          "memo",
+          "memo_display",
+          "suggestions",
+          "suggestions_truncated"
+        ],
+        "properties": {
+          "amount_cents": {
+            "type": "integer",
+            "format": "int64",
+            "example": -5200
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "memo": {
+            "type": "string",
+            "description": "As received (only the safety cleaning, NFC, at most 255 characters); personal data"
+          },
+          "memo_display": {
+            "type": "string",
+            "description": "The memo without trailing whitespace and hyphens and without leading whitespace"
+          },
+          "posted_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Candidate transaction ids when the line has no automatic match; empty otherwise",
+            "maxItems": 10
+          },
+          "suggestions_truncated": {
+            "type": "boolean",
+            "description": "More than 10 candidates"
+          }
+        }
+      },
       "StatementListBody": {
         "type": "object",
         "required": [
@@ -90732,6 +92398,72 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "StatementMatchData": {
+        "type": "object",
+        "required": [
+          "match_id",
+          "kind",
+          "created_by_name",
+          "created_at",
+          "lines",
+          "transactions"
+        ],
+        "properties": {
+          "created_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "description": "`automatic` or `manual`",
+            "example": "manual"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatementLineData"
+            }
+          },
+          "match_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Manual: the match's id; automatic: the line's id"
+          },
+          "transactions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SystemRowData"
+            }
+          }
+        }
+      },
+      "StatementMatchResultBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StatementReconciliationData"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -90786,6 +92518,128 @@
           },
           "truncated": {
             "type": "boolean"
+          }
+        }
+      },
+      "StatementReconciliationBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/StatementReconciliationData"
+          }
+        }
+      },
+      "StatementReconciliationData": {
+        "type": "object",
+        "required": [
+          "account",
+          "month",
+          "state",
+          "statement_mode",
+          "statement",
+          "balances",
+          "matched",
+          "matched_total",
+          "missing_in_system",
+          "missing_in_system_total",
+          "missing_in_statement",
+          "missing_in_statement_total",
+          "close",
+          "can_close",
+          "reopen_preview",
+          "owner_count"
+        ],
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/ReconciliationAccountData"
+          },
+          "balances": {
+            "$ref": "#/components/schemas/BalancesData"
+          },
+          "can_close": {
+            "$ref": "#/components/schemas/CanCloseData"
+          },
+          "close": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AccountPeriodCloseData",
+                "description": "The live close; null unless `state` is `closed`"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "matched": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatementMatchData"
+            }
+          },
+          "matched_total": {
+            "$ref": "#/components/schemas/ListTotalData"
+          },
+          "missing_in_statement": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SystemRowData"
+            }
+          },
+          "missing_in_statement_total": {
+            "$ref": "#/components/schemas/ListTotalData"
+          },
+          "missing_in_system": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatementLineData"
+            }
+          },
+          "missing_in_system_total": {
+            "$ref": "#/components/schemas/ListTotalData"
+          },
+          "month": {
+            "type": "string",
+            "example": "2026-07"
+          },
+          "owner_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Owners of the company (a count, no names)",
+            "minimum": 1
+          },
+          "reopen_preview": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReopenedMonthsData",
+                "description": "Null unless `state` is `closed`"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "type": "string",
+            "description": "`open`, `reconciled`, `closed` or `reopened`",
+            "example": "open"
+          },
+          "statement": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReconciliationStatementData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "statement_mode": {
+            "type": "string",
+            "description": "`with_statement` or `without_statement`",
+            "example": "with_statement"
           }
         }
       },
@@ -90861,6 +92715,66 @@
               "null"
             ],
             "format": "int32"
+          }
+        }
+      },
+      "StatementUploadBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "replaced",
+          "lines_read",
+          "auto_matched",
+          "duplicates",
+          "dropped_matches"
+        ],
+        "properties": {
+          "auto_matched": {
+            "type": "integer",
+            "example": 0,
+            "minimum": 0
+          },
+          "data": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StatementReconciliationData",
+                "description": "The reconciliation after the automatic match; null without `transaction:read` and `account:read`"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dropped_matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DroppedMatchData"
+            }
+          },
+          "duplicates": {
+            "type": "integer",
+            "example": 0,
+            "minimum": 0
+          },
+          "lines_read": {
+            "type": "integer",
+            "example": 128,
+            "minimum": 0
+          },
+          "replaced": {
+            "type": "boolean"
+          }
+        }
+      },
+      "StatementUploadForm": {
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary"
           }
         }
       },
@@ -90998,6 +92912,78 @@
           "reversal_requested",
           "reverted"
         ]
+      },
+      "SystemRowData": {
+        "type": "object",
+        "required": [
+          "transaction_id",
+          "occurred_on",
+          "amount_cents",
+          "origin",
+          "description",
+          "partner_name",
+          "counterpart_account_id",
+          "counterpart_account_name",
+          "category_name",
+          "title_id"
+        ],
+        "properties": {
+          "amount_cents": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Signed: in +, out -",
+            "example": -5200
+          },
+          "category_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "counterpart_account_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Transfer rows: the other side's account, also when removed; null otherwise"
+          },
+          "counterpart_account_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "occurred_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "origin": {
+            "type": "string",
+            "description": "`manual`, `settlement`, `transfer` or `intercompany`",
+            "example": "settlement"
+          },
+          "partner_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "transaction_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
       },
       "TaskBody": {
         "type": "object",
@@ -94423,6 +96409,36 @@
               "string",
               "null"
             ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdateCloseSettingsBody": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "first_close_month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The first month to close, `yyyy-MM`; unchanged when absent",
+            "example": "2026-10"
+          },
+          "statement_mode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`with_statement` (bank accounts only) or `without_statement`; unchanged when absent",
+            "example": "without_statement"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The settings version read (`close_settings_version`; 0 while the account has the default)"
           }
         },
         "additionalProperties": false

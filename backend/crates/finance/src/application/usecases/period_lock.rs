@@ -1,0 +1,295 @@
+use std::collections::BTreeMap;
+
+use chrono::NaiveDate;
+use shared_kernel::{PeriodScope, RepositoryError, UseCaseError};
+use uuid::Uuid;
+
+use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::Repositories;
+use crate::enterprise::value_objects::calendar::format_month;
+use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodTouch, under_horizon};
+
+fn refused(
+    message: String,
+    scope: PeriodScope,
+    month: NaiveDate,
+    account_id: Option<Uuid>,
+) -> RepositoryError {
+    RepositoryError::PeriodClosed {
+        message,
+        scope,
+        month,
+        account_id,
+    }
+}
+
+/// ADR 0045 R9.7: the one place a refused period becomes the answered refusal. A refusal on an
+/// account names it when its name is known; otherwise the sentence stays neutral.
+pub fn refusal_of(closed: ClosedPeriod, account_name: Option<&str>) -> RepositoryError {
+    match closed {
+        ClosedPeriod::Account { account_id, month } => {
+            let message = match account_name {
+                Some(name) => format!(
+                    "A conta {name} está fechada em {}. Para lançar ou corrigir nesse mês, o dono precisa reabrir a conta.",
+                    format_month(month)
+                ),
+                None => format!(
+                    "A conta está fechada em {}. Para lançar ou corrigir nesse mês, o dono precisa reabrir a conta.",
+                    format_month(month)
+                ),
+            };
+            refused(message, PeriodScope::Account, month, Some(account_id))
+        }
+        ClosedPeriod::Month { month } => refused(
+            format!(
+                "O mês {} está fechado no financeiro. Para lançar ou corrigir nesse mês, o dono precisa reabrir o mês.",
+                format_month(month)
+            ),
+            PeriodScope::Month,
+            month,
+            None,
+        ),
+    }
+}
+
+/// ADR 0045 R9.4: an opening-field change of an account with account closes.
+pub fn opening_account_closed(account_id: Uuid, last_closed: NaiveDate) -> UseCaseError {
+    refused(
+        "Esta conta tem meses fechados. Um dono precisa reabrir a conta para mudar o saldo de abertura.".to_string(),
+        PeriodScope::Account,
+        last_closed,
+        Some(account_id),
+    )
+    .into()
+}
+
+/// ADR 0045 R9.4: a new account, or an opening change, with `opening_on` at or before a closed
+/// month of the company; `month` is the latest such month close.
+pub fn opening_month_closed(month: NaiveDate) -> UseCaseError {
+    refused(
+        format!(
+            "O mês {} está fechado no financeiro. Escolha uma data de um mês aberto.",
+            format_month(month)
+        ),
+        PeriodScope::Month,
+        month,
+        None,
+    )
+    .into()
+}
+
+/// ADR 0045 R9.5: a title's category or planting under an intercompany settlement dated in a
+/// closed month; `month` is the oldest such month.
+pub fn title_month_closed(month: NaiveDate, owner: bool) -> UseCaseError {
+    let message = if owner {
+        format!(
+            "Reabra o mês {} para mudar a categoria ou o talhão.",
+            format_month(month)
+        )
+    } else {
+        format!(
+            "O mês {} está fechado no financeiro. Um dono precisa reabrir o mês para mudar a categoria ou o talhão.",
+            format_month(month)
+        )
+    };
+    refused(message, PeriodScope::Month, month, None).into()
+}
+
+/// ADR 0045 R8.4: an intercompany write; `company_name` is the counterparty the flow resolved,
+/// `month` the month written.
+pub fn intercompany_closed(company_name: &str, month: NaiveDate) -> UseCaseError {
+    refused(
+        format!(
+            "O mês {} está fechado na empresa {company_name}. Lançamentos entre empresas precisam do mês aberto nas duas.",
+            format_month(month)
+        ),
+        PeriodScope::Intercompany,
+        month,
+        None,
+    )
+    .into()
+}
+
+/// ADR 0045 R9.4: the latest live month close of the company at or after `from`'s month.
+pub async fn month_horizon(
+    repositories: &Repositories,
+    company_id: Uuid,
+    from: NaiveDate,
+) -> Result<Option<NaiveDate>, UseCaseError> {
+    Ok(repositories
+        .accounts
+        .live_month_closes(company_id, from)
+        .await?
+        .last()
+        .copied())
+}
+
+/// ADR 0045 R9.5: which of these months of the company have a live month close, ascending.
+pub async fn closed_months(
+    repositories: &Repositories,
+    company_id: Uuid,
+    months: &[NaiveDate],
+) -> Result<Vec<NaiveDate>, UseCaseError> {
+    let Some(from) = months.iter().min() else {
+        return Ok(Vec::new());
+    };
+    Ok(repositories
+        .accounts
+        .live_month_closes(company_id, *from)
+        .await?
+        .into_iter()
+        .filter(|month| months.contains(month))
+        .collect())
+}
+
+/// ADR 0045 D3 layer 1: the first touched (account, month) under its account's closed horizon,
+/// read without a lock. The unit of work checks again under the period keys.
+pub async fn first_closed(
+    repositories: &Repositories,
+    changes: &Changes,
+) -> Result<Option<(Uuid, ClosedPeriod)>, UseCaseError> {
+    let mut touches: Vec<PeriodTouch> = changes
+        .periods
+        .iter()
+        .filter(|touch| touch.account_id.is_some())
+        .copied()
+        .collect();
+    for change in &changes.transactions {
+        let transaction = change.entity();
+        touches.push(PeriodTouch::account(
+            transaction.company_id(),
+            transaction.account_id(),
+            transaction.occurred_on(),
+        ));
+        if let Stored::Changed(_) = change
+            && let Some(stored) = repositories
+                .transactions
+                .find(transaction.company_id(), transaction.id())
+                .await?
+        {
+            touches.push(PeriodTouch::account(
+                stored.company_id(),
+                stored.account_id(),
+                stored.occurred_on(),
+            ));
+        }
+    }
+    let mut by_company: BTreeMap<Uuid, Vec<Uuid>> = BTreeMap::new();
+    for touch in &touches {
+        if let Some(account_id) = touch.account_id {
+            by_company
+                .entry(touch.company_id)
+                .or_default()
+                .push(account_id);
+        }
+    }
+    let mut locked: Vec<(NaiveDate, Uuid, Uuid)> = Vec::new();
+    for (company_id, mut accounts) in by_company {
+        accounts.sort();
+        accounts.dedup();
+        let closed = repositories
+            .accounts
+            .closed_through(company_id, &accounts)
+            .await?;
+        locked.extend(touches.iter().filter_map(|touch| {
+            let account_id = touch.account_id?;
+            let last = closed.get(&account_id)?;
+            (touch.company_id == company_id && under_horizon(*last, touch.month)).then_some((
+                touch.month,
+                account_id,
+                company_id,
+            ))
+        }));
+    }
+    locked.sort();
+    Ok(locked.first().map(|(month, account_id, company_id)| {
+        (
+            *company_id,
+            ClosedPeriod::Account {
+                account_id: *account_id,
+                month: *month,
+            },
+        )
+    }))
+}
+
+/// The oldest touched month without an account that is a closed month of its company.
+pub async fn first_closed_month(
+    repositories: &Repositories,
+    changes: &Changes,
+) -> Result<Option<NaiveDate>, UseCaseError> {
+    let mut by_company: BTreeMap<Uuid, Vec<NaiveDate>> = BTreeMap::new();
+    for touch in changes
+        .periods
+        .iter()
+        .filter(|touch| touch.account_id.is_none() && touch.is_month_key())
+    {
+        by_company
+            .entry(touch.company_id)
+            .or_default()
+            .push(touch.month);
+    }
+    let mut closed = Vec::new();
+    for (company_id, months) in by_company {
+        closed.extend(closed_months(repositories, company_id, &months).await?);
+    }
+    Ok(closed.into_iter().min())
+}
+
+pub async fn refusal(
+    repositories: &Repositories,
+    company_id: Uuid,
+    closed: ClosedPeriod,
+) -> Result<UseCaseError, UseCaseError> {
+    let name = match closed {
+        ClosedPeriod::Account { account_id, .. } => repositories
+            .accounts
+            .find_any(company_id, account_id)
+            .await?
+            .map(|account| account.name().to_string()),
+        ClosedPeriod::Month { .. } => None,
+    };
+    Ok(refusal_of(closed, name.as_deref()).into())
+}
+
+/// Commits a write that may touch an account's transactions or a company's month: refused with
+/// 422 `period_closed` when a touched (account, date) is under the account's closed horizon or a
+/// touched month is closed, before the commit or by the unit of work under the period keys.
+pub async fn commit(repositories: &Repositories, changes: Changes) -> Result<bool, UseCaseError> {
+    if let Some((company_id, closed)) = first_closed(repositories, &changes).await? {
+        return Err(refusal(repositories, company_id, closed).await?);
+    }
+    if let Some(month) = first_closed_month(repositories, &changes).await? {
+        return Err(refusal_of(ClosedPeriod::Month { month }, None).into());
+    }
+    Ok(repositories.unit_of_work.commit(changes).await?)
+}
+
+/// ADR 0045 R9.4: commits an account write whose opening falls on `from`. Refused while a live
+/// month close of the company is at or after `from`'s month. The unit of work holds the company
+/// key (shared) for that horizon, so the lock count never depends on how old `from` is.
+pub async fn commit_opening(
+    repositories: &Repositories,
+    company_id: Uuid,
+    from: NaiveDate,
+    mut changes: Changes,
+) -> Result<bool, UseCaseError> {
+    if let Some(month) = month_horizon(repositories, company_id, from).await? {
+        return Err(opening_month_closed(month));
+    }
+    changes
+        .periods
+        .push(PeriodTouch::from_month(company_id, from));
+    match commit(repositories, changes).await {
+        Err(UseCaseError::PeriodClosed {
+            scope: PeriodScope::Month,
+            month,
+            ..
+        }) => Err(opening_month_closed(
+            month_horizon(repositories, company_id, from)
+                .await?
+                .unwrap_or(month),
+        )),
+        other => other,
+    }
+}

@@ -9,6 +9,16 @@ pub enum DomainError {
     Rule { code: &'static str, message: String },
 }
 
+/// ADR 0045 D9: the scope of a `period_closed` refusal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "http", derive(utoipa::ToSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum PeriodScope {
+    Account,
+    Month,
+    Intercompany,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StockShortfall {
     pub index: usize,
@@ -27,6 +37,15 @@ pub enum RepositoryError {
     Conflict(String),
     #[error("unexpected repository error")]
     Unexpected(#[source] Box<dyn std::error::Error + Send + Sync>),
+    /// ADR 0045 R8.3 f: a write refused under the period lock. It converts into
+    /// `UseCaseError::PeriodClosed`, so every writer answers 422 `period_closed`.
+    #[error("{message}")]
+    PeriodClosed {
+        message: String,
+        scope: PeriodScope,
+        month: chrono::NaiveDate,
+        account_id: Option<uuid::Uuid>,
+    },
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -34,7 +53,7 @@ pub enum UseCaseError {
     #[error(transparent)]
     Domain(#[from] DomainError),
     #[error(transparent)]
-    Repository(#[from] RepositoryError),
+    Repository(RepositoryError),
     #[error("unauthenticated")]
     Unauthenticated,
     #[error("missing permission: {0}")]
@@ -67,6 +86,25 @@ pub enum UseCaseError {
         reason: Option<&'static str>,
         harvest_id: Option<uuid::Uuid>,
     },
+    /// ADR 0045 R8.2: a write into a closed period (422 `period_closed`); `month` is the
+    /// refused month, `account_id` is set only for `PeriodScope::Account`.
+    #[error("{message}")]
+    PeriodClosed {
+        message: String,
+        scope: PeriodScope,
+        month: chrono::NaiveDate,
+        account_id: Option<uuid::Uuid>,
+    },
+    /// ADR 0045 D9, R11.3: a close refusal (422) with its month (`period_close_order`,
+    /// `statement_incomplete_period`) or its differences (`period_not_reconciled`).
+    #[error("{message}")]
+    CloseRefused {
+        code: &'static str,
+        message: String,
+        month: Option<chrono::NaiveDate>,
+        differences: Option<i64>,
+        difference_cents: Option<i64>,
+    },
     #[error("item {index}: {error}")]
     AtIndex {
         index: usize,
@@ -84,6 +122,25 @@ pub enum UseCaseError {
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
+}
+
+impl From<RepositoryError> for UseCaseError {
+    fn from(error: RepositoryError) -> Self {
+        match error {
+            RepositoryError::PeriodClosed {
+                message,
+                scope,
+                month,
+                account_id,
+            } => UseCaseError::PeriodClosed {
+                message,
+                scope,
+                month,
+                account_id,
+            },
+            other => UseCaseError::Repository(other),
+        }
+    }
 }
 
 impl UseCaseError {
@@ -132,6 +189,24 @@ mod tests {
     fn usecase_from_repository() -> Result<(), UseCaseError> {
         repository_error()?;
         Ok(())
+    }
+
+    #[test]
+    fn a_period_refusal_of_a_repository_becomes_the_use_case_s() {
+        let month = chrono::NaiveDate::from_ymd_opt(2026, 10, 1).unwrap();
+        let account_id = uuid::Uuid::now_v7();
+        let error = UseCaseError::from(RepositoryError::PeriodClosed {
+            message: "A conta Caixa está fechada em 10/2026.".to_string(),
+            scope: PeriodScope::Account,
+            month,
+            account_id: Some(account_id),
+        });
+
+        assert!(matches!(
+            error,
+            UseCaseError::PeriodClosed { scope: PeriodScope::Account, month: m, account_id: Some(id), .. }
+                if m == month && id == account_id
+        ));
     }
 
     #[test]

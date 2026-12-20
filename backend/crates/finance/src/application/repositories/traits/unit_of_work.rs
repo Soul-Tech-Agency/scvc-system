@@ -1,6 +1,6 @@
 use async_trait::async_trait;
-use shared_kernel::RepositoryError;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
+use shared_kernel::{PeriodScope, RepositoryError};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::service_contract_repository::ServiceChanges;
@@ -35,6 +35,7 @@ use crate::enterprise::entities::title::Title;
 use crate::enterprise::entities::transaction::Transaction;
 use crate::enterprise::entities::withdrawal::Withdrawal;
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
+use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodTouch};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MonthPayable {
@@ -89,6 +90,57 @@ pub const SALARY_MONTH_CHANGED: &str = "finance.salary_month_changed";
 /// ADR 0048 D3.4: a single title's purge refused under the title lock because one of its
 /// settlements, live or reversed, belongs to a non-barter offset.
 pub const TITLE_HAS_OFFSET_HISTORY: &str = "finance.title_has_offset_history";
+
+/// ADR 0045 D3: inside the unit of work, a refused period travels as this conflict, followed by
+/// the trigger's detail (`:account:<account id>:<yyyy-mm>` or `:month:<yyyy-mm>`). `commit` turns
+/// it into `RepositoryError::PeriodClosed` before answering.
+pub const PERIOD_CLOSED: &str = "finance.period_closed";
+
+pub fn period_closed_conflict(closed: ClosedPeriod) -> RepositoryError {
+    RepositoryError::Conflict(match closed {
+        ClosedPeriod::Account { account_id, month } => {
+            format!(
+                "{PERIOD_CLOSED}:account:{account_id}:{}",
+                month.format("%Y-%m")
+            )
+        }
+        ClosedPeriod::Month { month } => format!("{PERIOD_CLOSED}:month:{}", month.format("%Y-%m")),
+    })
+}
+
+fn month_of(text: &str) -> Option<chrono::NaiveDate> {
+    chrono::NaiveDate::parse_from_str(&format!("{text}-01"), "%Y-%m-%d").ok()
+}
+
+/// The refused period of a commit's error: the internal conflict or the answered refusal.
+pub fn closed_period_of(error: &RepositoryError) -> Option<ClosedPeriod> {
+    match error {
+        RepositoryError::Conflict(code) => {
+            let detail = code.strip_prefix(PERIOD_CLOSED)?.strip_prefix(':')?;
+            if let Some(month) = detail.strip_prefix("month:") {
+                return Some(ClosedPeriod::Month {
+                    month: month_of(month)?,
+                });
+            }
+            let (account_id, month) = detail.strip_prefix("account:")?.rsplit_once(':')?;
+            Some(ClosedPeriod::Account {
+                account_id: account_id.parse().ok()?,
+                month: month_of(month)?,
+            })
+        }
+        RepositoryError::PeriodClosed {
+            scope: PeriodScope::Account,
+            month,
+            account_id: Some(account_id),
+            ..
+        } => Some(ClosedPeriod::Account {
+            account_id: *account_id,
+            month: *month,
+        }),
+        RepositoryError::PeriodClosed { month, .. } => Some(ClosedPeriod::Month { month: *month }),
+        RepositoryError::Unexpected(_) => None,
+    }
+}
 
 /// What a use case that creates a Salário payment saw of that employee's reference month. The
 /// unit of work takes the month's advisory lock first, re-reads these facts and refuses the commit
@@ -149,6 +201,9 @@ pub struct SettingsChange {
 
 #[derive(Debug, Clone, Default)]
 pub struct Changes {
+    /// ADR 0045 D3: the months this commit touches besides its transaction rows, whose old and
+    /// new months the unit of work adds itself. Locked first (step -1) and checked under the lock.
+    pub periods: Vec<PeriodTouch>,
     /// ADR 0025: written first in the commit (link, then offers), before any account row. A
     /// `Changed` link is a removal and withdraws its live offers in the same statement order.
     pub sharing_links: Vec<Stored<SharingLink>>,
@@ -264,6 +319,34 @@ impl Changes {
             )
             .into(),
         ))
+    }
+
+    /// The companies whose rows this commit writes or whose periods it touches, sorted.
+    pub fn companies(&self) -> Vec<Uuid> {
+        let mut companies: Vec<Uuid> = self
+            .transactions
+            .iter()
+            .map(|change| change.entity().company_id())
+            .chain(
+                self.accounts
+                    .iter()
+                    .map(|change| change.entity().company_id()),
+            )
+            .chain(self.periods.iter().map(|touch| touch.company_id))
+            .chain(
+                self.titles
+                    .iter()
+                    .map(|change| change.entity().company_id()),
+            )
+            .chain(
+                self.settlements
+                    .iter()
+                    .map(|change| change.entity().company_id()),
+            )
+            .collect();
+        companies.sort();
+        companies.dedup();
+        companies
     }
 
     pub fn audited(action: ActionPerformed) -> Self {
@@ -460,5 +543,71 @@ mod salary_month_disjoint_tests {
 
         assert!(changes.check_salary_month_disjoint().is_ok());
         assert!(guarded().check_salary_month_disjoint().is_ok());
+    }
+}
+
+#[cfg(test)]
+mod period_closed_tests {
+    use chrono::NaiveDate;
+
+    use super::*;
+
+    fn october() -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, 10, 1).unwrap()
+    }
+
+    #[test]
+    fn the_account_conflict_carries_the_account_and_the_month() {
+        let closed = ClosedPeriod::Account {
+            account_id: Uuid::now_v7(),
+            month: october(),
+        };
+
+        assert_eq!(
+            closed_period_of(&period_closed_conflict(closed)),
+            Some(closed)
+        );
+    }
+
+    #[test]
+    fn the_month_conflict_carries_the_month() {
+        let closed = ClosedPeriod::Month { month: october() };
+        let error = period_closed_conflict(closed);
+
+        assert!(
+            matches!(&error, RepositoryError::Conflict(code) if code == "finance.period_closed:month:2026-10")
+        );
+        assert_eq!(closed_period_of(&error), Some(closed));
+    }
+
+    #[test]
+    fn an_answered_refusal_is_a_closed_period_too() {
+        let error = RepositoryError::PeriodClosed {
+            message: "O mês 10/2026 está fechado no financeiro.".to_string(),
+            scope: PeriodScope::Intercompany,
+            month: october(),
+            account_id: None,
+        };
+
+        assert_eq!(
+            closed_period_of(&error),
+            Some(ClosedPeriod::Month { month: october() })
+        );
+    }
+
+    #[test]
+    fn other_conflicts_are_no_closed_period() {
+        for code in [
+            "finance.transactions",
+            "finance.period_closed",
+            "finance.period_closed:month:oct",
+            "finance.period_closed:account:not-a-uuid:2026-10",
+        ] {
+            assert_eq!(
+                closed_period_of(&RepositoryError::Conflict(code.to_string())),
+                None,
+                "{code}"
+            );
+        }
     }
 }

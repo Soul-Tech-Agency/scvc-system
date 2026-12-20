@@ -1,4 +1,5 @@
 pub mod purge_user;
+pub mod send_account_period_reopened;
 pub mod send_alert;
 pub mod send_awaiting_link_alert;
 pub mod send_awaiting_link_summary;

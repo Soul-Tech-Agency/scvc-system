@@ -1,5 +1,6 @@
 pub mod inbox;
 pub mod outbox;
+pub mod period_lock;
 
 use crate::error::RepositoryError;
 

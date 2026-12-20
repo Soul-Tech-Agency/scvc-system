@@ -52,6 +52,8 @@ pub enum UseCaseError {
 
 `AtIndex { index, error }` (ADR 0031 D4, `UseCaseError::at_index`) answers the inner error with `error.index`, the refused item of a batch route (written only when set); it never nests. With the `postgres` feature, `shared_kernel::contention(error)` turns a `RepositoryError` whose sqlx source has SQLSTATE `55P03`, `40P01`, `40001` or `57014` (a `statement_timeout`) into `RepositoryError::Conflict(CONTENTION)` (`"contention"`), for a usecase to answer 409 `contention`; it is applied only before a commit, never to the commit itself.
 
+The period close (ADR 0045 D9) adds optional fields to `ErrorDetail`, each written only when set: `scope: Option<PeriodScope>` (`account`, `month` or `intercompany`), `month: Option<String>` (`yyyy-MM`) and `account_id: Option<Uuid>` for `period_closed`; `open_accounts: Option<Vec<ErrorOpenAccount>>` (`{ id, name }`) for `month_accounts_open`; `differences: Option<i64>` and `difference_cents: Option<i64>` for `period_not_reconciled`. `ErrorBody::new` leaves them all `None`; a route sets them on `body.error`. `UseCaseError::PeriodClosed { message, scope, month, account_id }` (and `RepositoryError::PeriodClosed`, which converts into it) fills `scope`, `month` and `account_id` (only for `account`) under code `period_closed`. `UseCaseError::CloseRefused { code, message, month, differences, difference_cents }` (ADR 0045 R11.3) answers 422 with its own code and fills the ones set: `month` for `period_close_order` and `statement_incomplete_period`, `differences` and `difference_cents` for `period_not_reconciled`. Outside the kernel, build an `ErrorDetail` from `ErrorBody::new(code, message).error`, never as a struct literal, so a new optional field doesn't break the build.
+
 `StockShortfall` (ADR 0031 D3) is additive too: a stock route's refusal for a balance (`insufficient_stock`, `negative_balance_unconfirmed`) carries `StockShortfall { index, line, product_id, owner_id, harvest_id, unit, current, resulting }`, rendered as `error.balance` (`ErrorBalance`, an optional field of `ErrorDetail`, written only when set); `current` and `resulting` are `null` when `shows_balances` is false.
 
 `FieldRule` and `ForbiddenBecause` (ADR 0022, S3) are additive: `DomainError`, `Rule`, and `Forbidden` keep their shape and their bodies. `UseCaseError::on_field(field)` turns a `Domain(Rule)` into a `FieldRule` on that field and leaves any other error as it is, so an entity keeps returning `Rule` and the usecase, which knows the input, names the field.
@@ -69,6 +71,8 @@ With the `http` feature, `UseCaseError` implements axum's `IntoResponse` (module
 | `UseCaseError::ForbiddenBecause` | 403 | `forbidden` | its own |
 | `UseCaseError::FieldRule` | 422 | its own, with `field` | its own |
 | `UseCaseError::StockShortfall` | 422 | its own, with `field` and `balance` | its own |
+| `UseCaseError::PeriodClosed` | 422 | `period_closed`, with `scope`, `month` and `account_id` | its own |
+| `UseCaseError::CloseRefused` | 422 | its own, with `month`, `differences` and `difference_cents` when set | its own |
 | `UseCaseError::NotFound` | 404 | `not_found` | Registro não encontrado. |
 | `UseCaseError::Conflict` | 409 | its own | its own |
 | `UseCaseError::RateLimited` | 429 | its own | its own |
