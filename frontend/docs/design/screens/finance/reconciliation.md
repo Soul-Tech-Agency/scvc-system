@@ -91,7 +91,7 @@ One line to several transactions, several lines to one, and one-to-one are the v
 | +----------------------+ +----------------------+                                    |
 | Movimentos de novembro de 2026 (46)     table as `transactions.md`, read-only        |
 | ...                                                                                  |
-| Ver no extrato completo                                  (46 or fewer: link only)    |
+| Ver no extrato completo                                  (50 or fewer: link only)    |
 ```
 
 With more than 50 entries in the month:
