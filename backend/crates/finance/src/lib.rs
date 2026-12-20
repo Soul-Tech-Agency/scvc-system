@@ -43,9 +43,10 @@ pub use application::queries::ticket_link::{
     TicketCommercialLink, TicketCommercialLinkKind, TicketLinkContractKind, TicketLinkFixation,
     TicketLinkTitle, TicketLinkTitleRole,
 };
+pub use application::usecases::bank_statement::retention::StatementsPurgeReport;
 pub use application::usecases::document::purge::PurgeReport as DocumentsPurgeReport;
 pub use enterprise::value_objects::ticket_direction::TicketDirection;
-pub use infra::database::export::{export_company, export_company_page};
+pub use infra::database::export::{export_company, export_company_page, export_statements_page};
 pub use infra::database::fiscal_note_titles::{
     find_matching_operations, find_title_by_fiscal_invoice,
 };
@@ -95,6 +96,29 @@ pub async fn purge_expired_documents(
     )
     .handle(actor, today)
     .await
+}
+
+/// The daily statements' retention job (ADR 0045 D5, R2.4, R2.9 F6), run by `app` as `System`.
+/// It takes no period key and sets no bypass (Q-19). `today` is Brasília's date.
+pub async fn purge_expired_statements(
+    pool: &sqlx::PgPool,
+    actor: &shared_kernel::Actor,
+    today: chrono::NaiveDate,
+) -> Result<StatementsPurgeReport, shared_kernel::UseCaseError> {
+    application::usecases::bank_statement::retention::PurgeExpiredStatementsUseCase::new(
+        std::sync::Arc::new(
+            infra::database::statement_retention_repository::PgStatementRetentionRepository::new(
+                pool.clone(),
+            ),
+        ),
+        application::usecases::bank_statement::retention::PURGE_BUDGET,
+    )
+    .handle(
+        actor,
+        application::usecases::bank_statement::retention::PurgeExpiredStatementsRequest { today },
+    )
+    .await
+    .map(|response| response.data)
 }
 
 pub const PERMISSIONS: &[&str] = &[

@@ -41,6 +41,7 @@ pub mod settlement_repository;
 pub mod shareholder_repository;
 pub mod sharing_repository;
 pub mod shortfall_charges;
+pub mod statement_retention_repository;
 pub mod ticket_links;
 pub mod title_repository;
 pub mod transaction_repository;

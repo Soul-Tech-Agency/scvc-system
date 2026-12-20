@@ -1,6 +1,7 @@
 pub mod matches;
 pub mod read_gate;
 pub mod reconciliation;
+pub mod retention;
 pub mod set_balance;
 pub mod upload;
 
