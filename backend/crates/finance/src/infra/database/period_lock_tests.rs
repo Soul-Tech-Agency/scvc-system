@@ -1427,3 +1427,99 @@ async fn the_month_close_migrations_revert_and_apply_again(pool: PgPool) {
         date("2026-10-01")
     );
 }
+
+#[sqlx::test(migrations = false)]
+async fn the_account_trigger_checks_the_old_and_the_new_opening_month_on_an_update(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let other = pg.another_account().await;
+    pg.close_month(pg.company_id, "2026-10-01").await;
+    let detail = |error: sqlx::Error| {
+        error
+            .as_database_error()
+            .and_then(|database| database.try_downcast_ref::<sqlx::postgres::PgDatabaseError>())
+            .and_then(|error| error.detail())
+            .map(str::to_string)
+    };
+
+    let forward =
+        sqlx::query("UPDATE finance.accounts SET opening_on = '2026-12-01' WHERE id = $1")
+            .bind(other.id())
+            .execute(&pool)
+            .await
+            .unwrap_err();
+    let balance = sqlx::query("UPDATE finance.accounts SET opening_balance = 9 WHERE id = $1")
+        .bind(other.id())
+        .execute(&pool)
+        .await
+        .unwrap_err();
+
+    assert_eq!(detail(forward).as_deref(), Some("month:2026-10"));
+    assert_eq!(detail(balance).as_deref(), Some("month:2026-10"));
+    sqlx::query("UPDATE finance.accounts SET name = 'Outro nome' WHERE id = $1")
+        .bind(other.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_opening_change_after_the_last_month_close_passes_in_the_trigger(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let late = Account::new(
+        pg.company_id,
+        "Tardia",
+        AccountKind::Cash,
+        None,
+        0,
+        date("2026-11-05"),
+    )
+    .unwrap();
+    pg.close_month(pg.company_id, "2026-10-01").await;
+    sqlx::query(
+        "INSERT INTO finance.accounts
+           (id, company_id, name, kind, opening_balance, opening_on, version, created_at)
+         VALUES ($1, $2, 'Tardia', 'cash', 0, '2026-11-05', 1, now())",
+    )
+    .bind(late.id())
+    .bind(pg.company_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "UPDATE finance.accounts SET opening_balance = 9, opening_on = '2026-11-20' WHERE id = $1",
+    )
+    .bind(late.id())
+    .execute(&pool)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_month_touch_sees_only_the_live_month_closes_of_its_own_company(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let stranger = Uuid::now_v7();
+    pg.close_month(stranger, "2026-09-01").await;
+    pg.close_month(pg.company_id, "2026-08-01").await;
+    sqlx::query(
+        "UPDATE finance.month_closes
+         SET reopened_by = gen_random_uuid(), reopened_at = now(),
+             reopen_reason = 'Lançamento esquecido', reopen_cause = 'month_reopen'
+         WHERE company_id = $1",
+    )
+    .bind(pg.company_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut changes = Changes::audited(action(pg.company_id));
+    for month in ["2026-08-10", "2026-09-10"] {
+        changes.periods.push(
+            crate::enterprise::value_objects::period_touch::PeriodTouch::month(
+                pg.company_id,
+                date(month),
+            ),
+        );
+    }
+
+    assert!(pg.uow.commit(changes).await.unwrap());
+}
