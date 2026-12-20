@@ -45,6 +45,35 @@ pub struct ErrorDetail {
     /// otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub harvest_id: Option<uuid::Uuid>,
+    /// ADR 0045 D9: what a `period_closed` refusal is about; omitted otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<PeriodScope>,
+    /// ADR 0045 D9: the closed month (`yyyy-MM`) of `period_closed`; omitted otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(example = "2026-10")]
+    pub month: Option<String>,
+    /// ADR 0045 D9: the account of a `period_closed` with scope `account`; omitted otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<uuid::Uuid>,
+    /// ADR 0045 D9: the required accounts still open of `month_accounts_open`; omitted otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_accounts: Option<Vec<ErrorOpenAccount>>,
+    /// ADR 0045 D9: the number of differences of `period_not_reconciled`; omitted otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub differences: Option<i64>,
+    /// ADR 0045 D9: the balance difference of `period_not_reconciled`, in cents; omitted
+    /// otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub difference_cents: Option<i64>,
+}
+
+pub use crate::error::PeriodScope;
+
+/// ADR 0045 D9: a required account still open, in `month_accounts_open`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ErrorOpenAccount {
+    pub id: uuid::Uuid,
+    pub name: String,
 }
 
 /// The product's unit of an `ErrorBalance`, as `ProductData.unit` (schema only).
@@ -109,6 +138,12 @@ impl ErrorBody {
                 index: None,
                 balance: None,
                 harvest_id: None,
+                scope: None,
+                month: None,
+                account_id: None,
+                open_accounts: None,
+                differences: None,
+                difference_cents: None,
             },
         }
     }
@@ -177,6 +212,24 @@ impl UseCaseError {
                 let mut body = body(code, &message);
                 body.error.reason = reason.map(str::to_string);
                 body.error.harvest_id = harvest_id;
+                (StatusCode::UNPROCESSABLE_ENTITY, body)
+            }
+            UseCaseError::PeriodClosed {
+                message,
+                scope,
+                month,
+                account_id,
+            }
+            | UseCaseError::Repository(RepositoryError::PeriodClosed {
+                message,
+                scope,
+                month,
+                account_id,
+            }) => {
+                let mut body = body("period_closed", &message);
+                body.error.scope = Some(scope);
+                body.error.month = Some(month.format("%Y-%m").to_string());
+                body.error.account_id = account_id.filter(|_| scope == PeriodScope::Account);
                 (StatusCode::UNPROCESSABLE_ENTITY, body)
             }
             UseCaseError::AtIndex { index, error } => {
@@ -654,6 +707,62 @@ mod tests {
         .await;
     }
 
+    fn period_closed(scope: PeriodScope, account_id: Option<uuid::Uuid>) -> UseCaseError {
+        UseCaseError::PeriodClosed {
+            message: "Período fechado.".to_string(),
+            scope,
+            month: chrono::NaiveDate::from_ymd_opt(2026, 9, 30).unwrap(),
+            account_id,
+        }
+    }
+
+    #[tokio::test]
+    async fn an_account_period_closed_answers_422_with_its_scope_month_and_account() {
+        let account_id = uuid::Uuid::now_v7();
+        assert_error(
+            period_closed(PeriodScope::Account, Some(account_id)),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "error": {
+                "code": "period_closed",
+                "message": "Período fechado.",
+                "scope": "account",
+                "month": "2026-09",
+                "account_id": account_id,
+            } }),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn an_intercompany_period_closed_never_carries_an_account() {
+        assert_error(
+            period_closed(PeriodScope::Intercompany, Some(uuid::Uuid::now_v7())),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "error": {
+                "code": "period_closed",
+                "message": "Período fechado.",
+                "scope": "intercompany",
+                "month": "2026-09",
+            } }),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_month_period_closed_carries_the_month_only() {
+        assert_error(
+            period_closed(PeriodScope::Month, None),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "error": {
+                "code": "period_closed",
+                "message": "Período fechado.",
+                "scope": "month",
+                "month": "2026-09",
+            } }),
+        )
+        .await;
+    }
+
     #[derive(Deserialize, Serialize)]
     struct Input {
         name: String,
@@ -1125,6 +1234,76 @@ mod tests {
                 .field
                 .is_none()
         );
+    }
+
+    #[test]
+    fn error_body_leaves_out_every_period_close_field_it_does_not_set() {
+        let body = serde_json::to_value(ErrorBody::new("conflict", "Conflito.")).unwrap();
+
+        assert_eq!(
+            body,
+            json!({ "error": { "code": "conflict", "message": "Conflito." } })
+        );
+    }
+
+    #[test]
+    fn a_period_closed_body_carries_its_scope_month_and_account() {
+        let account_id = Uuid::nil();
+        let mut body = ErrorBody::new("period_closed", "Conta fechada.");
+        body.error.scope = Some(PeriodScope::Account);
+        body.error.month = Some("2026-10".to_string());
+        body.error.account_id = Some(account_id);
+
+        let value = serde_json::to_value(&body).unwrap();
+
+        assert_eq!(
+            value,
+            json!({ "error": {
+                "code": "period_closed",
+                "message": "Conta fechada.",
+                "scope": "account",
+                "month": "2026-10",
+                "account_id": account_id,
+            } })
+        );
+        assert_eq!(serde_json::from_value::<ErrorBody>(value).unwrap(), body);
+    }
+
+    #[test]
+    fn every_period_scope_has_its_wire_name() {
+        for (scope, name) in [
+            (PeriodScope::Account, "account"),
+            (PeriodScope::Month, "month"),
+            (PeriodScope::Intercompany, "intercompany"),
+        ] {
+            assert_eq!(serde_json::to_value(scope).unwrap(), json!(name));
+            assert_eq!(
+                serde_json::from_value::<PeriodScope>(json!(name)).unwrap(),
+                scope
+            );
+        }
+    }
+
+    #[test]
+    fn the_close_refusals_carry_open_accounts_and_differences() {
+        let id = Uuid::nil();
+        let mut body = ErrorBody::new("month_accounts_open", "Ainda há contas abertas.");
+        body.error.open_accounts = Some(vec![ErrorOpenAccount {
+            id,
+            name: "Caixa da balança".to_string(),
+        }]);
+        body.error.differences = Some(3);
+        body.error.difference_cents = Some(-12_050);
+
+        let value = serde_json::to_value(&body).unwrap();
+
+        assert_eq!(
+            value["error"]["open_accounts"],
+            json!([{ "id": id, "name": "Caixa da balança" }])
+        );
+        assert_eq!(value["error"]["differences"], json!(3));
+        assert_eq!(value["error"]["difference_cents"], json!(-12_050));
+        assert_eq!(serde_json::from_value::<ErrorBody>(value).unwrap(), body);
     }
 
     #[tokio::test]

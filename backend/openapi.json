@@ -70424,6 +70424,14 @@
           "message"
         ],
         "properties": {
+          "account_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "ADR 0045 D9: the account of a `period_closed` with scope `account`; omitted otherwise."
+          },
           "balance": {
             "oneOf": [
               {
@@ -70436,6 +70444,22 @@
           },
           "code": {
             "type": "string"
+          },
+          "difference_cents": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "ADR 0045 D9: the balance difference of `period_not_reconciled`, in cents; omitted\notherwise."
+          },
+          "differences": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "ADR 0045 D9: the number of differences of `period_not_reconciled`; omitted otherwise."
           },
           "field": {
             "type": [
@@ -70461,11 +70485,57 @@
           "message": {
             "type": "string"
           },
+          "month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ADR 0045 D9: the closed month (`yyyy-MM`) of `period_closed`; omitted otherwise.",
+            "example": "2026-10"
+          },
+          "open_accounts": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ErrorOpenAccount"
+            },
+            "description": "ADR 0045 D9: the required accounts still open of `month_accounts_open`; omitted otherwise."
+          },
           "reason": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "scope": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PeriodScope",
+                "description": "ADR 0045 D9: what a `period_closed` refusal is about; omitted otherwise."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ErrorOpenAccount": {
+        "type": "object",
+        "description": "ADR 0045 D9: a required account still open, in `month_accounts_open`.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
           }
         }
       },
@@ -78795,6 +78865,15 @@
             }
           }
         }
+      },
+      "PeriodScope": {
+        "type": "string",
+        "description": "ADR 0045 D9: the scope of a `period_closed` refusal.",
+        "enum": [
+          "account",
+          "month",
+          "intercompany"
+        ]
       },
       "PermissionsBody": {
         "type": "object",

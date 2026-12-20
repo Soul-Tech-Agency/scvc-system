@@ -62,3 +62,12 @@ WHERE failed_at IS NOT NULL AND NOT sensitive
 
 - `inbox::record` runs `INSERT ... ON CONFLICT DO NOTHING` and returns `true` when it inserted. `table` is a constant such as `"weighing.inbox"`, so the SQL is built with `AssertSqlSafe(format!(...))`; a `table` that isn't a lowercase `schema.table` is refused with `RepositoryError::Unexpected`.
 - `inbox::contains` is for a subscriber whose effect can't be in the transaction (sending a message): it checks before acting.
+
+## Period locks (ADR 0045 D1, R2.7)
+
+`shared_kernel::period_lock` holds the advisory locks of the period close, one key per company-month:
+
+- `period_key(company_id: Uuid, month: NaiveDate) -> String`: `period:<company_id>:<yyyy-mm>`, the uuid lowercase and hyphenated, the month the 1st of the month in Brasília (only its year and month are read). `finance.period_key` in SQL gives the same text.
+- `share_periods(conn: &mut PgConnection, periods: &[(Uuid, NaiveDate)])` takes `pg_advisory_xact_lock_shared(hashtextextended(key, 0))` for a writer; `hold_periods` (same arguments) takes `pg_advisory_xact_lock` for a close or a reopen. Both return `Result<(), RepositoryError>`.
+- Each one deduplicates the keys and sorts them as strings, so every module takes them in the same global order, reads `current_setting('lock_timeout')`, sets it to `5s` with `set_config(…, true)`, takes one lock per key, then restores the earlier value, so the rest of the transaction keeps its own timeout. An empty list takes nothing and leaves the timeout alone.
+- They run inside a READ COMMITTED transaction, as its first locks (step −1, before any row lock). A lock timeout (`55P03`) or a deadlock (`40P01`) is `RepositoryError::Conflict(CONTENTION)` (through `contention`), answered as the generic 409 `conflict`; an event's transaction fails and the outbox delivers it again.

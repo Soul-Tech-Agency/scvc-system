@@ -1848,7 +1848,14 @@ const DOCUMENTS_HEADER: &str = "Id;Tipo;Nome do arquivo;Nome original;Foto tirad
 const DOCUMENT_LINKS_HEADER: &str = "Id;Id do documento;Destino;Id da conta;Id da baixa;Baixa estornada;Vinculado por;Vinculado em;Desvinculado por;Desvinculado em";
 const DOCUMENT_VERSIONS_HEADER: &str = "Id;Id do documento;Número;Atual;Tipo de arquivo;Formato;Tamanho em bytes;SHA-256;Nome original;Foto tirada em;Enviado por;Enviado em;Substituído em;Eliminado em;Caminho no arquivo";
 
-fn headers() -> [(&'static str, &'static str); 53] {
+const STATEMENTS_HEADER: &str = "Id;Id da conta;Mês;Formato;Início do período;Fim do período;Saldo do banco;Data do saldo do banco;Saldo informado;Informado por;Informado em;Linhas no arquivo;Enviado por;Enviado em;Guardar até;SHA-256;Tamanho em bytes;Caminho no arquivo";
+const STATEMENT_LINES_HEADER: &str =
+    "Id;Id do extrato;Posição;Data;Valor;Identificador do banco;Histórico";
+const STATEMENT_MATCHES_HEADER: &str = "Id da conciliação;Id do extrato;Id da conta;Mês;Lado;Id da linha ou do lançamento;Conciliada por;Conciliada em";
+const ACCOUNT_CLOSES_HEADER: &str = "Id;Id da conta;Mês;Fechada por;Fechada em;Saldo do sistema;Saldo comparado;Origem do saldo comparado;Id do extrato;SHA-256 do extrato;Linhas conciliadas;Reaberta por;Reaberta em;Motivo da reabertura;Causa da reabertura";
+const MONTH_CLOSES_HEADER: &str = "Id;Mês;Fechado por;Fechado em;Causa do fechamento;Reaberto por;Reaberto em;Motivo da reabertura;Causa da reabertura";
+
+fn headers() -> [(&'static str, &'static str); 58] {
     [
         ("financeiro/contas.csv", ACCOUNTS_HEADER),
         ("financeiro/lancamentos.csv", TRANSACTIONS_HEADER),
@@ -1978,6 +1985,14 @@ fn headers() -> [(&'static str, &'static str); 53] {
             "financeiro/documentos_versoes.csv",
             DOCUMENT_VERSIONS_HEADER,
         ),
+        ("financeiro/extratos.csv", STATEMENTS_HEADER),
+        ("financeiro/linhas_dos_extratos.csv", STATEMENT_LINES_HEADER),
+        ("financeiro/conciliacoes.csv", STATEMENT_MATCHES_HEADER),
+        (
+            "financeiro/fechamentos_das_contas.csv",
+            ACCOUNT_CLOSES_HEADER,
+        ),
+        ("financeiro/fechamentos_dos_meses.csv", MONTH_CLOSES_HEADER),
     ]
 }
 
@@ -1988,7 +2003,7 @@ fn with_header(header: &str, rows: Vec<String>) -> String {
 }
 
 fn expected(s: &Ids) -> Vec<(String, String)> {
-    let rows: [Vec<String>; 53] = [
+    let rows: [Vec<String>; 58] = [
         vec![
             format!(
                 "{};Banco do Brasil;Banco;001;1234-5;98765-0;10000,00;01/03/2026;\
@@ -2358,6 +2373,11 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
             s.partner_member,
             s.partner_member
         )],
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
         Vec::new(),
         Vec::new(),
         Vec::new(),

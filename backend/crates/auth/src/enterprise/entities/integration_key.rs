@@ -254,6 +254,8 @@ mod tests {
         "camera_recording:delete",
         "cameraman:read",
         "manual_ticket:create",
+        "bank_statement:create",
+        "bank_statement:reconcile",
     ];
 
     fn permissions(values: &[&str]) -> BTreeSet<Permission> {
@@ -482,6 +484,37 @@ mod tests {
             other => panic!("should be invalid, got {other:?}"),
         }
         assert_eq!(key.permissions(), &permissions(&["ticket:create"]));
+    }
+
+    #[test]
+    fn can_never_carry_a_bank_statement_permission() {
+        for permission in ["bank_statement:create", "bank_statement:reconcile"] {
+            assert_eq!(
+                invalid_field(new_key("ERP", &["partner:read", permission])),
+                (
+                    "permissions",
+                    "Chaves de integração não enviam nem conciliam extratos.".to_string()
+                ),
+                "{permission}"
+            );
+        }
+    }
+
+    #[test]
+    fn change_permissions_refuses_a_bank_statement_permission_and_keeps_the_old_ones() {
+        let mut key = new_key("ERP", &["partner:read"]).unwrap();
+
+        match key.change_permissions(permissions(&["partner:read", "bank_statement:reconcile"])) {
+            Err(DomainError::Invalid { field, message }) => {
+                assert_eq!(field, "permissions");
+                assert_eq!(
+                    message,
+                    "Chaves de integração não enviam nem conciliam extratos."
+                );
+            }
+            other => panic!("should be invalid, got {other:?}"),
+        }
+        assert_eq!(key.permissions(), &permissions(&["partner:read"]));
     }
 
     #[test]

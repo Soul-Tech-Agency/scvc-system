@@ -23,6 +23,7 @@ sha2.workspace = true
 sqlx = { workspace = true, features = ["rust_decimal"] }
 tokio.workspace = true
 tracing.workspace = true
+unicode-normalization.workspace = true
 utoipa.workspace = true
 uuid.workspace = true
 

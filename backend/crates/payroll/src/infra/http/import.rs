@@ -326,16 +326,11 @@ pub async fn commit(
             CommitOutcome::Problems(problems) => Ok((
                 StatusCode::UNPROCESSABLE_ENTITY,
                 Json(ImportProblemsBody {
-                    error: ErrorDetail {
-                        code: "import_problems".to_string(),
-                        message: "O arquivo tem erros agora (o cadastro mudou desde a validação)."
-                            .to_string(),
-                        field: None,
-                        reason: None,
-                        index: None,
-                        balance: None,
-                        harvest_id: None,
-                    },
+                    error: ErrorBody::new(
+                        "import_problems",
+                        "O arquivo tem erros agora (o cadastro mudou desde a validação).",
+                    )
+                    .error,
                     problems: problems.iter().map(ProblemData::from).collect(),
                 }),
             )

@@ -6,12 +6,34 @@ use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use crate::enterprise::entities::account::Account;
+use crate::enterprise::value_objects::account_kind::AccountKind;
+use crate::enterprise::value_objects::statement_mode::StatementMode;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountCloseView {
+    pub statement_mode: StatementMode,
+    pub first_close_month: Option<NaiveDate>,
+    pub version: i64,
+    pub last_closed_month: Option<NaiveDate>,
+}
+
+impl AccountCloseView {
+    pub fn default_for(kind: AccountKind) -> Self {
+        Self {
+            statement_mode: StatementMode::of(kind, None),
+            first_close_month: None,
+            version: 0,
+            last_closed_month: None,
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountView {
     pub account: Account,
     pub balance: i64,
     pub has_transactions: bool,
+    pub close: AccountCloseView,
 }
 
 #[async_trait]
@@ -49,6 +71,21 @@ pub trait AccountRepository: Send + Sync {
         company_id: Uuid,
         id: Uuid,
     ) -> Result<Option<NaiveDate>, RepositoryError>;
+
+    /// ADR 0045 R2.1: the last live closed month of each of these accounts that has one.
+    async fn closed_through(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, NaiveDate>, RepositoryError>;
+
+    /// ADR 0045 R9.3: the company's months with a live month close, from `from`'s month on, in
+    /// ascending order.
+    async fn live_month_closes(
+        &self,
+        company_id: Uuid,
+        from: NaiveDate,
+    ) -> Result<Vec<NaiveDate>, RepositoryError>;
 
     async fn name_taken(
         &self,

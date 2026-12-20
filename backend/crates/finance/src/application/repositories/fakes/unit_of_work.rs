@@ -22,6 +22,7 @@ use crate::application::repositories::traits::unit_of_work::{
 use crate::application::usecases::employee_payment::salary_settled::{
     SettledPayable, settled_event, settled_payables,
 };
+use crate::application::usecases::period_lock::refusal_of;
 use crate::enterprise::entities::employee_payment::EmployeePaymentOrigin;
 use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::settings::Settings;
@@ -29,6 +30,7 @@ use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
+use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodTouch};
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 use crate::enterprise::value_objects::waiver_shortfall::ShortfallChargeStatus;
@@ -641,6 +643,108 @@ fn apply_service(state: &mut State, service: ServiceChanges, actions: &mut Vec<A
     }
 }
 
+fn closed_period(state: &State, changes: &Changes) -> Option<ClosedPeriod> {
+    for change in &changes.accounts {
+        if let Stored::Changed(account) = change
+            && let Some(stored) = state
+                .accounts
+                .iter()
+                .find(|stored| stored.id() == account.id())
+            && (stored.opening_balance() != account.opening_balance()
+                || stored.opening_on() != account.opening_on())
+            && let Some(close) = state
+                .period_closes
+                .iter()
+                .filter(|close| close.account_id == account.id())
+                .max_by_key(|close| close.month)
+        {
+            return Some(ClosedPeriod::Account {
+                account_id: account.id(),
+                month: close.month,
+            });
+        }
+    }
+    let mut touches: Vec<PeriodTouch> = changes.periods.clone();
+    for change in &changes.transactions {
+        let transaction = change.entity();
+        touches.push(PeriodTouch::account(
+            transaction.company_id(),
+            transaction.account_id(),
+            transaction.occurred_on(),
+        ));
+        if let Stored::Changed(_) = change
+            && let Some(stored) = state.transactions.iter().find(|stored| {
+                stored.id() == transaction.id() && stored.company_id() == transaction.company_id()
+            })
+        {
+            touches.push(PeriodTouch::account(
+                stored.company_id(),
+                stored.account_id(),
+                stored.occurred_on(),
+            ));
+        }
+    }
+    touches.sort_by_key(|touch| (touch.month, touch.account_id));
+    for touch in &touches {
+        if let Some(account_id) = touch.account_id
+            && state.period_closes.iter().any(|close| {
+                close.company_id == touch.company_id
+                    && close.account_id == account_id
+                    && close.month >= touch.month
+            })
+        {
+            return Some(ClosedPeriod::Account {
+                account_id,
+                month: touch.month,
+            });
+        }
+    }
+    if let Some(month) = touches
+        .iter()
+        .filter(|touch| touch.account_id.is_none() && touch.is_month_key())
+        .filter(|touch| {
+            state
+                .month_closes
+                .contains(&(touch.company_id, touch.month))
+        })
+        .map(|touch| touch.month)
+        .min()
+    {
+        return Some(ClosedPeriod::Month { month });
+    }
+    touches
+        .iter()
+        .filter(|touch| touch.from_month)
+        .flat_map(|touch| {
+            state
+                .month_closes
+                .iter()
+                .filter(move |(company_id, month)| {
+                    *company_id == touch.company_id && *month >= touch.month
+                })
+                .map(|(_, month)| *month)
+        })
+        .max()
+        .map(|month| ClosedPeriod::Month { month })
+}
+
+fn check_periods(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
+    let Some(closed) = closed_period(state, changes) else {
+        return Ok(());
+    };
+    let name = match closed {
+        ClosedPeriod::Account { account_id, .. } => state
+            .accounts
+            .iter()
+            .find(|account| {
+                account.id() == account_id && changes.companies().contains(&account.company_id())
+            })
+            .map(|account| account.name().to_string()),
+        ClosedPeriod::Month { .. } => None,
+    };
+    Err(refusal_of(closed, name.as_deref()))
+}
+
 fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
     check_intercompany(state, changes)?;
     check_sharing(state, changes)?;
@@ -979,6 +1083,7 @@ impl UnitOfWork for FakeFinance {
             return Ok(false);
         }
         changes.check_salary_month_disjoint()?;
+        check_periods(&state, &changes)?;
         if changes
             .service
             .contracts
@@ -1048,6 +1153,7 @@ impl UnitOfWork for FakeFinance {
         let derived = (!settled.is_empty()).then(|| changes.clone());
 
         let Changes {
+            periods: _,
             sharing_links,
             account_offers,
             offer_uses: _,

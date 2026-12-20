@@ -1,16 +1,18 @@
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, PeriodScope, UseCaseError};
 use uuid::Uuid;
 
 use super::{
     InstallmentInput, TitleView, capped_installments, check_version, drafts, label_ids, title_json,
 };
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::period_lock;
 use crate::application::usecases::{
     Labels, Ports, Repositories, invalid, load_labels, require_partner, require_planting,
 };
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::title::{InstallmentDraft, Title};
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -166,8 +168,38 @@ impl UpdateTitleUseCase {
                 .personal_fields(["/description"])
                 .subject_ids(subjects);
             let mut changes = Changes::audited(action);
+            if title.category_id() != stored.category_id()
+                || title.planting_id() != stored.planting_id()
+            {
+                changes.periods = self
+                    .repositories
+                    .settlements
+                    .of_title(actor.company_id(), title.id())
+                    .await?
+                    .iter()
+                    .filter(|settlement| settlement.deleted_at().is_none())
+                    .filter_map(|settlement| match settlement.account_id() {
+                        Some(account_id) => Some(PeriodTouch::account(
+                            actor.company_id(),
+                            account_id,
+                            settlement.settled_on(),
+                        )),
+                        None => settlement.intercompany_payment_id().map(|_| {
+                            PeriodTouch::month(actor.company_id(), settlement.settled_on())
+                        }),
+                    })
+                    .collect();
+            }
             changes.titles.push(Stored::Changed(title.clone()));
-            self.repositories.unit_of_work.commit(changes).await?;
+            let owner = actor.caller().user_id().is_some() && actor.is_owner();
+            match period_lock::commit(&self.repositories, changes).await {
+                Err(UseCaseError::PeriodClosed {
+                    scope: PeriodScope::Month,
+                    month,
+                    ..
+                }) => return Err(period_lock::title_month_closed(month, owner)),
+                other => other?,
+            };
         }
 
         let title = self
