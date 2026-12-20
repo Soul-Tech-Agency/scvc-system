@@ -11,6 +11,7 @@ use crate::enterprise::value_objects::statement_mode::StatementMode;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountCloseView {
+    pub setting: Option<StatementMode>,
     pub statement_mode: StatementMode,
     pub first_close_month: Option<NaiveDate>,
     pub version: i64,
@@ -20,6 +21,7 @@ pub struct AccountCloseView {
 impl AccountCloseView {
     pub fn default_for(kind: AccountKind) -> Self {
         Self {
+            setting: None,
             statement_mode: StatementMode::of(kind, None),
             first_close_month: None,
             version: 0,

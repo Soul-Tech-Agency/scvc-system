@@ -8864,7 +8864,6 @@ async fn another_company_s_settings_and_closes_never_reach_an_account_read(pool:
     assert_eq!(detail["data"]["first_close_month"], Value::Null);
 }
 
-#[ignore = "defect: PATCH /accounts/{id} answers the old kind's statement_mode (update.rs close: view.close.clone()); remove the ignore with the fix"]
 #[sqlx::test(migrations = false)]
 async fn changing_the_kind_answers_the_statement_mode_of_the_new_kind(pool: PgPool) {
     let api = api(&pool).await;
