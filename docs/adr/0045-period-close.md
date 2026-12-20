@@ -1,6 +1,6 @@
 # ADR 0045: Bank reconciliation and period close (#129, slices 1, 2 and 2b)
 
-**Status:** **proposed, Revision 7 (2026-12-19)**: the S1-B contract questions answered (R7); Revision 6 (2026-12-19): the text aligned with what S1-A built and approved (R6); Revision 5 (2026-12-16): contract gaps found by the frontend build closed in the fragment (R5); Revision 4 (2026-12-15): the Sicredi OFX sample folded into D5 (R4.1, R4.2) and every user question answered (R4.3); round 2 approved (QA [Security]) and approved with changes (DBA, Code Reviewer), text items folded in Revision 3; Revisions 1 to 3 kept as record. Software Architect (arch-close). Track **Full** (money, locks across five modules, an upload of personal data, owner-only actions). Reviews next: Database Architect (D4, D12), Code Reviewer, QA [Security] (D5, D9, D10).
+**Status:** **proposed, Revision 10 (2026-12-20)**: R9.4's month range replaced by one company key, and the binding lock order for S2-A1's month closers (R10); Revision 9 (2026-12-19): the user reverses R8.3 (c) and (e); `month_closes` comes forward into S1-C1 (R9); Revision 8 (2026-12-19): the S1-C1 contract rulings and the intercompany refusal text (R8); Revision 7 (2026-12-19): the S1-B contract questions answered (R7); Revision 6 (2026-12-19): the text aligned with what S1-A built and approved (R6); Revision 5 (2026-12-16): contract gaps found by the frontend build closed in the fragment (R5); Revision 4 (2026-12-15): the Sicredi OFX sample folded into D5 (R4.1, R4.2) and every user question answered (R4.3); round 2 approved (QA [Security]) and approved with changes (DBA, Code Reviewer), text items folded in Revision 3; Revisions 1 to 3 kept as record. Software Architect (arch-close). Track **Full** (money, locks across five modules, an upload of personal data, owner-only actions). Reviews next: Database Architect (D4, D12), Code Reviewer, QA [Security] (D5, D9, D10).
 **Spec:** `docs/product/features/period-close.md` (decisions 1 to 6 of 2026-12-10, Q-1..Q-20 of 2026-12-14, AC-1..AC-41). **Rules:** `backend/crates/finance/docs/period-close.md`; `crates/{fiscal,inventory,payroll}/docs/period-close.md`; `crates/weighing/docs/stock.md` ("A closed month"); `crates/farming/docs/applications.md`; `crates/finance/docs/withholdings.md` (`held_period_closed`); `crates/finance/docs/intercompany-payments.md`.
 **Screens:** `frontend/docs/design/screens/finance/{reconciliation,period-close-months,period-close-month,period-close-dialogs,period-lock}.md`.
 **Contract fragment:** `docs/adr/0045-period-close.openapi.yaml`.
@@ -973,6 +973,205 @@ The four fragment rows are **done** (fragment 0.3.0). The screen spec rows are o
 | `reconciliation.md:60` | "n is always 2 or more, so no singular" becomes the singular "Sugestão: 1 lançamento" for a line whose one candidate is also suggested to another line (*proposed*) |
 | `reconciliation.md:46`, `period-close-month.md:81` | `period_close_order` with `month` null (M before the first month) needs a reason line: "Esta conta só fecha a partir do primeiro mês escolhido nas configurações." (*proposed*), with "Configurar fechamento" for the owner. Today neither spec has a text for it |
 | `reconciliation.md` (state "Saldo informado") | a caller without both reads gets `data: null`: the toast only, then the page the dialog opened from, as in "Upload without the full permissions" |
+
+## Revision 8 (2026-12-19): the S1-C1 contract rulings
+
+**Input:** S1-C1 as built (`agent/s1c129` 0d416ae9), its code review and its Database Architect review, and one user decision of 2026-12-19 (R8.4). This is a contract revision with no review round. Where R8 differs from the text above or from the fragment, R8 wins. The fragment carries R8 from version 0.4.0.
+
+### R8.1 Match and undo answer a nullable `data` (amends R7.2)
+
+- The manual match (`POST …/matches`, 201) and the undo (`DELETE …/matches/{match_id}`, 200) answer `StatementMatchResultBody`: `{ data: Reconciliation | null }`. `data` is in `required` and is sent as null (R5.4).
+- `data` is null when the read after the committed write cannot be served: the busy gate refuses it (the per-company semaphore of F2), or the reconciliation is too large (`reconciliation_too_large`). The write stays committed and the status stays 201 or 200.
+- On `data: null` the client refetches `GET …/reconciliations/{month}`. That read answers 503 or 422 by its own rules.
+- **Reason.** A committed write never becomes an error. If it did, the client would retry: a retried match hits 409 `already_matched`, and a retried undo is a double undo.
+- This amends R7.2's last sentence for match and undo only. `GET …/reconciliations/{month}` keeps a non-null `data`. The callers of match and undo still need both reads (F1); a null `data` is never a permission answer.
+
+### R8.2 `period_closed` carries D9's fields (integration change)
+
+- D9 gives `period_closed` the fields `scope`, `month` and, for `scope = account`, `account_id`. S1-C1 refuses with the generic `UseCaseError`, which has no place for them.
+- **Integration change (`shared_kernel` and `app`, one integration task):** a new variant `UseCaseError::PeriodClosed { message, scope, month, account_id }`, where `scope` is `account`, `month` or `intercompany`, `month` is the refused month, and `account_id` is `Option<Uuid>`. The HTTP mapping (`http.rs`) answers 422 `period_closed` and fills `ErrorDetail.scope`, `ErrorDetail.month` (`yyyy-MM`) and `ErrorDetail.account_id` (only for `scope = account`; absent otherwise).
+- Every writer's refusal builds this variant, whether it comes from `period_lock::commit` or from a trigger (R8.3 f).
+- **Order.** It lands before S1-C2 writes any close: until then no month can be closed, so no user sees the generic body.
+
+### R8.3 Rulings from the S1-C1 code review and DBA review
+
+Accepted as built or as stated here:
+
+| Item | Ruling |
+|---|---|
+| (a) The month named in the refusal | The refusal names **the month being written**, not the last closed month that covers it under the horizon (R2.1). One exception: a change of `opening_balance` or `opening_on` names **the account's last closed month**, since that is the balance it would move |
+| (b) Lock order inside the transactions trigger | The period key of the row's month, then `finance.accounts … FOR SHARE`, then the horizon probe. This clarifies R2.1 ("the trigger takes that `FOR SHARE` itself before its probe") and is the same order as the closer: period key, then the account row lock. No cycle |
+| (c) Q-34 and intercompany | The category/planting check of a paid title ignores an intercompany settlement with no account on the paying side: no balance of that company moves, so no close of it is touched. The offering side stays locked by the transactions trigger (D7.5) |
+| (d) Undos | The undo paths are covered by the architecture test of the writer catalog plus the locked settlement remove (estorno). No separate refusal test per undo |
+| (e) A new account whose `opening_on` falls in a month with a month close (AC-15) | Deferred to **S2-A1**, with a new migration: the `finance.accounts` INSERT trigger refuses an `opening_on` in a month with a live month close. S1-C1 does not cover this case |
+| (f) Writers that bypass `period_lock::commit` | Any writer that bypasses `period_lock::commit` (the trigger refuses it) must still answer 422 `period_closed`, never 409. The mapping is central, to `UseCaseError::PeriodClosed` (R8.2), never per writer |
+
+### R8.4 The intercompany refusal names the closed company (user, 2026-12-19)
+
+- **Decided by the user (2026-12-19).** The `period_closed` text of an intercompany write is: "O mês {MM/AAAA} está fechado na empresa {nome}. Lançamentos entre empresas precisam do mês aberto nas duas."
+  - `{MM/AAAA}` is the closed month; `{nome}` is the name of the company whose month (or account horizon) is closed.
+  - It replaces "O período está fechado em uma das companhias." in D7.5.
+- The body carries `scope = intercompany` and `month` (`yyyy-MM`, the same closed month); `account_id` stays absent, as F8 says. Both sides of the payment get the same body.
+- **F8 amended.** D7.5 kept the company unnamed so the other company's state would not leak. The user chose to name it. Both companies have the same owner (ADR 0025), and the user accepted that the refusal names the linked company. F8's residual risk is recorded as grown by that name.
+
+## Revision 9 (2026-12-19): the user reverses R8.3 (c) and (e)
+
+**Input:** two user decisions of 2026-12-19, the designer's texts on `main` (`frontend/docs/design/screens/finance/period-lock.md`, the rows "Contas e caixa" and "A title: category and planting, intercompany settlement…"), S1-C1 as built (`agent/s1c129`), its code review (m1) and the info notes I-1 and I-2 of the Database Architect and QA [Security]. This is a contract revision with no review round. Where R9 differs from the text above or from the fragment, R9 wins. The fragment carries R9 from version 0.5.0. Every item lands in **S1-C1**, as a delta to the branch now in QA.
+
+### R9.1 A new account in a closed month is refused now (reverses R8.3 e)
+
+**Decided by the user (2026-12-19).** A new account whose `opening_on` falls in a closed month of the company is refused in S1-C1, not deferred to S2-A1. The user's reason: an opening balance in a closed month changes a balance that was already reconciled.
+
+### R9.2 An intercompany settlement with no account locks the title's category and planting (reverses R8.3 c)
+
+**Decided by the user (2026-12-19).** A live intercompany settlement with no account on the paying side still locks the title's `category_id` and `planting_id`. The test is the **title's company** and the month of the **settlement's date** (not the title's due date). The user's reason: a category change in a closed month changes that month's result. The value, the due date, the installments and the description stay free (AC-17). When a settlement with an account is also under a closed account horizon, the account rule of D3 and Q-34 answers first, as the screen spec says.
+
+### R9.3 What "a closed month of the company" is in slice 1
+
+Slice 1 writes only account closes; month closes are S2-A1's. R9.1 and R9.2 both need a company-month state. The options weighed:
+
+| Option | For | Against |
+|---|---|---|
+| (i) closed when **any** live account close of the company covers it | refuses from the first account close | one closed cash account locks every new account and every intercompany title of the month while the rest is still being reconciled. No single action unlocks it: the texts say "reabrir o mês", and slice 1 has no month reopen. It contradicts D2 ("only the month counts"; a month reopened alone is open for every module). S2-A1 must then narrow it to `month_closes`, a behaviour change in a later release |
+| (ii) closed when **every** account with movement has a live close covering it | close to D6.5's meaning | it re-implements D6.5's required-accounts predicate in SQL inside a trigger, before S2-A1 builds it (first month, removed accounts, Q-23). It has a write skew: the new account is itself an account without a close, and checking "every account" race-free needs a company-wide lock. It still differs from `month_closes` once a month is closed by hand or reopened alone, so S2-A1 replaces it too |
+| **(iii) bring `month_closes` forward** as an additive table, with no writer until S2-A1, and key the guards on it | **chosen** | until S2-A1 closes a month, no refusal of R9.1 or R9.2 can fire |
+
+**Ruling: (iii).** A closed month of the company is **a live `finance.month_closes` row** (`reopened_at IS NULL`) for (company, month), in slice 1 as in slice 2.
+
+- It is the definition D2, D3.3 and D6.5 already use, so the meaning never changes: no rework in S2-A1, and no release that narrows a lock.
+- The table, the guards, the error and the tests land now in S1-C1. The tests insert `month_closes` rows as fixtures. The refusals are in force from the first month close that S2-A1 writes, with no code change then.
+- The user's two reasons are about the company's month: its result, and the balances closed with it. In slice 1, account balances are already protected by R2.1. A new account has no close of its own. An intercompany settlement with no account moves no account. So nothing that R9.1 and R9.2 protect can be closed before a month close exists.
+- (iii) also makes the texts actionable. "Um dono precisa reabrir o mês" can only show once a month can be reopened (S2-A1).
+- **For the user (via the Maestro):** if they want refusals before any month close exists, only (i) gives that, at the cost in the table above.
+
+### R9.4 R9.1 in detail: the new account and the opening fields
+
+**Compared against:** the company's live month closes **at or after** `month(opening_on)`: `EXISTS (SELECT 1 FROM finance.month_closes WHERE company_id = $1 AND month >= date_trunc('month', $2) AND reopened_at IS NULL)`.
+
+- This is R2.1's horizon at company level. A new account opened in March counts in every later month's accounts (D6.5: `opening_on ≤ M's last day`). An April that is already closed would then hold a required account with no close.
+- The same probe runs on an `opening_balance` or `opening_on` change of an account **without** account closes, on the old and the new `opening_on` (D6.5 already lists the `opening_on` update). An account with account closes keeps S1-C1's account-scope refusal, which is checked first.
+
+**Guard layers**, in the order key, then row, then probe:
+
+1. **Usecase pre-check** (account `register` and `update`): `PeriodState::check_month_horizon(company_id, opening_on)`, read without a lock, for the early message.
+2. **Unit of work (authoritative).**
+   - The usecase adds `PeriodTouch { company_id, month, account_id: None }` for **every month from `month(opening_on)` to the current month (Brasília)**: old and new on an update, deduplicated.
+   - `commit` takes them with `share_periods` (step −1), then its row locks, then probes `month_closes` for every account-less touch.
+   - **Why the range.** A month closer holds the exclusive key of the month it closes, and that month has ended, so it is at most the previous month. Holding the shared key of every month in the range means a concurrent month close of any later month either waits for this write (and then sees the new account among its required accounts) or commits first (and this probe sees it). The range is bounded by the account's age in months. The write is rare and owner- or `account:create`-driven.
+3. **Database backstop.** `finance.accounts_period_guard` becomes `BEFORE INSERT OR UPDATE OF opening_balance, opening_on`.
+   - It takes the shared keys of the same range in ascending month order, which is the string order of D1 for one company.
+   - On UPDATE, it first probes the account closes, as built.
+   - It then probes `month_closes` as above.
+   - It raises `SC001` with detail `month:<yyyy-mm>`.
+   - Under the unit of work the keys are already held, so these are no-ops. A writer that bypasses the unit of work takes them after its row lock. D1 accepts that: at worst a detected deadlock, never a silent write.
+
+**Error.** 422 `period_closed`, `scope = month` (the existing scope for a company's month: no `company` value is added, as it would mean the same thing), `month` = the **latest** live month close at or after `month(opening_on)` (R8.3 a's rule for opening fields), no `account_id`.
+
+- Message, the approved text of the accounts row of `period-lock.md`: "O mês {mm/aaaa} está fechado no financeiro. Escolha uma data de um mês aberto."
+- On an update of an account with account closes, the account-scope text stays ("Esta conta tem meses fechados. Um dono precisa reabrir a conta para mudar o saldo de abertura.").
+
+### R9.5 R9.2 in detail: the title's category and planting
+
+- **Which settlements.** The title's live settlements that have an `intercompany_payment_id` and no account on the paying side (no transaction of the title's company). For each one, its month is `month(settlement date)`.
+- **Guard layers.**
+  1. **Usecase pre-check:** title `update` checks `month_closes` of the title's company for those months, only when `category_id` or `planting_id` changes.
+  2. **Unit of work:** the usecase adds `PeriodTouch { company_id: title's company, month, account_id: None }` for each such month. `commit` takes the shared keys first, then the title row lock, then probes `month_closes` (layer 2 of R9.4, the same code).
+  3. **No database trigger.** The paying side has no `finance.transactions` row to guard, and the category is the title's (D3: a usecase check). The unit of work is the authority, and the writer catalog lists the title `update` as "locked (month), unit of work".
+- **Error.** 422 `period_closed`, `scope = month`, `month` = the **oldest** closed month among those settlements (the screen spec's rule), no `account_id`. Message, the designer's save-refusal text:
+  - "O mês {mm/aaaa} está fechado no financeiro. Um dono precisa reabrir o mês para mudar a categoria ou o talhão.";
+  - for a caller who is an owner user, "Reabra o mês {mm/aaaa} para mudar a categoria ou o talhão." (the rule of 2026-12-16: a non-owner never reads "Reabra…").
+  - These texts are *proposed* in `period-lock.md` and wait for the user's approval of the wording; a change of wording changes only the strings.
+- **Not in R9.** The title read's lock fields that the screen spec asks for (`locks.category`, `locks.planting`). They belong to the titles contract, not to this fragment, and are left for a later revision with the S1-F2 task.
+
+### R9.6 The migration (additive)
+
+New files after S1-C1's `20261219100500`, so the reviewed files stay as they are:
+
+| Migration | Content |
+|---|---|
+| `add_month_closes` | `finance.month_closes` exactly as D4: `id`, `company_id`, `month` (a 1st of month, `CHECK`), `closed_by`, `closed_at`, `close_cause` (`last_account`/`manual`), the four reopen fields (together, `CHECK`); unique `(company_id, month) WHERE reopened_at IS NULL` (the probe's index). In the company purge order and the export source list, empty until S2-A1 |
+| `add_month_closes_append_only` | R2.5's guard on `month_closes` (UPDATE of the reopen fields once, DELETE only under `finance.purging_company`, TRUNCATE refused; `SC002`) |
+| `replace_accounts_period_guard` | `CREATE OR REPLACE` of `finance.accounts_period_guard` per R9.4 and I-2 (R9.8); the trigger recreated as `BEFORE INSERT OR UPDATE OF opening_balance, opening_on`. The down file restores S1-C1's function and trigger |
+
+No existing row changes; nothing is dropped or narrowed. S2-A1 keeps the writers of `month_closes` (automatic close, "Fechar mês", month reopen) and no longer creates the table. R8.3 (c) and (e) are superseded by R9.2 and R9.1.
+
+### R9.7 The central 422 mapping (Code Reviewer, S1-C1 m1)
+
+Recorded with R8.2 and R8.3 (f). One function in `finance` turns every period refusal into `UseCaseError::PeriodClosed { message, scope, month, account_id }`, and every writer path uses it:
+
+- `PeriodClosed` from the unit of work;
+- `SC001` from either trigger (its detail `account:<id>:<yyyy-mm>` or `month:<yyyy-mm>`);
+- the pre-checks.
+
+`period_lock::commit` is one caller of it, not the place of the mapping. A writer outside `period_lock::commit` that hits a trigger answers the same 422 body, never 409 or 500.
+
+### R9.8 Company filters (Database Architect and QA [Security], info notes I-1 and I-2)
+
+Adopted in the same delta, as defence in depth; no behaviour changes, since the ids are UUIDs of the company already resolved:
+
+- `lock_periods` reads the stored rows of changed transactions with `company_id = ANY($2)` (the companies of the change) beside `id = ANY($1)`.
+- The guard functions probe `account_period_closes` with `company_id = p_company_id` beside `account_id`. The new `month_closes` probes filter by `company_id` by construction.
+
+### R9.9 Tests expected (S1-C1 delta)
+
+| Case | Test |
+|---|---|
+| R9.1 register | the usecase with a fake month close refuses with `scope = month`, the latest month and the text; Postgres: an INSERT with `opening_on` in a closed month and one in an open month **before** a closed month are refused (`SC001`, 422); `opening_on` after the last closed month, a reopened month close, and another company's month close all pass |
+| R9.1 update | `opening_on` moved into and out of a closed month on an account without account closes is refused (`scope = month`); with account closes the account-scope text answers first |
+| R9.1 race | a test session holds the exclusive key of an earlier month and inserts a `month_closes` row; the account INSERT waits, then is refused after that commit; the reverse order passes and the account is visible to a later read of that month's accounts |
+| R9.2 | a category change and a planting change on a title with an intercompany settlement without account dated in a closed month are refused (`scope = month`, the oldest month), owner and non-owner texts; the settlement's month decides, not the due date (due in a closed month with the settlement in an open one passes); value, due date and description changes pass; another company's month close and a reopened one pass; a settlement with an account under a closed horizon answers the account text |
+| R9.2 race | a session holding the exclusive key of the settlement's month makes the title update wait, then refuse |
+| R9.7 | a writer that bypasses `period_lock::commit` and hits each trigger answers 422 `period_closed` with its fields |
+| Migrations | up and down of the three files; R2.5's guard on `month_closes` (UPDATE once, DELETE under purge only, TRUNCATE refused); the purge order test lists `month_closes` |
+| Catalog | the writer catalog rows for account `register`/`update` and title `update` read "locked (month)" with their layers |
+
+## Revision 10 (2026-12-20): the company key replaces R9.4's month range
+
+**Input:** S1-C1 round 3 as built and approved (`agent/s1c129` `2676783f`; QA [Security], Code Reviewer and Database Architect), QA [Security] finding M1 and the matching QA finding. This is a docs-only revision with no review round: it records what was built and approved. Where R10 differs from R9.4, R10 wins. The API contract does not change (same 422 `period_closed`, `scope = month`, `month` = the latest live month close at or after `month(opening_on)`, same texts), so the fragment stays at version 0.5.0.
+
+### R10.1 R9.4's month range is superseded
+
+**Why.** R9.4 had an account insert, or an `opening_balance`/`opening_on` update, hold the shared key of **every month from `month(opening_on)` to the current month**. The number of advisory locks was unbounded: an `opening_on` far in the past takes one lock per month in one transaction, which can exhaust the lock table ("out of shared memory") and fail unrelated work on the server (QA [Security] M1; QA).
+
+**The company key.** One more key per company, `period:<company_id>:company`, hashed like every period key of D1.
+
+- **The hold.** An account insert, or an update of `opening_balance` or `opening_on`, holds, **shared**:
+  - at most the old and the new opening month keys, `period:<company_id>:<yyyy-mm>` (one on an insert, at most two on an update, deduplicated);
+  - plus the one company key.
+  
+  They are taken in **one batched call, in month-then-company order**. That is D1's string order: within one company, `period:<company_id>:<yyyy-mm>` sorts before `period:<company_id>:company` (digits before letters). So at most three keys, whatever the account's age.
+- **The probe.** Under that hold, the write probes the live `finance.month_closes` rows of the company with `month >= month(opening_on)` (`reopened_at IS NULL`), on the old and the new `opening_on` for an update. A hit refuses with 422 `period_closed`, `scope = month`, and `month` = the **latest** such month (R9.4's error, unchanged).
+- **Where it is taken.** The same rule is applied at both layers of R9.4:
+  - **unit of work:** `unit_of_work::company_key` builds the key, `share_company_keys` takes the company keys in the same sorted batch as the month keys, and `PeriodTouch::from_month` marks the month-and-later probe of an account-less touch (it replaces the list of one touch per month);
+  - **database backstop:** the trigger `finance.accounts_period_guard` builds the same key through `finance.period_company_key(uuid)` and takes it shared after the month keys, then probes `month_closes` as above. Under the unit of work the keys are already held, so the trigger's calls are no-ops. A writer that bypasses the unit of work takes them after its row lock, as R9.4 already accepted.
+- **Why it is race-free.** A month closer takes the company key **exclusive** (R10.2). A new account or an opening change either holds the shared company key first, and the closer waits, then counts the account among the required accounts; or the closer commits first, and this probe sees its `month_closes` row. That holds for every month, past or future, with a single key, so the range is no longer needed.
+- The usecase pre-check of R9.4 (`PeriodState::check_month_horizon`, no lock) is unchanged.
+
+### R10.2 Binding condition for S2-A1: month closers take the company key exclusive
+
+S1-C1 writes no `month_closes` row, so R10.1 is safe only if S2-A1's writers follow this. **Every writer that inserts a live `finance.month_closes` row** must take `period:<company_id>:company` **exclusive**. There are two such writers: the automatic close inside an account close, and "Fechar mês".
+
+1. **Before it reads the required accounts or decides that the month closes.** The company key is what makes the required-accounts read stable against a new account or an opening change.
+2. **In the same sorted hold as its month key, at the start of the transaction.** One `hold_periods`-style call with the exclusive month key `period:<company_id>:<yyyy-mm>` and the exclusive company key, sorted (month, then company), before any row lock.
+3. **Never after the account row's `FOR NO KEY UPDATE`.** The automatic close runs inside an account close, which locks the account row (R2.1). The company key must already be held when that row lock is taken.
+
+**The two failure modes:**
+
+- **Taken late** (after the required accounts are read, or after deciding to close): a new account or an opening change can commit between that read and the key. The month then closes without the new account among its required accounts, and the account's probe ran before the `month_closes` row existed. This is the race R9.4 and R10.1 exist to prevent.
+- **Taken after the row lock:** the closer holds the account row `FOR NO KEY UPDATE` and waits for the company key. An account `update` of `opening_balance`/`opening_on` on that same account holds the shared company key (unit of work, at the start) and then waits for the row. That is a lock cycle. PostgreSQL breaks it as a deadlock, which the period lock answers as 409, so an ordinary account close fails for no business reason. Taking both keys first, in one sorted hold, removes the cycle, because every writer then takes keys before rows and keys in one order (D1).
+
+- **An account reopen needs no company key.** It inserts no `month_closes` row and does not decide that a month closes. It keeps its account-period key and row lock as built (R2.1). A **month reopen** (S2-A1) only marks a row reopened, which widens what is open, so it needs no company key either.
+- S2-A1's tests: a month close that waits on an account insert holding the shared company key, then counts the new account; an account insert that waits on a month closer holding the exclusive company key, then is refused with the latest month; an account close with its automatic month close, concurrent with an opening change on the same account, ends with no 409; a test that fails if the company key is taken after the account row lock.
+
+### R10.3 Tests expected for R10.1 (S1-C1; the QA keeps the list as built in `backend/crates/finance/docs/period-close.md`)
+
+| Case | Test |
+|---|---|
+| Bounded locks | an account insert with `opening_on` far in the past (the reported case, 0001-01-01, about 24 000 month keys under R9.4) succeeds and holds at most three advisory keys (opening month and company key; old and new month plus company key on an update) |
+| Probe | an `opening_on` before a closed month and in a closed month are refused with the latest month; after the last closed month, a reopened month close, and another company's month close pass |
+| Race | a session holding the company key exclusive and inserting a `month_closes` row makes the account insert wait, then refuse; the reverse order passes |
+| Trigger | a writer that bypasses the unit of work hits `finance.accounts_period_guard`, which takes `finance.period_company_key(uuid)` and answers 422 `period_closed` (R9.7) |
+| Migration | the `replace_accounts_period_guard` up and down, with `finance.period_company_key(uuid)` |
 
 ## Questions for the user (pt-BR, Revision 2: one list)
 
