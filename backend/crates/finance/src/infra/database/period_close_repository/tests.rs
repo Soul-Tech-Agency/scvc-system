@@ -1009,6 +1009,75 @@ async fn a_held_account_row_answers_conflict_within_the_lock_timeout(pool: PgPoo
     );
 }
 
+async fn hold_account_row(
+    pool: &PgPool,
+    account_id: Uuid,
+) -> sqlx::Transaction<'static, sqlx::Postgres> {
+    let mut holder = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM finance.accounts WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(account_id)
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    holder
+}
+
+fn within_the_lock_timeout(waited: Duration) {
+    assert!(
+        waited >= Duration::from_secs(9) && waited < Duration::from_secs(20),
+        "{waited:?}"
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_close_waiting_on_a_held_account_row_answers_conflict_within_the_lock_timeout(
+    pool: PgPool,
+) {
+    let pg = Pg::cash(&pool).await;
+    let expected = pg.snapshot(JULY).await;
+    let holder = hold_account_row(&pool, pg.account.id()).await;
+    let started = std::time::Instant::now();
+
+    let close = pg.new_close(JULY, 0);
+    let written = pg
+        .repository
+        .close_period(&close, &expected, &action(close.id), &[])
+        .await;
+
+    let waited = started.elapsed();
+    holder.rollback().await.unwrap();
+    assert!(is_conflict(&written), "{written:?}");
+    within_the_lock_timeout(waited);
+    assert!(pg.live_closes().await.is_empty());
+    assert_eq!(pg.events("AccountPeriodClosed").await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_reopen_waiting_on_a_held_account_row_answers_conflict_within_the_lock_timeout(
+    pool: PgPool,
+) {
+    let pg = Pg::cash(&pool).await;
+    let july = pg.raw_close(JULY).await;
+    let expected = pg
+        .repository
+        .reopen_set(pg.company_id, pg.account.id(), date(JULY))
+        .await
+        .unwrap();
+    let holder = hold_account_row(&pool, pg.account.id()).await;
+    let started = std::time::Instant::now();
+
+    let written = pg
+        .repository
+        .reopen_period(&pg.reopen(JULY), &expected, &action(july), &[])
+        .await;
+
+    let waited = started.elapsed();
+    holder.rollback().await.unwrap();
+    assert!(is_conflict(&written), "{written:?}");
+    within_the_lock_timeout(waited);
+    assert_eq!(pg.live_closes().await, [date(JULY)]);
+}
+
 #[test]
 fn only_the_company_purge_deletes_a_close() {
     fn visit(dir: &std::path::Path, hits: &mut Vec<String>) {
