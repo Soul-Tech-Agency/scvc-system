@@ -11,7 +11,9 @@ use super::*;
 use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
 use crate::application::ports::fakes::owner_count::FakeOwnerCount;
 use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
-use crate::application::repositories::traits::bank_statement_repository::BankStatementRepository;
+use crate::application::repositories::traits::bank_statement_repository::{
+    BankStatementRepository, NewExclusion, NewMatch, Pick, StatementWrite,
+};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
 use crate::application::usecases::bank_statement::reconciliation::ReconciliationReader;
 use crate::application::usecases::fixtures::{date, owner};
@@ -114,11 +116,13 @@ impl Pg {
         .unwrap()
     }
 
-    async fn write(&self, occurred_on: &str, amount: i64) {
+    async fn write(&self, occurred_on: &str, amount: i64) -> Uuid {
         let transaction = self.transaction(occurred_on, amount);
-        let mut changes = Changes::audited(action(transaction.id()));
+        let id = transaction.id();
+        let mut changes = Changes::audited(action(id));
         changes.transactions.push(Stored::New(transaction));
         assert!(self.uow.commit(changes).await.unwrap());
+        id
     }
 
     async fn first_month(&self, month: &str) {
@@ -270,7 +274,19 @@ fn is_conflict(result: &Result<impl std::fmt::Debug, RepositoryError>) -> bool {
 async fn a_close_is_written_with_its_figures_its_audit_and_its_event(pool: PgPool) {
     let pg = Pg::cash(&pool).await;
     pg.write("2026-07-10", 1_000).await;
-    let written = pg.close(JULY, 9_000).await.unwrap();
+    let expected = pg.snapshot(JULY).await;
+    let close = pg.new_close(JULY, 9_000);
+    let audit = ActionPerformed::new(
+        &Caller::system(None),
+        "finance.account_period.close",
+        "account_period_close",
+        close.id,
+    );
+    let written = pg
+        .repository
+        .close_period(&close, &expected, &audit, &[])
+        .await
+        .unwrap();
 
     assert_eq!(written, CloseWrite::Closed);
     let row: (i64, i64, String, Option<Uuid>, i32) = sqlx::query_as(
@@ -282,7 +298,15 @@ async fn a_close_is_written_with_its_figures_its_audit_and_its_event(pool: PgPoo
     .await
     .unwrap();
     assert_eq!(row, (9_000, 9_000, "counted".to_string(), None, 0));
-    assert_eq!(pg.events("ActionPerformed").await, 3);
+    let audits: Vec<String> = sqlx::query_scalar(
+        "SELECT payload->'payload'->>'entity_id' FROM outbox.events
+         WHERE event_type = 'ActionPerformed'
+           AND payload->'payload'->>'action' = 'finance.account_period.close'",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(audits, [close.id.to_string()]);
 }
 
 #[sqlx::test(migrations = false)]
@@ -771,8 +795,44 @@ async fn the_usecase_closes_a_reconciled_bank_month_with_the_statement(pool: PgP
     let pg = Pg::new(&pool, AccountKind::Bank, 44_700).await;
     pg.first_month(JULY).await;
     let statement = store_statement(&pg).await;
-    pg.write("2026-07-27", 5_200).await;
+    let transaction = pg.write("2026-07-27", 5_200).await;
     let statements = Arc::new(PgBankStatementRepository::new(pool.clone()));
+    let line = Pick {
+        id: statement.lines()[0].id,
+        amount: -5_200,
+    };
+    let picked = Pick {
+        id: transaction,
+        amount: -5_200,
+    };
+    let at = shared_kernel::now();
+    statements
+        .create_match(
+            &statement,
+            &NewMatch {
+                id: Uuid::now_v7(),
+                created_by: Uuid::now_v7(),
+                created_at: at,
+                lines: vec![line],
+                transactions: vec![picked],
+            },
+            &action(statement.id()),
+        )
+        .await
+        .unwrap();
+    statements
+        .exclude(
+            &statement,
+            &NewExclusion {
+                line,
+                transaction: picked,
+                created_by: Uuid::now_v7(),
+                created_at: at,
+            },
+            &action(statement.id()),
+        )
+        .await
+        .unwrap();
     let reader = Arc::new(ReconciliationReader::new(
         statements,
         Arc::new(FakePartnerDirectory::default()),
@@ -808,6 +868,145 @@ async fn the_usecase_closes_a_reconciled_bank_month_with_the_statement(pool: PgP
     .unwrap();
     assert_eq!(row, (Some(statement.id()), Some(vec![7; 32]), 1));
     assert_eq!(pg.events("AccountPeriodClosed").await, 1);
+}
+
+async fn hold_settings_change(
+    pool: &PgPool,
+    pg: &Pg,
+    mode: StatementMode,
+    first: &str,
+    version: i64,
+) -> sqlx::Transaction<'static, sqlx::Postgres> {
+    let mut settings = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM finance.accounts WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(pg.account.id())
+        .execute(&mut *settings)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO finance.account_close_settings
+           (account_id, company_id, statement_mode, first_close_month, version, updated_by,
+            updated_at)
+         VALUES ($1, $2, $3, $4, $5, gen_random_uuid(), now())
+         ON CONFLICT (account_id) DO UPDATE
+           SET statement_mode = EXCLUDED.statement_mode,
+               first_close_month = EXCLUDED.first_close_month, version = EXCLUDED.version",
+    )
+    .bind(pg.account.id())
+    .bind(pg.company_id)
+    .bind(mode.as_str())
+    .bind(date(first))
+    .bind(version)
+    .execute(&mut *settings)
+    .await
+    .unwrap();
+    settings
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_close_waits_for_a_settings_change_holding_the_account_and_then_answers_conflict(
+    pool: PgPool,
+) {
+    let pg = Pg::cash(&pool).await;
+    pg.first_month(JULY).await;
+    let expected = pg.snapshot(JULY).await;
+    let settings =
+        hold_settings_change(&pool, &pg, StatementMode::WithoutStatement, AUGUST, 2).await;
+    let close = pg.new_close(JULY, 10_000);
+    let repository = PgPeriodCloseRepository::new(pool.clone());
+    let closing = tokio::spawn(async move {
+        repository
+            .close_period(&close, &expected, &action(close.id), &[])
+            .await
+    });
+    wait_for_a_lock(&pool).await;
+    settings.commit().await.unwrap();
+
+    let written = bounded(closing).await;
+
+    assert!(is_conflict(&written), "{written:?}");
+    assert!(pg.live_closes().await.is_empty());
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_upload_waits_for_a_switch_to_without_statement_and_then_is_refused(pool: PgPool) {
+    let pg = Pg::new(&pool, AccountKind::Bank, 0).await;
+    let settings = hold_settings_change(&pool, &pg, StatementMode::WithoutStatement, JULY, 1).await;
+    let statements = PgBankStatementRepository::new(pool.clone());
+    let text = String::from_utf8(SAMPLE.to_vec()).unwrap().replacen(
+        "0000000000000000",
+        "0000000101234567",
+        1,
+    );
+    let bytes = text.into_bytes();
+    let statement = BankStatement::read(
+        StatementUpload {
+            company_id: pg.company_id,
+            account_id: pg.account.id(),
+            month: date(JULY),
+            sha256: [7; 32],
+            size_bytes: bytes.len(),
+            uploaded_by: Uuid::now_v7(),
+            uploaded_at: shared_kernel::now(),
+        },
+        parse(&bytes).unwrap(),
+    )
+    .unwrap();
+    let uploading = tokio::spawn(async move {
+        statements
+            .create(&statement, &bytes, &action(statement.id()))
+            .await
+    });
+    wait_for_a_lock(&pool).await;
+    settings.commit().await.unwrap();
+
+    let written = bounded(uploading).await.unwrap();
+
+    assert_eq!(written, StatementWrite::NotExpected);
+    let stored: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM finance.bank_statements WHERE company_id = $1")
+            .bind(pg.company_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(stored, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_held_account_row_answers_conflict_within_the_lock_timeout(pool: PgPool) {
+    let pg = Pg::cash(&pool).await;
+    let mut holder = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM finance.accounts WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(pg.account.id())
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    let started = std::time::Instant::now();
+
+    let written = pg
+        .repository
+        .save_close_settings(
+            &CloseSettingsChange {
+                company_id: pg.company_id,
+                account_id: pg.account.id(),
+                statement_mode: StatementMode::WithoutStatement,
+                first_close_month: Some(date(JULY)),
+                version: 0,
+                leaves_statement: false,
+                updated_by: Uuid::now_v7(),
+                updated_at: shared_kernel::now(),
+            },
+            &action(pg.account.id()),
+        )
+        .await;
+
+    let waited = started.elapsed();
+    holder.rollback().await.unwrap();
+    assert!(is_conflict(&written), "{written:?}");
+    assert!(
+        waited >= Duration::from_secs(9) && waited < Duration::from_secs(20),
+        "{waited:?}"
+    );
 }
 
 #[test]

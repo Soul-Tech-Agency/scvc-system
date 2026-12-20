@@ -862,11 +862,14 @@ async fn saves_the_mode_and_the_first_month_and_audits_both() {
 
     assert_eq!(saved.account.account.id(), bench.bank.id());
     assert_eq!(
-        saved.settings.statement_mode,
+        saved.account.close.statement_mode,
         StatementMode::WithoutStatement
     );
-    assert_eq!(saved.settings.first_close_month, Some(date("2026-10-01")));
-    assert_eq!(saved.settings.version, 1);
+    assert_eq!(
+        saved.account.close.first_close_month,
+        Some(date("2026-10-01"))
+    );
+    assert_eq!(saved.account.close.version, 1);
     let action = bench
         .repository
         .with(|state| state.actions.last().cloned().unwrap());
@@ -887,10 +890,10 @@ async fn saves_the_mode_and_the_first_month_and_audits_both() {
         .await
         .unwrap();
     assert_eq!(
-        again.settings.statement_mode,
+        again.account.close.statement_mode,
         StatementMode::WithoutStatement
     );
-    assert_eq!(again.settings.version, 2);
+    assert_eq!(again.account.close.version, 2);
 }
 
 #[tokio::test]
@@ -1133,5 +1136,40 @@ fn every_close_refusal_has_its_code_and_text() {
             month
         )),
         "O saldo do sistema difere do extrato em R$ 5,00."
+    );
+}
+
+#[tokio::test]
+async fn the_account_read_shows_the_last_live_close_of_its_own_company_only() {
+    use crate::application::repositories::fakes::FakeClose;
+    use crate::application::usecases::account::get::{GetAccountRequest, GetAccountUseCase};
+    let kit = Kit::new();
+    let cash = kit.account("Caixa", 0);
+    let (company_id, account_id) = (kit.company_id, cash.id());
+    kit.store.seed(|state| {
+        for (company, month) in [
+            (company_id, JULY),
+            (company_id, AUGUST),
+            (Uuid::now_v7(), "2026-09-01"),
+        ] {
+            state.period_closes.push(FakeClose {
+                company_id: company,
+                account_id,
+                month: date(month),
+            });
+        }
+    });
+
+    let read = GetAccountUseCase::new(kit.repositories.clone())
+        .handle(&kit.owner(), GetAccountRequest { id: account_id })
+        .await
+        .unwrap()
+        .data;
+
+    assert_eq!(read.close.last_closed_month, Some(date(AUGUST)));
+    assert_eq!(read.close.statement_mode, StatementMode::WithoutStatement);
+    assert_eq!(
+        (read.close.first_close_month, read.close.version),
+        (None, 0)
     );
 }

@@ -6,12 +6,34 @@ use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use crate::enterprise::entities::account::Account;
+use crate::enterprise::value_objects::account_kind::AccountKind;
+use crate::enterprise::value_objects::statement_mode::StatementMode;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountCloseView {
+    pub statement_mode: StatementMode,
+    pub first_close_month: Option<NaiveDate>,
+    pub version: i64,
+    pub last_closed_month: Option<NaiveDate>,
+}
+
+impl AccountCloseView {
+    pub fn default_for(kind: AccountKind) -> Self {
+        Self {
+            statement_mode: StatementMode::of(kind, None),
+            first_close_month: None,
+            version: 0,
+            last_closed_month: None,
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountView {
     pub account: Account,
     pub balance: i64,
     pub has_transactions: bool,
+    pub close: AccountCloseView,
 }
 
 #[async_trait]

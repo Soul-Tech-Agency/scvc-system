@@ -194,13 +194,27 @@ async fn lines_of(
     Ok(rows.into_iter().map(StatementLine::from).collect())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PeriodState {
+    Open,
+    Closed,
+    WithoutStatement,
+}
+
 async fn open_period(
     conn: &mut PgConnection,
     statement: &BankStatement,
 ) -> Result<bool, RepositoryError> {
+    Ok(period_state(conn, statement).await? != PeriodState::Closed)
+}
+
+async fn period_state(
+    conn: &mut PgConnection,
+    statement: &BankStatement,
+) -> Result<PeriodState, RepositoryError> {
     share_periods(conn, &[(statement.company_id(), statement.month())]).await?;
-    let account: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM finance.accounts
+    let kind: Option<String> = sqlx::query_scalar(
+        "SELECT kind FROM finance.accounts
          WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL
          FOR SHARE",
     )
@@ -209,9 +223,23 @@ async fn open_period(
     .fetch_optional(&mut *conn)
     .await
     .map_err(|error| contention(error.into()))?;
-    if account.is_none() {
+    let Some(kind) = kind else {
         return Err(conflict("accounts"));
-    }
+    };
+    let setting: Option<String> = sqlx::query_scalar(
+        "SELECT statement_mode FROM finance.account_close_settings
+         WHERE company_id = $1 AND account_id = $2",
+    )
+    .bind(statement.company_id())
+    .bind(statement.account_id())
+    .fetch_optional(&mut *conn)
+    .await?;
+    let kind = kind.parse::<AccountKind>().map_err(corrupt)?;
+    let setting = setting
+        .as_deref()
+        .map(str::parse::<StatementMode>)
+        .transpose()
+        .map_err(corrupt)?;
     let closed: bool = sqlx::query_scalar(
         "SELECT EXISTS (
            SELECT 1 FROM finance.account_period_closes
@@ -222,7 +250,24 @@ async fn open_period(
     .bind(statement.month())
     .fetch_one(&mut *conn)
     .await?;
-    Ok(!closed)
+    Ok(if closed {
+        PeriodState::Closed
+    } else if StatementMode::of(kind, setting) != StatementMode::WithStatement {
+        PeriodState::WithoutStatement
+    } else {
+        PeriodState::Open
+    })
+}
+
+async fn upload_refusal<T>(
+    conn: &mut PgConnection,
+    statement: &BankStatement,
+) -> Result<Option<StatementWrite<T>>, RepositoryError> {
+    Ok(match period_state(conn, statement).await? {
+        PeriodState::Open => None,
+        PeriodState::Closed => Some(StatementWrite::PeriodClosed),
+        PeriodState::WithoutStatement => Some(StatementWrite::NotExpected),
+    })
 }
 
 async fn insert_file(
@@ -650,9 +695,9 @@ impl BankStatementRepository for PgBankStatementRepository {
         action: &ActionPerformed,
     ) -> Result<StatementWrite<()>, RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        if !open_period(&mut tx, statement).await? {
+        if let Some(refusal) = upload_refusal(&mut tx, statement).await? {
             closed(tx).await?;
-            return Ok(StatementWrite::PeriodClosed);
+            return Ok(refusal);
         }
         insert_file(&mut tx, statement, content).await?;
         let ledger = statement.ledger();
@@ -697,9 +742,9 @@ impl BankStatementRepository for PgBankStatementRepository {
         action: &ActionPerformed,
     ) -> Result<StatementWrite<Vec<DroppedMatch>>, RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        if !open_period(&mut tx, statement).await? {
+        if let Some(refusal) = upload_refusal(&mut tx, statement).await? {
             closed(tx).await?;
-            return Ok(StatementWrite::PeriodClosed);
+            return Ok(refusal);
         }
         let locked: Option<(i64, Uuid)> = sqlx::query_as(
             "SELECT version, file_id FROM finance.bank_statements

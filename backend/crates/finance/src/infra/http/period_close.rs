@@ -47,17 +47,6 @@ pub struct AccountCloseSettingsData {
     /// The first live transaction's date; `null` when none
     #[schema(required = true)]
     first_transaction_on: Option<NaiveDate>,
-    /// `with_statement` or `without_statement`
-    #[schema(example = "without_statement")]
-    statement_mode: &'static str,
-    /// `yyyy-MM`; null while not chosen
-    #[schema(required = true, example = "2026-10")]
-    first_close_month: Option<String>,
-    /// `yyyy-MM` of the account's last live close; null without one
-    #[schema(required = true)]
-    last_closed_month: Option<String>,
-    /// The version the next `PATCH /accounts/{id}/close-settings` expects
-    close_settings_version: i64,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -67,15 +56,10 @@ pub struct AccountCloseSettingsBody {
 
 impl AccountCloseSettingsBody {
     fn of(response: &UpdateCloseSettingsResponse) -> Self {
-        let settings = &response.settings;
         Self {
             data: AccountCloseSettingsData {
                 account: AccountData::from(&response.account),
                 first_transaction_on: response.first_transaction_on,
-                statement_mode: settings.statement_mode.as_str(),
-                first_close_month: settings.first_close_month.map(yyyy_mm),
-                last_closed_month: settings.last_closed_month.map(yyyy_mm),
-                close_settings_version: settings.version,
             },
         }
     }

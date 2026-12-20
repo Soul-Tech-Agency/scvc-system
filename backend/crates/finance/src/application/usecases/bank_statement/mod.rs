@@ -44,7 +44,15 @@ pub(crate) fn written<T>(
     match write {
         StatementWrite::Done(value) => Ok(value),
         StatementWrite::PeriodClosed => Err(period_closed(account, statement)),
+        StatementWrite::NotExpected => Err(statement_not_expected()),
     }
+}
+
+pub(crate) fn statement_not_expected() -> UseCaseError {
+    rule(
+        "statement_not_expected",
+        "Esta conta está marcada como sem extrato.",
+    )
 }
 
 #[cfg(test)]

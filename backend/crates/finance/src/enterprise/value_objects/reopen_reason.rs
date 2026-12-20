@@ -1,6 +1,6 @@
 use shared_kernel::DomainError;
 
-use crate::enterprise::statement::ofx::fields::is_hidden;
+use crate::enterprise::value_objects::text::is_hidden;
 
 pub const MIN_CHARS: usize = 10;
 pub const MAX_CHARS: usize = 200;

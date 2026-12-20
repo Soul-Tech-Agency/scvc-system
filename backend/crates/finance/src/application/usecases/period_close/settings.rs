@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::{month_text, require_owner_user, settings_locked};
 use crate::application::repositories::traits::account_repository::{
-    AccountRepository, AccountView,
+    AccountCloseView, AccountRepository, AccountView,
 };
 use crate::application::repositories::traits::bank_statement_repository::BankStatementRepository;
 use crate::application::repositories::traits::period_close_repository::{
@@ -26,19 +26,10 @@ pub struct UpdateCloseSettingsRequest {
     pub version: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CloseSettingsView {
-    pub statement_mode: StatementMode,
-    pub first_close_month: Option<NaiveDate>,
-    pub last_closed_month: Option<NaiveDate>,
-    pub version: i64,
-}
-
 #[derive(Debug)]
 pub struct UpdateCloseSettingsResponse {
     pub account: AccountView,
     pub first_transaction_on: Option<NaiveDate>,
-    pub settings: CloseSettingsView,
 }
 
 pub struct UpdateCloseSettingsUseCase {
@@ -150,7 +141,7 @@ impl UpdateCloseSettingsUseCase {
                 ));
             }
         }
-        let account = self
+        let mut account = self
             .accounts
             .view(company_id, request.account_id)
             .await?
@@ -159,15 +150,15 @@ impl UpdateCloseSettingsUseCase {
             .accounts
             .first_transaction_on(company_id, request.account_id)
             .await?;
+        account.close = AccountCloseView {
+            statement_mode,
+            first_close_month,
+            version: request.version + 1,
+            last_closed_month: None,
+        };
         Ok(UpdateCloseSettingsResponse {
             account,
             first_transaction_on,
-            settings: CloseSettingsView {
-                statement_mode,
-                first_close_month,
-                last_closed_month: None,
-                version: request.version + 1,
-            },
         })
     }
 }

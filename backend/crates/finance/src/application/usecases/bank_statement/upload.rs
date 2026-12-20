@@ -172,10 +172,7 @@ impl UploadStatementUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("account"))?;
         if found.mode != StatementMode::WithStatement || found.account.bank().is_none() {
-            return Err(rule(
-                "statement_not_expected",
-                "Esta conta está marcada como sem extrato.",
-            ));
+            return Err(super::statement_not_expected());
         }
         Ok(found)
     }

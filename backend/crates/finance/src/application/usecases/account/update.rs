@@ -157,6 +157,7 @@ impl UpdateAccountUseCase {
             data: AccountView {
                 balance: view.balance - view.account.opening_balance() + account.opening_balance(),
                 has_transactions: view.has_transactions,
+                close: view.close.clone(),
                 account,
             },
             first_transaction_on,

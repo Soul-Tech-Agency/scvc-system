@@ -4,7 +4,7 @@ use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 
 use super::{BankInput, NAME_IN_USE, PERSONAL_FIELDS, account_json};
-use crate::application::repositories::traits::account_repository::AccountView;
+use crate::application::repositories::traits::account_repository::{AccountCloseView, AccountView};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::{Repositories, conflict, period_lock};
 use crate::enterprise::entities::account::Account;
@@ -74,6 +74,7 @@ impl RegisterAccountUseCase {
             data: AccountView {
                 balance: account.opening_balance(),
                 has_transactions: false,
+                close: AccountCloseView::default_for(account.kind()),
                 account,
             },
         })

@@ -8732,3 +8732,134 @@ mod qa_period_lock {
         }
     }
 }
+
+#[sqlx::test(migrations = false)]
+async fn the_account_reads_carry_the_close_settings_and_the_last_closed_month(pool: PgPool) {
+    let api = api(&pool).await;
+    let bank = api
+        .created(
+            "/accounts",
+            json!({
+                "name": "Sicredi", "kind": "bank", "opening_balance": 0, "opening_on": "2026-01-01",
+                "bank": { "bank_code": "748", "branch": "0101", "number": "23456-7" }
+            }),
+        )
+        .await;
+    let cash = api
+        .created(
+            "/accounts",
+            json!({ "name": "Caixa", "kind": "cash", "opening_balance": 0, "opening_on": "2026-01-01" }),
+        )
+        .await;
+    assert_eq!(bank["statement_mode"], "with_statement");
+    assert_eq!(cash["statement_mode"], "without_statement");
+    assert_eq!(
+        (
+            &bank["first_close_month"],
+            &bank["last_closed_month"],
+            &bank["close_settings_version"]
+        ),
+        (&Value::Null, &Value::Null, &json!(0))
+    );
+    sqlx::query(
+        "INSERT INTO finance.account_close_settings
+           (account_id, company_id, statement_mode, first_close_month, version, updated_by,
+            updated_at)
+         VALUES ($1, $2, 'without_statement', '2026-07-01', 3, gen_random_uuid(), now())",
+    )
+    .bind(Uuid::parse_str(&id(&bank)).unwrap())
+    .bind(api.company_id)
+    .execute(&api.pool)
+    .await
+    .unwrap();
+    for (month, reopened) in [
+        ("2026-07-01", false),
+        ("2026-08-01", false),
+        ("2026-09-01", true),
+    ] {
+        sqlx::query(
+            "INSERT INTO finance.account_period_closes
+               (id, company_id, account_id, month, closed_by, closed_at, system_balance,
+                compared_balance, compared_source, matched_lines, reopened_by, reopened_at,
+                reopen_reason, reopen_cause)
+             VALUES (gen_random_uuid(), $1, $2, $3, gen_random_uuid(), now(), 0, 0, 'counted', 0,
+                     CASE WHEN $4 THEN gen_random_uuid() END, CASE WHEN $4 THEN now() END,
+                     CASE WHEN $4 THEN 'Nota de setembro atrasada.' END,
+                     CASE WHEN $4 THEN 'account' END)",
+        )
+        .bind(api.company_id)
+        .bind(Uuid::parse_str(&id(&bank)).unwrap())
+        .bind(crate::application::usecases::fixtures::date(month))
+        .bind(reopened)
+        .execute(&api.pool)
+        .await
+        .unwrap();
+    }
+
+    let list = api.ok(Method::GET, "/accounts", None).await;
+    let detail = api
+        .ok(Method::GET, &format!("/accounts/{}", id(&bank)), None)
+        .await;
+    let renamed = api
+        .ok(
+            Method::PATCH,
+            &format!("/accounts/{}", id(&bank)),
+            Some(json!({ "name": "Sicredi Marco" })),
+        )
+        .await;
+
+    let listed = list["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|account| account["id"] == bank["id"])
+        .unwrap();
+    for read in [listed, &detail["data"], &renamed["data"]] {
+        assert_eq!(read["statement_mode"], "without_statement", "{read}");
+        assert_eq!(read["first_close_month"], "2026-07");
+        assert_eq!(read["last_closed_month"], "2026-08");
+        assert_eq!(read["close_settings_version"], 3);
+    }
+    let other = list["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|account| account["id"] == cash["id"])
+        .unwrap();
+    assert_eq!(other["last_closed_month"], Value::Null);
+    assert_eq!(other["close_settings_version"], 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn another_company_s_settings_and_closes_never_reach_an_account_read(pool: PgPool) {
+    let api = api(&pool).await;
+    let cash = api
+        .created(
+            "/accounts",
+            json!({ "name": "Caixa", "kind": "cash", "opening_balance": 0, "opening_on": "2026-01-01" }),
+        )
+        .await;
+    let other = Uuid::now_v7();
+    let account_id = Uuid::parse_str(&id(&cash)).unwrap();
+    let joined = sqlx::query(
+        "INSERT INTO finance.account_close_settings
+           (account_id, company_id, statement_mode, first_close_month, version, updated_by,
+            updated_at)
+         VALUES ($1, $2, 'without_statement', '2026-07-01', 5, gen_random_uuid(), now())",
+    )
+    .bind(account_id)
+    .bind(other)
+    .execute(&api.pool)
+    .await;
+    assert!(
+        joined.is_err(),
+        "a settings row must belong to the account's company"
+    );
+
+    let detail = api
+        .ok(Method::GET, &format!("/accounts/{}", id(&cash)), None)
+        .await;
+
+    assert_eq!(detail["data"]["close_settings_version"], 0);
+    assert_eq!(detail["data"]["first_close_month"], Value::Null);
+}

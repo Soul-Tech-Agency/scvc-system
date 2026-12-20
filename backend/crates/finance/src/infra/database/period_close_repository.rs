@@ -3,7 +3,7 @@ use chrono::NaiveDate;
 use shared_kernel::events::{ActionPerformed, EventEnvelope};
 use shared_kernel::period_lock::hold_periods;
 use shared_kernel::{RepositoryError, contention, outbox};
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use super::{conflict, corrupt};
@@ -24,6 +24,14 @@ impl PgPeriodCloseRepository {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
     }
+}
+
+const LOCK_TIMEOUT: &str = "SET LOCAL lock_timeout = '10s'";
+
+async fn begin(pool: &PgPool) -> Result<Transaction<'static, Postgres>, RepositoryError> {
+    let mut tx = pool.begin().await?;
+    sqlx::query(LOCK_TIMEOUT).execute(&mut *tx).await?;
+    Ok(tx)
 }
 
 fn mode(text: Option<String>) -> Result<Option<StatementMode>, RepositoryError> {
@@ -277,7 +285,7 @@ impl PeriodCloseRepository for PgPeriodCloseRepository {
         change: &CloseSettingsChange,
         action: &ActionPerformed,
     ) -> Result<SettingsWrite, RepositoryError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = begin(&self.pool).await?;
         if lock_account(&mut tx, change.company_id, change.account_id)
             .await?
             .is_none()
@@ -350,7 +358,7 @@ impl PeriodCloseRepository for PgPeriodCloseRepository {
         action: &ActionPerformed,
         events: &[EventEnvelope],
     ) -> Result<CloseWrite, RepositoryError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = begin(&self.pool).await?;
         hold_periods(&mut tx, &[(close.company_id, close.month)]).await?;
         let Some(kind) = lock_account(&mut tx, close.company_id, close.account_id).await? else {
             return Err(conflict("accounts"));
@@ -421,7 +429,7 @@ impl PeriodCloseRepository for PgPeriodCloseRepository {
         action: &ActionPerformed,
         events: &[EventEnvelope],
     ) -> Result<ReopenWrite, RepositoryError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = begin(&self.pool).await?;
         let keys: Vec<(Uuid, NaiveDate)> = expected
             .account
             .iter()

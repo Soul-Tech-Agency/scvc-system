@@ -27,6 +27,7 @@ pub struct DroppedMatch {
 pub enum StatementWrite<T> {
     Done(T),
     PeriodClosed,
+    NotExpected,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
