@@ -2,7 +2,7 @@
 
 import { ArrowUpRight, ChevronDown, Hand, Info, Lightbulb, Link2, Unlink, Wand2 } from "lucide-react";
 import Link from "next/link";
-import { useId, useImperativeHandle, type MouseEvent, type ReactNode, type Ref } from "react";
+import { Fragment, useId, useImperativeHandle, useMemo, type MouseEvent, type ReactNode, type Ref } from "react";
 
 import { PendingButton } from "@/components/shared/pending-button";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -20,7 +20,7 @@ import type { ListTotal, StatementLine, StatementMatch, SystemRow } from "../api
 import { systemRowPath } from "../lib/paths";
 import { memoOf, originLine, rowTitle, type Selection, type SelectionSums } from "../lib/reconciliation";
 import { RECONCILIATION_TEXTS, formatShortDate, formatShortInstant } from "../lib/texts";
-import { useVirtualRows, type VirtualRows } from "../lib/use-virtual-rows";
+import { useVirtualRows, type VirtualRow, type VirtualRows } from "../lib/use-virtual-rows";
 
 export function Signed({ value, className }: { value: number | null; className?: string }) {
   return <span className={cn("tabular-nums", className)}>{formatMoney(value)}</span>;
@@ -70,15 +70,14 @@ function SpacerRow({ height, columns }: { height: number; columns: number }) {
   );
 }
 
-function rowIndexes(virtual: VirtualRows, count: number): number[] {
-  return virtual.enabled ? virtual.rows.map((row) => row.index) : Array.from({ length: count }, (_, index) => index);
+function drawnRows(virtual: VirtualRows, count: number): readonly VirtualRow[] {
+  return virtual.enabled ? virtual.rows : Array.from({ length: count }, (_, index) => ({ index, spaceBefore: 0 }));
 }
 
 function VirtualBody({ virtual, columns, children }: { virtual: VirtualRows; columns: number; children: ReactNode }) {
-  const { attachBody, onBodyKeyDown, paddingTop, paddingBottom } = virtual;
+  const { attachBody, onBodyKeyDown, onBodyFocus, onBodyBlur, paddingBottom } = virtual;
   return (
-    <TableBody ref={attachBody} onKeyDown={onBodyKeyDown}>
-      <SpacerRow height={paddingTop} columns={columns} />
+    <TableBody ref={attachBody} onKeyDown={onBodyKeyDown} onFocus={onBodyFocus} onBlur={onBodyBlur}>
       {children}
       <SpacerRow height={paddingBottom} columns={columns} />
     </TableBody>
@@ -95,6 +94,8 @@ function virtualRowProps(virtual: VirtualRows, index: number) {
 
 export type PaneScroll = { scrollToRow: (id: string) => void };
 
+export type PaneFocus = { focusFirst: () => boolean };
+
 export function LinesPane({
   lines,
   total,
@@ -103,6 +104,7 @@ export function LinesPane({
   onToggle,
   onSuggestions,
   headingRef,
+  paneRef,
 }: {
   lines: readonly StatementLine[];
   total: ListTotal;
@@ -111,8 +113,12 @@ export function LinesPane({
   onToggle: (id: string) => void;
   onSuggestions: (line: StatementLine) => void;
   headingRef?: Ref<HTMLHeadingElement>;
+  paneRef?: Ref<PaneFocus>;
 }) {
-  const virtual = useVirtualRows(lines.length);
+  const keys = useMemo(() => lines.map((line) => line.id), [lines]);
+  const virtual = useVirtualRows(keys);
+  const { focusIndex } = virtual;
+  useImperativeHandle(paneRef, () => ({ focusFirst: () => focusIndex(0) }), [focusIndex]);
   return (
     <section aria-labelledby="pane-lines" data-pane="lines" className="flex min-w-0 flex-col gap-3">
       <PaneHeading id="pane-lines" title={RECONCILIATION_TEXTS.missingInSystem} total={total} headingRef={headingRef} />
@@ -144,7 +150,7 @@ export function LinesPane({
               </TableRow>
             </TableHeader>
             <VirtualBody virtual={virtual} columns={editable ? 4 : 3}>
-              {rowIndexes(virtual, lines.length).map((index) => {
+              {drawnRows(virtual, lines.length).map(({ index, spaceBefore }) => {
                 const line = lines[index];
                 if (!line) return null;
                 const memo = memoOf(line);
@@ -152,51 +158,53 @@ export function LinesPane({
                 const checked = selection.lines.has(line.id);
                 const suggestions = line.suggestions ?? [];
                 return (
-                  <TableRow
-                    key={line.id}
-                    {...virtualRowProps(virtual, index)}
-                    data-state={checked ? "selected" : undefined}
-                    className={cn(editable && "cursor-pointer")}
-                    onClick={(event) => {
-                      if (editable && !isFromControl(event)) onToggle(line.id);
-                    }}
-                  >
-                    {editable ? (
-                      <SelectCell
-                        checked={checked}
-                        label={RECONCILIATION_TEXTS.selectRow(date, formatMoney(line.amount_cents))}
-                        onToggle={() => onToggle(line.id)}
-                      />
-                    ) : null}
-                    <TableCell className="align-top tabular-nums max-md:order-2">{formatShortDate(line.posted_on)}</TableCell>
-                    <TableCell className="min-w-0 align-top whitespace-normal max-md:order-1 max-md:flex-1">
-                      <span className="line-clamp-2 wrap-anywhere" title={memo}>
-                        {memo}
-                      </span>
-                      {suggestions.length > 0 || line.suggestions_truncated ? (
-                        <span className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-                          <Lightbulb aria-hidden="true" className="size-4 shrink-0" />
-                          {line.suggestions_truncated
-                            ? RECONCILIATION_TEXTS.tooManySuggestions
-                            : RECONCILIATION_TEXTS.suggestions(suggestions.length)}
-                          {editable ? (
-                            <Button
-                              type="button"
-                              variant="link"
-                              size="sm"
-                              className="h-auto p-0 max-md:min-h-11"
-                              onClick={() => onSuggestions(line)}
-                            >
-                              {RECONCILIATION_TEXTS.seeSuggestions}
-                            </Button>
-                          ) : null}
-                        </span>
+                  <Fragment key={line.id}>
+                    <SpacerRow height={spaceBefore} columns={editable ? 4 : 3} />
+                    <TableRow
+                      {...virtualRowProps(virtual, index)}
+                      data-state={checked ? "selected" : undefined}
+                      className={cn(editable && "cursor-pointer")}
+                      onClick={(event) => {
+                        if (editable && !isFromControl(event)) onToggle(line.id);
+                      }}
+                    >
+                      {editable ? (
+                        <SelectCell
+                          checked={checked}
+                          label={RECONCILIATION_TEXTS.selectRow(date, formatMoney(line.amount_cents))}
+                          onToggle={() => onToggle(line.id)}
+                        />
                       ) : null}
-                    </TableCell>
-                    <TableCell className="text-right align-top max-md:order-3 max-md:ml-auto">
-                      <Signed value={line.amount_cents} />
-                    </TableCell>
-                  </TableRow>
+                      <TableCell className="align-top tabular-nums max-md:order-2">{formatShortDate(line.posted_on)}</TableCell>
+                      <TableCell className="min-w-0 align-top whitespace-normal max-md:order-1 max-md:flex-1">
+                        <span className="line-clamp-2 wrap-anywhere" title={memo}>
+                          {memo}
+                        </span>
+                        {suggestions.length > 0 || line.suggestions_truncated ? (
+                          <span className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                            <Lightbulb aria-hidden="true" className="size-4 shrink-0" />
+                            {line.suggestions_truncated
+                              ? RECONCILIATION_TEXTS.tooManySuggestions
+                              : RECONCILIATION_TEXTS.suggestions(suggestions.length)}
+                            {editable ? (
+                              <Button
+                                type="button"
+                                variant="link"
+                                size="sm"
+                                className="h-auto p-0 max-md:min-h-11"
+                                onClick={() => onSuggestions(line)}
+                              >
+                                {RECONCILIATION_TEXTS.seeSuggestions}
+                              </Button>
+                            ) : null}
+                          </span>
+                        ) : null}
+                      </TableCell>
+                      <TableCell className="text-right align-top max-md:order-3 max-md:ml-auto">
+                        <Signed value={line.amount_cents} />
+                      </TableCell>
+                    </TableRow>
+                  </Fragment>
                 );
               })}
             </VirtualBody>
@@ -237,16 +245,18 @@ export function RowsPane({
   onToggle: (id: string) => void;
   scrollRef?: Ref<PaneScroll>;
 }) {
-  const virtual = useVirtualRows(rows.length);
+  const keys = useMemo(() => rows.map((row) => row.transaction_id), [rows]);
+  const virtual = useVirtualRows(keys);
+  const { scrollToIndex } = virtual;
   useImperativeHandle(
     scrollRef,
     () => ({
       scrollToRow: (id: string) => {
         const index = rows.findIndex((row) => row.transaction_id === id);
-        if (index >= 0) virtual.scrollToIndex(index);
+        if (index >= 0) scrollToIndex(index);
       },
     }),
-    [rows, virtual],
+    [rows, scrollToIndex],
   );
   return (
     <section aria-labelledby="pane-rows" data-pane="rows" className="flex min-w-0 flex-col gap-3">
@@ -280,41 +290,43 @@ export function RowsPane({
               </TableRow>
             </TableHeader>
             <VirtualBody virtual={virtual} columns={editable ? 5 : 4}>
-              {rowIndexes(virtual, rows.length).map((index) => {
+              {drawnRows(virtual, rows.length).map(({ index, spaceBefore }) => {
                 const row = rows[index];
                 if (!row) return null;
                 const date = formatCalendarDate(row.occurred_on);
                 const checked = selection.transactions.has(row.transaction_id);
                 return (
-                  <TableRow
-                    key={row.transaction_id}
-                    {...virtualRowProps(virtual, index)}
-                    data-row-id={row.transaction_id}
-                    data-state={checked ? "selected" : undefined}
-                    className={cn(editable && "cursor-pointer")}
-                    onClick={(event) => {
-                      if (editable && !isFromControl(event)) onToggle(row.transaction_id);
-                    }}
-                  >
-                    {editable ? (
-                      <SelectCell
-                        checked={checked}
-                        label={RECONCILIATION_TEXTS.selectRow(date, formatMoney(row.amount_cents))}
-                        onToggle={() => onToggle(row.transaction_id)}
-                      />
-                    ) : null}
-                    <TableCell className="align-top tabular-nums max-md:order-2">{formatShortDate(row.occurred_on)}</TableCell>
-                    <TableCell className="min-w-0 align-top whitespace-normal max-md:order-1 max-md:flex-1">
-                      <span className="block wrap-anywhere">{rowTitle(row)}</span>
-                      <span className="block text-sm text-muted-foreground wrap-anywhere">{originLine(row)}</span>
-                    </TableCell>
-                    <TableCell className="text-right align-top max-md:order-3 max-md:ml-auto">
-                      <Signed value={row.amount_cents} />
-                    </TableCell>
-                    <TableCell className="w-11 align-top max-md:order-4">
-                      <OpenRowLink row={row} />
-                    </TableCell>
-                  </TableRow>
+                  <Fragment key={row.transaction_id}>
+                    <SpacerRow height={spaceBefore} columns={editable ? 5 : 4} />
+                    <TableRow
+                      {...virtualRowProps(virtual, index)}
+                      data-row-id={row.transaction_id}
+                      data-state={checked ? "selected" : undefined}
+                      className={cn(editable && "cursor-pointer")}
+                      onClick={(event) => {
+                        if (editable && !isFromControl(event)) onToggle(row.transaction_id);
+                      }}
+                    >
+                      {editable ? (
+                        <SelectCell
+                          checked={checked}
+                          label={RECONCILIATION_TEXTS.selectRow(date, formatMoney(row.amount_cents))}
+                          onToggle={() => onToggle(row.transaction_id)}
+                        />
+                      ) : null}
+                      <TableCell className="align-top tabular-nums max-md:order-2">{formatShortDate(row.occurred_on)}</TableCell>
+                      <TableCell className="min-w-0 align-top whitespace-normal max-md:order-1 max-md:flex-1">
+                        <span className="block wrap-anywhere">{rowTitle(row)}</span>
+                        <span className="block text-sm text-muted-foreground wrap-anywhere">{originLine(row)}</span>
+                      </TableCell>
+                      <TableCell className="text-right align-top max-md:order-3 max-md:ml-auto">
+                        <Signed value={row.amount_cents} />
+                      </TableCell>
+                      <TableCell className="w-11 align-top max-md:order-4">
+                        <OpenRowLink row={row} />
+                      </TableCell>
+                    </TableRow>
+                  </Fragment>
                 );
               })}
             </VirtualBody>

@@ -53,7 +53,7 @@ import { AccountStateBadge, NoStatementBadge } from "./period-badges";
 import { PeriodLockNotice } from "./period-lock-notice";
 import { CashMovements } from "./cash-movements";
 import { CashFigures, StatementFigures } from "./reconciliation-figures";
-import { LinesPane, MatchBar, MatchedSection, RowsPane, type PaneScroll } from "./reconciliation-lists";
+import { LinesPane, MatchBar, MatchedSection, RowsPane, type PaneFocus, type PaneScroll } from "./reconciliation-lists";
 import { ReopenAccountDialog } from "./reopen-dialogs";
 import { StatementUploadDialog } from "./statement-upload-dialog";
 
@@ -210,6 +210,7 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
   const closeReasonId = useId();
   const linesHeading = useRef<HTMLHeadingElement>(null);
   const rowsPane = useRef<PaneScroll>(null);
+  const linesPane = useRef<PaneFocus>(null);
 
   const [selection, setSelection] = useState<Selection>(EMPTY_SELECTION);
   const [dialog, setDialog] = useState<DialogKind | null>(null);
@@ -367,8 +368,7 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
         RECONCILIATION_TEXTS.matchedStatus(lineIds.length, transactionIds.length, next.balances.difference_cents),
       );
       window.setTimeout(() => {
-        const first = document.querySelector<HTMLElement>("[data-pane='lines'] [role='checkbox']");
-        (first ?? linesHeading.current)?.focus();
+        if (!linesPane.current?.focusFirst()) linesHeading.current?.focus();
       }, 0);
     } catch (error) {
       if (isApiError(error) && error.status === 422 && error.code !== "period_closed") setMatchError(error.message);
@@ -507,6 +507,7 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
               onToggle={(id) => changeSelection((current) => ({ ...current, lines: toggle(current.lines, id) }))}
               onSuggestions={showSuggestions}
               headingRef={linesHeading}
+              paneRef={linesPane}
             />
           ) : null}
           {showRows ? (

@@ -1,7 +1,7 @@
 "use client";
 
-import { useWindowVirtualizer } from "@tanstack/react-virtual";
-import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { defaultRangeExtractor, useWindowVirtualizer, type Range } from "@tanstack/react-virtual";
+import { useCallback, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 
 export const VIRTUALIZE_ABOVE = 200;
 
@@ -13,23 +13,33 @@ function focusablesOf(row: Element): HTMLElement[] {
   return [...row.querySelectorAll<HTMLElement>(FOCUSABLE)];
 }
 
-export type VirtualRow = { index: number; key: string | number | bigint };
+export type VirtualRow = { index: number; spaceBefore: number };
 
 export type VirtualRows = {
   enabled: boolean;
   rows: readonly VirtualRow[];
-  paddingTop: number;
   paddingBottom: number;
   attachBody: (node: HTMLTableSectionElement | null) => void;
   measureRow: (node: HTMLTableRowElement | null) => void;
   onBodyKeyDown: (event: KeyboardEvent<HTMLTableSectionElement>) => void;
+  onBodyFocus: (event: FocusEvent<HTMLTableSectionElement>) => void;
+  onBodyBlur: (event: FocusEvent<HTMLTableSectionElement>) => void;
   scrollToIndex: (index: number) => void;
+  focusIndex: (index: number) => boolean;
 };
 
-export function useVirtualRows(count: number): VirtualRows {
+function rowIndexOf(target: EventTarget | null): number | null {
+  if (!(target instanceof Element)) return null;
+  const row = target.closest<HTMLTableRowElement>("tr[data-index]");
+  return row ? Number(row.dataset.index) : null;
+}
+
+export function useVirtualRows(keys: readonly string[]): VirtualRows {
+  const count = keys.length;
   const enabled = count > VIRTUALIZE_ABOVE;
   const body = useRef<HTMLTableSectionElement | null>(null);
   const [scrollMargin, setScrollMargin] = useState(0);
+  const [focusedKey, setFocusedKey] = useState<string | null>(null);
 
   useLayoutEffect(() => {
     if (!enabled) return;
@@ -42,19 +52,36 @@ export function useVirtualRows(count: number): VirtualRows {
     return () => observer.disconnect();
   }, [enabled]);
 
-  const virtualizer = useWindowVirtualizer<HTMLTableRowElement>({
+  const focusedIndex = focusedKey === null ? -1 : keys.indexOf(focusedKey);
+
+  const getItemKey = useCallback((index: number) => keys[index] ?? index, [keys]);
+  const rangeExtractor = useCallback(
+    (range: Range) => {
+      const indexes = defaultRangeExtractor(range);
+      if (focusedIndex < 0 || indexes.includes(focusedIndex)) return indexes;
+      return [...indexes, focusedIndex].sort((a, b) => a - b);
+    },
+    [focusedIndex],
+  );
+
+  const virtualizer = useWindowVirtualizer<HTMLTableRowElement, string | number>({
     count,
     enabled,
     estimateSize: () => ROW_ESTIMATE,
     overscan: OVERSCAN,
     scrollMargin,
+    getItemKey,
+    rangeExtractor,
+    useFlushSync: false,
   });
 
   const items = enabled ? virtualizer.getVirtualItems() : [];
-  const first = items[0];
+  const rows: VirtualRow[] = items.map((item, position) => {
+    const previousEnd = position === 0 ? scrollMargin : (items[position - 1]?.end ?? scrollMargin);
+    return { index: item.index, spaceBefore: Math.max(item.start - previousEnd, 0) };
+  });
   const last = items[items.length - 1];
   const total = enabled ? virtualizer.getTotalSize() : 0;
-  const paddingTop = first ? Math.max(first.start - scrollMargin, 0) : 0;
   const paddingBottom = last ? Math.max(total - (last.end - scrollMargin), 0) : 0;
 
   const focusFrom = useCallback(
@@ -99,6 +126,19 @@ export function useVirtualRows(count: number): VirtualRows {
     [enabled, count, virtualizer, focusFrom],
   );
 
+  const onBodyFocus = useCallback(
+    (event: FocusEvent<HTMLTableSectionElement>) => {
+      const index = rowIndexOf(event.target);
+      setFocusedKey(index === null ? null : (keys[index] ?? null));
+    },
+    [keys],
+  );
+
+  const onBodyBlur = useCallback((event: FocusEvent<HTMLTableSectionElement>) => {
+    if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+    setFocusedKey(null);
+  }, []);
+
   const attachBody = useCallback((node: HTMLTableSectionElement | null) => {
     body.current = node;
   }, []);
@@ -114,14 +154,26 @@ export function useVirtualRows(count: number): VirtualRows {
     [enabled, virtualizer],
   );
 
+  const focusIndex = useCallback(
+    (index: number) => {
+      if (index < 0 || index >= count) return false;
+      if (enabled) virtualizer.scrollToIndex(index, { align: "auto" });
+      focusFrom(index, 1);
+      return true;
+    },
+    [enabled, count, virtualizer, focusFrom],
+  );
+
   return {
     enabled,
-    rows: items.map((item) => ({ index: item.index, key: item.key })),
-    paddingTop,
+    rows,
     paddingBottom,
     attachBody,
     measureRow: virtualizer.measureElement,
     onBodyKeyDown,
+    onBodyFocus,
+    onBodyBlur,
     scrollToIndex,
+    focusIndex,
   };
 }

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StatementLine, SystemRow } from "../api/types";
 import { EMPTY_SELECTION } from "../lib/reconciliation";
 import { aSampleLine, aSystemRow } from "../test/factories";
-import { LinesPane, RowsPane, type PaneScroll } from "./reconciliation-lists";
+import { LinesPane, RowsPane, type PaneFocus, type PaneScroll } from "./reconciliation-lists";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
@@ -180,5 +180,109 @@ describe("reconciliation panes virtualization (m7)", () => {
 
     expect(spy).toHaveBeenCalledWith({ block: "center" });
     expect(spy.mock.contexts[0]).toHaveAttribute("data-row-id", "tx-2");
+  });
+
+  it("keeps measured heights with their line after a middle line leaves the list (L1)", () => {
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+      if (!(this instanceof HTMLTableRowElement)) return 0;
+      return this.textContent?.includes("ALTA") ? ROW_HEIGHT * 3 : ROW_HEIGHT;
+    });
+    const lines = linesOf(300).map((line, index) =>
+      index === 1 ? { ...line, memo: "ALTA", memo_display: "ALTA" } : line,
+    );
+    const drawnHeight = (table: HTMLElement) =>
+      bodyRows(table).reduce((sum, row) => sum + (row.textContent?.includes("ALTA") ? ROW_HEIGHT * 3 : ROW_HEIGHT), 0);
+    const spacerHeight = (table: HTMLElement) =>
+      [...table.querySelectorAll<HTMLElement>("tbody [data-spacer] td")].reduce(
+        (sum, cell) => sum + Number.parseFloat(cell.style.height || "0"),
+        0,
+      );
+    const { rerender } = renderLines(lines);
+    const table = screen.getByRole("table");
+    expect(drawnHeight(table) + spacerHeight(table)).toBe(ROW_HEIGHT * 302);
+
+    const remaining = lines.filter((_, index) => index !== 1);
+    rerender(
+      <LinesPane
+        lines={remaining}
+        total={{ count: remaining.length, total_cents: 0 }}
+        selection={EMPTY_SELECTION}
+        editable
+        onToggle={() => undefined}
+        onSuggestions={() => undefined}
+      />,
+    );
+
+    expect(screen.queryByText("ALTA")).not.toBeInTheDocument();
+    expect(drawnHeight(table) + spacerHeight(table)).toBe(ROW_HEIGHT * 299);
+  });
+
+  it("keeps the focused row drawn while the page scrolls away from it, and lets it go once focus leaves (L2)", async () => {
+    renderLines(linesOf(300));
+    const table = screen.getByRole("table");
+    const checkbox = within(table.querySelector<HTMLElement>("tr[data-index='0']")!).getByRole("checkbox");
+    act(() => checkbox.focus());
+
+    act(() => {
+      window.scrollTo({ top: 200 * ROW_HEIGHT });
+    });
+
+    await waitFor(() => expect(table.querySelector("tr[data-index='200']")).not.toBeNull());
+    expect(table.querySelector("tr[data-index='0']")).not.toBeNull();
+    expect(checkbox).toHaveFocus();
+    expect(table).toHaveAttribute("aria-rowcount", "301");
+
+    act(() => checkbox.blur());
+
+    await waitFor(() => expect(table.querySelector("tr[data-index='0']")).toBeNull());
+  });
+
+  it("focuses the first line's checkbox from far down the list (L3, focusFirst)", async () => {
+    const pane = createRef<PaneFocus>();
+    render(
+      <LinesPane
+        lines={linesOf(300)}
+        total={{ count: 300, total_cents: 0 }}
+        selection={EMPTY_SELECTION}
+        editable
+        onToggle={() => undefined}
+        onSuggestions={() => undefined}
+        paneRef={pane}
+      />,
+    );
+    act(() => {
+      window.scrollTo({ top: 200 * ROW_HEIGHT });
+    });
+    const table = screen.getByRole("table");
+    await waitFor(() => expect(table.querySelector("tr[data-index='0']")).toBeNull());
+
+    let focused = false;
+    act(() => {
+      focused = pane.current?.focusFirst() ?? false;
+    });
+
+    expect(focused).toBe(true);
+    await waitFor(() => {
+      const first = table.querySelector<HTMLElement>("tr[data-index='0']");
+      expect(first).not.toBeNull();
+      expect(within(first!).getByRole("checkbox", { name: /R\$\s1,00/ })).toHaveFocus();
+    });
+  });
+
+  it("reports no row to focus when the list is empty (L3)", () => {
+    const pane = createRef<PaneFocus>();
+    render(
+      <LinesPane
+        lines={[]}
+        total={{ count: 0, total_cents: 0 }}
+        selection={EMPTY_SELECTION}
+        editable
+        onToggle={() => undefined}
+        onSuggestions={() => undefined}
+        paneRef={pane}
+      />,
+    );
+
+    expect(pane.current?.focusFirst()).toBe(false);
   });
 });

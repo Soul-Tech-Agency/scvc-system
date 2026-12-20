@@ -90,6 +90,7 @@ describe("reconciliation virtualization, QA (#129)", () => {
 
     await user.click(within(bodyRows(table)[0]!).getByRole("checkbox"));
     expect(within(table.querySelector("tr[data-index='0']")!).getByRole("checkbox")).toBeChecked();
+    act(() => within(table.querySelector<HTMLElement>("tr[data-index='0']")!).getByRole("checkbox").blur());
 
     act(() => window.scrollTo({ top: 400 * ROW_HEIGHT }));
     await waitFor(() => expect(table.querySelector("tr[data-index='0']")).toBeNull());
