@@ -53,7 +53,7 @@ import { AccountStateBadge, NoStatementBadge } from "./period-badges";
 import { PeriodLockNotice } from "./period-lock-notice";
 import { CashMovements } from "./cash-movements";
 import { CashFigures, StatementFigures } from "./reconciliation-figures";
-import { LinesPane, MatchBar, MatchedSection, RowsPane } from "./reconciliation-lists";
+import { LinesPane, MatchBar, MatchedSection, RowsPane, type PaneScroll } from "./reconciliation-lists";
 import { ReopenAccountDialog } from "./reopen-dialogs";
 import { StatementUploadDialog } from "./statement-upload-dialog";
 
@@ -209,6 +209,7 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
   const removeMatch = useRemoveMatch();
   const closeReasonId = useId();
   const linesHeading = useRef<HTMLHeadingElement>(null);
+  const rowsPane = useRef<PaneScroll>(null);
 
   const [selection, setSelection] = useState<Selection>(EMPTY_SELECTION);
   const [dialog, setDialog] = useState<DialogKind | null>(null);
@@ -394,7 +395,7 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
     if (!isDesktop) void setPhoneParam("sistema");
     if (first) {
       window.setTimeout(() => {
-        document.querySelector(`[data-row-id='${first}']`)?.scrollIntoView({ block: "center" });
+        rowsPane.current?.scrollToRow(first);
       }, 0);
     }
   };
@@ -517,6 +518,7 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
               onToggle={(id) =>
                 changeSelection((current) => ({ ...current, transactions: toggle(current.transactions, id) }))
               }
+              scrollRef={rowsPane}
             />
           ) : null}
         </div>

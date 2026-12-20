@@ -2,7 +2,7 @@
 
 import { ArrowUpRight, ChevronDown, Hand, Info, Lightbulb, Link2, Unlink, Wand2 } from "lucide-react";
 import Link from "next/link";
-import { useId, type MouseEvent, type ReactNode, type Ref } from "react";
+import { useId, useImperativeHandle, type MouseEvent, type ReactNode, type Ref } from "react";
 
 import { PendingButton } from "@/components/shared/pending-button";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -20,6 +20,7 @@ import type { ListTotal, StatementLine, StatementMatch, SystemRow } from "../api
 import { systemRowPath } from "../lib/paths";
 import { memoOf, originLine, rowTitle, type Selection, type SelectionSums } from "../lib/reconciliation";
 import { RECONCILIATION_TEXTS, formatShortDate, formatShortInstant } from "../lib/texts";
+import { useVirtualRows, type VirtualRows } from "../lib/use-virtual-rows";
 
 export function Signed({ value, className }: { value: number | null; className?: string }) {
   return <span className={cn("tabular-nums", className)}>{formatMoney(value)}</span>;
@@ -60,6 +61,40 @@ function SelectCell({ checked, label, onToggle }: { checked: boolean; label: str
   );
 }
 
+function SpacerRow({ height, columns }: { height: number; columns: number }) {
+  if (height <= 0) return null;
+  return (
+    <tr aria-hidden="true" data-spacer="" className="border-0 hover:bg-transparent">
+      <td colSpan={columns} className="p-0" style={{ height }} />
+    </tr>
+  );
+}
+
+function rowIndexes(virtual: VirtualRows, count: number): number[] {
+  return virtual.enabled ? virtual.rows.map((row) => row.index) : Array.from({ length: count }, (_, index) => index);
+}
+
+function VirtualBody({ virtual, columns, children }: { virtual: VirtualRows; columns: number; children: ReactNode }) {
+  const { attachBody, onBodyKeyDown, paddingTop, paddingBottom } = virtual;
+  return (
+    <TableBody ref={attachBody} onKeyDown={onBodyKeyDown}>
+      <SpacerRow height={paddingTop} columns={columns} />
+      {children}
+      <SpacerRow height={paddingBottom} columns={columns} />
+    </TableBody>
+  );
+}
+
+function virtualRowProps(virtual: VirtualRows, index: number) {
+  return {
+    "data-index": index,
+    ref: virtual.enabled ? virtual.measureRow : undefined,
+    "aria-rowindex": virtual.enabled ? index + 2 : undefined,
+  };
+}
+
+export type PaneScroll = { scrollToRow: (id: string) => void };
+
 export function LinesPane({
   lines,
   total,
@@ -77,6 +112,7 @@ export function LinesPane({
   onSuggestions: (line: StatementLine) => void;
   headingRef?: Ref<HTMLHeadingElement>;
 }) {
+  const virtual = useVirtualRows(lines.length);
   return (
     <section aria-labelledby="pane-lines" data-pane="lines" className="flex min-w-0 flex-col gap-3">
       <PaneHeading id="pane-lines" title={RECONCILIATION_TEXTS.missingInSystem} total={total} headingRef={headingRef} />
@@ -84,7 +120,10 @@ export function LinesPane({
         <PaneEmpty text={RECONCILIATION_TEXTS.nothingMissingInSystem} />
       ) : (
         <div className="rounded-lg border">
-          <Table className="max-md:block max-md:[&_tbody]:block max-md:[&_thead]:sr-only max-md:[&_tr]:flex max-md:[&_tr]:flex-wrap">
+          <Table
+            aria-rowcount={virtual.enabled ? lines.length + 1 : undefined}
+            className="max-md:block max-md:[&_tbody]:block max-md:[&_thead]:sr-only max-md:[&_tr]:flex max-md:[&_tr]:flex-wrap"
+          >
             <caption className="sr-only">{RECONCILIATION_TEXTS.missingInSystemCaption}</caption>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
@@ -104,8 +143,10 @@ export function LinesPane({
                 </TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody>
-              {lines.map((line) => {
+            <VirtualBody virtual={virtual} columns={editable ? 4 : 3}>
+              {rowIndexes(virtual, lines.length).map((index) => {
+                const line = lines[index];
+                if (!line) return null;
                 const memo = memoOf(line);
                 const date = formatCalendarDate(line.posted_on);
                 const checked = selection.lines.has(line.id);
@@ -113,6 +154,7 @@ export function LinesPane({
                 return (
                   <TableRow
                     key={line.id}
+                    {...virtualRowProps(virtual, index)}
                     data-state={checked ? "selected" : undefined}
                     className={cn(editable && "cursor-pointer")}
                     onClick={(event) => {
@@ -157,7 +199,7 @@ export function LinesPane({
                   </TableRow>
                 );
               })}
-            </TableBody>
+            </VirtualBody>
           </Table>
         </div>
       )}
@@ -186,13 +228,26 @@ export function RowsPane({
   selection,
   editable,
   onToggle,
+  scrollRef,
 }: {
   rows: readonly SystemRow[];
   total: ListTotal;
   selection: Selection;
   editable: boolean;
   onToggle: (id: string) => void;
+  scrollRef?: Ref<PaneScroll>;
 }) {
+  const virtual = useVirtualRows(rows.length);
+  useImperativeHandle(
+    scrollRef,
+    () => ({
+      scrollToRow: (id: string) => {
+        const index = rows.findIndex((row) => row.transaction_id === id);
+        if (index >= 0) virtual.scrollToIndex(index);
+      },
+    }),
+    [rows, virtual],
+  );
   return (
     <section aria-labelledby="pane-rows" data-pane="rows" className="flex min-w-0 flex-col gap-3">
       <PaneHeading id="pane-rows" title={RECONCILIATION_TEXTS.missingInStatement} total={total} />
@@ -200,7 +255,10 @@ export function RowsPane({
         <PaneEmpty text={RECONCILIATION_TEXTS.nothingMissingInStatement} />
       ) : (
         <div className="rounded-lg border">
-          <Table className="max-md:block max-md:[&_tbody]:block max-md:[&_thead]:sr-only max-md:[&_tr]:flex max-md:[&_tr]:flex-wrap">
+          <Table
+            aria-rowcount={virtual.enabled ? rows.length + 1 : undefined}
+            className="max-md:block max-md:[&_tbody]:block max-md:[&_thead]:sr-only max-md:[&_tr]:flex max-md:[&_tr]:flex-wrap"
+          >
             <caption className="sr-only">{RECONCILIATION_TEXTS.missingInStatementCaption}</caption>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
@@ -221,13 +279,16 @@ export function RowsPane({
                 <TableHead scope="col" className="w-11 bg-muted" />
               </TableRow>
             </TableHeader>
-            <TableBody>
-              {rows.map((row) => {
+            <VirtualBody virtual={virtual} columns={editable ? 5 : 4}>
+              {rowIndexes(virtual, rows.length).map((index) => {
+                const row = rows[index];
+                if (!row) return null;
                 const date = formatCalendarDate(row.occurred_on);
                 const checked = selection.transactions.has(row.transaction_id);
                 return (
                   <TableRow
                     key={row.transaction_id}
+                    {...virtualRowProps(virtual, index)}
                     data-row-id={row.transaction_id}
                     data-state={checked ? "selected" : undefined}
                     className={cn(editable && "cursor-pointer")}
@@ -256,7 +317,7 @@ export function RowsPane({
                   </TableRow>
                 );
               })}
-            </TableBody>
+            </VirtualBody>
           </Table>
         </div>
       )}

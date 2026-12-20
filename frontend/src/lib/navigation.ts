@@ -8,6 +8,7 @@ import {
   Boxes,
   Building2,
   Calculator,
+  CalendarCheck,
   Cctv,
   CalendarClock,
   ClipboardCheck,
@@ -401,6 +402,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: BookText,
     kinds: EVERY_KIND,
     requires: "transaction:read",
+  },
+  {
+    group: "finance",
+    label: "Fechamento",
+    href: "/financeiro/fechamento",
+    icon: CalendarCheck,
+    kinds: EVERY_KIND,
+    requires: "account:read",
   },
   {
     group: "finance",
