@@ -1,6 +1,6 @@
 # ADR 0045: Bank reconciliation and period close (#129, slices 1, 2 and 2b)
 
-**Status:** **proposed, Revision 11 (2026-12-20)**: the S1-C2 rulings: bounded reopen keys, lock timeout of close/reopen/settings, deferred items, contract names (R11); Revision 10 (2026-12-20): R9.4's month range replaced by one company key, and the binding lock order for S2-A1's month closers (R10); Revision 9 (2026-12-19): the user reverses R8.3 (c) and (e); `month_closes` comes forward into S1-C1 (R9); Revision 8 (2026-12-19): the S1-C1 contract rulings and the intercompany refusal text (R8); Revision 7 (2026-12-19): the S1-B contract questions answered (R7); Revision 6 (2026-12-19): the text aligned with what S1-A built and approved (R6); Revision 5 (2026-12-16): contract gaps found by the frontend build closed in the fragment (R5); Revision 4 (2026-12-15): the Sicredi OFX sample folded into D5 (R4.1, R4.2) and every user question answered (R4.3); round 2 approved (QA [Security]) and approved with changes (DBA, Code Reviewer), text items folded in Revision 3; Revisions 1 to 3 kept as record. Software Architect (arch-close). Track **Full** (money, locks across five modules, an upload of personal data, owner-only actions). Reviews next: Database Architect (D4, D12), Code Reviewer, QA [Security] (D5, D9, D10).
+**Status:** **proposed, Revision 12 (2026-12-20)**: the S1-E rulings: export CSVs, retention audit, batch failure, purge lock timeout, paged OFX source; D5.6 retention text corrected (R12); Revision 11 (2026-12-20): the S1-C2 rulings: bounded reopen keys, lock timeout of close/reopen/settings, deferred items, contract names (R11); Revision 10 (2026-12-20): R9.4's month range replaced by one company key, and the binding lock order for S2-A1's month closers (R10); Revision 9 (2026-12-19): the user reverses R8.3 (c) and (e); `month_closes` comes forward into S1-C1 (R9); Revision 8 (2026-12-19): the S1-C1 contract rulings and the intercompany refusal text (R8); Revision 7 (2026-12-19): the S1-B contract questions answered (R7); Revision 6 (2026-12-19): the text aligned with what S1-A built and approved (R6); Revision 5 (2026-12-16): contract gaps found by the frontend build closed in the fragment (R5); Revision 4 (2026-12-15): the Sicredi OFX sample folded into D5 (R4.1, R4.2) and every user question answered (R4.3); round 2 approved (QA [Security]) and approved with changes (DBA, Code Reviewer), text items folded in Revision 3; Revisions 1 to 3 kept as record. Software Architect (arch-close). Track **Full** (money, locks across five modules, an upload of personal data, owner-only actions). Reviews next: Database Architect (D4, D12), Code Reviewer, QA [Security] (D5, D9, D10).
 **Spec:** `docs/product/features/period-close.md` (decisions 1 to 6 of 2026-12-10, Q-1..Q-20 of 2026-12-14, AC-1..AC-41). **Rules:** `backend/crates/finance/docs/period-close.md`; `crates/{fiscal,inventory,payroll}/docs/period-close.md`; `crates/weighing/docs/stock.md` ("A closed month"); `crates/farming/docs/applications.md`; `crates/finance/docs/withholdings.md` (`held_period_closed`); `crates/finance/docs/intercompany-payments.md`.
 **Screens:** `frontend/docs/design/screens/finance/{reconciliation,period-close-months,period-close-month,period-close-dialogs,period-lock}.md`.
 **Contract fragment:** `docs/adr/0045-period-close.openapi.yaml`.
@@ -157,12 +157,12 @@ On a mismatch: `statement_wrong_account`, which names the **account's** bank, br
   - The audit of an upload holds `account_id`, `month`, `sha256`, `line_count`, and `replaced`.
   - The entities' `Debug` prints `memo: ..`.
 - **Who reads lines:** `GET …/reconciliations/{yyyy-MM}` only, for the owner, `bank_statement:reconcile` or `bank_statement:create`. Never the assistant (D10), never an integration key.
-- **Export (AC-33)** carries the statements (`extratos.csv`), their lines with memos (`linhas_dos_extratos.csv`; the company's own bank data), the matches (`conciliacoes.csv`), the closes (`fechamentos_das_contas.csv`, `fechamentos_dos_meses.csv`, reasons included) and the marks.
+- **Export (AC-33)** carries the statements (`extratos.csv`), their lines with memos (`linhas_dos_extratos.csv`; the company's own bank data), the matches (`conciliacoes.csv`), the closes (`fechamentos_das_contas.csv`, `fechamentos_dos_meses.csv`, reasons included). The marks come with S2-A1 (R12.1).
   - The original files go in `financeiro/extratos/<statement_id>.ofx` through a **paged** source (`finance::export_statements_page`, one file per page, as `fiscal::export_company_page`), not in page 1: 60 months × 10 accounts × 2 MB would not fit in memory.
 - **Retention job** `purge_expired_statements` (in `app`, daily, `System`):
-  - it deletes up to 100 statements a run with `retain_until < today`: the file, the lines, the matches and the exclusions. The closes keep their figures;
-  - it sets the bypass of D3 (no transaction is touched, but the statement of a closed period is);
-  - it writes one `ActionPerformed` `finance.bank_statement.purge` per statement, with no memo.
+  - it deletes statements with `retain_until < today` in batches of 100, in a loop, within a 60 s budget per run (R2.9 F6): the file, the lines, the matches and the exclusions. The closes keep their figures;
+  - it uses no bypass and takes no period key (R2.4; `finance.period_lock_bypass` is dropped). Q-19 lets purges run in closed periods;
+  - it writes one `ActionPerformed` `finance.bank_statement.purge` per statement, with no memo and no FITID (R12.2).
 - **Company purge:** deletes everything. **A partner's LGPD purge** does not search memos (Q-27).
 
 ## D6. Reconciliation (AC-6..AC-9, AC-19; Q-1, Q-2)
@@ -1217,6 +1217,37 @@ S1-C2 follows `0045-period-close.openapi.yaml`:
 - the settings `PATCH` carries **`version`** (optimistic check against `close_settings_version`).
 
 Where a section above uses another name, the fragment's name wins.
+
+## Revision 12 (2026-12-20): the S1-E rulings
+
+**Input:** S1-E as built (`agent/s1e129` at `5a6c41ec`: statements export, closes CSVs, statements retention) and its reviews (Code Reviewer with Database Architect, and QA [Security]: approved). The rules as built are in `backend/crates/finance/docs/period-close.md`, section "Export and retention (slice 1, S1-E)". This is a docs-only revision with no review round. Where R12 differs from the text above, R12 wins. The fragment does not change.
+
+### R12.1 The export CSVs (amends D5.6)
+
+- Page 1 of the company export carries five finance CSVs: `extratos.csv`, `linhas_dos_extratos.csv`, `conciliacoes.csv`, `fechamentos_das_contas.csv` and `fechamentos_dos_meses.csv`.
+- **Exclusions are not exported.**
+- **Month-close marks are not exported in S1.** `month_close_marks` does not exist yet. S2-A1 adds them to the export when it creates the table. The Code Reviewer recorded this as an S2-A1 follow-up.
+- Every text goes through the kernel's CSV formula guard (R2.9 F13).
+
+### R12.2 The retention audit holds no memo and no FITID (Q-27)
+
+One `finance.bank_statement.purge` per statement, written as the `System` of its company. It holds `account_id`, `month`, `sha256`, `line_count` and `retain_until` only.
+
+### R12.3 A failed batch stops the run
+
+Each batch is one transaction. If a batch fails, it rolls back and the run stops. Batches already committed stay. The next daily run picks up what is left.
+
+### R12.4 A lock timeout on the purge ends the run as "more left"
+
+The batch selects with `FOR UPDATE SKIP LOCKED`. A lock timeout inside a batch is not an error: the batch rolls back, the run ends early, and the report says `more_left`, as when the 60 s budget runs out. Batches already committed stay (R12.3). Being fixed on `agent/s1e129`.
+
+### R12.5 The paged OFX source never skips a file
+
+`finance::export_statements_page` serves one statement file per page. A purge may run between two pages. The source must still serve every statement that survives the whole export, with no gap: it pages by keyset (the next statement after the last id served), or by any other means with no overlap between a purge and the paging. Being fixed on `agent/s1e129`.
+
+### R12.6 S1-C2 items already recorded
+
+The Code Reviewer asked that the bounded reopen keys and the `MonthReopened` deferral be recorded. They are: R11.1 and R11.3.
 
 ## Questions for the user (pt-BR, Revision 2: one list)
 
