@@ -151,6 +151,7 @@ impl UpdateCloseSettingsUseCase {
             .first_transaction_on(company_id, request.account_id)
             .await?;
         account.close = AccountCloseView {
+            setting: Some(statement_mode),
             statement_mode,
             first_close_month,
             version: request.version + 1,

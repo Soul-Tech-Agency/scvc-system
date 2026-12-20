@@ -5,12 +5,13 @@ use shared_kernel::{Actor, PeriodScope, UseCaseError};
 use uuid::Uuid;
 
 use super::{BankInput, NAME_IN_USE, PERSONAL_FIELDS, account_json};
-use crate::application::repositories::traits::account_repository::AccountView;
+use crate::application::repositories::traits::account_repository::{AccountCloseView, AccountView};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::period_lock;
 use crate::application::usecases::{Repositories, conflict};
 use crate::enterprise::value_objects::account_kind::AccountKind;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
+use crate::enterprise::value_objects::statement_mode::StatementMode;
 
 const OWNER_ONLY: &str =
     "Só o dono pode corrigir o saldo inicial ou a data de abertura de uma conta com lançamentos.";
@@ -157,7 +158,10 @@ impl UpdateAccountUseCase {
             data: AccountView {
                 balance: view.balance - view.account.opening_balance() + account.opening_balance(),
                 has_transactions: view.has_transactions,
-                close: view.close.clone(),
+                close: AccountCloseView {
+                    statement_mode: StatementMode::of(account.kind(), view.close.setting),
+                    ..view.close.clone()
+                },
                 account,
             },
             first_transaction_on,

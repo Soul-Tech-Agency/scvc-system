@@ -91,6 +91,7 @@ impl AccountRow {
             balance: self.balance,
             has_transactions: self.has_transactions,
             close: AccountCloseView {
+                setting,
                 statement_mode: StatementMode::of(kind, setting),
                 first_close_month: self.first_close_month,
                 version: self.close_settings_version,
