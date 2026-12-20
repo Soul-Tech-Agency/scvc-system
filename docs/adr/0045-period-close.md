@@ -1,6 +1,6 @@
 # ADR 0045: Bank reconciliation and period close (#129, slices 1, 2 and 2b)
 
-**Status:** **proposed, Revision 10 (2026-12-20)**: R9.4's month range replaced by one company key, and the binding lock order for S2-A1's month closers (R10); Revision 9 (2026-12-19): the user reverses R8.3 (c) and (e); `month_closes` comes forward into S1-C1 (R9); Revision 8 (2026-12-19): the S1-C1 contract rulings and the intercompany refusal text (R8); Revision 7 (2026-12-19): the S1-B contract questions answered (R7); Revision 6 (2026-12-19): the text aligned with what S1-A built and approved (R6); Revision 5 (2026-12-16): contract gaps found by the frontend build closed in the fragment (R5); Revision 4 (2026-12-15): the Sicredi OFX sample folded into D5 (R4.1, R4.2) and every user question answered (R4.3); round 2 approved (QA [Security]) and approved with changes (DBA, Code Reviewer), text items folded in Revision 3; Revisions 1 to 3 kept as record. Software Architect (arch-close). Track **Full** (money, locks across five modules, an upload of personal data, owner-only actions). Reviews next: Database Architect (D4, D12), Code Reviewer, QA [Security] (D5, D9, D10).
+**Status:** **proposed, Revision 11 (2026-12-20)**: the S1-C2 rulings: bounded reopen keys, lock timeout of close/reopen/settings, deferred items, contract names (R11); Revision 10 (2026-12-20): R9.4's month range replaced by one company key, and the binding lock order for S2-A1's month closers (R10); Revision 9 (2026-12-19): the user reverses R8.3 (c) and (e); `month_closes` comes forward into S1-C1 (R9); Revision 8 (2026-12-19): the S1-C1 contract rulings and the intercompany refusal text (R8); Revision 7 (2026-12-19): the S1-B contract questions answered (R7); Revision 6 (2026-12-19): the text aligned with what S1-A built and approved (R6); Revision 5 (2026-12-16): contract gaps found by the frontend build closed in the fragment (R5); Revision 4 (2026-12-15): the Sicredi OFX sample folded into D5 (R4.1, R4.2) and every user question answered (R4.3); round 2 approved (QA [Security]) and approved with changes (DBA, Code Reviewer), text items folded in Revision 3; Revisions 1 to 3 kept as record. Software Architect (arch-close). Track **Full** (money, locks across five modules, an upload of personal data, owner-only actions). Reviews next: Database Architect (D4, D12), Code Reviewer, QA [Security] (D5, D9, D10).
 **Spec:** `docs/product/features/period-close.md` (decisions 1 to 6 of 2026-12-10, Q-1..Q-20 of 2026-12-14, AC-1..AC-41). **Rules:** `backend/crates/finance/docs/period-close.md`; `crates/{fiscal,inventory,payroll}/docs/period-close.md`; `crates/weighing/docs/stock.md` ("A closed month"); `crates/farming/docs/applications.md`; `crates/finance/docs/withholdings.md` (`held_period_closed`); `crates/finance/docs/intercompany-payments.md`.
 **Screens:** `frontend/docs/design/screens/finance/{reconciliation,period-close-months,period-close-month,period-close-dialogs,period-lock}.md`.
 **Contract fragment:** `docs/adr/0045-period-close.openapi.yaml`.
@@ -1172,6 +1172,51 @@ S1-C1 writes no `month_closes` row, so R10.1 is safe only if S2-A1's writers fol
 | Race | a session holding the company key exclusive and inserting a `month_closes` row makes the account insert wait, then refuse; the reverse order passes |
 | Trigger | a writer that bypasses the unit of work hits `finance.accounts_period_guard`, which takes `finance.period_company_key(uuid)` and answers 422 `period_closed` (R9.7) |
 | Migration | the `replace_accounts_period_guard` up and down, with `finance.period_company_key(uuid)` |
+
+## Revision 11 (2026-12-20): the S1-C2 rulings
+
+**Input:** S1-C2 as built (close settings, account close and reopen) and its reviews (Code Reviewer and Database Architect confirmed R11.1). This is a docs-only revision with no review round: it records rulings already accepted. Where R11 differs from the text above, R11 wins. The API contract follows the fragment as it is (R11.4), so the fragment's version does not change.
+
+### R11.1 The account reopen's keys are bounded (replaces R2.8 item 8's range)
+
+R2.8 item 8 had the account reopen lock "every month from M to the current month" of the company. With a very old `first_close_month`, that is an unbounded number of advisory locks, the same problem R10 solved for the opening fields.
+
+**The reopen now does, in this order, in one transaction:**
+
+1. read the months of **that account** with a live close (`account_period_closes`, `reopened_at IS NULL`) from M on;
+2. take their **exclusive** period keys `period:<company_id>:<yyyy-mm>`, sorted (D1), in one `hold_periods` call;
+3. lock the account row `FOR NO KEY UPDATE`;
+4. re-read the same set. If it differs from step 1 in any way, answer 409 `conflict` and write nothing.
+
+**Why it is safe** (accepted by the Maestro, confirmed by the Code Reviewer and the Database Architect):
+
+- **Within one account**, the row lock and the re-read catch a close that slips in between steps 1 and 3. An account close takes the same row `FOR NO KEY UPDATE` (R2.1), so it either committed before step 3 and the re-read sees it (409), or it waits for the reopen.
+- **What is reopened is covered.** The reopen changes only the account's own closes from M on, and the month closes they bring down (D7.1). Those are exactly the months whose keys it holds exclusive.
+- **The months left out cannot cause a wrong write.** A reopen only widens what is open. A writer of a month the reopen did not lock can at worst be refused by a close that is about to be reopened (a spurious refusal, retried by the user), never write into a month that stays closed.
+
+### R11.2 Lock timeout of close, reopen and settings
+
+The account close, the account reopen and `PATCH /accounts/{id}/close-settings` run `SET LOCAL lock_timeout = '10s'` before `hold_periods`. Waiting on a held key or row past that answers 409 `conflict`, nothing written. This is the timeout of these owner actions. The writers' own key calls keep R2.7/CR-10's save-and-restore inside `share_periods`/`hold_periods`.
+
+### R11.3 Items deferred out of S1-C2
+
+| Item | Where it was | Lands in | Until then |
+|---|---|---|---|
+| `MonthReopened` for the month closes an account reopen brings down | D7.1 step 4 | **S2-K** (the event), emitted by S2-A1/S2-K | S1 writes only the audit record. No month close can exist before S2-A1 writes one (R9.3), so no event is lost in S1 |
+| Closing and reopening an account that is removed but still required | D6.4 step 2 | **S2-A1**, with `RequiredAccounts` | 404, as for any removed account |
+| `first_close_month_after_company` (Q-23 b) on the settings PATCH | Q-23 b | **S2-A1** | not checked |
+| The 422 detail `differences` / `difference_cents` | the close's 422 `period_not_reconciled` (fragment) | **S1-I**, with a kernel `ErrorDetail` variant (shared_kernel) | the 422 carries its code and message only |
+
+**Binding for S2-A1/S2-K:** the account reopen must emit `MonthReopened` for each month close it brings down, once the event exists.
+
+### R11.4 Contract names as in the fragment
+
+S1-C2 follows `0045-period-close.openapi.yaml`:
+
+- the close's refusal when the counted balance does not match is 422 **`counted_balance_differs`**;
+- the settings `PATCH` carries **`version`** (optimistic check against `close_settings_version`).
+
+Where a section above uses another name, the fragment's name wins.
 
 ## Questions for the user (pt-BR, Revision 2: one list)
 
