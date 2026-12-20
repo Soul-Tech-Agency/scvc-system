@@ -31,5 +31,5 @@ export function nextNumberText(next: number): string {
 }
 
 export function seriesChangeText(previous: number): string {
-  return `Ao mudar a série, informe o número da última nota emitida na nova série em cada ambiente. Os números da série ${previous} deixam de valer.`;
+  return `Ao mudar a série, informe o número da última nota emitida na nova série em cada ambiente. O contador da série ${previous} não passa para a nova.`;
 }
