@@ -254,7 +254,7 @@ finance_sharing_link_register              closed     -        -
 finance_sharing_link_remove                closed     soft     -
 finance_statement_balance_set              closed     -        -
 finance_statement_match_create             closed     -        -
-finance_statement_match_remove             closed     physical -
+finance_statement_match_remove             closed     soft     -
 finance_statement_upload                   closed     -        -
 finance_title_get                          read       -        Consultar título
 finance_title_documents                    read       -        Listar documentos do título

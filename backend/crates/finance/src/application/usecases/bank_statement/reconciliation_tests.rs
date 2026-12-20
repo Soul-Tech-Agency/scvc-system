@@ -40,6 +40,7 @@ fn entry(occurred_on: &str, amount: i64) -> SystemEntry {
 fn code(error: &UseCaseError) -> &'static str {
     match error {
         UseCaseError::Domain(DomainError::Rule { code, .. }) => code,
+        UseCaseError::PeriodClosed { .. } => "period_closed",
         UseCaseError::Domain(DomainError::Invalid { .. }) => "invalid",
         UseCaseError::Conflict { code, .. } => code,
         UseCaseError::Forbidden(_) => "forbidden",

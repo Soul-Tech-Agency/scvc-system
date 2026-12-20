@@ -16,8 +16,9 @@ pub fn is_hidden(character: char) -> bool {
 
 pub fn without_hidden(input: &str) -> String {
     input
-        .nfc()
+        .chars()
         .filter(|character| !is_hidden(*character))
+        .nfc()
         .collect()
 }
 
@@ -42,6 +43,11 @@ mod tests {
             without_hidden("PIX\u{0007} JO\u{200B}AO\u{2028}\u{2029}\u{FEFF}\u{202E}"),
             "PIX JOAO"
         );
+    }
+
+    #[test]
+    fn without_hidden_removes_a_hidden_character_before_composing() {
+        assert_eq!(without_hidden("A\u{200B}\u{0303}"), "\u{00C3}");
     }
 
     #[test]
