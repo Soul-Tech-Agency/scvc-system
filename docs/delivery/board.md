@@ -199,7 +199,7 @@ Production: build/first-round = main 3c31c945 (PR #14 merged 2026-12-14: scale B
 | Housekeeping | — | 383 worktrees under scvc-system.wt; remove the integrated ones (`agent rm`) | — | DevOps, after this wave |
 | #129 S1-N reopen notice (notification) | backend-dev | APPROVED c76fb1c9 (texts proposed, WhatsApp template needs Meta approval) | agent/s1n129 | S1 integration |
 | Docs PR #25 (docs-close, arch-alloc) | Maestro | merged 2026-12-19, main 5febc585 | — | — |
-| #129 period-close screens fix round (finance frontend) | frontend-dev | APPROVED d80ef063 (R7 round: frontend-qa APPROVED b3dbf1fe, CR APPROVED d80ef063; 123 tests; m6 waits Q4; m7 needs shared @tanstack/react-virtual) | agent/fe-close | S1 integration with backend; shared: @tanstack/react-virtual, sidebar "Fechamento", schema.ts swap after S1-I |
+| #129 period-close screens fix round (finance frontend) | frontend-dev | APPROVED 51011cd6 (m6 partial count + period_closed 422 alert on settlements, intercompany estorno, title form; no link on intercompany refusals; frontend-qa + CR APPROVED; follow-up: title form uses the refetched title when the R9.5 locks land; m7 needs shared @tanstack/react-virtual) | agent/fe-close | S1 integration with backend; shared: @tanstack/react-virtual, sidebar "Fechamento", schema.ts swap after S1-I |
 
 Security carry-overs for #129 (QA [Security], 2026-12-19):
 - I1-a, owner-only grant and key refusal for `bank_statement:`: already on agent/s1k129 (37de1998).
