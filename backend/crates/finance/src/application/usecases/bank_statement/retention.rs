@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use chrono::NaiveDate;
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, CONTENTION, RepositoryError, UseCaseError};
 
 use crate::application::repositories::traits::statement_retention_repository::{
     PurgedStatement, StatementRetentionRepository,
@@ -61,10 +61,28 @@ impl PurgeExpiredStatementsUseCase {
         let action = |statement: &PurgedStatement| purge_action(actor, statement);
         let mut report = StatementsPurgeReport::default();
         loop {
-            let purged = self
+            let purged = match self
                 .statements
                 .purge_expired(request.today, PURGE_BATCH, &action)
-                .await?;
+                .await
+            {
+                Ok(purged) => purged,
+                Err(RepositoryError::Conflict(cause)) if cause == CONTENTION => {
+                    tracing::warn!(
+                        purged = report.purged,
+                        "a statements purge batch timed out on a lock; the rest waits for the next run"
+                    );
+                    report.more_left = true;
+                    break;
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        purged = report.purged,
+                        "a statements purge batch failed; the batches already purged stay purged"
+                    );
+                    return Err(error.into());
+                }
+            };
             report.purged += purged.len();
             if purged.len() < PURGE_BATCH {
                 report.more_left = false;

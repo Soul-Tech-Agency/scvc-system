@@ -15,6 +15,8 @@ pub struct FakeRetentionState {
     pub actions: Vec<ActionPerformed>,
     pub calls: Vec<usize>,
     pub fail: bool,
+    pub fail_on_call: Option<usize>,
+    pub lock_timeout_on_call: Option<usize>,
 }
 
 #[derive(Default)]
@@ -47,8 +49,13 @@ impl StatementRetentionRepository for FakeStatementRetentionRepository {
     ) -> Result<Vec<PurgedStatement>, RepositoryError> {
         let mut state = self.state();
         state.calls.push(limit);
-        if state.fail {
+        if state.fail || state.fail_on_call == Some(state.calls.len()) {
             return Err(RepositoryError::Unexpected("purge failed".into()));
+        }
+        if state.lock_timeout_on_call == Some(state.calls.len()) {
+            return Err(RepositoryError::Conflict(
+                shared_kernel::CONTENTION.to_string(),
+            ));
         }
         let mut expired: Vec<PurgedStatement> = state
             .statements
