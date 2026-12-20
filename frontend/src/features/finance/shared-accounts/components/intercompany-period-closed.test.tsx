@@ -4,6 +4,7 @@ import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
+import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
@@ -88,6 +89,7 @@ describe("intercompany payment refused by a closed month (AC-27)", () => {
     const alert = text.closest("[role='alert']");
     expect(alert).not.toBeNull();
     expect(alert).toHaveTextContent(new RegExp(`^${MESSAGE}$`));
+    await waitFor(() => expect(alert).toHaveFocus());
     expect(within(dialog).queryByRole("link", { name: /fechamento/i })).not.toBeInTheDocument();
     expect(posts).toHaveLength(1);
     expect(success).not.toHaveBeenCalled();
@@ -112,6 +114,58 @@ describe("intercompany payment refused by a closed month (AC-27)", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Dar baixa" }));
 
     await waitFor(() => expect(within(dialog).queryByText(MESSAGE)).not.toBeInTheDocument());
+  });
+
+  it("clears the refusal when a resubmit fails the form's own validation", async () => {
+    const { dialog, posts } = await payWithOffered();
+    await within(dialog).findByText(MESSAGE);
+
+    await userEvent.clear(within(dialog).getByRole("textbox", { name: "Valor pago" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Dar baixa" }));
+
+    await waitFor(() => expect(within(dialog).getByRole("textbox", { name: "Valor pago" })).toHaveAttribute("aria-invalid", "true"));
+    expect(within(dialog).queryByText(MESSAGE)).not.toBeInTheDocument();
+    expect(posts).toHaveLength(1);
+  });
+
+  it("clears the refusal when the user switches to the company's own account and tries again", async () => {
+    const { dialog } = await payWithOffered();
+    await within(dialog).findByText(MESSAGE);
+    server.use(http.post("/settlements", () => new Promise<never>(() => undefined)));
+
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Pagar com a conta" }));
+    await userEvent.click(await screen.findByRole("option", { name: /Sicredi Principal/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Dar baixa" }));
+
+    await waitFor(() => expect(within(dialog).queryByText(MESSAGE)).not.toBeInTheDocument());
+  });
+
+  it("shows a refusal of a settlement from the company's own account in the form, not in a toast", async () => {
+    const own = "O mês 11/2026 está fechado no financeiro. Para lançar ou corrigir nesse mês, o dono precisa reabrir o mês.";
+    serveAccounts([anAccount()]);
+    serveOffered([CARD_OFFER]);
+    server.use(
+      http.post("/settlements", ({ response }) =>
+        response.untyped(
+          Response.json({ error: { code: "period_closed", message: own, scope: "month", month: "2026-11" } }, { status: 422 }),
+        ),
+      ),
+    );
+    const toast = vi.spyOn(notify, "error");
+    const title = aTitle();
+    renderPage(<Opener title={title} />);
+    await userEvent.click(screen.getByRole("button", { name: "Abrir" }));
+    const dialog = await screen.findByRole("dialog", { name: `Dar baixa em ${title.description}` });
+    await waitFor(() =>
+      expect(within(dialog).getByRole("combobox", { name: "Pagar com a conta" })).toHaveTextContent("Sicredi Principal"),
+    );
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Dar baixa" }));
+
+    const text = await within(dialog).findByText(own);
+    expect(text.closest("[role='alert']")).not.toBeNull();
+    expect(toast).not.toHaveBeenCalled();
+    expect(within(dialog).getByRole("textbox", { name: "Valor pago" })).toHaveValue("1.840,00");
   });
 
   it("shows only the API's text on the estorno, even to an owner", async () => {

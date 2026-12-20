@@ -27,6 +27,7 @@ import { useReturnFocus } from "@/lib/use-return-focus";
 
 import { useUploadStatement } from "../api/period-close";
 import type { StatementUploadResult } from "../api/types";
+import { PERIOD_CLOSED } from "../lib/errors";
 import { DIALOG_TEXTS, RECONCILIATION_TEXTS } from "../lib/texts";
 import {
   STATEMENT_ACCEPT,
@@ -39,7 +40,6 @@ import {
 import { DialogAlert, dialogMessage } from "./dialog-parts";
 import { PeriodLockNotice } from "./period-lock-notice";
 
-const PERIOD_CLOSED = "period_closed";
 
 const HANDLED_HERE = [
   "statement_wrong_account",

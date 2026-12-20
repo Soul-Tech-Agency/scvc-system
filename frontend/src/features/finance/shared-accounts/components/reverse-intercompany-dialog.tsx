@@ -6,7 +6,7 @@ import { useCan } from "@/lib/account/active-company-context";
 import { notify } from "@/lib/notify";
 
 import { isNotFound } from "../../lib/page-errors";
-import { PERIOD_CLOSED } from "../../period-close/components/period-closed";
+import { PERIOD_CLOSED } from "../../period-close/lib/errors";
 import { useRemoveIntercompanyPayment } from "../api/shared-accounts";
 import { payableSettlementHref, receivableSettlementHref } from "../intercompany";
 import { REVERSE_TEXTS, otherOwnerHint } from "../texts";

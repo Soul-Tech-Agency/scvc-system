@@ -78,7 +78,7 @@ import {
 } from "../shared-accounts/texts";
 import { intercompanySettlementOf } from "../shared-accounts/intercompany";
 import { ReverseIntercompanyDialog } from "../shared-accounts/components/reverse-intercompany-dialog";
-import { PeriodClosedAlert, periodClosedMessage } from "../period-close/components/period-closed";
+import { PERIOD_CLOSED } from "../period-close/lib/errors";
 import { expenseReverseDescription, expenseReverseTitle } from "../shared-accounts/texts";
 import { AccountSelect } from "./account-select";
 import { InfoNotice, RefreshAlert } from "./detail-parts";
@@ -125,6 +125,7 @@ const API_ERRORS: ApiErrorOptions<SettlementFormInput> = {
     account_not_offered: "account",
     intercompany_payable_only: "alert",
     intercompany_title_own_account: "alert",
+    [PERIOD_CLOSED]: "alert",
   },
   fields: {
     amount: "amount",
@@ -134,11 +135,6 @@ const API_ERRORS: ApiErrorOptions<SettlementFormInput> = {
     account_id: "account",
     installment_number: "installment",
   },
-};
-
-const INTERCOMPANY_API_ERRORS: ApiErrorOptions<SettlementFormInput> = {
-  ...API_ERRORS,
-  codes: { ...API_ERRORS.codes, period_closed: "none" },
 };
 
 export type SettlementTitle = Pick<
@@ -250,7 +246,6 @@ function SettlementForm({
   const accountTouched = useRef(false);
   const focused = useRef(false);
   const [conflict, setConflict] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
   const [extrasOpen, setExtrasOpen] = useState(false);
   const list = accounts.data?.data ?? [];
   const accountCount = accounts.data ? accounts.data.meta.total : null;
@@ -320,8 +315,6 @@ function SettlementForm({
         version: title.version,
       });
     } catch (error) {
-      const closed = periodClosedMessage(error);
-      if (closed) setRefusal(closed);
       if (isApiError(error)) {
         if (error.code === "conflict") setConflict(true);
         if (error.code === "settlement_exceeds_installment") {
@@ -358,7 +351,6 @@ function SettlementForm({
 
   const onSubmit = async (valid: SettlementFormValues) => {
     setConflict(false);
-    setRefusal(null);
     if (!offeredChoice && !list.some((each) => each.id === valid.account)) {
       form.setValue("account", null);
       throw new ApiError({
@@ -433,15 +425,8 @@ function SettlementForm({
   const blocked = !canReadAccounts;
 
   return (
-    <Form
-      form={form}
-      onSubmit={onSubmit}
-      apiErrors={offeredChoice ? INTERCOMPANY_API_ERRORS : API_ERRORS}
-      warnOnLeave={false}
-      className="gap-4"
-    >
+    <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} warnOnLeave={false} className="gap-4">
       {conflict ? <RefreshAlert message={SETTLEMENT_TEXTS.conflict} onRefresh={() => void refresh()} /> : null}
-      {refusal ? <PeriodClosedAlert message={refusal} /> : null}
       <InfoNotice messages={blocked ? [ACCOUNTS_NO_PERMISSION] : []} />
       {pickInstallment ? (
         <FormField
