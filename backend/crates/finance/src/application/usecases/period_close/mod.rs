@@ -50,7 +50,7 @@ pub(crate) fn refusal(block: CloseBlock, month: NaiveDate) -> UseCaseError {
         CloseBlock::PeriodNotEnded => not_ended(month),
         CloseBlock::FirstCloseMonthMissing => rule(
             "first_close_month_missing",
-            "Escolha o primeiro mês de fechamento desta conta.",
+            "Escolha o primeiro mês a fechar desta conta.",
         ),
         CloseBlock::PeriodCloseOrder { month: Some(next) } => rule(
             "period_close_order",

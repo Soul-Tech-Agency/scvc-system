@@ -389,7 +389,7 @@ async fn refuses_an_account_without_a_first_month() {
     assert_eq!(code(&refused), "first_close_month_missing");
     assert_eq!(
         message(&refused),
-        "Escolha o primeiro mês de fechamento desta conta."
+        "Escolha o primeiro mês a fechar desta conta."
     );
 }
 

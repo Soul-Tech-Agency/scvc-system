@@ -254,7 +254,7 @@ The main codes; the full list and bodies are in ADR 0045.
 | `already_matched` | 409 | Esta linha ou este lançamento já está conciliado. ¹ | a match with a line or transaction already in a manual match |
 | `match_totals_differ` | 422 | Os valores não batem: extrato {valor}, sistema {valor}. | a match with unequal signed totals |
 | `reconciliation_too_large` | 422 | Este mês tem lançamentos demais para conciliar de uma vez. ¹ | the system side above its cap |
-| `first_close_month_missing` | 422 | Escolha o primeiro mês de fechamento desta conta. | close of an account with no first month |
+| `first_close_month_missing` | 422 | Escolha o primeiro mês a fechar desta conta. | close of an account with no first month |
 | `close_settings_locked` | 422 | Não dá para mudar com meses fechados. Reabra a conta antes. | a settings change while the account has a closed month |
 | `statement_wrong_account` | 422 | O extrato é de outra conta (banco {banco}, agência {agência}, conta {número}). | identity mismatch |
 | `statement_incomplete_period` | 422 | O extrato não cobre o mês inteiro de {mm/aaaa}: vai de {dd/mm/aaaa} a {dd/mm/aaaa}. | period not covered |
