@@ -19,8 +19,8 @@ use crate::adapters::{
     FinancePlantingExpenses, FinanceSalaryDirectory, FiscalNoteDirectory,
     InventoryFinanceClosedHarvests, InventoryHarvestCatalog, InventoryProductCatalog,
     InventoryStockDirectory, PartyAssistantCompanyDirectory, PartyAuthActorDirectory,
-    PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory, PartyOwnerCount, PartyOwnerDirectory,
-    PartyPartnerDirectory, PartyUserDirectory, StaffEmployeeDirectory,
+    PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory, PartyOwnerCount,
+    PartyOwnerDirectory, PartyPartnerDirectory, PartyUserDirectory, StaffEmployeeDirectory,
     StaffPayrollEmployeeDirectory, WeighingTicketDirectory, fiscal_ports,
 };
 use crate::config::{Config, Environment, MediaConfig};

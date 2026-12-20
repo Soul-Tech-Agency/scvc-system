@@ -3,11 +3,11 @@ use std::collections::HashMap;
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::period_lock::share_periods;
 use shared_kernel::{RepositoryError, contention, outbox};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-use shared_kernel::period_lock::share_periods;
 use super::{conflict, corrupt};
 use crate::application::repositories::traits::bank_statement_repository::{
     BankStatementRepository, CloseRecord, DroppedMatch, MatchWrite, NewExclusion, NewMatch,

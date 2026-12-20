@@ -325,7 +325,10 @@ mod tests {
             (Method::POST, format!("/payroll/runs/{id}/documents")),
             (Method::POST, "/payroll/runs/{id}/documents".to_string()),
             (Method::POST, format!("/accounts/{id}/statements/2026-11")),
-            (Method::POST, "/accounts/{id}/statements/{month}".to_string()),
+            (
+                Method::POST,
+                "/accounts/{id}/statements/{month}".to_string(),
+            ),
         ] {
             assert_eq!(timeouts.for_request(&method, &path), UPLOAD, "{path}");
         }
@@ -397,11 +400,20 @@ mod tests {
             (Method::GET, "/payroll/imports".to_string()),
             (Method::POST, format!("/payroll/imports/{id}/commit")),
             (Method::GET, format!("/payroll/documents/{id}/file")),
-            (Method::PUT, format!("/accounts/{id}/statements/2026-11/balance")),
-            (Method::POST, format!("/accounts/{id}/statements/2026-11/balance")),
+            (
+                Method::PUT,
+                format!("/accounts/{id}/statements/2026-11/balance"),
+            ),
+            (
+                Method::POST,
+                format!("/accounts/{id}/statements/2026-11/balance"),
+            ),
             (Method::POST, "/accounts//statements/2026-11".to_string()),
             (Method::POST, format!("/accounts/{id}/statements/")),
-            (Method::GET, format!("/accounts/{id}/reconciliations/2026-11")),
+            (
+                Method::GET,
+                format!("/accounts/{id}/reconciliations/2026-11"),
+            ),
             (Method::POST, format!("/accounts/{id}/period-closes")),
         ] {
             assert_eq!(
