@@ -61,11 +61,11 @@ async function payWithOffered(options: Parameters<typeof renderPage>[1] = {}) {
   return { dialog, posts };
 }
 
-function renderReverse(options: Parameters<typeof renderPage>[1] = {}) {
+function renderReverse(options: Parameters<typeof renderPage>[1] = {}, side: "expense" | "account" = "expense") {
   server.use(sharedHttp.delete("/intercompany-payments/{id}", ({ response }) => response.untyped(closed())));
   renderPage(
     <ReverseIntercompanyDialog
-      side="expense"
+      side={side}
       paymentId={PAYMENT_ID}
       company="Fazenda São Carlos"
       title="Estornar?"
@@ -130,6 +130,16 @@ describe("intercompany payment refused by a closed month (AC-27)", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Estornar baixa" }));
 
     expect(await screen.findByText(MESSAGE)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /fechamento/i })).not.toBeInTheDocument();
+  });
+
+  it("shows only the API's text on the estorno from the offering company's side", async () => {
+    renderReverse({}, "account");
+
+    await userEvent.click(await screen.findByRole("button", { name: /^Estornar/ }));
+
+    const text = await screen.findByText(MESSAGE);
+    expect(text.closest("[role='alert']")).not.toBeNull();
     expect(screen.queryByRole("link", { name: /fechamento/i })).not.toBeInTheDocument();
   });
 });
