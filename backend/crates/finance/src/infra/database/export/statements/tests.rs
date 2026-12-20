@@ -543,3 +543,56 @@ async fn a_statement_uploaded_after_the_first_page_waits_for_the_next_export(poo
     assert_eq!(next_export, (vec![file_path(first)], true));
     assert_ne!(later, second);
 }
+
+#[sqlx::test(migrations = false)]
+async fn an_export_aborted_midway_and_run_again_takes_a_fresh_snapshot(pool: PgPool) {
+    migrate(&pool).await;
+    let company = company(&pool).await;
+    let first = statement(&pool, &company, day("2026-06-01"), b"FIRST").await;
+    let second = statement(&pool, &company, day("2026-07-01"), b"SECOND").await;
+    let third = statement(&pool, &company, day("2026-08-01"), b"THIRD").await;
+
+    let aborted_one = paths_of(&pool, company.id, 1).await;
+    let aborted_two = paths_of(&pool, company.id, 2).await;
+    purge(&pool, first).await;
+    let fourth = statement(&pool, &company, day("2026-09-01"), b"FOURTH").await;
+    let mut ordered = [second, third, fourth];
+    ordered.sort();
+    let mut pages = Vec::new();
+    for page in 1..=3 {
+        pages.push(paths_of(&pool, company.id, page).await);
+    }
+
+    assert_eq!(aborted_one, (vec![file_path(first)], true));
+    assert_eq!(aborted_two, (vec![file_path(second)], true));
+    assert_eq!(
+        pages,
+        vec![
+            (vec![file_path(ordered[0])], true),
+            (vec![file_path(ordered[1])], true),
+            (vec![file_path(ordered[2])], false),
+        ]
+    );
+    assert_eq!(paths_of(&pool, company.id, 4).await, (Vec::new(), false));
+}
+
+#[sqlx::test(migrations = false)]
+async fn exports_of_two_companies_interleaved_never_mix_their_files(pool: PgPool) {
+    migrate(&pool).await;
+    let a = company(&pool).await;
+    let b = company(&pool).await;
+    let a_first = statement(&pool, &a, day("2026-06-01"), b"A1").await;
+    let b_first = statement(&pool, &b, day("2026-06-01"), b"B1").await;
+    let a_second = statement(&pool, &a, day("2026-07-01"), b"A2").await;
+    let b_second = statement(&pool, &b, day("2026-07-01"), b"B2").await;
+
+    let a_one = paths_of(&pool, a.id, 1).await;
+    let b_one = paths_of(&pool, b.id, 1).await;
+    let a_two = paths_of(&pool, a.id, 2).await;
+    let b_two = paths_of(&pool, b.id, 2).await;
+
+    assert_eq!(a_one, (vec![file_path(a_first)], true));
+    assert_eq!(b_one, (vec![file_path(b_first)], true));
+    assert_eq!(a_two, (vec![file_path(a_second)], false));
+    assert_eq!(b_two, (vec![file_path(b_second)], false));
+}
