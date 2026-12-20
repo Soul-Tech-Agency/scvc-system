@@ -19,7 +19,7 @@ describe("coverExceedsMessage against the backend's answers (inventory register.
     );
   });
 
-  it.fails("DEFECT: writes both in kg with three decimals, as the API does, when the excess is below a hundredth of a saca", () => {
+  it("writes both in kg with three decimals, as the API does, when the excess is below a hundredth of a saca", () => {
     expect(message(24_414_000, 24_413_700)).toBe(
       "A entrada de 24.414,000 kg passa do que falta cobrir do saldo negativo de Soja na safra Soja 2025/26: 24.413,700 kg. Lance no máximo 24.413,700 kg.",
     );

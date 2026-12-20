@@ -47,9 +47,17 @@ function refuse(code: string, message: string, field: string, status = 422) {
   return () => Response.json(errorBody(code, message, field), { status });
 }
 
-function Harness({ refreshed = REMAINING, onRefresh }: { refreshed?: number; onRefresh?: () => void }) {
+function Harness({
+  initial = REMAINING,
+  refreshed = REMAINING,
+  onRefresh,
+}: {
+  initial?: number;
+  refreshed?: number;
+  onRefresh?: () => void;
+}) {
   const [open, setOpen] = useState(false);
-  const [remaining, setRemaining] = useState(REMAINING);
+  const [remaining, setRemaining] = useState(initial);
   return (
     <>
       <Button type="button" onClick={() => setOpen(true)}>
@@ -162,22 +170,52 @@ describe("CoverEntryDialog — the missing entry into a closed harvest, capped (
     await waitFor(() => expect(within(dialog).queryByText(EXCEEDS)).toBeNull());
   });
 
-  it("takes at most two decimals in kg", async () => {
+  it("prefills and posts a remaining with gram precision exactly", async () => {
     const sent = serveCover();
+    renderPage(<Harness initial={24_414_001} />);
+
+    const dialog = await openDialog();
+    expect(within(dialog).getByText(/Pode lançar até 24\.414,001\s+kg\./)).toBeInTheDocument();
+    await userEvent.clear(quantity(dialog));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Usar o que falta" }));
+    await submit(dialog);
+
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ lines: [{ quantity: 24_414_001 }] });
+  });
+
+  it("writes a leftover under 0,005 sc in kg", async () => {
+    serveCover();
+    const success = vi.spyOn(notify, "success").mockImplementation(() => 1);
     renderPage(<Harness />);
 
     const dialog = await openDialog();
-    await typeQuantity(dialog, "100,125");
+    await typeQuantity(dialog, "24414");
     await submit(dialog);
 
-    expect(await within(dialog).findByText("Use até 2 casas decimais.")).toBeInTheDocument();
-    expect(quantity(dialog)).toHaveValue("100,125");
-    expect(sent).toHaveLength(0);
+    await waitFor(() =>
+      expect(success).toHaveBeenCalledWith("Entrada lançada. Falta cobrir 0,13\u00a0kg.", expect.anything()),
+    );
+  });
 
-    await typeQuantity(dialog, "100,12");
+  it("clears the refusal and resets the fields when the dialog opens again", async () => {
+    serveCover(refuse("negative_cover_not_chosen", "Este fechamento não tem saldo negativo de Milho para cobrir com entrada.", "covers_closing_id"));
+    renderPage(<Harness />);
+
+    let dialog = await openDialog();
+    await typeQuantity(dialog, "100");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), " extra");
     await submit(dialog);
-    await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]).toMatchObject({ lines: [{ quantity: 100_120 }] });
+    await within(dialog).findByRole("alert");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    dialog = await openDialog();
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    await waitFor(() => expect(within(dialog).getByText(/= 406,90\s+sc\./)).toBeInTheDocument());
+    expect(within(dialog).getByRole("textbox", { name: "Motivo" })).toHaveValue(
+      "Entrada que faltou na safra Milho safrinha 2026",
+    );
   });
 
   it("asks for a quantity above zero and a reason", async () => {

@@ -209,4 +209,36 @@ describe("MovementFormPage — the company's own grain stock may go below zero a
     expect(within(confirm).getByText("Lançar assim?")).toBeInTheDocument();
     expect(within(confirm).queryByText(/sc/)).toBeNull();
   });
+  it("registers a manual Saída of the company's grain beyond its balance only after the confirmation (AC-3)", async () => {
+    serveCompanyGrain(8_000_000);
+    const sent = refuseCompany(N12, { harvest_id: "h1", current: 8_000_000, resulting: -2_000_000 });
+    renderPage(<MovementFormPage />, { searchParams: "?tipo=exit&produto=p1&safra=h1" });
+
+    await stepHeading(PRODUCT_STEP);
+    await screen.findByText("Disponível: 8.000 kg");
+    await userEvent.type(quantityBox(), "10000");
+    await userEvent.click(screen.getByRole("button", { name: "Registrar saída" }));
+    const confirm = await dialog(N4);
+    await userEvent.click(within(confirm).getByRole("button", { name: "Lançar assim" }));
+
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[0]).toMatchObject({
+      kind: "exit",
+      lines: [{ product_id: "p1", owner_id: null, harvest_id: "h1", quantity: 10_000_000 }],
+    });
+    expect(sent[0]).not.toHaveProperty("confirm_negative_balance");
+    expect(sent[1]).toMatchObject({ kind: "exit", confirm_negative_balance: true });
+  });
+
+  it("keeps the plain Disponível on a Perda of a negative company stock: no N3, no Usar tudo", async () => {
+    serveCompanyGrain(-2_000_000);
+    renderPage(<MovementFormPage />, { searchParams: "?tipo=loss&produto=p1&safra=h1" });
+
+    await stepHeading(PRODUCT_STEP);
+    expect(await screen.findByText("Disponível: −2.000 kg")).toBeInTheDocument();
+    expect(screen.queryByText(/Disponível: 0 sc/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Usar tudo" })).toBeNull();
+    await userEvent.type(quantityBox(), "1000");
+    expect(screen.queryByText(/vai ficar/)).toBeNull();
+  });
 });

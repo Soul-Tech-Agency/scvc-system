@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { coverEntryBody } from "../api/cover-entry";
-import { coverEntrySchema, coverExceedsMessage, coverQuantityValue, coverReason } from "./cover-entry-schema";
+import { coverEntrySchema, coverExceedsMessage, coverReason } from "./cover-entry-schema";
 
 const limits = { remaining: 24_414_130, productName: "Milho", harvestName: "Milho safrinha 2026" };
 
@@ -15,22 +15,18 @@ describe("cover entry schema (#145, ADR 0052 A7.1 R3)", () => {
 
   it("shows both figures in kg when the excess is below 0,01 sc", () => {
     expect(coverExceedsMessage(24_414_500, 24_414_130, "Milho", "Milho safrinha 2026")).toBe(
-      "A entrada de 24.414,5 kg passa do que falta cobrir do saldo negativo de Milho na safra Milho safrinha 2026: 24.414,13 kg. Lance no máximo 24.414,13 kg.",
+      "A entrada de 24.414,500 kg passa do que falta cobrir do saldo negativo de Milho na safra Milho safrinha 2026: 24.414,130 kg. Lance no máximo 24.414,130 kg.",
     );
   });
 
-  it("accepts the cap exactly and refuses a gram above it", () => {
-    const schema = coverEntrySchema(limits);
-    expect(schema.safeParse({ quantity: 24_414_130, reason: "x" }).success).toBe(true);
-    expect(schema.safeParse({ quantity: 24_414_131, reason: "x" }).success).toBe(false);
-  });
-
-  it("refuses a third decimal in kg", () => {
-    const schema = coverEntrySchema(limits);
-    expect(schema.safeParse({ quantity: 100_125, reason: "x" }).success).toBe(false);
-    expect(schema.safeParse({ quantity: 100_120, reason: "x" }).success).toBe(true);
-    expect(coverQuantityValue(100_125)).toEqual({ invalid: "Use até 2 casas decimais." });
-    expect(coverQuantityValue(100_120)).toBe(100_120);
+  it("accepts the cap exactly, to the gram, and refuses an entry above it with the cap's text", () => {
+    const schema = coverEntrySchema({ ...limits, remaining: 24_414_001 });
+    expect(schema.safeParse({ quantity: 24_414_001, reason: "x" }).success).toBe(true);
+    const above = schema.safeParse({ quantity: 24_414_010, reason: "x" });
+    expect(above.success).toBe(false);
+    expect(above.error?.issues[0]?.message).toBe(
+      "A entrada de 24.414,010\u00a0kg passa do que falta cobrir do saldo negativo de Milho na safra Milho safrinha 2026: 24.414,001\u00a0kg. Lance no máximo 24.414,001\u00a0kg.",
+    );
   });
 
   it("turns runs of line breaks into one space and refuses an empty or long reason", () => {

@@ -839,7 +839,7 @@ function MovementForm() {
 
   const availableText =
     stock.available !== null ? formatQuantity(stock.available, shownUnit) : null;
-  const companyEmpty = companyGrain && stock.available !== null && stock.available <= 0;
+  const companyEmpty = companyConfirmable && stock.available !== null && stock.available <= 0;
   const showAvailable = takesOut(kind, direction) && stock.available !== null && product !== undefined;
   const loadingAvailable = takesOut(kind, direction) && stock.balancesLoading;
   const estimate =
@@ -893,7 +893,7 @@ function MovementForm() {
             ) : null}
           </span>
         ) : null}
-        <span aria-live="polite" className="empty:hidden">
+        <span aria-live="polite" className="flex flex-col gap-1 empty:hidden">
           {showAvailable && goesNegative ? (
             <span className="flex items-center gap-1.5">
               <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-warning" />
@@ -906,12 +906,12 @@ function MovementForm() {
               {companyWarningText(stock.available)}
             </span>
           ) : null}
+          {showAvailable && companyGoesNegative && stock.available !== null && quantity !== null ? (
+            <span className="block pl-5.5 text-muted-foreground tabular-nums">
+              {afterThisPosting(stock.available - quantity)}
+            </span>
+          ) : null}
         </span>
-        {showAvailable && companyGoesNegative && stock.available !== null && quantity !== null ? (
-          <span className="pl-5.5 text-muted-foreground tabular-nums">
-            {afterThisPosting(stock.available - quantity)}
-          </span>
-        ) : null}
         {estimate !== null && stock.originBalance?.average_cost != null ? (
           <span aria-live="polite" className="tabular-nums">
             {`Custo estimado: ${formatMoney(estimate)} (custo médio de ${formatMoney(stock.originBalance.average_cost)} por ${unitSymbol})`}

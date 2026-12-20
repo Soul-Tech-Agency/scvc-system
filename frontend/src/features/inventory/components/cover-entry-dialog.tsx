@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CircleAlert, Info } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm, useWatch, type Control } from "react-hook-form";
 
 import { Form } from "@/components/shared/form";
@@ -26,7 +26,7 @@ import { errorMessage, isApiError, isNetworkError, NETWORK_ERROR_CODE } from "@/
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import type { Movement } from "@/lib/records/movements";
-import { formatQuantity } from "@/lib/units";
+import { formatQuantity, gramsToSacaHundredths } from "@/lib/units";
 import { useReturnFocus } from "@/lib/use-return-focus";
 import { cn } from "@/lib/utils";
 
@@ -39,7 +39,6 @@ import {
 import {
   COVER_REASON_MAX,
   coverEntrySchema,
-  coverQuantityValue,
   coverReasonLength,
   type CoverEntryInput,
   type CoverEntryValues,
@@ -85,7 +84,9 @@ export function coverDefaultReason(harvestName: string): string {
 }
 
 export function coverSuccessText(left: number): string {
-  return left > 0 ? `Entrada lançada. Falta cobrir ${formatQuantity(left, "sc")}.` : COVER_ENTRY_TEXTS.covered;
+  if (left <= 0) return COVER_ENTRY_TEXTS.covered;
+  const unit = gramsToSacaHundredths(left) === 0 ? "kg" : "sc";
+  return `Entrada lançada. Falta cobrir ${formatQuantity(left, unit)}.`;
 }
 
 function Counter({ control }: { control: Control<CoverEntryInput, unknown, CoverEntryValues> }) {
@@ -172,7 +173,7 @@ export function CoverEntryDialog({
   const returnFocus = useReturnFocus(onCloseAutoFocus);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const [status, setStatus] = useState("");
-  const [shown, setShown] = useState({ open, remaining });
+  const [shown, setShown] = useState(open);
   const schema = useMemo(
     () => coverEntrySchema({ remaining, productName, harvestName }),
     [remaining, productName, harvestName],
@@ -183,16 +184,21 @@ export function CoverEntryDialog({
     defaultValues: { quantity: remaining, reason: coverDefaultReason(harvestName) },
   });
 
-  if (open !== shown.open || remaining !== shown.remaining) {
-    const reopened = open && !shown.open;
-    setShown({ open, remaining });
+  if (open !== shown) {
+    setShown(open);
+    if (open) setRefusal(null);
+  }
+
+  const wasOpen = useRef(open);
+  useEffect(() => {
+    const reopened = open && !wasOpen.current;
+    wasOpen.current = open;
     if (reopened) {
-      setRefusal(null);
       form.reset({ quantity: remaining, reason: coverDefaultReason(harvestName) });
-    } else if (open) {
+    } else if (open && form.getValues("quantity") !== remaining) {
       form.setValue("quantity", remaining, { shouldValidate: form.formState.isSubmitted });
     }
-  }
+  }, [open, remaining, harvestName, form]);
 
   const pending = register.isPending || form.formState.isSubmitting;
 
@@ -312,7 +318,7 @@ export function CoverEntryDialog({
                     ref={field.ref}
                     name={field.name}
                     value={field.value}
-                    onChange={(next) => field.onChange(coverQuantityValue(next))}
+                    onChange={field.onChange}
                     onBlur={field.onBlur}
                     unit="kg"
                   />
