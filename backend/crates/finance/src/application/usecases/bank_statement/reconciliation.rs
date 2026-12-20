@@ -20,8 +20,8 @@ use crate::enterprise::entities::bank_statement::{
 };
 use crate::enterprise::statement::close_check::{AccountState, CloseBlock, CloseFacts};
 use crate::enterprise::statement::reconcile::{
-    ListTotal, MAX_SYSTEM_ROWS, ManualMatch, MatchKind, PoolLine, PoolTransaction, Reconciliation,
-    reconcile,
+    Exclusion, ListTotal, MAX_SYSTEM_ROWS, ManualMatch, MatchKind, PoolLine, PoolTransaction,
+    Reconciliation, reconcile,
 };
 use crate::enterprise::value_objects::calendar::{format_month, today};
 use crate::enterprise::value_objects::statement_mode::StatementMode;
@@ -110,6 +110,7 @@ pub struct Loaded {
     pub statement: Option<BankStatement>,
     pub entries: Vec<SystemEntry>,
     pub manual: Vec<ManualMatch>,
+    pub exclusions: Vec<Exclusion>,
     pub reconciliation: Reconciliation,
     pub period: PeriodRecord,
 }
@@ -120,6 +121,48 @@ impl Loaded {
             .closes
             .iter()
             .any(|close| !close.reopened && close.month >= month)
+    }
+
+    pub fn statement_balance(&self, mode: StatementMode) -> Option<i64> {
+        match mode {
+            StatementMode::WithStatement => self
+                .statement
+                .as_ref()
+                .and_then(|statement| statement.compared_balance())
+                .map(|(amount, _)| amount),
+            StatementMode::WithoutStatement => None,
+        }
+    }
+
+    pub fn previous_closed(&self, month: NaiveDate) -> bool {
+        let previous = month.checked_sub_months(chrono::Months::new(1));
+        self.period
+            .closes
+            .iter()
+            .any(|close| Some(close.month) == previous && !close.reopened)
+    }
+
+    pub fn facts(&self, mode: StatementMode, month: NaiveDate, system_balance: i64) -> CloseFacts {
+        CloseFacts {
+            month,
+            current_month: first_day(today()),
+            mode,
+            first_close_month: self.period.first_close_month,
+            live_close: self
+                .period
+                .closes
+                .iter()
+                .any(|close| close.month == month && !close.reopened),
+            previous_closed: self.previous_closed(month),
+            next_to_close: self
+                .period
+                .last_live_close
+                .and_then(|last| last.checked_add_months(chrono::Months::new(1))),
+            has_statement: self.statement.is_some(),
+            statement_balance: self.statement_balance(mode),
+            system_balance,
+            differences: self.reconciliation.differences(),
+        }
     }
 }
 
@@ -167,6 +210,10 @@ impl ReconciliationReader {
 
     pub fn statements(&self) -> &Arc<dyn BankStatementRepository> {
         &self.statements
+    }
+
+    pub fn members(&self) -> &Arc<dyn MemberDirectory> {
+        &self.members
     }
 
     #[cfg(test)]
@@ -259,6 +306,7 @@ impl ReconciliationReader {
             statement,
             entries,
             manual,
+            exclusions,
             reconciliation,
             period,
         })
@@ -279,14 +327,6 @@ impl ReconciliationReader {
             .statements
             .system_balance(company_id, account.id(), as_of)
             .await?;
-        let statement_balance = match found.mode {
-            StatementMode::WithStatement => loaded
-                .statement
-                .as_ref()
-                .and_then(|statement| statement.compared_balance())
-                .map(|(amount, _)| amount),
-            StatementMode::WithoutStatement => None,
-        };
         let live = loaded
             .period
             .closes
@@ -300,27 +340,8 @@ impl ReconciliationReader {
                 .iter()
                 .rfind(|close| close.month == month)
                 .is_some_and(|close| close.reopened);
-        let previous = month.checked_sub_months(chrono::Months::new(1));
-        let facts = CloseFacts {
-            month,
-            current_month: first_day(today()),
-            mode: found.mode,
-            first_close_month: loaded.period.first_close_month,
-            live_close: live.is_some(),
-            previous_closed: loaded
-                .period
-                .closes
-                .iter()
-                .any(|close| Some(close.month) == previous && !close.reopened),
-            next_to_close: loaded
-                .period
-                .last_live_close
-                .and_then(|last| last.checked_add_months(chrono::Months::new(1))),
-            has_statement: loaded.statement.is_some(),
-            statement_balance,
-            system_balance: system,
-            differences: loaded.reconciliation.differences(),
-        };
+        let statement_balance = loaded.statement_balance(found.mode);
+        let facts = loaded.facts(found.mode, month, system);
         let reopen_preview = live.as_ref().map(|_| ReopenPreview {
             account_months: loaded
                 .period

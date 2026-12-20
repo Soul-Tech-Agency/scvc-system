@@ -31,7 +31,7 @@ fn busy() -> Response {
     )
 }
 
-fn refused(error: shared_kernel::UseCaseError) -> Response {
+pub(super) fn refused(error: shared_kernel::UseCaseError) -> Response {
     if is_busy(&error) {
         busy()
     } else {
@@ -213,27 +213,27 @@ impl CanCloseData {
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct AccountPeriodCloseData {
-    id: Uuid,
-    account_id: Uuid,
+    pub(super) id: Uuid,
+    pub(super) account_id: Uuid,
     #[schema(example = "2026-07")]
-    month: String,
-    closed_at: DateTime<Utc>,
+    pub(super) month: String,
+    pub(super) closed_at: DateTime<Utc>,
     #[schema(required = true)]
-    closed_by_name: Option<String>,
-    system_balance_cents: i64,
-    compared_balance_cents: i64,
+    pub(super) closed_by_name: Option<String>,
+    pub(super) system_balance_cents: i64,
+    pub(super) compared_balance_cents: i64,
     /// `ledger`, `typed` or `counted`
-    compared_source: String,
+    pub(super) compared_source: String,
     /// True when this close also closed the month
-    month_closed: bool,
+    pub(super) month_closed: bool,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ReopenedMonthsData {
     /// `yyyy-MM`, ascending, the month first
-    account_months: Vec<String>,
+    pub(super) account_months: Vec<String>,
     /// `yyyy-MM`, ascending
-    company_months: Vec<String>,
+    pub(super) company_months: Vec<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]

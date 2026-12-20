@@ -120,7 +120,7 @@ fn offset_minutes(raw: &str) -> Option<i64> {
         .then_some(signed)
 }
 
-fn is_hidden(character: char) -> bool {
+pub(crate) fn is_hidden(character: char) -> bool {
     character.is_control()
         || matches!(
             u32::from(character),

@@ -100,6 +100,7 @@ pub mod period;
 pub mod period_touch;
 pub mod pricing;
 pub mod quality_limit;
+pub mod reopen_reason;
 pub mod service_pricing;
 pub mod service_statement_status;
 pub mod service_type;

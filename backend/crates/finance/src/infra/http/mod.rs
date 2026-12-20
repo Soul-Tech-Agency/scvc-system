@@ -20,6 +20,7 @@ mod intercompany;
 mod not_charged;
 mod partner_contract;
 mod partner_contract_attachment;
+mod period_close;
 mod purchase;
 mod quality_standard;
 mod receiving_capacity;
@@ -670,6 +671,9 @@ pub struct DocumentsApiDoc;
         reconciliation::get,
         reconciliation::create_match,
         reconciliation::remove_match,
+        period_close::update_settings,
+        period_close::close,
+        period_close::reopen,
     ),
     components(schemas(
         statement::StatementUploadForm,
@@ -691,6 +695,13 @@ pub struct DocumentsApiDoc;
         reconciliation::StatementReconciliationBody,
         reconciliation::StatementMatchResultBody,
         reconciliation::CreateStatementMatchBody,
+        period_close::UpdateCloseSettingsBody,
+        period_close::AccountCloseSettingsData,
+        period_close::AccountCloseSettingsBody,
+        period_close::CloseAccountPeriodBody,
+        period_close::AccountPeriodCloseBody,
+        period_close::ReopenAccountPeriodBody,
+        period_close::ReopenedMonthsBody,
     )),
     modifiers(&ActiveCompanyHeader)
 )]

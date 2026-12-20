@@ -1,6 +1,33 @@
 use chrono::NaiveDate;
 
+use crate::enterprise::entities::bank_statement::BalanceSource;
 use crate::enterprise::value_objects::statement_mode::StatementMode;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ComparedSource {
+    Ledger,
+    Typed,
+    Counted,
+}
+
+impl ComparedSource {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ComparedSource::Ledger => "ledger",
+            ComparedSource::Typed => "typed",
+            ComparedSource::Counted => "counted",
+        }
+    }
+}
+
+impl From<BalanceSource> for ComparedSource {
+    fn from(source: BalanceSource) -> Self {
+        match source {
+            BalanceSource::File => ComparedSource::Ledger,
+            BalanceSource::Typed => ComparedSource::Typed,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AccountState {
@@ -267,6 +294,13 @@ mod tests {
             })
         );
         assert_eq!(lists.state(true), AccountState::Reopened);
+    }
+
+    #[test]
+    fn the_statement_balance_source_names_the_stored_close_source() {
+        assert_eq!(ComparedSource::from(BalanceSource::File).as_str(), "ledger");
+        assert_eq!(ComparedSource::from(BalanceSource::Typed).as_str(), "typed");
+        assert_eq!(ComparedSource::Counted.as_str(), "counted");
     }
 
     #[test]

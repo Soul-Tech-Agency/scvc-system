@@ -38,8 +38,30 @@ pub struct AfterWrite {
     pub resume: tokio::sync::Notify,
 }
 
+#[derive(Debug, Clone)]
+pub struct FakeMonthClose {
+    pub id: Uuid,
+    pub company_id: Uuid,
+    pub month: NaiveDate,
+    pub reopened: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct FakeReopen {
+    pub close_id: Uuid,
+    pub cause: &'static str,
+    pub reason: String,
+}
+
+pub type BeforeWrite = Box<dyn FnOnce(&mut FakeStatementState) + Send>;
+
 #[derive(Default)]
 pub struct FakeStatementState {
+    pub settings_versions: Vec<(Uuid, i64)>,
+    pub month_closes: Vec<FakeMonthClose>,
+    pub reopens: Vec<FakeReopen>,
+    pub events: Vec<shared_kernel::events::EventEnvelope>,
+    pub before_write: Option<BeforeWrite>,
     pub after_write: Option<std::sync::Arc<AfterWrite>>,
     pub accounts: Vec<StatementAccount>,
     pub statements: Vec<(BankStatement, Vec<u8>)>,
