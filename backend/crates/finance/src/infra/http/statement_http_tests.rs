@@ -1392,3 +1392,179 @@ fn the_openapi_lists_the_close_settings_close_and_reopen_routes_with_their_statu
         }
     }
 }
+
+const JULY: &str = "2026-07";
+
+fn absent(body: &Value, keys: &[&str]) {
+    for key in keys {
+        assert!(body["error"][key].is_null(), "{key} in {body}");
+    }
+}
+
+impl Api {
+    async fn first_close_from_july(&self) {
+        let (status, body) = self
+            .settings(
+                &self.owner(),
+                json!({"first_close_month": JULY, "version": 0}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn period_not_reconciled_carries_the_differences_and_the_balance_gap(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    api.first_close_from_july().await;
+    let (status, _) = api.upload(&api.owner(), &ofx()).await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let (status, body) = api.close_month(&api.owner(), JULY, None).await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(code(&body), "period_not_reconciled");
+    assert_eq!(body["error"]["message"], "Ainda há 1 diferença.");
+    assert_eq!(body["error"]["differences"], json!(1));
+    assert_eq!(body["error"]["difference_cents"], json!(39_500));
+    absent(&body, &["month", "scope", "account_id"]);
+    assert_eq!(api.live_closes().await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn period_not_reconciled_with_everything_matched_carries_zero_differences_and_the_gap(
+    pool: PgPool,
+) {
+    let api = Api::new(&pool).await;
+    api.first_close_from_july().await;
+    api.transaction(CashDirection::Out, 5_200, "2026-07-27")
+        .await;
+    let (status, _) = api.upload(&api.owner(), &ofx()).await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let (status, body) = api.close_month(&api.owner(), JULY, None).await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(code(&body), "period_not_reconciled");
+    assert_eq!(
+        body["error"]["message"],
+        "O saldo do sistema difere do extrato em R$ 447,00."
+    );
+    assert_eq!(body["error"]["differences"], json!(0));
+    assert_eq!(body["error"]["difference_cents"], json!(44_700));
+    absent(&body, &["month"]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn period_not_reconciled_without_statement_or_balance_carries_neither_field(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    api.first_close_from_july().await;
+
+    let (status, missing) = api.close_month(&api.owner(), JULY, None).await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{missing}");
+    assert_eq!(code(&missing), "period_not_reconciled");
+    assert_eq!(
+        missing["error"]["message"],
+        "Envie o extrato para conciliar."
+    );
+    absent(
+        &missing,
+        &["differences", "difference_cents", "month", "scope"],
+    );
+
+    let (status, _) = api.upload(&api.owner(), &ofx_without_ledger()).await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let (status, no_balance) = api.close_month(&api.owner(), JULY, None).await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{no_balance}");
+    assert_eq!(code(&no_balance), "period_not_reconciled");
+    assert_eq!(
+        no_balance["error"]["message"],
+        "Informe o saldo do extrato."
+    );
+    absent(
+        &no_balance,
+        &["differences", "difference_cents", "month", "scope"],
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn period_close_order_names_the_month_to_close_first_and_omits_it_before_the_first_month(
+    pool: PgPool,
+) {
+    let api = Api::new(&pool).await;
+    api.without_statement_from_june().await;
+
+    let (status, later) = api.close_month(&api.owner(), "2026-08", Some(0)).await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{later}");
+    assert_eq!(code(&later), "period_close_order");
+    assert_eq!(
+        later["error"]["message"],
+        "Feche 06/2026 desta conta antes."
+    );
+    assert_eq!(later["error"]["month"], "2026-06");
+    absent(&later, &["differences", "difference_cents", "scope"]);
+
+    let (status, earlier) = api.close_month(&api.owner(), "2026-05", Some(0)).await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{earlier}");
+    assert_eq!(code(&earlier), "period_close_order");
+    absent(&earlier, &["month", "differences", "difference_cents"]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn counted_balance_differs_carries_no_structured_field(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    api.without_statement_from_june().await;
+
+    let (status, body) = api.close_month(&api.owner(), JUNE, Some(1)).await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(code(&body), "counted_balance_differs");
+    absent(
+        &body,
+        &[
+            "month",
+            "differences",
+            "difference_cents",
+            "scope",
+            "account_id",
+        ],
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn statement_incomplete_period_names_the_month_of_the_upload(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let short = String::from_utf8(ofx())
+        .unwrap()
+        .replace("<DTEND>20260731000000", "<DTEND>20260730000000")
+        .into_bytes();
+
+    let (status, body) = api.upload(&api.owner(), &short).await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(code(&body), "statement_incomplete_period");
+    assert_eq!(body["error"]["month"], "2026-07");
+    absent(&body, &["differences", "difference_cents", "scope"]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_closed_month_refuses_the_statement_routes_with_the_account_scope_and_its_month(
+    pool: PgPool,
+) {
+    let api = Api::new(&pool).await;
+    api.close("2026-07-01").await;
+
+    let (status, body) = api.upload(&api.owner(), &ofx()).await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(code(&body), "period_closed");
+    assert_eq!(body["error"]["scope"], "account");
+    assert_eq!(body["error"]["month"], "2026-07");
+    assert_eq!(body["error"]["account_id"], json!(api.account.id()));
+    absent(&body, &["differences", "difference_cents"]);
+}
