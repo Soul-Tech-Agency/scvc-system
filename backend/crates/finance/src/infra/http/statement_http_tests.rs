@@ -1093,7 +1093,7 @@ async fn the_close_route_answers_201_with_the_close_its_audit_and_its_event(pool
 async fn the_close_route_answers_the_refusals_with_status_code_and_text(pool: PgPool) {
     let api = Api::new(&pool).await;
     let owner = api.owner();
-    let (status, body) = api.close_month(&owner, JUNE, Some(0)).await;
+    let (status, body) = api.close_month(&owner, JUNE, None).await;
     assert_eq!(
         (status, code(&body)),
         (
