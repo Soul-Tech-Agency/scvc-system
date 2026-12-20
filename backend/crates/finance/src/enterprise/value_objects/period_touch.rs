@@ -10,6 +10,9 @@ pub struct PeriodTouch {
     pub company_id: Uuid,
     pub month: NaiveDate,
     pub account_id: Option<Uuid>,
+    /// ADR 0045 R9.4, bounded: the company's whole horizon from `month` on, under one company
+    /// key instead of one key per month.
+    pub from_month: bool,
 }
 
 impl PeriodTouch {
@@ -18,6 +21,7 @@ impl PeriodTouch {
             company_id,
             month: first_of_month(date),
             account_id: Some(account_id),
+            from_month: false,
         }
     }
 
@@ -26,22 +30,24 @@ impl PeriodTouch {
             company_id,
             month: first_of_month(date),
             account_id: None,
+            from_month: false,
         }
     }
 
-    /// ADR 0045 R9.4: one month touch for every month from `from`'s to `to`'s, at least `from`'s.
-    pub fn months(company_id: Uuid, from: NaiveDate, to: NaiveDate) -> Vec<Self> {
-        let mut month = first_of_month(from);
-        let last = first_of_month(to).max(month);
-        let mut touches = Vec::new();
-        while month <= last {
-            touches.push(Self::month(company_id, month));
-            match month.checked_add_months(chrono::Months::new(1)) {
-                Some(next) => month = next,
-                None => break,
-            }
+    /// Every closed month of the company at or after `date`'s month (a new account, an opening
+    /// change). Locked with the company key, probed with `month >= from`.
+    pub fn from_month(company_id: Uuid, date: NaiveDate) -> Self {
+        Self {
+            company_id,
+            month: first_of_month(date),
+            account_id: None,
+            from_month: true,
         }
-        touches
+    }
+
+    /// A touch of one month (with or without an account), locked with that month's key.
+    pub fn is_month_key(&self) -> bool {
+        !self.from_month
     }
 
     pub fn key(&self) -> (Uuid, NaiveDate) {
@@ -92,24 +98,12 @@ mod tests {
     }
 
     #[test]
-    fn the_months_run_from_the_first_to_the_last_month_across_a_year() {
-        let company_id = Uuid::now_v7();
+    fn a_horizon_touch_is_not_a_month_key() {
+        let touch = PeriodTouch::from_month(Uuid::now_v7(), date("0001-01-01"));
 
-        let touches = PeriodTouch::months(company_id, date("2026-11-20"), date("2027-01-05"));
-
-        assert_eq!(
-            touches.iter().map(|touch| touch.month).collect::<Vec<_>>(),
-            [date("2026-11-01"), date("2026-12-01"), date("2027-01-01")]
-        );
-        assert!(touches.iter().all(|touch| touch.account_id.is_none()));
-    }
-
-    #[test]
-    fn the_months_keep_at_least_the_first_month() {
-        let touches = PeriodTouch::months(Uuid::now_v7(), date("2027-03-10"), date("2026-12-19"));
-
-        assert_eq!(touches.len(), 1);
-        assert_eq!(touches[0].month, date("2027-03-01"));
+        assert!(!touch.is_month_key());
+        assert!(PeriodTouch::month(Uuid::now_v7(), date("2026-10-10")).is_month_key());
+        assert_eq!(touch.account_id, None);
     }
 
     #[test]

@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
-use crate::enterprise::value_objects::calendar::{format_month, today};
+use crate::enterprise::value_objects::calendar::format_month;
 use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodTouch, under_horizon};
 
 fn refused(
@@ -222,7 +222,7 @@ pub async fn first_closed_month(
     for touch in changes
         .periods
         .iter()
-        .filter(|touch| touch.account_id.is_none())
+        .filter(|touch| touch.account_id.is_none() && touch.is_month_key())
     {
         by_company
             .entry(touch.company_id)
@@ -266,8 +266,8 @@ pub async fn commit(repositories: &Repositories, changes: Changes) -> Result<boo
 }
 
 /// ADR 0045 R9.4: commits an account write whose opening falls on `from`. Refused while a live
-/// month close of the company is at or after `from`'s month; the unit of work holds the keys of
-/// every month from `from`'s to the current one.
+/// month close of the company is at or after `from`'s month. The unit of work holds the company
+/// key (shared) for that horizon, so the lock count never depends on how old `from` is.
 pub async fn commit_opening(
     repositories: &Repositories,
     company_id: Uuid,
@@ -279,7 +279,7 @@ pub async fn commit_opening(
     }
     changes
         .periods
-        .extend(PeriodTouch::months(company_id, from, today()));
+        .push(PeriodTouch::from_month(company_id, from));
     match commit(repositories, changes).await {
         Err(UseCaseError::PeriodClosed {
             scope: PeriodScope::Month,

@@ -33,3 +33,5 @@ $$;
 CREATE TRIGGER accounts_period_guard
   BEFORE UPDATE OF opening_balance, opening_on ON finance.accounts
   FOR EACH ROW EXECUTE FUNCTION finance.accounts_period_guard();
+
+DROP FUNCTION IF EXISTS finance.period_company_key(uuid);

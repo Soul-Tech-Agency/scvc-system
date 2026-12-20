@@ -402,6 +402,41 @@ async fn write_transaction(
 
 type TouchedRow = (Uuid, Uuid, Uuid, NaiveDate);
 
+/// ADR 0045 R9.4, bounded: the key of a company's whole month horizon. A write that depends on
+/// every later month of the company (a new account, an opening change) holds it shared; a month
+/// close (S2-A1) must hold it exclusive, after its month keys, while it inserts its row.
+pub fn company_key(company_id: Uuid) -> String {
+    format!("period:{company_id}:company")
+}
+
+async fn share_company_keys(
+    conn: &mut PgConnection,
+    companies: &[Uuid],
+) -> Result<(), RepositoryError> {
+    if companies.is_empty() {
+        return Ok(());
+    }
+    let keys: Vec<String> = companies.iter().map(|id| company_key(*id)).collect();
+    let previous: String = sqlx::query_scalar("SELECT current_setting('lock_timeout')")
+        .fetch_one(&mut *conn)
+        .await?;
+    sqlx::query("SELECT set_config('lock_timeout', '5s', true)")
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock_shared(hashtextextended(key, 0))
+         FROM unnest($1::text[]) AS key ORDER BY key",
+    )
+    .bind(&keys)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query("SELECT set_config('lock_timeout', $1, true)")
+        .bind(previous)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
 async fn lock_periods(conn: &mut PgConnection, changes: &Changes) -> Result<(), RepositoryError> {
     let mut touches: Vec<PeriodTouch> = changes.periods.clone();
     let changed: Vec<Uuid> = changes
@@ -447,8 +482,20 @@ async fn lock_periods(conn: &mut PgConnection, changes: &Changes) -> Result<(), 
     if touches.is_empty() {
         return Ok(());
     }
-    let keys: Vec<(Uuid, NaiveDate)> = touches.iter().map(PeriodTouch::key).collect();
+    let keys: Vec<(Uuid, NaiveDate)> = touches
+        .iter()
+        .filter(|touch| touch.is_month_key())
+        .map(PeriodTouch::key)
+        .collect();
     share_periods(conn, &keys).await?;
+    let mut horizons: Vec<Uuid> = touches
+        .iter()
+        .filter(|touch| touch.from_month)
+        .map(|touch| touch.company_id)
+        .collect();
+    horizons.sort();
+    horizons.dedup();
+    share_company_keys(conn, &horizons).await?;
     let guarded: Vec<&PeriodTouch> = touches
         .iter()
         .filter(|touch| touch.account_id.is_some())
@@ -488,16 +535,37 @@ async fn lock_periods(conn: &mut PgConnection, changes: &Changes) -> Result<(), 
     }
     let months: Vec<&PeriodTouch> = touches
         .iter()
-        .filter(|touch| touch.account_id.is_none())
+        .filter(|touch| touch.account_id.is_none() && touch.is_month_key())
         .collect();
+    if !months.is_empty() {
+        let closed: Option<NaiveDate> = sqlx::query_scalar(
+            "SELECT min(c.month)
+             FROM UNNEST($1::uuid[], $2::date[]) AS n (company_id, month)
+             JOIN finance.month_closes c
+               ON c.company_id = n.company_id AND c.month = n.month AND c.reopened_at IS NULL",
+        )
+        .bind(
+            months
+                .iter()
+                .map(|touch| touch.company_id)
+                .collect::<Vec<_>>(),
+        )
+        .bind(months.iter().map(|touch| touch.month).collect::<Vec<_>>())
+        .fetch_one(&mut *conn)
+        .await?;
+        if let Some(month) = closed {
+            return Err(period_closed_conflict(ClosedPeriod::Month { month }));
+        }
+    }
+    let months: Vec<&PeriodTouch> = touches.iter().filter(|touch| touch.from_month).collect();
     if months.is_empty() {
         return Ok(());
     }
     let closed: Option<NaiveDate> = sqlx::query_scalar(
-        "SELECT min(c.month)
+        "SELECT max(c.month)
          FROM UNNEST($1::uuid[], $2::date[]) AS n (company_id, month)
          JOIN finance.month_closes c
-           ON c.company_id = n.company_id AND c.month = n.month AND c.reopened_at IS NULL",
+           ON c.company_id = n.company_id AND c.month >= n.month AND c.reopened_at IS NULL",
     )
     .bind(
         months
@@ -516,7 +584,11 @@ async fn lock_periods(conn: &mut PgConnection, changes: &Changes) -> Result<(), 
 
 /// ADR 0045 R9.7: a refused period, from the unit of work's probe or from a trigger's `SC001`,
 /// leaves `commit` as `RepositoryError::PeriodClosed`, so every writer answers 422.
-pub(crate) async fn answered(pool: &PgPool, error: RepositoryError) -> RepositoryError {
+pub(crate) async fn answered(
+    pool: &PgPool,
+    companies: &[Uuid],
+    error: RepositoryError,
+) -> RepositoryError {
     let error = contention_is_conflict(error);
     if !matches!(error, RepositoryError::Conflict(_)) {
         return error;
@@ -525,14 +597,15 @@ pub(crate) async fn answered(pool: &PgPool, error: RepositoryError) -> Repositor
         return error;
     };
     let name = match closed {
-        ClosedPeriod::Account { account_id, .. } => {
-            sqlx::query_scalar::<_, String>("SELECT name FROM finance.accounts WHERE id = $1")
-                .bind(account_id)
-                .fetch_optional(pool)
-                .await
-                .ok()
-                .flatten()
-        }
+        ClosedPeriod::Account { account_id, .. } => sqlx::query_scalar::<_, String>(
+            "SELECT name FROM finance.accounts WHERE id = $1 AND company_id = ANY($2)",
+        )
+        .bind(account_id)
+        .bind(companies)
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten(),
         ClosedPeriod::Month { .. } => None,
     };
     refusal_of(closed, name.as_deref())
@@ -2472,9 +2545,10 @@ pub(super) async fn enqueue(
 #[async_trait]
 impl UnitOfWork for PgUnitOfWork {
     async fn commit(&self, changes: Changes) -> Result<bool, RepositoryError> {
+        let companies = changes.companies();
         match self.apply(changes).await {
             Ok(written) => Ok(written),
-            Err(error) => Err(answered(&self.pool, error).await),
+            Err(error) => Err(answered(&self.pool, &companies, error).await),
         }
     }
 }

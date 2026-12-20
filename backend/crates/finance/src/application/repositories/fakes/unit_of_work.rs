@@ -699,9 +699,9 @@ fn closed_period(state: &State, changes: &Changes) -> Option<ClosedPeriod> {
             });
         }
     }
-    touches
+    if let Some(month) = touches
         .iter()
-        .filter(|touch| touch.account_id.is_none())
+        .filter(|touch| touch.account_id.is_none() && touch.is_month_key())
         .filter(|touch| {
             state
                 .month_closes
@@ -709,6 +709,22 @@ fn closed_period(state: &State, changes: &Changes) -> Option<ClosedPeriod> {
         })
         .map(|touch| touch.month)
         .min()
+    {
+        return Some(ClosedPeriod::Month { month });
+    }
+    touches
+        .iter()
+        .filter(|touch| touch.from_month)
+        .flat_map(|touch| {
+            state
+                .month_closes
+                .iter()
+                .filter(move |(company_id, month)| {
+                    *company_id == touch.company_id && *month >= touch.month
+                })
+                .map(|(_, month)| *month)
+        })
+        .max()
         .map(|month| ClosedPeriod::Month { month })
 }
 
@@ -720,7 +736,9 @@ fn check_periods(state: &State, changes: &Changes) -> Result<(), RepositoryError
         ClosedPeriod::Account { account_id, .. } => state
             .accounts
             .iter()
-            .find(|account| account.id() == account_id)
+            .find(|account| {
+                account.id() == account_id && changes.companies().contains(&account.company_id())
+            })
             .map(|account| account.name().to_string()),
         ClosedPeriod::Month { .. } => None,
     };

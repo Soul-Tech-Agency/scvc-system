@@ -321,6 +321,34 @@ impl Changes {
         ))
     }
 
+    /// The companies whose rows this commit writes or whose periods it touches, sorted.
+    pub fn companies(&self) -> Vec<Uuid> {
+        let mut companies: Vec<Uuid> = self
+            .transactions
+            .iter()
+            .map(|change| change.entity().company_id())
+            .chain(
+                self.accounts
+                    .iter()
+                    .map(|change| change.entity().company_id()),
+            )
+            .chain(self.periods.iter().map(|touch| touch.company_id))
+            .chain(
+                self.titles
+                    .iter()
+                    .map(|change| change.entity().company_id()),
+            )
+            .chain(
+                self.settlements
+                    .iter()
+                    .map(|change| change.entity().company_id()),
+            )
+            .collect();
+        companies.sort();
+        companies.dedup();
+        companies
+    }
+
     pub fn audited(action: ActionPerformed) -> Self {
         Self {
             actions: vec![action],

@@ -1,13 +1,18 @@
 SET LOCAL lock_timeout = '5s';
 
+CREATE FUNCTION finance.period_company_key(company_id uuid) RETURNS text
+LANGUAGE sql STABLE SECURITY INVOKER
+SET search_path = pg_catalog, finance
+AS $$
+  SELECT 'period:' || company_id::text || ':company'
+$$;
+
 CREATE OR REPLACE FUNCTION finance.accounts_period_guard() RETURNS trigger
 LANGUAGE plpgsql VOLATILE SECURITY INVOKER
 SET search_path = pg_catalog, finance
 AS $$
 DECLARE
   v_from date;
-  v_to date;
-  v_month date;
   v_closed date;
 BEGIN
   IF TG_OP = 'UPDATE'
@@ -18,14 +23,15 @@ BEGIN
   v_from := date_trunc('month', NEW.opening_on)::date;
   IF TG_OP = 'UPDATE' THEN
     v_from := least(v_from, date_trunc('month', OLD.opening_on)::date);
+    PERFORM pg_advisory_xact_lock_shared(hashtextextended(key, 0))
+    FROM unnest(ARRAY[
+      finance.period_key(OLD.company_id, date_trunc('month', OLD.opening_on)::date),
+      finance.period_key(NEW.company_id, date_trunc('month', NEW.opening_on)::date)
+    ]) AS key
+    ORDER BY key;
   END IF;
-  v_to := greatest(v_from, date_trunc('month', (now() AT TIME ZONE 'America/Sao_Paulo'))::date);
-  v_month := v_from;
-  WHILE v_month <= v_to LOOP
-    PERFORM pg_advisory_xact_lock_shared(
-      hashtextextended(finance.period_key(NEW.company_id, v_month), 0));
-    v_month := (v_month + interval '1 month')::date;
-  END LOOP;
+  PERFORM pg_advisory_xact_lock_shared(
+    hashtextextended(finance.period_company_key(NEW.company_id), 0));
   IF TG_OP = 'UPDATE' THEN
     SELECT max(month) INTO v_closed
     FROM finance.account_period_closes

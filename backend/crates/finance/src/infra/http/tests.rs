@@ -8718,7 +8718,6 @@ mod qa_period_lock {
     }
 
     #[sqlx::test(migrations = false)]
-    #[ignore = "defect: opening_on 0001-01-01 takes about 24.000 advisory locks in accounts_period_guard and answers 500 (out of shared memory)"]
     async fn an_opening_date_far_in_the_past_is_never_a_server_error(pool: PgPool) {
         let api = api(&pool).await;
         for opening_on in ["1990-01-01", "1900-01-01", "0001-01-01"] {
