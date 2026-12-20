@@ -184,3 +184,17 @@ async fn a_failed_batch_answers_the_error() {
 
     assert!(matches!(error, UseCaseError::Repository(_)), "{error:?}");
 }
+
+#[tokio::test]
+async fn a_failed_batch_stops_the_run_and_keeps_the_batches_already_purged() {
+    let repository = Arc::new(FakeStatementRetentionRepository::with(expired(250)));
+    repository.state().fail_on_call = Some(2);
+
+    let error = run(&repository, &system(), PURGE_BUDGET).await.unwrap_err();
+
+    assert!(matches!(error, UseCaseError::Repository(_)), "{error:?}");
+    let state = repository.state();
+    assert_eq!(state.calls, vec![PURGE_BATCH; 2]);
+    assert_eq!(state.statements.len(), 150);
+    assert_eq!(state.actions.len(), 100);
+}

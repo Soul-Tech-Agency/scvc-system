@@ -420,3 +420,43 @@ async fn company_with_statement(pool: &PgPool) -> Uuid {
     let other = company(pool).await;
     statement(pool, &other, day("2026-07-01"), b"OTHER OFX").await
 }
+
+#[sqlx::test(migrations = false)]
+async fn guards_every_free_text_column_against_formulas(pool: PgPool) {
+    migrate(&pool).await;
+    let company = company(&pool).await;
+    let statement_id = statement(&pool, &company, day("2026-08-01"), b"OFX").await;
+    let line_id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO finance.bank_statement_lines
+           (id, company_id, statement_id, position, posted_on, amount, fitid, memo)
+         VALUES ($1, $2, $3, 1, DATE '2026-08-05', 100, '+FIT1', '@memo')",
+    )
+    .bind(line_id)
+    .bind(company.id)
+    .bind(statement_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let close_id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO finance.month_closes
+           (id, company_id, month, closed_by, closed_at, close_cause, reopened_by, reopened_at,
+            reopen_reason, reopen_cause)
+         VALUES ($1, $2, DATE '2026-08-01', $3, TIMESTAMPTZ '2026-09-04 12:00:00Z', 'manual',
+                 $3, TIMESTAMPTZ '2026-09-05 12:00:00Z', '-cmd com motivo longo', 'month_reopen')",
+    )
+    .bind(close_id)
+    .bind(company.id)
+    .bind(company.owner)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let files = export_company(&pool, company.id).await.unwrap();
+
+    let lines = text(&files, "financeiro/linhas_dos_extratos.csv");
+    assert!(lines.contains(";'+FIT1;'@memo"), "{lines}");
+    let closes = text(&files, "financeiro/fechamentos_dos_meses.csv");
+    assert!(closes.contains(";'-cmd com motivo longo;"), "{closes}");
+}
