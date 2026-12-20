@@ -8863,3 +8863,37 @@ async fn another_company_s_settings_and_closes_never_reach_an_account_read(pool:
     assert_eq!(detail["data"]["close_settings_version"], 0);
     assert_eq!(detail["data"]["first_close_month"], Value::Null);
 }
+
+#[ignore = "defect: PATCH /accounts/{id} answers the old kind's statement_mode (update.rs close: view.close.clone()); remove the ignore with the fix"]
+#[sqlx::test(migrations = false)]
+async fn changing_the_kind_answers_the_statement_mode_of_the_new_kind(pool: PgPool) {
+    let api = api(&pool).await;
+    let bank = api
+        .created(
+            "/accounts",
+            json!({
+                "name": "Sicredi", "kind": "bank", "opening_balance": 0, "opening_on": "2026-01-01",
+                "bank": { "bank_code": "748", "branch": "0101", "number": "23456-7" }
+            }),
+        )
+        .await;
+    assert_eq!(bank["statement_mode"], "with_statement");
+
+    let changed = api
+        .ok(
+            Method::PATCH,
+            &format!("/accounts/{}", id(&bank)),
+            Some(json!({ "kind": "cash", "bank": null })),
+        )
+        .await;
+    let read = api
+        .ok(Method::GET, &format!("/accounts/{}", id(&bank)), None)
+        .await;
+
+    assert_eq!(read["data"]["kind"], "cash");
+    assert_eq!(read["data"]["statement_mode"], "without_statement");
+    assert_eq!(
+        changed["data"]["statement_mode"], read["data"]["statement_mode"],
+        "the PATCH answer must agree with the GET after a kind change"
+    );
+}
