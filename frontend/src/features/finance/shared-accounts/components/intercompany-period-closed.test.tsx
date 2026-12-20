@@ -80,30 +80,28 @@ function renderReverse(options: Parameters<typeof renderPage>[1] = {}) {
 }
 
 describe("intercompany payment refused by a closed month (AC-27)", () => {
-  it("shows the API's text in the form with the owner's link and keeps the values", async () => {
+  it("shows only the API's text in the form, even to an owner, and keeps the values", async () => {
     const success = vi.spyOn(notify, "success");
     const { dialog, posts } = await payWithOffered();
 
     const text = await within(dialog).findByText(MESSAGE);
     const alert = text.closest("[role='alert']");
     expect(alert).not.toBeNull();
-    expect(within(alert as HTMLElement).getByRole("link", { name: "Ver fechamento" })).toHaveAttribute(
-      "href",
-      "/financeiro/fechamento/2026-11",
-    );
+    expect(alert).toHaveTextContent(new RegExp(`^${MESSAGE}$`));
+    expect(within(dialog).queryByRole("link", { name: /fechamento/i })).not.toBeInTheDocument();
     expect(posts).toHaveLength(1);
     expect(success).not.toHaveBeenCalled();
     expect(within(dialog).getByRole("textbox", { name: "Valor pago" })).toHaveValue("1.840,00");
     expect(within(dialog).getByRole("combobox", { name: "Pagar com a conta" })).toHaveTextContent("Cartão SCVC");
   });
 
-  it("shows the same text without the link to a member who is not an owner", async () => {
+  it("shows the same text to a member who is not an owner", async () => {
     const { dialog } = await payWithOffered({
       membership: restrictedTo("account:read", "settlement:create", "title:read", "shared_account:use"),
     });
 
     expect(await within(dialog).findByText(MESSAGE)).toBeInTheDocument();
-    expect(within(dialog).queryByRole("link", { name: "Ver fechamento" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("link", { name: /fechamento/i })).not.toBeInTheDocument();
   });
 
   it("clears the refusal when the user tries again", async () => {
@@ -116,25 +114,22 @@ describe("intercompany payment refused by a closed month (AC-27)", () => {
     await waitFor(() => expect(within(dialog).queryByText(MESSAGE)).not.toBeInTheDocument());
   });
 
-  it("shows the API's text on the estorno with the owner's link", async () => {
+  it("shows only the API's text on the estorno, even to an owner", async () => {
     renderReverse();
 
     await userEvent.click(await screen.findByRole("button", { name: "Estornar baixa" }));
 
     const text = await screen.findByText(MESSAGE);
-    const alert = text.closest("[role='alert']") as HTMLElement;
-    expect(within(alert).getByRole("link", { name: "Ver fechamento" })).toHaveAttribute(
-      "href",
-      "/financeiro/fechamento/2026-11",
-    );
+    expect(text.closest("[role='alert']")).not.toBeNull();
+    expect(screen.queryByRole("link", { name: /fechamento/i })).not.toBeInTheDocument();
   });
 
-  it("shows the estorno's text without the link to a member who is not an owner", async () => {
+  it("shows the estorno's text to a member who is not an owner", async () => {
     renderReverse({ membership: restrictedTo("settlement:delete", "title:read", "shared_account:use") });
 
     await userEvent.click(await screen.findByRole("button", { name: "Estornar baixa" }));
 
     expect(await screen.findByText(MESSAGE)).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Ver fechamento" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /fechamento/i })).not.toBeInTheDocument();
   });
 });

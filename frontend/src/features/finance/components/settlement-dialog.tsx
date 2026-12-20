@@ -78,7 +78,7 @@ import {
 } from "../shared-accounts/texts";
 import { intercompanySettlementOf } from "../shared-accounts/intercompany";
 import { ReverseIntercompanyDialog } from "../shared-accounts/components/reverse-intercompany-dialog";
-import { PeriodClosedAlert, periodClosedRefusal, type PeriodClosedRefusal } from "../period-close/components/period-closed";
+import { PeriodClosedAlert, periodClosedMessage } from "../period-close/components/period-closed";
 import { expenseReverseDescription, expenseReverseTitle } from "../shared-accounts/texts";
 import { AccountSelect } from "./account-select";
 import { InfoNotice, RefreshAlert } from "./detail-parts";
@@ -250,7 +250,7 @@ function SettlementForm({
   const accountTouched = useRef(false);
   const focused = useRef(false);
   const [conflict, setConflict] = useState(false);
-  const [refusal, setRefusal] = useState<PeriodClosedRefusal | null>(null);
+  const [refusal, setRefusal] = useState<string | null>(null);
   const [extrasOpen, setExtrasOpen] = useState(false);
   const list = accounts.data?.data ?? [];
   const accountCount = accounts.data ? accounts.data.meta.total : null;
@@ -320,7 +320,7 @@ function SettlementForm({
         version: title.version,
       });
     } catch (error) {
-      const closed = periodClosedRefusal(error);
+      const closed = periodClosedMessage(error);
       if (closed) setRefusal(closed);
       if (isApiError(error)) {
         if (error.code === "conflict") setConflict(true);
@@ -441,7 +441,7 @@ function SettlementForm({
       className="gap-4"
     >
       {conflict ? <RefreshAlert message={SETTLEMENT_TEXTS.conflict} onRefresh={() => void refresh()} /> : null}
-      {refusal ? <PeriodClosedAlert refusal={refusal} /> : null}
+      {refusal ? <PeriodClosedAlert message={refusal} /> : null}
       <InfoNotice messages={blocked ? [ACCOUNTS_NO_PERMISSION] : []} />
       {pickInstallment ? (
         <FormField

@@ -27,7 +27,6 @@ export const LOCK_TEXTS = {
   inlineMonth: "Mês fechado",
   inlineAccount: "Conta fechada",
   goToClose: "Ir para o fechamento",
-  seeClose: "Ver fechamento",
 } as const;
 
 export const MONTHS_TEXTS = {
