@@ -1239,11 +1239,36 @@ Each batch is one transaction. If a batch fails, it rolls back and the run stops
 
 ### R12.4 A lock timeout on the purge ends the run as "more left"
 
-The batch selects with `FOR UPDATE SKIP LOCKED`. A lock timeout inside a batch is not an error: the batch rolls back, the run ends early, and the report says `more_left`, as when the 60 s budget runs out. Batches already committed stay (R12.3). Being fixed on `agent/s1e129`.
+As shipped by S1-E (`agent/s1e129` at `bff66638`):
+
+- The batch locks its statements first, with `SELECT … FOR UPDATE SKIP LOCKED`.
+- A second statement, under that lock, counts their lines and deletes them. So the audit's `line_count` matches the purged file's `sha256`.
+- Errors go through `shared_kernel::contention`. A lock timeout (55P03), a deadlock (40P01), a serialization failure (40001) or a statement timeout (57014) is not an error: the batch rolls back, the run ends early, and the report says `more_left = true`, as when the 60 s budget runs out.
+- Any other error stops the run (R12.3). The warn logs only the purged count.
+- Batches already committed stay (R12.3).
 
 ### R12.5 The paged OFX source never skips a file
 
-`finance::export_statements_page` serves one statement file per page. A purge may run between two pages. The source must still serve every statement that survives the whole export, with no gap: it pages by keyset (the next statement after the last id served), or by any other means with no overlap between a purge and the paging. Being fixed on `agent/s1e129`.
+`finance::export_statements_page` serves one statement file per page. A purge may run between two pages. The source must still serve every statement that survives the whole export, with no gap.
+
+As shipped by S1-E (`agent/s1e129` at `bff66638`). Keyset was not used: the export's page API carries only a page number. Instead:
+
+- Page 1 reads the company's statement ids in id order. It keeps them in a per-company store inside the process.
+- Later pages take their id from that list by position. `has_more` comes from the list.
+- Each page runs in one `REPEATABLE READ READ ONLY` transaction.
+- A statement purged between pages gives an empty page. It never shifts the later pages.
+- A statement uploaded after page 1 waits for the next export.
+- Page 1 always refreshes the list, so an aborted export never leaves a stale list in use. The entry is dropped after the last page.
+- The file query still filters by `company_id`.
+
+**Binding for S1-I:**
+
+- One export per company at a time.
+- Every page of the source runs in the same process, in the same `files()` loop of `build_company_exports` (the job runs under its advisory lock).
+- Never paged from a request handler, never across instances.
+- A missing list (a restart mid-export) falls back to re-reading the ids. That carries the old risk; it is accepted.
+
+**Known, non-blocking:** `extratos.csv` (finance page 1) and the file id list (the statements source's page 1) are read at different moments. A purge or an upload in between can make them differ by one file. This existed before S1-E.
 
 ### R12.6 S1-C2 items already recorded
 
