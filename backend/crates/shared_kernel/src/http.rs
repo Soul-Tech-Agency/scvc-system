@@ -232,6 +232,19 @@ impl UseCaseError {
                 body.error.account_id = account_id.filter(|_| scope == PeriodScope::Account);
                 (StatusCode::UNPROCESSABLE_ENTITY, body)
             }
+            UseCaseError::CloseRefused {
+                code,
+                message,
+                month,
+                differences,
+                difference_cents,
+            } => {
+                let mut body = body(code, &message);
+                body.error.month = month.map(|month| month.format("%Y-%m").to_string());
+                body.error.differences = differences;
+                body.error.difference_cents = difference_cents;
+                (StatusCode::UNPROCESSABLE_ENTITY, body)
+            }
             UseCaseError::AtIndex { index, error } => {
                 let (status, mut body) = error.parts();
                 body.error.index = Some(index);
@@ -758,6 +771,47 @@ mod tests {
                 "message": "Período fechado.",
                 "scope": "month",
                 "month": "2026-09",
+            } }),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_close_refusal_answers_422_with_its_differences() {
+        assert_error(
+            UseCaseError::CloseRefused {
+                code: "period_not_reconciled",
+                message: "Ainda há 3 diferenças.".to_string(),
+                month: None,
+                differences: Some(3),
+                difference_cents: Some(-500),
+            },
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "error": {
+                "code": "period_not_reconciled",
+                "message": "Ainda há 3 diferenças.",
+                "differences": 3,
+                "difference_cents": -500,
+            } }),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_close_refusal_with_a_month_carries_it_as_year_and_month() {
+        assert_error(
+            UseCaseError::CloseRefused {
+                code: "period_close_order",
+                message: "Feche 10/2026 desta conta antes.".to_string(),
+                month: chrono::NaiveDate::from_ymd_opt(2026, 10, 1),
+                differences: None,
+                difference_cents: None,
+            },
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "error": {
+                "code": "period_close_order",
+                "message": "Feche 10/2026 desta conta antes.",
+                "month": "2026-10",
             } }),
         )
         .await;

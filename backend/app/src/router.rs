@@ -19,7 +19,7 @@ use crate::adapters::{
     FinancePlantingExpenses, FinanceSalaryDirectory, FiscalNoteDirectory,
     InventoryFinanceClosedHarvests, InventoryHarvestCatalog, InventoryProductCatalog,
     InventoryStockDirectory, PartyAssistantCompanyDirectory, PartyAuthActorDirectory,
-    PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory, PartyOwnerDirectory,
+    PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory, PartyOwnerCount, PartyOwnerDirectory,
     PartyPartnerDirectory, PartyUserDirectory, StaffEmployeeDirectory,
     StaffPayrollEmployeeDirectory, WeighingTicketDirectory, fiscal_ports,
 };
@@ -409,6 +409,15 @@ fn api_routes(
             finance::sharing_router(
                 pool.clone(),
                 Arc::new(PartyOwnerDirectory::new(pool.clone())),
+            ),
+            finance::COMPANY_KINDS,
+        ))
+        .merge(company_kind::serving(
+            finance::statements_router(
+                pool.clone(),
+                partners.clone(),
+                Arc::new(PartyMemberDirectory::new(pool.clone())),
+                Arc::new(PartyOwnerCount::new(pool.clone())),
             ),
             finance::COMPANY_KINDS,
         ))

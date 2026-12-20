@@ -5,7 +5,7 @@ pub mod retention;
 pub mod set_balance;
 pub mod upload;
 
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, PeriodScope, UseCaseError};
 
 use super::rule;
 use crate::application::repositories::traits::bank_statement_repository::StatementWrite;
@@ -27,14 +27,16 @@ pub(crate) fn require_person(actor: &Actor) -> Result<uuid::Uuid, UseCaseError> 
 }
 
 pub(crate) fn period_closed(account: &Account, statement: &BankStatement) -> UseCaseError {
-    rule(
-        "period_closed",
-        &format!(
+    UseCaseError::PeriodClosed {
+        message: format!(
             "A conta {} está fechada em {}. Para lançar ou corrigir nesse mês, o dono precisa reabrir a conta.",
             account.name(),
             format_month(statement.month())
         ),
-    )
+        scope: PeriodScope::Account,
+        month: statement.month(),
+        account_id: Some(account.id()),
+    }
 }
 
 pub(crate) fn written<T>(

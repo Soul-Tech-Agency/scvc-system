@@ -690,7 +690,7 @@ async fn waits_for_a_lock_then_refuses(pool: PgPool, blocker: &str) {
     let statement = pg.statement(SAMPLE);
     let mut holder = pool.begin().await.unwrap();
     sqlx::query(sqlx::AssertSqlSafe(blocker.to_string()))
-        .bind(crate::infra::database::period_lock::period_key(
+        .bind(shared_kernel::period_lock::period_key(
             pg.company_id,
             date("2026-07-01"),
         ))

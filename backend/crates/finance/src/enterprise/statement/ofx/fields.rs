@@ -1,9 +1,8 @@
 use chrono::{Duration, NaiveDate, NaiveTime, TimeZone, Utc};
 use chrono_tz::America::Sao_Paulo;
 use shared_kernel::value_objects::MONEY_CAP_CENTS;
-use unicode_normalization::UnicodeNormalization;
 
-use crate::enterprise::value_objects::text::is_hidden;
+pub use shared_kernel::text::without_hidden;
 
 pub const TEXT_MAX_CHARS: usize = 255;
 
@@ -120,13 +119,6 @@ fn offset_minutes(raw: &str) -> Option<i64> {
     (MIN_OFFSET_MINUTES..=MAX_OFFSET_MINUTES)
         .contains(&signed)
         .then_some(signed)
-}
-
-pub fn without_hidden(raw: &str) -> String {
-    raw.chars()
-        .filter(|character| !is_hidden(*character))
-        .nfc()
-        .collect()
 }
 
 pub fn clean_text(raw: &str) -> String {

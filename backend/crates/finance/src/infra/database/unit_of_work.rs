@@ -16,7 +16,7 @@ use super::intercompany_repository::{
 use super::monthly_withholding_repository::MonthRow;
 use super::partner_contract_attachment_repository as partner_attachments;
 use super::partner_contract_repository::write_partner_contract;
-use super::period_lock::share_periods;
+use shared_kernel::period_lock::share_periods;
 use super::quality_standard_repository::{write_contract_quality, write_standard};
 use super::service_contract_repository::{WAIVER_REMAINING, write_service};
 use super::shareholder_repository::write_shareholder;

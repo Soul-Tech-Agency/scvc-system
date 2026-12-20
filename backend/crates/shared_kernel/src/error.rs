@@ -95,6 +95,16 @@ pub enum UseCaseError {
         month: chrono::NaiveDate,
         account_id: Option<uuid::Uuid>,
     },
+    /// ADR 0045 D9, R11.3: a close refusal (422) with its month (`period_close_order`,
+    /// `statement_incomplete_period`) or its differences (`period_not_reconciled`).
+    #[error("{message}")]
+    CloseRefused {
+        code: &'static str,
+        message: String,
+        month: Option<chrono::NaiveDate>,
+        differences: Option<i64>,
+        difference_cents: Option<i64>,
+    },
     #[error("item {index}: {error}")]
     AtIndex {
         index: usize,

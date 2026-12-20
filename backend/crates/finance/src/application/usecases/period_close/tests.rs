@@ -40,7 +40,8 @@ const EVERY_PERMISSION: &[&str] = &[
 
 fn code(error: &UseCaseError) -> &'static str {
     match error {
-        UseCaseError::Domain(DomainError::Rule { code, .. }) => code,
+        UseCaseError::Domain(DomainError::Rule { code, .. })
+        | UseCaseError::CloseRefused { code, .. } => code,
         UseCaseError::Domain(DomainError::Invalid { .. }) => "invalid",
         UseCaseError::Conflict { code, .. } => code,
         UseCaseError::Forbidden(_) => "forbidden",
@@ -53,6 +54,7 @@ fn code(error: &UseCaseError) -> &'static str {
 fn message(error: &UseCaseError) -> String {
     match error {
         UseCaseError::Domain(DomainError::Rule { message, .. })
+        | UseCaseError::CloseRefused { message, .. }
         | UseCaseError::Domain(DomainError::Invalid { message, .. })
         | UseCaseError::Conflict { message, .. } => message.clone(),
         other => panic!("no message: {other:?}"),
@@ -1127,6 +1129,33 @@ fn every_close_refusal_has_its_code_and_text() {
         let error = super::refusal(block, month);
         assert_eq!(code(&error), expected, "{block:?}");
     }
+    assert!(matches!(
+        super::refusal(
+            CloseBlock::PeriodNotReconciled {
+                differences: 3,
+                difference: -500
+            },
+            month
+        ),
+        UseCaseError::CloseRefused {
+            code: "period_not_reconciled",
+            month: None,
+            differences: Some(3),
+            difference_cents: Some(-500),
+            ..
+        }
+    ));
+    let next = month.checked_add_months(chrono::Months::new(1)).unwrap();
+    assert!(matches!(
+        super::refusal(CloseBlock::PeriodCloseOrder { month: Some(next) }, month),
+        UseCaseError::CloseRefused {
+            code: "period_close_order",
+            month: Some(found),
+            differences: None,
+            difference_cents: None,
+            ..
+        } if found == next
+    ));
     assert_eq!(
         message(&super::refusal(
             CloseBlock::PeriodNotReconciled {

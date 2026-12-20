@@ -176,10 +176,10 @@ mod tests {
         let refused = bench.set_balance(&bench.owner(), 5).await.unwrap_err();
         assert!(matches!(
             refused,
-            UseCaseError::Domain(shared_kernel::DomainError::Rule {
-                code: "period_closed",
+            UseCaseError::PeriodClosed {
+                scope: shared_kernel::PeriodScope::Account,
                 ..
-            })
+            }
         ));
         assert_eq!(bench.writes(), 1);
     }

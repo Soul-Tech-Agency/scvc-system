@@ -13,6 +13,7 @@ use super::{UPLOAD, require_person, written};
 use crate::application::repositories::traits::bank_statement_repository::{
     DroppedMatch, StatementAccount,
 };
+use crate::application::usecases::period_close::incomplete_period;
 use crate::application::usecases::rule;
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::bank_statement::{BankStatement, StatementUpload, first_day};
@@ -232,7 +233,8 @@ impl UploadStatementUseCase {
                 uploaded_at: shared_kernel::now(),
             },
             ofx,
-        )?;
+        )
+        .map_err(|error| incomplete_period(error, permit.month))?;
         let (statement, dropped_matches, replaced) = match current {
             None => {
                 let action = audit(actor, &fresh, None);

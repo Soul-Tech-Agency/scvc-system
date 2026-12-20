@@ -1,7 +1,26 @@
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
+use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
 
 pub mod business_name;
+
+pub fn is_hidden(character: char) -> bool {
+    character.is_control()
+        || matches!(
+            character.general_category(),
+            GeneralCategory::Format
+                | GeneralCategory::LineSeparator
+                | GeneralCategory::ParagraphSeparator
+        )
+}
+
+pub fn without_hidden(input: &str) -> String {
+    input
+        .nfc()
+        .filter(|character| !is_hidden(*character))
+        .collect()
+}
+
 pub fn normalize_for_search(input: &str) -> String {
     let cleaned: String = input
         .nfd()
@@ -16,6 +35,19 @@ pub fn normalize_for_search(input: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn without_hidden_removes_control_format_and_separator_characters() {
+        assert_eq!(
+            without_hidden("PIX\u{0007} JO\u{200B}AO\u{2028}\u{2029}\u{FEFF}\u{202E}"),
+            "PIX JOAO"
+        );
+    }
+
+    #[test]
+    fn without_hidden_composes_to_nfc_and_does_not_trim() {
+        assert_eq!(without_hidden("  Joa\u{0303}o  "), "  João  ");
+    }
 
     #[test]
     fn lowercases_and_removes_accents() {

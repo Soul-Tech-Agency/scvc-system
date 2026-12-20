@@ -59,7 +59,9 @@ fn transaction(fitid: &str, posted: &str, amount: &str) -> String {
 
 fn code(error: &UseCaseError) -> &'static str {
     match error {
-        UseCaseError::Domain(DomainError::Rule { code, .. }) => code,
+        UseCaseError::Domain(DomainError::Rule { code, .. })
+        | UseCaseError::CloseRefused { code, .. } => code,
+        UseCaseError::PeriodClosed { .. } => "period_closed",
         UseCaseError::Domain(DomainError::Invalid { .. }) => "invalid",
         UseCaseError::Forbidden(_) => "forbidden",
         UseCaseError::NotFound(_) => "not_found",
@@ -371,6 +373,10 @@ async fn refuses_a_file_that_does_not_cover_the_month() {
         .await
         .unwrap_err();
     assert_eq!(code(&refused), "statement_incomplete_period");
+    assert!(matches!(
+        refused,
+        UseCaseError::CloseRefused { month: Some(month), differences: None, .. } if month == date(JULY)
+    ));
     assert_eq!(
         refused.to_string(),
         "O extrato não cobre o mês inteiro de 07/2026: vai de 01/07/2026 a 30/07/2026."
@@ -612,6 +618,15 @@ async fn refuses_an_upload_into_a_closed_period() {
     bench.close_month(JULY);
     let refused = bench.upload_sample(&bench.owner()).await.unwrap_err();
     assert_eq!(code(&refused), "period_closed");
+    assert!(matches!(
+        refused,
+        UseCaseError::PeriodClosed {
+            scope: shared_kernel::PeriodScope::Account,
+            month,
+            account_id: Some(_),
+            ..
+        } if month == date(JULY)
+    ));
     assert_eq!(
         refused.to_string(),
         "A conta Sicredi Marco está fechada em 07/2026. Para lançar ou corrigir nesse mês, o dono precisa reabrir a conta."

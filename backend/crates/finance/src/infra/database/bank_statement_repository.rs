@@ -7,7 +7,7 @@ use shared_kernel::{RepositoryError, contention, outbox};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-use super::period_lock::share_periods;
+use shared_kernel::period_lock::share_periods;
 use super::{conflict, corrupt};
 use crate::application::repositories::traits::bank_statement_repository::{
     BankStatementRepository, CloseRecord, DroppedMatch, MatchWrite, NewExclusion, NewMatch,

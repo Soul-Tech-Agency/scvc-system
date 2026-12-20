@@ -27,6 +27,29 @@ impl CompanyDataSource for FinanceCompanyData {
     }
 }
 
+pub struct FinanceStatementsData {
+    pool: PgPool,
+}
+
+impl FinanceStatementsData {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+#[async_trait]
+impl CompanyDataSource for FinanceStatementsData {
+    fn folder(&self) -> &'static str {
+        "financeiro"
+    }
+
+    async fn files(&self, company_id: Uuid, page: u32) -> Result<ExportBatch, UseCaseError> {
+        let (entries, has_more) =
+            finance::export_statements_page(&self.pool, company_id, page).await?;
+        Ok(ExportBatch { entries, has_more })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use data_export::FIRST_PAGE;
@@ -79,5 +102,18 @@ mod tests {
         assert!(settings.contains(&company_id.to_string()));
         assert!(!settings.contains(&other_id.to_string()));
         assert!(second.entries.is_empty() && !second.has_more);
+    }
+
+    #[sqlx::test]
+    async fn the_statement_files_come_in_the_finance_folder_and_end_without_statements(
+        pool: PgPool,
+    ) {
+        finance::migrate(&pool).await.unwrap();
+        let source = FinanceStatementsData::new(pool);
+
+        let batch = source.files(Uuid::now_v7(), FIRST_PAGE).await.unwrap();
+
+        assert_eq!(source.folder(), "financeiro");
+        assert!(batch.entries.is_empty() && !batch.has_more);
     }
 }

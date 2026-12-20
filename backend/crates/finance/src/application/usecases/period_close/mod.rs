@@ -3,7 +3,7 @@ pub mod reopen;
 pub mod settings;
 
 use chrono::NaiveDate;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::{brl, conflict, rule};
@@ -44,6 +44,43 @@ pub(crate) fn settings_locked() -> UseCaseError {
     )
 }
 
+fn refused(code: &'static str, message: String) -> UseCaseError {
+    UseCaseError::CloseRefused {
+        code,
+        message,
+        month: None,
+        differences: None,
+        difference_cents: None,
+    }
+}
+
+pub(crate) fn incomplete_period(error: DomainError, month: NaiveDate) -> UseCaseError {
+    match error {
+        DomainError::Rule {
+            code: code @ "statement_incomplete_period",
+            message,
+        } => UseCaseError::CloseRefused {
+            code,
+            message,
+            month: Some(month),
+            differences: None,
+            difference_cents: None,
+        },
+        other => other.into(),
+    }
+}
+
+pub(crate) fn counted_differs(counted: i64, system: i64) -> UseCaseError {
+    refused(
+        "counted_balance_differs",
+        format!(
+            "O saldo contado ({}) difere do saldo do sistema ({}). Acerte os lançamentos antes de fechar.",
+            brl(counted),
+            brl(system)
+        ),
+    )
+}
+
 pub(crate) fn refusal(block: CloseBlock, month: NaiveDate) -> UseCaseError {
     match block {
         CloseBlock::PeriodAlreadyClosed => already_closed(month),
@@ -52,37 +89,42 @@ pub(crate) fn refusal(block: CloseBlock, month: NaiveDate) -> UseCaseError {
             "first_close_month_missing",
             "Escolha o primeiro mês a fechar desta conta.",
         ),
-        CloseBlock::PeriodCloseOrder { month: Some(next) } => rule(
+        CloseBlock::PeriodCloseOrder { month: Some(next) } => UseCaseError::CloseRefused {
+            code: "period_close_order",
+            message: format!("Feche {} desta conta antes.", format_month(next)),
+            month: Some(next),
+            differences: None,
+            difference_cents: None,
+        },
+        CloseBlock::PeriodCloseOrder { month: None } => refused(
             "period_close_order",
-            &format!("Feche {} desta conta antes.", format_month(next)),
+            "Esta conta só fecha a partir do primeiro mês escolhido nas configurações.".to_string(),
         ),
-        CloseBlock::PeriodCloseOrder { month: None } => rule(
-            "period_close_order",
-            "Esta conta só fecha a partir do primeiro mês escolhido nas configurações.",
+        CloseBlock::StatementMissing => refused(
+            "period_not_reconciled",
+            "Envie o extrato para conciliar.".to_string(),
         ),
-        CloseBlock::StatementMissing => {
-            rule("period_not_reconciled", "Envie o extrato para conciliar.")
-        }
-        CloseBlock::StatementBalanceMissing => {
-            rule("period_not_reconciled", "Informe o saldo do extrato.")
-        }
-        CloseBlock::PeriodNotReconciled { differences: 1, .. } => {
-            rule("period_not_reconciled", "Ainda há 1 diferença.")
-        }
+        CloseBlock::StatementBalanceMissing => refused(
+            "period_not_reconciled",
+            "Informe o saldo do extrato.".to_string(),
+        ),
         CloseBlock::PeriodNotReconciled {
-            differences: 0,
+            differences,
             difference,
-        } => rule(
-            "period_not_reconciled",
-            &format!(
-                "O saldo do sistema difere do extrato em {}.",
-                brl(difference.saturating_abs())
-            ),
-        ),
-        CloseBlock::PeriodNotReconciled { differences, .. } => rule(
-            "period_not_reconciled",
-            &format!("Ainda há {differences} diferenças."),
-        ),
+        } => UseCaseError::CloseRefused {
+            code: "period_not_reconciled",
+            message: match differences {
+                0 => format!(
+                    "O saldo do sistema difere do extrato em {}.",
+                    brl(difference.saturating_abs())
+                ),
+                1 => "Ainda há 1 diferença.".to_string(),
+                many => format!("Ainda há {many} diferenças."),
+            },
+            month: None,
+            differences: Some(i64::try_from(differences).unwrap_or(i64::MAX)),
+            difference_cents: Some(difference),
+        },
     }
 }
 

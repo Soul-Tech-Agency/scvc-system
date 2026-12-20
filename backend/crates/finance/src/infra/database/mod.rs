@@ -26,7 +26,6 @@ pub mod partner_contract_attachment_repository;
 pub mod partner_contract_repository;
 pub mod payroll_queries;
 pub mod period_close_repository;
-pub mod period_lock;
 pub mod purchase_repository;
 pub mod purchase_withholding_repository;
 #[cfg(test)]

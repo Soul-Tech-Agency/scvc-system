@@ -79,6 +79,7 @@ fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
         weighing::ApiDoc::openapi(),
         finance::ApiDoc::openapi(),
         finance::DocumentsApiDoc::openapi(),
+        finance::StatementsApiDoc::openapi(),
         fiscal::ApiDoc::openapi(),
         tasks::ApiDoc::openapi(),
         staff::ApiDoc::openapi(),

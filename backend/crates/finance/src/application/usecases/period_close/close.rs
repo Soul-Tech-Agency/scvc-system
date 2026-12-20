@@ -8,7 +8,7 @@ use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{already_closed, month_text, refusal, require_owner_user};
+use super::{already_closed, counted_differs, month_text, refusal, require_owner_user};
 use crate::application::repositories::traits::bank_statement_repository::CloseRecord;
 use crate::application::repositories::traits::period_close_repository::{
     CloseSnapshot, CloseWrite, NewAccountClose, PeriodCloseRepository, StatementStamp,
@@ -16,7 +16,7 @@ use crate::application::repositories::traits::period_close_repository::{
 use crate::application::usecases::bank_statement::reconciliation::{
     Loaded, ReconciliationReader, not_ended,
 };
-use crate::application::usecases::{brl, invalid, rule};
+use crate::application::usecases::invalid;
 use crate::enterprise::entities::bank_statement::{first_day, last_day};
 use crate::enterprise::statement::close_check::{CloseBlock, ComparedSource};
 use crate::enterprise::value_objects::calendar::today;
@@ -126,14 +126,7 @@ impl CloseAccountPeriodUseCase {
                 let counted = counted
                     .ok_or_else(|| invalid("counted_balance_cents", "Informe o saldo contado."))?;
                 if counted != system {
-                    return Err(rule(
-                        "counted_balance_differs",
-                        &format!(
-                            "O saldo contado ({}) difere do saldo do sistema ({}). Acerte os lançamentos antes de fechar.",
-                            brl(counted),
-                            brl(system)
-                        ),
-                    ));
+                    return Err(counted_differs(counted, system));
                 }
                 (counted, ComparedSource::Counted)
             }
