@@ -210,8 +210,9 @@ Security carry-overs for #129 (QA [Security], 2026-12-19):
 
 | Slice | Owner | Status | Branch | Gates |
 |---|---|---|---|---|
-| #129 S1-C1 review round (M1 PeriodClosed in shared_kernel, m1, Security guards, R9.1/R9.2 on month_closes) | backend-dev a60e56e | round 2 implemented 201ff018 (finance 3326 passed, shared_kernel 823); re-check running | agent/s1c129 | re-check: QA, CR+DBA, Security |
+| #129 S1-C1 review round (M1 PeriodClosed in shared_kernel, m1, Security guards, R9.1/R9.2 on month_closes) | backend-dev a60e56e | round 2 201ff018: CR+DBA APPROVED; QA (tests 0054bded) and Security found the same defect (unbounded month-range advisory locks, far-past opening_on → 500) plus L1 company filter in answered(); round 3 in progress | agent/s1c129 | round 3 re-check: QA, Security |
 | NF-e AC-41 series warning text (Fast) | frontend-dev | QA APPROVED 2edd80a8; goes to main with the full verification run (e2e matrix) | agent/fe-nfe-series | frontend-qa APPROVED |
-| #145 S2b+S2c inventory: netted repost, capped cover entry (ADR 0052 A5, A7) | backend-dev (top tier) | implemented 8b390cc1 (no migration); in review: backend-qa, Security+CR; shared changes for integration: adapter cover_surplus_ticket/cover_line (needs S2a), subscribers signature, openapi | agent/s2b-negco | backend-qa, Security+CR |
-| #145 screen specs (closing choice, "Lançar entrada", Saldos sacks over kg, farm texts) | ux-ui-designer | in progress | agent/ux-negco2 | — |
-| #145 docs: spec (agent/po-negco2 b33d1ccd), ADR 0052 Amendment 1 (agent/arch-negco2 8d6b63ad) | PO, Architect | done, to merge with the #145 release | — | — |
+| #145 S2b+S2c inventory: netted repost, capped cover entry (ADR 0052 A5, A7) | backend-dev (top tier) | QA verified + reviewed a5e29274 (Security N1 re-check APPROVED); no migration; shared changes for integration: adapter cover_surplus_ticket/cover_line (needs S2a), subscribers signature, openapi | agent/s2b-negco | backend-qa, Security+CR |
+| #145 screen specs (closing choice, "Lançar entrada", Saldos sacks over kg, farm texts) | ux-ui-designer | done c7c60bf2 (cover dialog 3 kg decimals, Maestro) | agent/ux-negco2 | — |
+| #145 inventory screens on MSW (Saldos sacas/kg, N1-N16, N19/N20, cover-entry dialog, not mounted yet) | frontend-dev | QA verified + reviewed 8d0ca204; shared changes for integration: schema.ts `covers_closing_id`, move CoverEntryDialog to components/shared for the finance closing page | agent/fe-negco | frontend-qa APPROVED, CR APPROVED |
+| #145 docs: spec (agent/po-negco2 c085f105, Q-16 (a), AC-23 decided), ADR 0052 Amendment 1 (agent/arch-negco2 70b5210e); fix Q-15 numbering mismatch between ADR and spec at merge | PO, Architect | done, to merge with the #145 release | — | — |
