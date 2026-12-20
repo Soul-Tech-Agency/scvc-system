@@ -95,15 +95,15 @@ For each product whose `negative_choice` is `cover`, below its sobra block, a bl
 
 ```
 | Saldo negativo de Milho                                   [Falta cobrir]     |
-| A cobrir com entrada: 406,90 sc (24.414,13 kg). Ficou fora da sobra e do     |
+| A cobrir com entrada: 406,90 sc (24.414,130 kg). Ficou fora da sobra e do    |
 | resultado.                                                                   |
-| Falta cobrir agora: 406,90 sc (24.414,13 kg)            [ Lançar entrada ]   |
+| Falta cobrir agora: 406,90 sc (24.414,130 kg)           [ Lançar entrada ]   |
 ```
 
 | Part | Content |
 |---|---|
-| History line (N47) | "A cobrir com entrada: {406,90 sc} ({24.414,13 kg}). Ficou fora da sobra e do resultado." Kept at the close and never changes: the amount is the absolute value of the kept `company_stock`. Always drawn |
-| Live line and badge (N48) | from `negative_remaining` (grams, live; sent only for a closing in force, `null` otherwise). Above 0: badge **Falta cobrir** (`warning`, `TriangleAlert`) and "Falta cobrir agora: {406,90 sc} ({24.414,13 kg})" ("agora" marks it as the one live figure on a page of kept numbers; the notice at the top is unchanged and the line is outside the kept figures). Equal to 0: badge **Coberto** (`success`, `CheckCircle2`) and "O saldo negativo já foi coberto com entradas. Não há mais entrada a lançar por este fechamento." (no button). `remaining` never exceeds the kept negative: a deeper negative made later is a new one for the next closing's choice, not for this block |
+| History line (N47) | "A cobrir com entrada: {406,90 sc} ({24.414,130 kg}). Ficou fora da sobra e do resultado." Kept at the close and never changes: the amount is the absolute value of the kept `company_stock`. Always drawn |
+| Live line and badge (N48) | from `negative_remaining` (grams, live; sent only for a closing in force, `null` otherwise). Above 0: badge **Falta cobrir** (`warning`, `TriangleAlert`) and "Falta cobrir agora: {406,90 sc} ({24.414,130 kg})" ("agora" marks it as the one live figure on a page of kept numbers; the notice at the top is unchanged and the line is outside the kept figures). Equal to 0: badge **Coberto** (`success`, `CheckCircle2`) and "O saldo negativo já foi coberto com entradas. Não há mais entrada a lançar por este fechamento." (no button). `remaining` never exceeds the kept negative: a deeper negative made later is a new one for the next closing's choice, not for this block |
 | A reopened closing | no live line, no badge, no button (`negative_remaining` is `null`); a short line in `text-muted-foreground`: "Este fechamento foi reaberto: a entrada que falta entra na safra como qualquer outra." (N48) |
 | The button "Lançar entrada" | `default`, `size sm`; shown only while `negative_remaining` is above 0, to the owner or a member with `movement:create` (`RequirePermission`); opens the dialog below. A member without the permission sees the lines and no button |
 | Failure to read the live figure | the closing is read as one request, so there is no separate failure: if `negative_remaining` is missing from a closing in force, the live line is not drawn and the button is not shown |
@@ -115,15 +115,15 @@ For each product whose `negative_choice` is `cover`, below its sobra block, a bl
 | Lançar entrada de Milho                                 [x]  |
 | Safra Milho safrinha 2026. Entrada no estoque da companhia.  |
 |                                                              |
-| Falta cobrir 24.414,13 kg (406,90 sc).                       |
+| Falta cobrir 24.414,130 kg (406,90 sc).                      |
 |                                                              |
 | Quantidade (kg)                                              |
-| [ 24.414,13 ] kg                [ Usar o que falta ]         |
-| = 406,90 sc. Pode lançar até 24.414,13 kg.                   |
+| [ 24.414,130 ] kg               [ Usar o que falta ]         |
+| = 406,90 sc. Pode lançar até 24.414,130 kg.                  |
 |                                                              |
 | Motivo                                                       |
 | [ Entrada que faltou na safra Milho safrinha 2026 ]          |
-|                                                      46/200  |
+|                                                      47/200  |
 |                                                              |
 |                     [ Cancelar ] [ Lançar entrada ]          |
 +--------------------------------------------------------------+
@@ -133,12 +133,15 @@ For each product whose `negative_choice` is `cover`, below its sobra block, a bl
 
 | Label | Type and mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
-| Quantidade (kg) | `QuantityInput` in kg with the decimal mask of the movement form (up to two decimals, the same field as `inventory/movement-form.md`), helper under it with the sacas ("= 406,90 sc") and the cap | yes | `negative_remaining` (what is left to cover), as kg | "Informe a quantidade." · "Informe um valor maior que zero." · above the cap: "A entrada de {x} sc passa do que falta cobrir do saldo negativo de {Milho} na safra {Milho safrinha 2026}: {406,90} sc. Lance no máximo {406,90} sc." (the API's text for `negative_cover_exceeds`; the screen blocks a larger number before sending, with the same text) | `lines[0].quantity` (grams) |
-| Motivo | `Input`, up to 200 characters, counter "46/200"; each run of line breaks or control characters becomes one space before sending (as the movement form does) | yes | "Entrada que faltou na safra {Milho safrinha 2026}" | "Informe o motivo." · "Use no máximo 200 caracteres." | `reason` |
+| Quantidade (kg) | `QuantityInput` in kg with the decimal mask of the movement form (up to three decimals, gram precision, the same field as `inventory/movement-form.md`; two decimals would make the exact remaining impossible to post and leave a few grams uncovered forever), helper under it with the sacas ("= 406,90 sc") and the cap | yes | `negative_remaining` (what is left to cover), as kg with three decimals ("24.414,130") | "Informe a quantidade." · "Informe um valor maior que zero." · above the cap: "A entrada de {x} sc passa do que falta cobrir do saldo negativo de {Milho} na safra {Milho safrinha 2026}: {406,90} sc. Lance no máximo {406,90} sc." (the API's text for `negative_cover_exceeds`; the screen blocks a larger number before sending, with exactly the same text as the API: see "Text before sending" below) | `lines[0].quantity` (grams) |
+| Motivo | `Input`, up to 200 characters, counter "47/200" (the default text has 47 characters with "Milho safrinha 2026"); each run of line breaks or control characters becomes one space before sending (as the movement form does) | yes | "Entrada que faltou na safra {Milho safrinha 2026}" | "Informe o motivo." · "Use no máximo 200 caracteres." | `reason` |
 
 Fixed, not shown as fields: `kind` `adjustment`, `direction` `increase`, one line with `product_id`, `owner_id` null (the company's stock), `harvest_id` of the closing, and `covers_closing_id` = the closing's id. The date and time are "now" (the movement form's default).
 
-- "Usar o que falta" (`link` button) puts the cap back in the field.
+- "Usar o que falta" (`link` button) puts the cap back in the field, in kg with three decimals.
+- **Kg figures** (in the dialog and in the block's history and live lines) always have three fixed decimals, the same as the API ("24.414,130 kg").
+- **Text before sending.** When the screen blocks an entry above the cap before sending, its text is identical to the API's `negative_cover_exceeds` message: in sc normally ("A entrada de {x} sc passa do que falta cobrir… Lance no máximo {406,90} sc."). Only when the entry passes the cap by less than 0,01 sc (600 g) do both figures switch to kg with three fixed decimals, e.g. "A entrada de 24.414,000 kg passa do que falta cobrir do saldo negativo de Soja na safra Soja 2025/26: 24.413,700 kg. Lance no máximo 24.413,700 kg." (the helper's cap line is unaffected).
+- **A leftover under 0,005 sc** (a few grams) is shown in kg, never as "Falta cobrir 0,00 sc": the lines read "Falta cobrir 3,000 kg." and the helper "Pode lançar até 3,000 kg." without the sacas figure. The same applies to the live line of the block ("Falta cobrir agora: 3,000 kg") and to the toast ("Entrada lançada. Falta cobrir 3,000 kg.").
 - **Success** (201; N49): the dialog closes, the block reads again (the closing is asked again), the toast says "Entrada lançada. Falta cobrir {x} sc." or, when it reached zero, "Entrada lançada. O saldo negativo foi coberto.", and a hidden polite status says the same. The toast has the link "Ver o ajuste" (`/estoque/movimentos/{id}`, owner or `movement:read`).
 - **Errors (N50).** 422 `negative_cover_exceeds` (another entry came first): an `Alert` destructive in the dialog with the API's message ("A entrada de {x} sc passa do que falta cobrir…") and the button "Atualizar" (reads the closing again and puts the new cap in the field). 422 `negative_cover_settled`: an `Alert` `info` with "O saldo negativo de {Milho} na safra {Milho safrinha 2026} já foi coberto. Não há mais entrada a lançar por este fechamento." and "Atualizar" (closes the dialog and reads again). 422 `negative_cover_not_chosen`: an `Alert` destructive with the API's message ("Este fechamento não tem saldo negativo de {Milho} para cobrir com entrada.") and "Atualizar". 422 `invalid` on `reason` or `lines.0.quantity`: under the field. A closed month (#129) or any other refusal: the API's message in an `Alert` destructive. 404: the not-found state of the page. 403: a toast with the member's permissions refreshed (section 8). Network failure: `Alert` destructive "Sem conexão com o servidor. Confira a internet e tente de novo.", what was typed stays.
 - **Nothing else is unlocked.** The reversal of this entry is a manual reversal and is refused while the harvest is closed (`harvest_closing_in_force`, as any adjustment of the closed harvest); the page does not offer it. The other ways of covering (a purchase, an inbound scale ticket, a correction from a producer, a plain increase adjustment) keep working as before and are not capped. The button is the one **capped** way, and the only one the closing's page offers.
