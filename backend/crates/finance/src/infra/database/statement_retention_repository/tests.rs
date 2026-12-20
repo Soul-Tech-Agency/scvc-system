@@ -442,3 +442,37 @@ async fn skips_a_statement_another_transaction_holds(pool: PgPool) {
     );
     assert_eq!(remains(&pool, &held).await, [1, 1, 2, 1, 1, 1, 1]);
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_lock_held_on_a_line_times_out_as_contention_and_purges_nothing(pool: PgPool) {
+    migrate(&pool).await;
+    let company_id = Uuid::now_v7();
+    let account_id = account(&pool, company_id).await;
+    let seeded = seed(
+        &pool,
+        company_id,
+        account_id,
+        day("2020-08-01"),
+        day("2025-12-31"),
+    )
+    .await;
+    let mut holder = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM finance.bank_statement_lines WHERE statement_id = $1 FOR UPDATE")
+        .bind(seeded.statement_id)
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    let repository = PgStatementRetentionRepository::new(pool.clone());
+
+    let error = repository
+        .purge_expired(day("2026-01-01"), 100, &action)
+        .await
+        .unwrap_err();
+    holder.rollback().await.unwrap();
+
+    assert!(
+        matches!(&error, RepositoryError::Conflict(cause) if cause == shared_kernel::CONTENTION),
+        "{error:?}"
+    );
+    assert_eq!(remains(&pool, &seeded).await, [1, 1, 2, 1, 1, 1, 1]);
+}

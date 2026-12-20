@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use async_trait::async_trait;
 use chrono::NaiveDate;
-use shared_kernel::{RepositoryError, outbox};
+use shared_kernel::{DomainError, RepositoryError, contention, outbox};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -10,7 +10,6 @@ use super::corrupt;
 use crate::application::repositories::traits::statement_retention_repository::{
     PurgedStatement, StatementPurgeAction, StatementRetentionRepository,
 };
-use shared_kernel::DomainError;
 
 pub struct PgStatementRetentionRepository {
     pool: PgPool,
@@ -53,27 +52,40 @@ impl StatementRetentionRepository for PgStatementRetentionRepository {
         sqlx::query("SET LOCAL lock_timeout = '5s'")
             .execute(&mut *tx)
             .await?;
-        let mut deleted: Vec<DeletedRow> = sqlx::query_as(
-            "WITH doomed AS (
-               SELECT s.id,
-                      (SELECT count(*) FROM finance.bank_statement_lines l
-                       WHERE l.company_id = s.company_id AND l.statement_id = s.id) AS line_count
-               FROM finance.bank_statements s
-               WHERE s.retain_until < $1
-               ORDER BY s.retain_until, s.id
-               LIMIT $2
-               FOR UPDATE OF s SKIP LOCKED
-             )
-             DELETE FROM finance.bank_statements s
-             USING doomed d
-             WHERE s.id = d.id
-             RETURNING s.id, s.company_id, s.account_id, s.month, s.file_id, s.retain_until,
-                       d.line_count",
+        let locked: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM finance.bank_statements
+             WHERE retain_until < $1
+             ORDER BY retain_until, id
+             LIMIT $2
+             FOR UPDATE SKIP LOCKED",
         )
         .bind(today)
         .bind(limit)
         .fetch_all(&mut *tx)
-        .await?;
+        .await
+        .map_err(|error| contention(error.into()))?;
+        if locked.is_empty() {
+            tx.commit().await?;
+            return Ok(Vec::new());
+        }
+        let mut deleted: Vec<DeletedRow> = sqlx::query_as(
+            "WITH counted AS (
+               SELECT s.id,
+                      (SELECT count(*) FROM finance.bank_statement_lines l
+                       WHERE l.company_id = s.company_id AND l.statement_id = s.id) AS line_count
+               FROM finance.bank_statements s
+               WHERE s.id = ANY($1)
+             )
+             DELETE FROM finance.bank_statements s
+             USING counted c
+             WHERE s.id = c.id
+             RETURNING s.id, s.company_id, s.account_id, s.month, s.file_id, s.retain_until,
+                       c.line_count",
+        )
+        .bind(&locked)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|error| contention(error.into()))?;
         if deleted.is_empty() {
             tx.commit().await?;
             return Ok(Vec::new());
@@ -90,7 +102,8 @@ impl StatementRetentionRepository for PgStatementRetentionRepository {
         .bind(&companies)
         .bind(&files)
         .fetch_all(&mut *tx)
-        .await?
+        .await
+        .map_err(|error| contention(error.into()))?
         .into_iter()
         .collect();
         let mut purged = Vec::with_capacity(deleted.len());

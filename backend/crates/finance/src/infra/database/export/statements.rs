@@ -1,3 +1,6 @@
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
+
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::export::{CsvField, CsvWriter, ExportEntry};
 use shared_kernel::{DomainError, RepositoryError};
@@ -14,6 +17,16 @@ const MATCHES: &str = "financeiro/conciliacoes.csv";
 const ACCOUNT_CLOSES: &str = "financeiro/fechamentos_das_contas.csv";
 const MONTH_CLOSES: &str = "financeiro/fechamentos_dos_meses.csv";
 const FIRST_FILE_PAGE: u32 = 1;
+
+type FileSnapshots = HashMap<Uuid, Arc<[Uuid]>>;
+
+static FILE_SNAPSHOTS: LazyLock<Mutex<FileSnapshots>> = LazyLock::new(Mutex::default);
+
+fn file_snapshots() -> MutexGuard<'static, FileSnapshots> {
+    FILE_SNAPSHOTS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+}
 
 pub fn file_path(statement_id: Uuid) -> String {
     format!("financeiro/extratos/{statement_id}.ofx")
@@ -453,36 +466,55 @@ pub async fn export_statements_page(
             message: "A página da exportação é inválida.".to_string(),
         }));
     };
-    let offset = i64::from(index);
-    let mut conn = pool.acquire().await?;
-    let file: Option<(Uuid, Vec<u8>)> = sqlx::query_as(
-        "SELECT s.id, f.content
-         FROM finance.bank_statements s
-         JOIN finance.bank_statement_files f ON f.company_id = s.company_id AND f.id = s.file_id
-         WHERE s.company_id = $1
-         ORDER BY s.id
-         OFFSET $2
-         LIMIT 1",
-    )
-    .bind(company_id)
-    .bind(offset)
-    .fetch_optional(&mut *conn)
-    .await?;
-    let Some((statement_id, content)) = file else {
+    let index = usize::try_from(index).unwrap_or(usize::MAX);
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    let cached = match index {
+        0 => None,
+        _ => file_snapshots().get(&company_id).cloned(),
+    };
+    let ids = match cached {
+        Some(ids) => ids,
+        None => {
+            let ids: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT id FROM finance.bank_statements WHERE company_id = $1 ORDER BY id",
+            )
+            .bind(company_id)
+            .fetch_all(&mut *tx)
+            .await?;
+            let ids: Arc<[Uuid]> = ids.into();
+            file_snapshots().insert(company_id, ids.clone());
+            ids
+        }
+    };
+    let has_more = index.saturating_add(1) < ids.len();
+    if !has_more {
+        file_snapshots().remove(&company_id);
+    }
+    let Some(statement_id) = ids.get(index).copied() else {
+        tx.commit().await?;
         return Ok((Vec::new(), false));
     };
-    let has_more: bool = sqlx::query_scalar(
-        "SELECT EXISTS (
-           SELECT 1 FROM finance.bank_statements
-           WHERE company_id = $1 AND id > $2
-         )",
+    let content: Option<Vec<u8>> = sqlx::query_scalar(
+        "SELECT f.content
+         FROM finance.bank_statements s
+         JOIN finance.bank_statement_files f ON f.company_id = s.company_id AND f.id = s.file_id
+         WHERE s.company_id = $1 AND s.id = $2",
     )
     .bind(company_id)
     .bind(statement_id)
-    .fetch_one(&mut *conn)
+    .fetch_optional(&mut *tx)
     .await?;
-    let entry = ExportEntry::new(file_path(statement_id), content).map_err(corrupt)?;
-    Ok((vec![entry], has_more))
+    tx.commit().await?;
+    let entries = match content {
+        Some(content) => {
+            vec![ExportEntry::new(file_path(statement_id), content).map_err(corrupt)?]
+        }
+        None => Vec::new(),
+    };
+    Ok((entries, has_more))
 }
 
 #[cfg(test)]

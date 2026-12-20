@@ -460,3 +460,86 @@ async fn guards_every_free_text_column_against_formulas(pool: PgPool) {
     let closes = text(&files, "financeiro/fechamentos_dos_meses.csv");
     assert!(closes.contains(";'-cmd com motivo longo;"), "{closes}");
 }
+
+async fn purge(pool: &PgPool, statement_id: Uuid) {
+    let file_id: Uuid =
+        sqlx::query_scalar("DELETE FROM finance.bank_statements WHERE id = $1 RETURNING file_id")
+            .bind(statement_id)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    sqlx::query("DELETE FROM finance.bank_statement_files WHERE id = $1")
+        .bind(file_id)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+async fn paths_of(pool: &PgPool, company_id: Uuid, page: u32) -> (Vec<String>, bool) {
+    let (entries, has_more) = export_statements_page(pool, company_id, page)
+        .await
+        .unwrap();
+    (
+        entries
+            .iter()
+            .map(|entry| entry.path().to_string())
+            .collect(),
+        has_more,
+    )
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_lower_statement_purged_between_pages_never_skips_a_surviving_file(pool: PgPool) {
+    migrate(&pool).await;
+    let company = company(&pool).await;
+    let first = statement(&pool, &company, day("2026-06-01"), b"FIRST").await;
+    let second = statement(&pool, &company, day("2026-07-01"), b"SECOND").await;
+    let third = statement(&pool, &company, day("2026-08-01"), b"THIRD").await;
+
+    let page_one = paths_of(&pool, company.id, 1).await;
+    purge(&pool, first).await;
+    let page_two = paths_of(&pool, company.id, 2).await;
+    let page_three = paths_of(&pool, company.id, 3).await;
+
+    assert_eq!(page_one, (vec![file_path(first)], true));
+    assert_eq!(page_two, (vec![file_path(second)], true));
+    assert_eq!(page_three, (vec![file_path(third)], false));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_statement_purged_before_its_page_leaves_that_page_empty_and_the_next_ones_in_place(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    let company = company(&pool).await;
+    let first = statement(&pool, &company, day("2026-06-01"), b"FIRST").await;
+    let second = statement(&pool, &company, day("2026-07-01"), b"SECOND").await;
+    let third = statement(&pool, &company, day("2026-08-01"), b"THIRD").await;
+
+    let page_one = paths_of(&pool, company.id, 1).await;
+    purge(&pool, second).await;
+    let page_two = paths_of(&pool, company.id, 2).await;
+    let page_three = paths_of(&pool, company.id, 3).await;
+
+    assert_eq!(page_one, (vec![file_path(first)], true));
+    assert_eq!(page_two, (Vec::new(), true));
+    assert_eq!(page_three, (vec![file_path(third)], false));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_statement_uploaded_after_the_first_page_waits_for_the_next_export(pool: PgPool) {
+    migrate(&pool).await;
+    let company = company(&pool).await;
+    let first = statement(&pool, &company, day("2026-06-01"), b"FIRST").await;
+    let second = statement(&pool, &company, day("2026-07-01"), b"SECOND").await;
+
+    let page_one = paths_of(&pool, company.id, 1).await;
+    let later = statement(&pool, &company, day("2026-08-01"), b"LATER").await;
+    let page_two = paths_of(&pool, company.id, 2).await;
+    let next_export = paths_of(&pool, company.id, 1).await;
+
+    assert_eq!(page_one, (vec![file_path(first)], true));
+    assert_eq!(page_two, (vec![file_path(second)], false));
+    assert_eq!(next_export, (vec![file_path(first)], true));
+    assert_ne!(later, second);
+}
