@@ -17,8 +17,7 @@ impl PartyOwnerCount {
 #[async_trait]
 impl finance::OwnerCount for PartyOwnerCount {
     async fn owner_count(&self, company_id: Uuid) -> Result<u32, UseCaseError> {
-        let owners = party::find_owner_contacts(&self.pool, company_id).await?;
-        Ok(u32::try_from(owners.len()).unwrap_or(u32::MAX))
+        Ok(party::count_owners(&self.pool, company_id).await?)
     }
 }
 
@@ -50,5 +49,22 @@ mod tests {
             .unwrap();
 
         assert_eq!(count.owner_count(third).await.unwrap(), 0);
+    }
+
+    #[sqlx::test]
+    async fn counts_an_owner_whose_stored_contact_is_invalid(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
+        let grain = company_of(&pool, ana, "11.222.333/0001-81").await;
+        sqlx::query("UPDATE party.users SET email = 'invalid', phone = 'invalid' WHERE id = $1")
+            .bind(ana)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            PartyOwnerCount::new(pool).owner_count(grain).await.unwrap(),
+            1
+        );
     }
 }
