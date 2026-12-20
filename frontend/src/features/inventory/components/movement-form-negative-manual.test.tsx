@@ -337,25 +337,25 @@ describe("MovementFormPage — a correction or a decrease may take a partner bel
     expect(sent[1]).toEqual({ ...sent[0], confirm_negative_balance: true });
   });
 
-  it("keeps blocking the company's own stock: no warning, no dialog, the error under Quantidade (AC-4, AC-11)", async () => {
+  it("keeps blocking the company's own stock of a product that is not grain: no warning, no dialog, the error under Quantidade (AC-5)", async () => {
     serveMovementForm({
       partners: [joao, maria],
       balances: (query) =>
-        query.get("company_stock") === "true"
-          ? [aStockBalance({ product_id: "p1", harvest_id: "h1", quantity: 2_000_000 })]
-          : [],
+        query.get("company_stock") === "true" ? [{ ...dieselBalance, quantity: 2_000_000 }] : [],
     });
     const sent = refuse("insufficient_stock", COMPANY_SHORT, {
       owner_id: null,
-      harvest_id: "h1",
+      harvest_id: null,
       current: 2_000_000,
       resulting: -8_000_000,
+      product_id: "d1",
+      unit: "liter",
     });
-    renderPage(<MovementFormPage />, { searchParams: "?tipo=adjustment&produto=p1&safra=h1" });
+    renderPage(<MovementFormPage />, { searchParams: "?tipo=adjustment&produto=d1" });
 
     await userEvent.click(await screen.findByRole("radio", { name: "Diminuir o saldo" }));
     await continueStep(PRODUCT_STEP);
-    await screen.findByText(`Disponível: ${formatQuantity(2_000_000, "kg")}`);
+    await screen.findByText(`Disponível: ${formatQuantity(2_000_000, "L")}`);
     await userEvent.type(quantityBox(), "10000");
     expect(screen.queryByText(/vai ficar negativo/)).not.toBeInTheDocument();
     await userEvent.type(screen.getByRole("textbox", { name: "Motivo" }), "Contagem");

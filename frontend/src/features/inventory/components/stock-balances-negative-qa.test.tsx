@@ -19,7 +19,7 @@ vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
 const NOTICE =
-  "Algum parceiro tirou mais do que tinha no estoque. Para cobrir, registre a entrada do produto para ele, a venda da empresa para ele ou uma transferência de outro parceiro.";
+  "Algum saldo está abaixo de zero. Para cobrir o de um parceiro, registre a entrada do produto para ele, a venda da empresa para ele ou uma transferência de outro parceiro. Para cobrir o do estoque da companhia, registre uma entrada ou um ajuste de «Aumentar o saldo»; no fechamento da safra, você escolhe se ele vira sobra técnica ou se cobre com uma entrada.";
 
 const negativeUrea = aStockBalance({
   product_id: "u1",
@@ -101,7 +101,7 @@ describe("StockBalancesPage: negative balances, QA regressions (AC-18 to AC-21)"
     renderPage(<StockBalancesPage />, { searchParams: "?negativo=sim&categoria=fuel" });
 
     expect(await screen.findByText("Nada encontrado")).toBeInTheDocument();
-    expect(screen.queryByText("Nenhum parceiro está com saldo negativo agora.")).toBeNull();
+    expect(screen.queryByText("Nenhum saldo está negativo agora.")).toBeNull();
   });
 
   it("never sends include_zero with the negative filter, even for a stale zerados in the URL", async () => {

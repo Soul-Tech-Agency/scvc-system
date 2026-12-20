@@ -26,7 +26,7 @@ vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
 const NOTICE =
-  "Algum parceiro tirou mais do que tinha no estoque. Para cobrir, registre a entrada do produto para ele, a venda da empresa para ele ou uma transferência de outro parceiro.";
+  "Algum saldo está abaixo de zero. Para cobrir o de um parceiro, registre a entrada do produto para ele, a venda da empresa para ele ou uma transferência de outro parceiro. Para cobrir o do estoque da companhia, registre uma entrada ou um ajuste de «Aumentar o saldo»; no fechamento da safra, você escolhe se ele vira sobra técnica ou se cobre com uma entrada.";
 
 const ureiaJoao = aStockBalance({
   product_id: "u1",
@@ -191,7 +191,7 @@ describe("StockBalancesPage: negative balances (AC-18 to AC-21)", () => {
     renderPage(<StockBalancesPage />, { searchParams: "?negativo=sim", onUrlUpdate });
 
     expect(await screen.findByText("Nenhum saldo negativo")).toBeInTheDocument();
-    expect(screen.getByText("Nenhum parceiro está com saldo negativo agora.")).toBeInTheDocument();
+    expect(screen.getByText("Nenhum saldo está negativo agora.")).toBeInTheDocument();
     expect(screen.queryByText(NOTICE)).toBeNull();
 
     const clear = screen.getAllByRole("button", { name: "Limpar filtros" }).at(-1);

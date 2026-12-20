@@ -85,6 +85,7 @@ function productName(balance: StockBalance): string {
 function BalanceQuantity({ balance, abbr }: { balance: StockBalance; abbr: boolean }) {
   const unit = productUnitSymbol(balance.unit);
   const zero = balance.quantity === 0;
+  const grainKg = isGrain(balance.category) && unit === "kg";
   const hidden = balance.negative ? (
     <span className="sr-only">{NEGATIVE_BALANCE_TEXTS.hiddenQuantity} </span>
   ) : null;
@@ -101,8 +102,8 @@ function BalanceQuantity({ balance, abbr }: { balance: StockBalance; abbr: boole
       {hidden}
       <Quantity
         value={balance.quantity}
-        unit={unit}
-        also={isGrain(balance.category) && unit === "kg" ? "sc" : undefined}
+        unit={grainKg ? "sc" : unit}
+        also={grainKg ? "kg" : undefined}
         abbr={abbr}
         className={cn("items-end", zero && "text-muted-foreground", balance.negative && "text-destructive")}
       />

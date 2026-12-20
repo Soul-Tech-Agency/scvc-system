@@ -95,7 +95,14 @@ import {
   useStockContext,
 } from "./movement-form-data";
 import { MOVEMENT_KIND_ICONS } from "./movement-kind-badge";
-import { negativeConfirmContent, negativeWarningText } from "./negative-confirm-content";
+import {
+  afterThisPosting,
+  companyAvailableText,
+  companyConfirmContent,
+  companyWarningText,
+  negativeConfirmContent,
+  negativeWarningText,
+} from "./negative-confirm-content";
 import { RadioField } from "@/components/shared/radio-field";
 import { LINK_CLASS } from "@/components/shared/text-link";
 
@@ -451,7 +458,8 @@ function MovementForm() {
   const canReadHarvests = useCan("harvest:read");
   const canReadPartners = useCan("partner:read");
   const userId = useQuery({ ...meQueryOptions(), enabled: false }).data?.id ?? null;
-  const companyId = useActiveCompany()?.company.id ?? null;
+  const activeCompany = useActiveCompany();
+  const companyId = activeCompany?.company.id ?? null;
   const [restoringDraft] = useState(
     () =>
       !hasPreset &&
@@ -529,6 +537,9 @@ function MovementForm() {
   const markup = useWithdrawalMarkup({ enabled: sale });
   const confirmable = correction || (kind === "adjustment" && direction === "decrease");
   const ownerId = ownerIdOf(owner);
+  const companyGrain = grain && ownerId === null;
+  const companyConfirmable = companyGrain && (confirmable || kind === "exit");
+  const merchant = activeCompany?.company.kind === "grain_merchant";
   const destinationOwnerId = correction ? ownerIdOf(values.destinationOwner ?? COMPANY_OWNER) : null;
   const destinationBalances = useOwnerBalances(productId, values.destinationOwner ?? null, {
     enabled: correction && stock.canSeeBalances && product !== undefined,
@@ -551,6 +562,11 @@ function MovementForm() {
   const goesNegative =
     confirmable &&
     ownerId !== null &&
+    stock.available !== null &&
+    quantity !== null &&
+    quantity > stock.available;
+  const companyGoesNegative =
+    companyConfirmable &&
     stock.available !== null &&
     quantity !== null &&
     quantity > stock.available;
@@ -708,7 +724,9 @@ function MovementForm() {
 
   const confirmContentFor = (refusal: unknown, valid: MovementFormValues) => {
     const balance = errorBalanceOf(refusal);
-    if (!confirmable || balance === null) return null;
+    if (balance === null) return null;
+    const companyBalance = balance.owner_id === null || balance.owner_id === undefined;
+    if (companyBalance ? !companyConfirmable : !confirmable) return null;
     const harvestName =
       stock.harvests?.find((each) => each.id === balance.harvest_id)?.name ??
       balanceIn(stock.balances, balance.harvest_id ?? null)?.harvest_name ??
@@ -718,6 +736,31 @@ function MovementForm() {
       ? (balanceIn(destinationKnown, harvestIdOf(valid.destinationHarvest))?.quantity ?? 0)
       : null;
     const destinationHarvestId = harvestIdOf(valid.destinationHarvest);
+    if (companyBalance) {
+      return companyConfirmContent({
+        balance,
+        message: isApiError(refusal) ? refusal.message : "",
+        productName: product?.name ?? null,
+        harvestName,
+        merchant,
+        destination:
+          correction && destinationQuantity !== null
+            ? {
+                ownStock: destinationOwnerId === null,
+                name:
+                  destinationNameInBalances ??
+                  destinationPartner.data?.name ??
+                  "o parceiro de destino",
+                harvestId: destinationHarvestId,
+                harvestName:
+                  stock.harvests?.find((each) => each.id === destinationHarvestId)?.name ??
+                  balanceIn(destinationKnown, destinationHarvestId)?.harvest_name ??
+                  null,
+                resulting: destinationQuantity + valid.quantity,
+              }
+            : null,
+      });
+    }
     const destinationHarvest = !grain
       ? null
       : destinationHarvestId === null
@@ -796,6 +839,7 @@ function MovementForm() {
 
   const availableText =
     stock.available !== null ? formatQuantity(stock.available, shownUnit) : null;
+  const companyEmpty = companyGrain && stock.available !== null && stock.available <= 0;
   const showAvailable = takesOut(kind, direction) && stock.available !== null && product !== undefined;
   const loadingAvailable = takesOut(kind, direction) && stock.balancesLoading;
   const estimate =
@@ -826,12 +870,17 @@ function MovementForm() {
         ) : null}
         {showAvailable ? (
           <span className="flex flex-wrap items-center justify-between gap-2">
-            <span className="tabular-nums">{`Disponível: ${availableText}`}</span>
-            {stock.available !== null && stock.available > 0 ? (
+            <span className="tabular-nums">
+              {companyEmpty && stock.available !== null
+                ? companyAvailableText(stock.available)
+                : `Disponível: ${availableText}`}
+            </span>
+            {stock.available !== null && (stock.available > 0 || companyEmpty) ? (
               <Button
                 type="button"
                 variant="link"
                 className="h-auto p-0 max-md:min-h-11"
+                disabled={companyEmpty}
                 onClick={() =>
                   form.setValue("quantity", stock.available, {
                     shouldDirty: true,
@@ -851,7 +900,18 @@ function MovementForm() {
               {negativeWarningText(ownerName)}
             </span>
           ) : null}
+          {showAvailable && companyGoesNegative && stock.available !== null ? (
+            <span className="flex items-center gap-1.5">
+              <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-warning" />
+              {companyWarningText(stock.available)}
+            </span>
+          ) : null}
         </span>
+        {showAvailable && companyGoesNegative && stock.available !== null && quantity !== null ? (
+          <span className="pl-5.5 text-muted-foreground tabular-nums">
+            {afterThisPosting(stock.available - quantity)}
+          </span>
+        ) : null}
         {estimate !== null && stock.originBalance?.average_cost != null ? (
           <span aria-live="polite" className="tabular-nums">
             {`Custo estimado: ${formatMoney(estimate)} (custo médio de ${formatMoney(stock.originBalance.average_cost)} por ${unitSymbol})`}

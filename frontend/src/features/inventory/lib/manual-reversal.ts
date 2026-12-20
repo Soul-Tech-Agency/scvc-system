@@ -30,6 +30,10 @@ export const MANUAL_REVERSE_TEXTS = {
   confirmNegative: "Estornar assim",
   negativeTitle: "O saldo do produtor vai ficar negativo",
   negativeQuestion: "Estornar assim? Depois, faça uma transferência para ele.",
+  companyNegativeTitle: "O estoque da companhia vai ficar negativo",
+  companyDeeperTitle: "O estoque da companhia vai ficar mais negativo",
+  companyQuestion: "Estornar assim?",
+  companyCover: "Estornar assim? Cubra depois com uma entrada ou um ajuste de «Aumentar o saldo».",
   companyStockLacks: "O estoque já não tem a quantidade que este ajuste adicionou.",
   closingLink: "Ver a posição da safra",
   ownerReopens: "Só o dono da companhia pode reabrir o fechamento.",
@@ -109,11 +113,39 @@ function quantityText(value: number, line: MovementLine | null, unit: QuantityUn
   return grainUnit(line) ? grainQuantity(value) : formatQuantity(value, unit);
 }
 
+function isCompanyBalance(balance: { owner_id?: string | null } | null | undefined): boolean {
+  return balance !== null && balance !== undefined && (balance.owner_id ?? null) === null;
+}
+
+export function negativeConfirmTitle(balance: ErrorBalance | null, line: MovementLine | null): string {
+  if (!isCompanyBalance(balance) || !grainUnit(line)) return MANUAL_REVERSE_TEXTS.negativeTitle;
+  return (balance?.current ?? 0) < 0
+    ? MANUAL_REVERSE_TEXTS.companyDeeperTitle
+    : MANUAL_REVERSE_TEXTS.companyNegativeTitle;
+}
+
+function companyConfirmText(refusal: unknown, balance: ErrorBalance, line: MovementLine | null): string {
+  const current = balance.current ?? null;
+  const resulting = balance.resulting ?? null;
+  if (current === null || resulting === null) {
+    const message = isApiError(refusal) ? refusal.message : "";
+    return [message, MANUAL_REVERSE_TEXTS.companyQuestion].filter(Boolean).join(" ");
+  }
+  const product = line?.product_name ?? "este produto";
+  const where = balance.harvest_id
+    ? `safra ${line?.harvest_name ?? ""}`.trimEnd()
+    : "sem safra";
+  return `Estoque da companhia em ${product}, ${where}: hoje ${grainQuantity(current)}; depois do estorno, ${grainQuantity(resulting)}. ${MANUAL_REVERSE_TEXTS.companyCover}`;
+}
+
 export function negativeConfirmText(
   refusal: unknown,
   balance: ErrorBalance | null,
   line: MovementLine | null,
 ): string {
+  if (balance !== null && isCompanyBalance(balance) && grainUnit(line)) {
+    return companyConfirmText(refusal, balance, line);
+  }
   const resulting = balance?.resulting ?? null;
   if (balance === null || resulting === null) {
     const message = isApiError(refusal) ? refusal.message : "";
@@ -144,6 +176,11 @@ export function manualReverseSuccess(
 ): string {
   const negative = negatives[0];
   if (!negative) return SUCCESS[kind];
+  if (isCompanyBalance(negative)) {
+    return negative.quantity === null
+      ? `${SUCCESS[kind]} O estoque da companhia ficou negativo.`
+      : `${SUCCESS[kind]} O estoque da companhia ficou em ${formatQuantity(negative.quantity, "sc")}.`;
+  }
   const name = partnerName(line);
   if (negative.quantity === null) return `${SUCCESS[kind]} O saldo de ${name} ficou negativo.`;
   const unit = grainUnit(line) ? "sc" : unitOf(line, "un");

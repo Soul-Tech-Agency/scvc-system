@@ -108,10 +108,12 @@ export const NEGATIVE_BALANCE_TEXTS = {
   hiddenQuantity: "negativo:",
   zeroDisabled: "Não vale com saldos negativos.",
   notice:
-    "Algum parceiro tirou mais do que tinha no estoque. Para cobrir, registre a entrada do produto para ele, a venda da empresa para ele ou uma transferência de outro parceiro.",
+    "Algum saldo está abaixo de zero. Para cobrir o de um parceiro, registre a entrada do produto para ele, a venda da empresa para ele ou uma transferência de outro parceiro. Para cobrir o do estoque da companhia, registre uma entrada ou um ajuste de «Aumentar o saldo».",
+  noticeMerchant:
+    "Algum saldo está abaixo de zero. Para cobrir o de um parceiro, registre a entrada do produto para ele, a venda da empresa para ele ou uma transferência de outro parceiro. Para cobrir o do estoque da companhia, registre uma entrada ou um ajuste de «Aumentar o saldo»; no fechamento da safra, você escolhe se ele vira sobra técnica ou se cobre com uma entrada.",
   noticeAction: "Ver saldos negativos",
   emptyTitle: "Nenhum saldo negativo",
-  emptyText: "Nenhum parceiro está com saldo negativo agora.",
+  emptyText: "Nenhum saldo está negativo agora.",
 } as const;
 
 export function negativeBalanceCountText(count: number): string {

@@ -51,6 +51,7 @@ import {
   manualReverseSuccess,
   manualReverseTitle,
   negativeConfirmText,
+  negativeConfirmTitle,
   quantityDirection,
 } from "../lib/manual-reversal";
 import {
@@ -83,7 +84,7 @@ type Refusal =
   | { kind: "stock"; message: string; numbers: string | null }
   | { kind: "network" };
 
-type NegativeStep = { text: string; reason: string | null };
+type NegativeStep = { title: string; text: string; reason: string | null };
 
 function Counter({ control }: { control: Control<ReverseReasonInput, unknown, ReverseReasonValues> }) {
   const reason = useWatch({ control, name: "reason" });
@@ -316,7 +317,12 @@ export function ManualReverseDialog({
       await send(reason, false);
     } catch (error) {
       if (isApiError(error) && error.code === NEGATIVE_UNCONFIRMED) {
-        setNegative({ text: negativeConfirmText(error, errorBalanceOf(error), line), reason });
+        const balance = errorBalanceOf(error);
+        setNegative({
+          title: negativeConfirmTitle(balance, line),
+          text: negativeConfirmText(error, balance, line),
+          reason,
+        });
       } else {
         handleFailure(error);
       }
@@ -378,7 +384,7 @@ export function ManualReverseDialog({
         {negative ? (
           <>
             <DialogHeader>
-              <DialogTitle>{TEXTS.negativeTitle}</DialogTitle>
+              <DialogTitle>{negative.title}</DialogTitle>
               <DialogDescription className="tabular-nums">{negative.text}</DialogDescription>
             </DialogHeader>
             <DialogFooter>
