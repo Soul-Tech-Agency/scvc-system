@@ -211,7 +211,7 @@ Security carry-overs for #129 (QA [Security], 2026-12-19):
 | Slice | Owner | Status | Branch | Gates |
 |---|---|---|---|---|
 | #129 S1-C1 period lock (round 3: company key bounds the opening locks; L1) | backend-dev a60e56e | QA verified, reviewed 2676783f: backend-qa APPROVED (finance 3335), CR+DBA APPROVED, QA [Security] APPROVED (0 findings); ADR 0045 R10 on main (PR #34); S2-A1 binding condition R10.2 | agent/s1c129 | goes with S1-I integration |
-| #129 S1-C2 finance: close settings, account close and reopen | backend-dev (top tier) | in progress (started 2026-12-20) | agent/s1c2129 (from s1c129 + main) | backend-qa, CR, DBA, QA [Security] |
+| #129 S1-C2 finance: close settings, account close and reopen | backend-dev (top tier) | implemented 09960be1 (finance 3390; no migration); in review: backend-qa, CR+DBA, QA [Security]; follow-ups: Architect (reopen key bound, owner of AccountReadAdditions), kernel CloseRefused detail and MonthReopened for S1-I | agent/s1c2129 (from s1c129 + main) | backend-qa, CR, DBA, QA [Security] |
 | NF-e AC-41 series warning text (Fast) | frontend-dev | QA APPROVED 2edd80a8; goes to main with the full verification run (e2e matrix) | agent/fe-nfe-series | frontend-qa APPROVED |
 | #145 S2b+S2c inventory: netted repost, capped cover entry (ADR 0052 A5, A7) | backend-dev (top tier) | QA verified + reviewed a5e29274 (Security N1 re-check APPROVED); no migration; shared changes for integration: adapter cover_surplus_ticket/cover_line (needs S2a), subscribers signature, openapi | agent/s2b-negco | backend-qa, Security+CR |
 | #145 screen specs (closing choice, "Lançar entrada", Saldos sacks over kg, farm texts) | ux-ui-designer | done c7c60bf2 (cover dialog 3 kg decimals, Maestro) | agent/ux-negco2 | — |
