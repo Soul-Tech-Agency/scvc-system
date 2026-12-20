@@ -1,4 +1,4 @@
-import { formatCalendarDate, formatDate, formatMoney } from "@/lib/formatters";
+import { formatCalendarDate, formatCount, formatDate, formatMoney } from "@/lib/formatters";
 import { formatYearMonth, spokenMonth } from "@/lib/month";
 
 function plural(count: number, one: string, many: string): string {
@@ -27,6 +27,7 @@ export const LOCK_TEXTS = {
   inlineMonth: "Mês fechado",
   inlineAccount: "Conta fechada",
   goToClose: "Ir para o fechamento",
+  seeClose: "Ver fechamento",
 } as const;
 
 export const MONTHS_TEXTS = {
@@ -279,7 +280,8 @@ export const RECONCILIATION_TEXTS = {
   countedDiffers: (counted: number, system: number) =>
     `O saldo contado (${formatMoney(counted)}) difere do saldo do sistema (${formatMoney(system)}). Acerte os lançamentos antes de fechar.`,
   ownerCounts: "Falta o dono informar o saldo contado.",
-  movements: (month: string, count: number) => `Movimentos de ${spokenMonth(month)} (${count})`,
+  movements: (month: string, count: number) => `Movimentos de ${spokenMonth(month)} (${formatCount(count)})`,
+  partialList: (shown: number, total: number) => `Mostrando ${formatCount(shown)} de ${formatCount(total)}`,
   balanceAfter: "Saldo",
   fullStatement: "Ver no extrato completo",
   listsToggle: "Listas",

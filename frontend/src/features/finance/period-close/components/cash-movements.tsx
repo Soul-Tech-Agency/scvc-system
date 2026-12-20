@@ -27,14 +27,9 @@ export function CashMovements({ accountId, month }: { accountId: string; month: 
 
   return (
     <section aria-labelledby="cash-movements" className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="cash-movements" className="text-base font-semibold">
-          {RECONCILIATION_TEXTS.movements(month, total)}
-        </h2>
-        {movements.isSuccess && rows.length === 0 ? null : (
-          <TextLink href={monthTransactionsPath(accountId, month)}>{RECONCILIATION_TEXTS.fullStatement}</TextLink>
-        )}
-      </div>
+      <h2 id="cash-movements" className="text-base font-semibold">
+        {RECONCILIATION_TEXTS.movements(month, total)}
+      </h2>
       {movements.isPending ? (
         <div className="flex flex-col gap-2" aria-busy="true">
           {Array.from({ length: 4 }, (_, index) => (
@@ -89,6 +84,23 @@ export function CashMovements({ accountId, month }: { accountId: string; month: 
           description={RECONCILIATION_TEXTS.noMovementsText}
           action={<TextLink href={monthTransactionsPath(accountId, month)}>{RECONCILIATION_TEXTS.fullStatement}</TextLink>}
         />
+      )}
+      {movements.isSuccess && rows.length === 0 ? null : (
+        <p className="text-sm">
+          {total > rows.length ? (
+            <>
+              <span className="text-muted-foreground tabular-nums max-sm:block">
+                {RECONCILIATION_TEXTS.partialList(rows.length, total)}
+              </span>
+              <span aria-hidden="true" className="text-muted-foreground max-sm:hidden">
+                {" · "}
+              </span>
+            </>
+          ) : null}
+          <TextLink href={monthTransactionsPath(accountId, month)} className="max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">
+            {RECONCILIATION_TEXTS.fullStatement}
+          </TextLink>
+        </p>
       )}
     </section>
   );

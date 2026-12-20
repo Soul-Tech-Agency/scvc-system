@@ -4,6 +4,8 @@ import { createOpenApiHttp } from "openapi-msw";
 import { API_URL, http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 
+import type { Transaction } from "@/features/finance/api/transactions";
+
 import type { PeriodClosePaths } from "../api/paths";
 import type { MonthDetail, MonthSummary, Reconciliation } from "../api/types";
 
@@ -54,12 +56,16 @@ export function serveReconciliation(read: () => Reconciliation): Served {
   return record;
 }
 
-export function serveMovements(): void {
+export function serveMovements(rows: Transaction[] = [], total: number = rows.length): Served {
+  const record = served();
   server.use(
-    http.get("/transactions", ({ response }) =>
-      response(200).json({ data: [], meta: { page: 1, per_page: 50, total: 0 } }),
-    ),
+    http.get("/transactions", ({ request, response }) => {
+      record.requests += 1;
+      record.queries.push(new URL(request.url).searchParams);
+      return response(200).json({ data: rows, meta: { page: 1, per_page: 50, total } });
+    }),
   );
+  return record;
 }
 
 const UPLOAD_PATH = `${API_URL}/accounts/:id/statements/:month`;
