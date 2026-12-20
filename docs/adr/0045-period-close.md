@@ -1163,11 +1163,11 @@ S1-C1 writes no `month_closes` row, so R10.1 is safe only if S2-A1's writers fol
 - **An account reopen needs no company key.** It inserts no `month_closes` row and does not decide that a month closes. It keeps its account-period key and row lock as built (R2.1). A **month reopen** (S2-A1) only marks a row reopened, which widens what is open, so it needs no company key either.
 - S2-A1's tests: a month close that waits on an account insert holding the shared company key, then counts the new account; an account insert that waits on a month closer holding the exclusive company key, then is refused with the latest month; an account close with its automatic month close, concurrent with an opening change on the same account, ends with no 409; a test that fails if the company key is taken after the account row lock.
 
-### R10.3 Tests (S1-C1 round 3, as built)
+### R10.3 Tests expected for R10.1 (S1-C1; the QA keeps the list as built in `backend/crates/finance/docs/period-close.md`)
 
 | Case | Test |
 |---|---|
-| Bounded locks | an account insert with `opening_on` many years in the past holds at most three advisory locks (opening month and company key; old and new month plus company key on an update) and succeeds |
+| Bounded locks | an account insert with `opening_on` far in the past (the reported case, 0001-01-01, about 24 000 month keys under R9.4) succeeds and holds at most three advisory keys (opening month and company key; old and new month plus company key on an update) |
 | Probe | an `opening_on` before a closed month and in a closed month are refused with the latest month; after the last closed month, a reopened month close, and another company's month close pass |
 | Race | a session holding the company key exclusive and inserting a `month_closes` row makes the account insert wait, then refuse; the reverse order passes |
 | Trigger | a writer that bypasses the unit of work hits `finance.accounts_period_guard`, which takes `finance.period_company_key(uuid)` and answers 422 `period_closed` (R9.7) |
