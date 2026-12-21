@@ -22,7 +22,10 @@ pub mod value_objects;
 
 pub use actor::{Actor, AssistantConfirmation, Caller, CallerKind, Origin};
 pub use clock::now;
-pub use error::{DomainError, RepositoryError, StockShortfall, UseCaseError};
+pub use error::{
+    Detailed, DetailedStatus, DomainError, PathMessage, RepositoryError, StockShortfall,
+    UseCaseError,
+};
 pub use pagination::{Page, PageMeta, PageRequest};
 #[cfg(feature = "postgres")]
 pub use postgres::{CONTENTION, contention, inbox, outbox};

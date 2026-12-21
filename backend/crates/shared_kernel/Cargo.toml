@@ -13,6 +13,7 @@ export = ["dep:chrono-tz", "dep:rust_decimal"]
 storage = ["dep:bytes", "dep:futures-util"]
 nfe = ["dep:base64", "dep:roxmltree", "dep:rsa", "dep:sha1", "dep:sha2-v0-10", "dep:x509-cert"]
 nfe-testing = ["nfe"]
+typeset = []
 
 [dependencies]
 async-trait.workspace = true

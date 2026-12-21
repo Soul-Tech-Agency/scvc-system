@@ -28,6 +28,7 @@ This file is the index of the kernel's docs: the features and the structure are 
 | `storage` | the `FileStorage` gateway, `MediaType::sniff` and `sniff_for` with `MediaPolicy`, `OriginalName`, and the `InMemoryFileStorage` fake; see `crates/shared_kernel/docs/file-storage.md` | the modules that keep files (`data_export`, `tasks`) and `app` |
 | `nfe` | the NF-e/CT-e reader `nfe` (roxmltree); see `crates/shared_kernel/docs/nfe.md` | `fiscal` (and, with ADR 0016/0018, `finance`) |
 | `nfe-testing` | `nfe` plus `TrustAnchors::empty()`, for tests only | other crates' dev-dependencies |
+| `typeset` | the embedded Typst renderer `typeset` (ADR 0035 D1, D8, D10); empty until ADR 0035 build 1-K2 fills it | `printable_forms` |
 
 The crate's own tests enable every feature (a dev-dependency on itself), so `cargo test -p shared_kernel` runs every test.
 

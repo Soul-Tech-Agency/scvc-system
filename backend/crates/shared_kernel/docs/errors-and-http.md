@@ -52,6 +52,8 @@ pub enum UseCaseError {
 
 `AtIndex { index, error }` (ADR 0031 D4, `UseCaseError::at_index`) answers the inner error with `error.index`, the refused item of a batch route (written only when set); it never nests. With the `postgres` feature, `shared_kernel::contention(error)` turns a `RepositoryError` whose sqlx source has SQLSTATE `55P03`, `40P01`, `40001` or `57014` (a `statement_timeout`) into `RepositoryError::Conflict(CONTENTION)` (`"contention"`), for a usecase to answer 409 `contention`; it is applied only before a commit, never to the commit itself.
 
+`Detailed(Box<Detailed>)` (ADR 0035 D12, Amendment 1, A2.11) is additive: a refusal whose paths are built at run time, or that carries several of them. `Detailed { status: DetailedStatus, code, message, field: Option<String>, details: Vec<PathMessage>, fields: Vec<Option<String>>, block, excess_mm: Option<String>, conflicting_template_id: Option<Uuid>, page_count: Option<u32> }`, where `DetailedStatus` is `Conflict` (409) or `UnprocessableEntity` (422) and `PathMessage { path, message, offset: Option<usize> }`. Build it with `Detailed::new(status, code, message)` plus `with_field`, `with_details`, `with_page_count` (or set the public fields); `?` or `.into()` turns it into a `UseCaseError`. It is boxed so `UseCaseError` stays small. Each field is written only when set (`details` and `fields` only when not empty): `details` lists every refused item of `invalid` (and `field` the first one's path), `fields` the value paths of `form_overflow` (`null` the page itself), `block` and `excess_mm` the first block that doesn't fit of `template_overflow`, `conflicting_template_id` the active template holding the name of `template_name_in_use`, `page_count` the pages of `document_too_long`. `ErrorDetail` gains the same six optional fields and implements `Default`, so a route that builds one by hand ends with `..ErrorDetail::default()`. Inside `AtIndex` it keeps its fields and adds `index`.
+
 `StockShortfall` (ADR 0031 D3) is additive too: a stock route's refusal for a balance (`insufficient_stock`, `negative_balance_unconfirmed`) carries `StockShortfall { index, line, product_id, owner_id, harvest_id, unit, current, resulting }`, rendered as `error.balance` (`ErrorBalance`, an optional field of `ErrorDetail`, written only when set); `current` and `resulting` are `null` when `shows_balances` is false.
 
 `FieldRule` and `ForbiddenBecause` (ADR 0022, S3) are additive: `DomainError`, `Rule`, and `Forbidden` keep their shape and their bodies. `UseCaseError::on_field(field)` turns a `Domain(Rule)` into a `FieldRule` on that field and leaves any other error as it is, so an entity keeps returning `Rule` and the usecase, which knows the input, names the field.
@@ -69,6 +71,7 @@ With the `http` feature, `UseCaseError` implements axum's `IntoResponse` (module
 | `UseCaseError::ForbiddenBecause` | 403 | `forbidden` | its own |
 | `UseCaseError::FieldRule` | 422 | its own, with `field` | its own |
 | `UseCaseError::StockShortfall` | 422 | its own, with `field` and `balance` | its own |
+| `UseCaseError::Detailed` | 409 or 422 (its `status`) | its own, with the fields it sets | its own |
 | `UseCaseError::NotFound` | 404 | `not_found` | Registro não encontrado. |
 | `UseCaseError::Conflict` | 409 | its own | its own |
 | `UseCaseError::RateLimited` | 429 | its own | its own |
