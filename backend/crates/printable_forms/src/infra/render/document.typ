@@ -52,7 +52,9 @@
 
 #let line-runs(sequence, bold: false) = if sequence.len() == 0 { [~] } else { runs(sequence, bold: bold) }
 
-#let marker(index) = context [#metadata((block: index, page: here().page())) <block>]
+#let markers = meta.at("markers", default: false)
+
+#let marker(index) = if markers { context [#metadata((block: index, page: here().page())) <block>] }
 
 #let paragraph(index, block-data) = {
   set par(justify: block-data.align == "justify")
@@ -107,8 +109,8 @@
 #if tree.signatures != none {
   let lines = tree.signatures
   block(breakable: false, above: 24pt, width: 100%)[
-    #context [#metadata((block: "signatures", page: here().page())) <block>]
+    #marker("signatures")
     #grid(columns: (1fr,) * lines.len(), column-gutter: 20pt, ..lines.map(signature-slot))
-    #context [#metadata((block: "signatures_end", page: here().page())) <block>]
+    #marker("signatures_end")
   ]
 }
