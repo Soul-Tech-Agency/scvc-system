@@ -1203,6 +1203,29 @@ mod tests {
     }
 
     #[test]
+    fn typeset_concurrency_ignores_blanks_and_rejects_an_overflowing_number() {
+        for blank in ["", "   "] {
+            assert_eq!(
+                load(variables(&[("TYPESET_CONCURRENCY", blank)]))
+                    .unwrap()
+                    .typeset_concurrency,
+                shared_kernel::typeset::DEFAULT_CONCURRENCY,
+                "{blank:?}"
+            );
+        }
+        assert_eq!(
+            load(variables(&[("TYPESET_CONCURRENCY", " 3 ")]))
+                .unwrap()
+                .typeset_concurrency,
+            3
+        );
+        assert_eq!(
+            invalid_variable(&[("TYPESET_CONCURRENCY", "99999999999999999999999")]),
+            Some("TYPESET_CONCURRENCY")
+        );
+    }
+
+    #[test]
     fn client_ip_header_defaults_to_x_forwarded_for() {
         assert_eq!(
             load(variables(&[])).unwrap().client_ip_header,

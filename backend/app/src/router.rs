@@ -641,6 +641,7 @@ mod tests {
     mod fix_invoice_detail_matching;
     mod int84_flags;
     mod partner_incomplete;
+    mod printable_forms_qa;
     mod printable_forms_wiring;
     mod qa_74_s1_salary_guard;
     mod qa_74_s2_staff;
