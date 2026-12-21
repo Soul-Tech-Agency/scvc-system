@@ -4,6 +4,8 @@
 
 Rules: `docs/product/features/printable-forms.md` (AC-1, AC-3 to AC-7, AC-30, AC-33, AC-50), ADR 0035 D12. Patterns: `design-system.md` 6.1, 6.2, 6.5, 6.6, 6.26; shared rules in `index.md`.
 
+**v6 (2026-12-21, slice 1):** the list holds two kinds of template, **Documento** and **Ficha**. Everything below stays; the changes are in "Documents (v6, slice 1)" after "Dialogs": the column and filter "Tipo", the row menu and texts by kind, and the kind in "Novo modelo". Where a section below says "ficha" and the row is a document, read the variant in that section.
+
 ## Purpose
 
 The home of the area. Whoever **builds** sees every template with its status and manages it (create, edit, copy, rename, archive, delete). Whoever **only fills** sees the published ones, with one visible action: "Preencher". One page, two jobs by permission; the table is the same.
@@ -154,12 +156,56 @@ flowchart TD
 - **Step 2** — title "Renomear modelo" (the same as the rename dialog), the field "Novo nome" empty (not prefilled: the name is the conflict), helper as the rename dialog, and a polite status "Passo 2 de 2". Footer: "Voltar" (to step 1) and "Renomear e reativar" (pending "Renomeando…"). It calls `PATCH` on the chosen template, then `POST .../reactivate` on this one. Success: toast "Modelo reativado." If the rename worked and the reactivate fails, the dialog shows the `Alert` with the API's message, the title becomes "Renomeado, falta reativar", and the button is "Reativar".
 - **Finding the active template:** the 409 carries `error.conflicting_template_id` (the active template that holds the name, always in this company), so step 1's second button is always drawn and "Renomear e reativar" on it calls `PATCH /printable-forms/templates/{conflicting_template_id}` and then reactivates this one. The same field comes on the 409 of rename, create, and copy when the holder is known; the screens only show the field's message there.
 
+## Documents (v6, slice 1)
+
+Rules: AC-1, AC-51, AC-66 of the v6 spec; M-1, M-16. Technical names not settled by the ADR 0035 amendment are marked **[align]**.
+
+### The column and the filter "Tipo" (AC-51)
+
+| Where | What |
+|---|---|
+| Column "Tipo" | after "Nome": a `Badge` `outline` with icon and word, **"Documento"** (`FileText`) or **"Ficha"** (`ClipboardList`); left-aligned; never color alone. Drawn for every member. Phone: in line 2 of the row, before the status badges ("[Documento] [Publicado] [Rascunho da v3]") |
+| Filter "Tipo" | a second `Select` in the `FilterBar` (6.26: search plus two main filters, no "Mais filtros"), prefix "Tipo:" hidden, options "Todos" (default), "Documento", "Ficha"; URL `tipo` = `document` or `form`; API `kind` **[align]**. Drawn for every member (the one who only fills also sees both kinds). **Until slice 3 ships, "Ficha" is not an option** (`FICHAS_ENABLED` is false: no fichas can exist), but the column and the filter exist from slice 1, as AC-51 asks; the filter with one real option still serves the member who will get fichas later without a redesign (designer decision DD-1 in `index.md`) |
+| "Limpar filtros" | removes "Tipo" too; the chip reads "Tipo: Documento (remover filtro)" |
+
+### What changes in a row by kind
+
+| Item | Documento | Ficha |
+|---|---|---|
+| Name link | to **Emitir documento** (`/formularios/modelos/{id}/emitir`) when the member may issue and the template is published, not archived; else to the editor (`manage`); else plain text | as above, to Preencher |
+| Row button and menu item | **"Emitir documento"** (`outline` `sm`; accessible name "Emitir documento {nome}"; the phone's full-width button too) | "Preencher" |
+| "Editar" / "Continuar rascunho" | goes to the **document editor** (`document-editor.md`) | the builder |
+| "Imprimir em branco" | **not offered in slice 1** (AC-74 is slice 2) | offered |
+| "Ver formulários emitidos" | offered (the list says "Formulários emitidos" for both kinds) | offered |
+| The rest (Copiar, Renomear, Arquivar, Reativar, Descartar, Excluir) | the same, with the document variants of the texts below | |
+
+The list's members who only fill see "Emitir documento" on a document row even when they can't see the records it needs; the issue screen explains it (AC-67, `document-issue.md`).
+
+### "Novo modelo" with the kind (AC-51)
+
+- **Until slice 3 (`FICHAS_ENABLED` false):** the dialog asks only the name. Description "Dê um nome para o modelo. Você escreve o texto do documento na próxima tela."; helper under the field "Este nome é o do modelo na lista. O título do documento é o que você escrever no texto."; the rest of the dialog is "Novo modelo" above. `POST /printable-forms/templates` `{ name, kind: "document" }` **[align]** → 201, goes to `/formularios/modelos/{id}/editar` with focus in the text.
+- **From slice 3:** the dialog asks first "Tipo do modelo" (`RadioGroup`, two options, **no default**, so nobody creates a ficha by pressing Enter): "Documento — texto com variáveis (contratos, fichas de compra)" and "Ficha — formulário em blocos (fichas de campo)" (the spec's two sentences; each option has the dash sentence as its description line), then the name. Description: "Escolha o tipo e dê um nome. O tipo não muda depois." Error "Escolha o tipo do modelo." (new). The helper under "Nome do modelo" follows the chosen kind (the document's sentence above, or v5's for a ficha). **The kind never changes after creation**, and "Copiar modelo" keeps it (AC-51).
+
+### Texts that change by kind
+
+| Dialog or place | Documento | Ficha (v5, unchanged) |
+|---|---|---|
+| Copy, description | "Cria um modelo novo com o mesmo texto de “{nome}”. A numeração começa em Nº 0001." | "…com os mesmos blocos de…" |
+| Rename, helper | "Os documentos já emitidos mantêm o nome com que foram impressos." | "As fichas já emitidas mantêm o nome…" |
+| Archive, body | "Ele sai da lista de modelos para emitir. Os documentos já emitidos continuam na lista e podem ser reimpressos." | "…para preencher. As fichas já emitidas…" |
+| Empty, builder (documents only) | title "Nenhum modelo ainda", text "Escreva um contrato ou outro documento uma vez, com variáveis no lugar dos dados, e emita quantos precisar.", button "Novo modelo" | v5's text (used when `FICHAS_ENABLED`) |
+| Empty, who only fills | title "Nenhum modelo para emitir", text "Peça a quem monta os modelos para publicar o primeiro." | v5's "Nenhum modelo para preencher" |
+| Empty, filtered | "Nada encontrado" / "Nenhum modelo com este nome, tipo ou situação." | |
+
+Discard and delete texts have no ficha-only word and stay.
+
 ## Fields of the list
 
 | Label | Type | Required | Default | URL parameter | API field |
 |---|---|---|---|---|---|
 | Buscar por nome (`SearchInput`, accessible name "Buscar modelo") | text, debounce 300 ms | no | empty | `busca` | `search` |
 | Situação (`Select`; `manage` only) | "Todas", "Rascunho", "Publicado", "Arquivado" | no | "Todas" | `situacao` = `draft`, `published`, `archived` | `status` |
+| Tipo (`Select`, hidden prefix "Tipo:"; v6) | "Todos", "Documento" (and "Ficha" from slice 3) | no | "Todos" | `tipo` = `document`, `form` | `kind` **[align]** |
 | Página | | | 1 | `pagina` | `page` |
 
 "Rascunho" is `draft` (never published); "Publicado" is `published` and is **not archived**. The API's `archived` boolean is shown by the badge; `status=archived` lists only the archived. A member who only fills sends no `status` (the API returns the published, not archived, ones).
@@ -203,4 +249,4 @@ From 768 px the table; below, the rows described in "Layout". The "Novo modelo" 
 
 ## Acceptance criteria covered
 
-AC-1 (create, name rules), AC-3 (discard a draft, refusal), AC-4 (archive, reactivate, delete), AC-5 (copy with a name), AC-6 and AC-7 (kinds and permissions in the interface), AC-30 (archived: nothing to fill), AC-33 (blank print), AC-50 (rename and the reactivate conflict).
+AC-1 (create, name rules), AC-3 (discard a draft, refusal), AC-4 (archive, reactivate, delete), AC-5 (copy with a name), AC-6 and AC-7 (kinds and permissions in the interface), AC-30 (archived: nothing to fill), AC-33 (blank print), AC-50 (rename and the reactivate conflict). v6: AC-51 (the kind in "Novo modelo", the column and filter "Tipo"), AC-1 and AC-5 as amended for documents, AC-65 (the row button for documents), M-1, M-16.

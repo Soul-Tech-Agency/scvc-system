@@ -73,6 +73,31 @@ Row menu ("Ações da ficha Nº 0041"): **Ver** (the link), **Reimprimir**, **Ba
 
 The menu "Ver o modelo" is not offered (the template is not a record the ficha owns). A member who builds can reach it from "Modelos".
 
+## Documents (v6, slice 1: AC-66, AC-69, AC-70)
+
+The list shows **documents and fichas together** (AC-66). The page's title and the route stay "Formulários emitidos"; the count line says "{n} formulários" ("1 formulário"), since a document is one too. What changes:
+
+```
+| Nº       Tipo        Modelo                      Dados                           Emitido em        [..] |
+| Nº 0012  [Documento] Contrato de compra · v2     Contrato 004/2026 · João da Silva  21/12/2026 14:30 [Reimprimir][...]|
+|                      Maria Souza                                                                    |
+| Nº 0041  [Ficha]     Ficha de Aplicação · v2     —                               26/11/2026 14:30 ...|
+|                      João Lima · Duplicado da Nº 0038                                               |
+```
+
+| Column | Content | Alignment | API field **[align]** |
+|---|---|---|---|
+| Tipo (new, after "Nº") | `Badge` `outline`, "Documento" (`FileText`) or "Ficha" (`ClipboardList`) | left | `kind` |
+| Dados (new, after "Modelo") | for a document, from the values kept at issue: "Contrato 004/2026 · João da Silva", "Contrato sem número · João da Silva", "João da Silva" ("Um parceiro") or "—" ("Nenhum registro"); for a ficha "—". Truncated with `title` (a name is personal data: no `title` on a phone) | left | `data_summary` |
+
+- **Width:** at ≥ 1280 px the columns are Nº, Tipo, Modelo, Dados, Emitida em, Emitida por, Origem, actions. From 768 to 1279 px **"Emitida por" and "Origem" move into a second line under "Modelo"** (muted: "Maria Souza · Duplicado da Nº 0038"), so the table keeps six columns without scrolling sideways (designer decision DD-8).
+- **Column headers:** the list holds both kinds and "formulário" is masculine, so the headers "Emitida em" and "Emitida por" of v5 become **"Emitido em"** and **"Emitido por"** (the list's title is "Formulários emitidos").
+- **Search** (`busca`): the placeholder becomes "Buscar por nome, contrato ou texto" and the accessible name stays "Buscar em nomes e textos preenchidos". It finds the partner's name, CPF/CNPJ, the contract's number and any free field (AC-66). Up to 60 characters (a CPF/CNPJ fits). Never in a toast, a log, or the `<title>`.
+- **Row menu for a document** ("Ações do documento Nº 0012"): "Ver", "Reimprimir", "Baixar PDF". **No "Duplicar"** (fichas only, AC-29) and no "Emitir de novo" (slice 2). The row link's accessible name is "Documento Nº 0012" (a ficha's stays "Ficha Nº 0041").
+- The filter "Modelo" lists both kinds' templates; the helper "Mostra também as fichas emitidas com o nome antigo do modelo." becomes "Mostra também os formulários emitidos com o nome antigo do modelo."
+- **Empty (nothing yet):** title "Nenhum formulário emitido", text "Os documentos e as fichas que você emitir aparecem aqui, do mais novo para o mais antigo." (replaces "Nenhuma ficha emitida" once documents exist; both kinds share it). Filtered: "Nenhum formulário com estes filtros. Confira o número, o período ou o texto."
+- No filter by "Tipo" in this list (not in AC-66); the column and the badge serve the eye.
+
 ## Actions and calls
 
 | Action | What it does | Call |
