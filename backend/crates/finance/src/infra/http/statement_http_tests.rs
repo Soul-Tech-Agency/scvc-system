@@ -1819,11 +1819,11 @@ fn the_openapi_lists_the_month_writes_with_their_statuses() {
     for (path, statuses) in [
         (
             "/period-closes/months/{month}/close",
-            vec!["200", "400", "401", "403", "409", "422", "500", "503"],
+            vec!["200", "400", "401", "403", "409", "422", "500"],
         ),
         (
             "/period-closes/months/{month}/reopen",
-            vec!["200", "400", "401", "403", "409", "422", "500", "503"],
+            vec!["200", "400", "401", "403", "409", "422", "500"],
         ),
     ] {
         let responses = &spec["paths"][path]["post"]["responses"];

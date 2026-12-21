@@ -24,11 +24,18 @@ pub const FIRST_YEAR: i32 = 2000;
 pub const LAST_YEAR: i32 = 2100;
 
 pub(crate) fn checked_month(month: NaiveDate) -> Result<NaiveDate, UseCaseError> {
+    checked_month_of("month", month)
+}
+
+pub(crate) fn checked_month_of(
+    field: &'static str,
+    month: NaiveDate,
+) -> Result<NaiveDate, UseCaseError> {
     if (FIRST_YEAR..=LAST_YEAR).contains(&month.year()) {
         Ok(first_day(month))
     } else {
         Err(invalid(
-            "month",
+            field,
             &format!("Informe um mês entre {FIRST_YEAR} e {LAST_YEAR}."),
         ))
     }

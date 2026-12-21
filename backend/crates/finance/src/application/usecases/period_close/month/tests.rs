@@ -692,3 +692,17 @@ async fn a_committed_month_write_answers_null_data_when_the_read_after_it_fails(
     assert!(reopened.data.is_none());
     assert!(bench.month_rows(JULY)[0].reopened);
 }
+
+#[tokio::test]
+async fn fechar_mes_refuses_a_company_without_accounts() {
+    let bench = Bench::new();
+    bench.repository.with(|state| state.accounts.clear());
+
+    let error = bench
+        .close_month_as(&bench.owner(), JULY)
+        .await
+        .unwrap_err();
+
+    assert_eq!(code(&error), "invalid");
+    assert!(bench.month_rows(JULY).is_empty());
+}
