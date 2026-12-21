@@ -1865,23 +1865,6 @@ impl Api {
             .await
             .unwrap();
     }
-
-    async fn months_of(&self, actor: &Actor, year: i32) -> Vec<Value> {
-        let (status, body) = self
-            .call(
-                actor,
-                Method::GET,
-                &format!("/period-closes/months?year={year}"),
-                None,
-            )
-            .await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        body["data"].as_array().unwrap().clone()
-    }
-}
-
-fn month_row<'a>(rows: &'a [Value], month: &str) -> &'a Value {
-    rows.iter().find(|row| row["month"] == month).unwrap()
 }
 
 #[sqlx::test(migrations = false)]
@@ -1917,9 +1900,7 @@ async fn fechar_mes_answers_not_ended_for_the_current_and_a_later_month(pool: Pg
 }
 
 #[sqlx::test(migrations = false)]
-async fn fechar_mes_of_a_company_without_required_accounts_closes_and_a_stranger_cannot_reopen_it(
-    pool: PgPool,
-) {
+async fn fechar_mes_of_a_company_without_accounts_is_refused_422_writing_nothing(pool: PgPool) {
     let api = Api::new(&pool).await;
     let empty = owner(Uuid::now_v7());
 
@@ -1932,9 +1913,9 @@ async fn fechar_mes_of_a_company_without_required_accounts_closes_and_a_stranger
         )
         .await;
 
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["data"]["state"], "closed");
-    assert_eq!(body["data"]["accounts"], json!([]));
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(code(&body), "invalid");
+    assert_eq!(body["error"]["field"], "month");
     let (status, _) = api
         .call(
             &api.owner(),
@@ -1944,9 +1925,95 @@ async fn fechar_mes_of_a_company_without_required_accounts_closes_and_a_stranger
         )
         .await;
     assert_eq!(status, StatusCode::CONFLICT);
-    let rows = api.months_of(&api.owner(), 2026).await;
-    assert_eq!(month_row(&rows, "2026-07")["state"], "open");
     assert_eq!(api.rows("month_closes").await, 0);
+    let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM finance.month_closes")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(stored, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn fechar_mes_with_accounts_but_none_required_that_month_still_closes(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let company = Uuid::now_v7();
+    for (name, opening, removed) in [
+        ("Antiga", "2026-01-01", Some("2026-03-10T12:00:00Z")),
+        ("Futura", "2026-09-01", None),
+    ] {
+        sqlx::query(
+            "INSERT INTO finance.accounts
+               (id, company_id, name, kind, opening_balance, opening_on, created_at, deleted_at)
+             VALUES ($1, $2, $3, 'cash', 0, $4::date, now(), $5::timestamptz)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(company)
+        .bind(name)
+        .bind(opening)
+        .bind(removed)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    let (status, body) = api
+        .call(
+            &owner(company),
+            Method::POST,
+            "/period-closes/months/2026-05/close",
+            None,
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["state"], "closed");
+    assert_eq!(body["data"]["accounts"], json!([]));
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_settings_first_month_is_bounded_to_2000_through_2100(pool: PgPool) {
+    let api = Api::new(&pool).await;
+
+    for month in ["1999-12", "2101-01", "0001-01"] {
+        let (status, body) = api
+            .settings(
+                &api.owner(),
+                json!({"first_close_month": month, "version": 0}),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{month} {body}");
+        assert_eq!(code(&body), "invalid");
+        assert_eq!(body["error"]["field"], "first_close_month");
+    }
+    let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM finance.account_close_settings")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(stored, 0);
+    let (status, body) = api
+        .settings(
+            &api.owner(),
+            json!({"first_close_month": "2000-01", "version": 0}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_account_close_month_is_bounded_to_2000_through_2100(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    api.without_statement_from_june().await;
+
+    for month in ["1999-12", "2101-01", "0001-01"] {
+        let (status, body) = api.close_month(&api.owner(), month, Some(0)).await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{month} {body}");
+        assert_eq!(code(&body), "invalid");
+        assert_eq!(body["error"]["field"], "month");
+    }
+    assert_eq!(api.live_closes().await, 0);
+    assert_eq!(api.audits("finance.account_period.close").await.len(), 0);
 }
 
 #[sqlx::test(migrations = false)]
