@@ -1,3 +1,4 @@
+DROP TABLE IF EXISTS printable_forms.inbox;
 DROP TABLE IF EXISTS printable_forms.issued_forms;
 DROP TABLE IF EXISTS printable_forms.form_counters;
 DROP TABLE IF EXISTS printable_forms.logos;

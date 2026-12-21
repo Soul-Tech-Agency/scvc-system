@@ -26,7 +26,7 @@ fn outcome(result: Result<PgQueryResult, sqlx::Error>) -> String {
 
 async fn tables(pool: &PgPool) -> Vec<Option<String>> {
     let mut found = Vec::new();
-    for table in TABLES {
+    for table in TABLES.iter().chain(&["inbox"]) {
         let name: Option<String> = sqlx::query_scalar("SELECT to_regclass($1)::text")
             .bind(format!("printable_forms.{table}"))
             .fetch_one(pool)
@@ -111,14 +111,29 @@ impl Fixture {
         record: bool,
         number: i64,
     ) -> String {
+        self.issue_with_pages(template, version, kind, data_source, record, number, 1)
+            .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn issue_with_pages(
+        &self,
+        template: Uuid,
+        version: i32,
+        kind: &str,
+        data_source: Option<&str>,
+        record: bool,
+        number: i64,
+        page_count: i16,
+    ) -> String {
         outcome(
             sqlx::query(
                 "INSERT INTO printable_forms.issued_forms
                    (id, company_id, template_id, template_version, kind, data_source, record_id,
                     number, template_name, field_values, search_text, file_id, file_sha256,
-                    file_size, request_id, issued_by, issued_at)
+                    file_size, page_count, request_id, issued_by, issued_at)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'Contrato', '{}', '', $9,
-                         decode(repeat('ab', 32), 'hex'), 10, $10, $11, now())",
+                         decode(repeat('ab', 32), 'hex'), 10, $12, $10, $11, now())",
             )
             .bind(Uuid::now_v7())
             .bind(self.company)
@@ -131,6 +146,7 @@ impl Fixture {
             .bind(Uuid::now_v7())
             .bind(Uuid::now_v7())
             .bind(Uuid::now_v7())
+            .bind(page_count)
             .execute(&self.pool)
             .await,
         )
@@ -966,9 +982,9 @@ async fn a_duplicated_from_reference_stays_inside_the_company(pool: PgPool) {
             "INSERT INTO printable_forms.issued_forms
                (id, company_id, template_id, template_version, kind, data_source, number,
                 template_name, field_values, search_text, file_id, file_sha256, file_size,
-                request_id, duplicated_from_id, issued_by, issued_at)
+                page_count, request_id, duplicated_from_id, issued_by, issued_at)
              VALUES ($1, $2, $3, 1, 'document', 'none', $4, 'Contrato', '{}', '', $1,
-                     decode(repeat('ab', 32), 'hex'), 10, $1, $5, $1, now())",
+                     decode(repeat('ab', 32), 'hex'), 10, 1, $1, $5, $1, now())",
         )
         .bind(Uuid::now_v7())
         .bind(company)
@@ -1186,9 +1202,9 @@ async fn a_counter_keeps_its_key_and_never_goes_back_or_stays(pool: PgPool) {
 const ISSUE_WITH: &str = "INSERT INTO printable_forms.issued_forms
        (id, company_id, template_id, template_version, template_version_status, kind, data_source,
         number, template_name, field_values, search_text, file_id, file_sha256, file_size,
-        logo_sha256, request_id, issued_by, issued_at)
+        page_count, logo_sha256, request_id, issued_by, issued_at)
      VALUES ($1, $2, $3, 1, {status}, 'document', 'none', 1, {name}, {values}, '', $1,
-             {sha}, {size}, {logo}, gen_random_uuid(), $1, now())";
+             {sha}, {size}, 1, {logo}, gen_random_uuid(), $1, now())";
 
 #[sqlx::test(migrations = false)]
 async fn an_issued_form_refuses_a_blank_name_a_bad_hash_a_bad_size_and_non_object_values(
@@ -1261,9 +1277,9 @@ async fn an_issued_form_refuses_a_repeated_request_id_within_the_company_only(po
             "INSERT INTO printable_forms.issued_forms
                (id, company_id, template_id, template_version, kind, data_source, number,
                 template_name, field_values, search_text, file_id, file_sha256, file_size,
-                request_id, issued_by, issued_at)
+                page_count, request_id, issued_by, issued_at)
              VALUES ($1, $2, $3, 1, 'document', 'none', $4, 'Contrato', '{}', '', $1,
-                     decode(repeat('ab', 32), 'hex'), 10, $5, $1, now())",
+                     decode(repeat('ab', 32), 'hex'), 10, 1, $5, $1, now())",
         )
         .bind(Uuid::now_v7())
         .bind(company)
@@ -1573,4 +1589,213 @@ fn the_migration_sets_a_lock_timeout_and_ships_a_down_file() {
         );
     }
     assert!(down.contains("printable_forms.forbid_change()"));
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_inbox_records_each_event_once_per_subscriber(pool: PgPool) {
+    crate::migrate(&pool).await.unwrap();
+    let event = Uuid::now_v7();
+    let record = |subscriber: &'static str| {
+        sqlx::query("INSERT INTO printable_forms.inbox (event_id, subscriber) VALUES ($1, $2)")
+            .bind(event)
+            .bind(subscriber)
+    };
+
+    assert_eq!(
+        outcome(record("company_purged").execute(&pool).await),
+        "accepted"
+    );
+    assert_eq!(outcome(record("other").execute(&pool).await), "accepted");
+    assert_eq!(
+        outcome(record("company_purged").execute(&pool).await),
+        "inbox_pkey"
+    );
+    let stamped: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM printable_forms.inbox WHERE processed_at IS NOT NULL",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(stamped, 2);
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_issued_form_has_at_least_one_page(pool: PgPool) {
+    let fixture = Fixture::new(pool).await;
+    let template = fixture
+        .template("document", "Contrato", false)
+        .await
+        .unwrap();
+    fixture
+        .version(template, 1, "document", "published", document("none"))
+        .await;
+
+    assert_eq!(
+        fixture
+            .issue_with_pages(template, 1, "document", Some("none"), false, 1, 0)
+            .await,
+        "issued_forms_page_count_check"
+    );
+    assert_eq!(
+        fixture
+            .issue_with_pages(template, 1, "document", Some("none"), false, 1, 10)
+            .await,
+        "accepted"
+    );
+    let missing = sqlx::query(
+        "INSERT INTO printable_forms.issued_forms
+           (id, company_id, template_id, template_version, kind, data_source, number,
+            template_name, field_values, search_text, file_id, file_sha256, file_size,
+            request_id, issued_by, issued_at)
+         VALUES ($1, $2, $3, 1, 'document', 'none', 2, 'Contrato', '{}', '', $1,
+                 decode(repeat('ab', 32), 'hex'), 10, $1, $1, now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(fixture.company)
+    .bind(template)
+    .execute(&fixture.pool)
+    .await;
+    assert_eq!(outcome(missing), "database error Some(\"23502\")");
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_inbox_key_is_event_and_subscriber_and_it_has_no_company(pool: PgPool) {
+    crate::migrate(&pool).await.unwrap();
+    let key: Vec<String> = sqlx::query_scalar(
+        "SELECT a.attname FROM pg_index i
+           JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey)
+          WHERE i.indrelid = 'printable_forms.inbox'::regclass AND i.indisprimary
+          ORDER BY array_position(i.indkey::int2[], a.attnum)",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(key, ["event_id", "subscriber"]);
+    let columns: Vec<String> = sqlx::query_scalar(
+        "SELECT column_name FROM information_schema.columns
+          WHERE table_schema = 'printable_forms' AND table_name = 'inbox'
+          ORDER BY ordinal_position",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(columns, ["event_id", "subscriber", "processed_at"]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_inbox_refuses_missing_values_and_the_same_event_for_other_subscribers_is_free(
+    pool: PgPool,
+) {
+    crate::migrate(&pool).await.unwrap();
+    let event = Uuid::now_v7();
+    for statement in [
+        "INSERT INTO printable_forms.inbox (event_id, subscriber) VALUES (NULL, 'a')",
+        "INSERT INTO printable_forms.inbox (event_id, subscriber) VALUES (gen_random_uuid(), NULL)",
+    ] {
+        let result = sqlx::query(statement).execute(&pool).await;
+        assert_eq!(
+            outcome(result),
+            "database error Some(\"23502\")",
+            "{statement}"
+        );
+    }
+    for subscriber in ["a", "b"] {
+        let result =
+            sqlx::query("INSERT INTO printable_forms.inbox (event_id, subscriber) VALUES ($1, $2)")
+                .bind(event)
+                .bind(subscriber)
+                .execute(&pool)
+                .await;
+        assert_eq!(outcome(result), "accepted");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_company_purge_leaves_the_inbox_untouched(pool: PgPool) {
+    let fixture = Fixture::new(pool).await;
+    seed_every_table(&fixture).await;
+    sqlx::query(
+        "INSERT INTO printable_forms.inbox (event_id, subscriber) VALUES ($1, 'company_purged')",
+    )
+    .bind(Uuid::now_v7())
+    .execute(&fixture.pool)
+    .await
+    .unwrap();
+
+    let mut transaction = purge_transaction(&fixture, fixture.company).await;
+    for table in [
+        "issued_forms",
+        "form_counters",
+        "template_versions",
+        "templates",
+        "logos",
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DELETE FROM printable_forms.{table} WHERE company_id = $1"
+        )))
+        .bind(fixture.company)
+        .execute(&mut *transaction)
+        .await
+        .unwrap();
+    }
+    transaction.commit().await.unwrap();
+
+    assert_eq!(
+        counts(&fixture.pool, fixture.company).await,
+        [0, 0, 0, 0, 0]
+    );
+    let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM printable_forms.inbox")
+        .fetch_one(&fixture.pool)
+        .await
+        .unwrap();
+    assert_eq!(kept, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_page_count_boundaries_are_one_to_the_smallint_cap_and_never_null(pool: PgPool) {
+    let fixture = Fixture::new(pool).await;
+    let template = published_document(&fixture, "Contrato", "none").await;
+    for (number, pages, expected) in [
+        (1, -1, "issued_forms_page_count_check"),
+        (1, 0, "issued_forms_page_count_check"),
+        (1, 1, "accepted"),
+        (2, 2, "accepted"),
+        (3, i16::MAX, "accepted"),
+    ] {
+        assert_eq!(
+            fixture
+                .issue_with_pages(template, 1, "document", Some("none"), false, number, pages)
+                .await,
+            expected,
+            "{pages}"
+        );
+    }
+    let null = sqlx::query(
+        "INSERT INTO printable_forms.issued_forms
+           (id, company_id, template_id, template_version, kind, data_source, number,
+            template_name, field_values, search_text, file_id, file_sha256, file_size,
+            page_count, request_id, issued_by, issued_at)
+         VALUES ($1, $2, $3, 1, 'document', 'none', 9, 'Contrato', '{}', '', $1,
+                 decode(repeat('ab', 32), 'hex'), 10, NULL, $1, $1, now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(fixture.company)
+    .bind(template)
+    .execute(&fixture.pool)
+    .await;
+    assert_eq!(outcome(null), "database error Some(\"23502\")");
+    let over = sqlx::query(
+        "INSERT INTO printable_forms.issued_forms
+           (id, company_id, template_id, template_version, kind, data_source, number,
+            template_name, field_values, search_text, file_id, file_sha256, file_size,
+            page_count, request_id, issued_by, issued_at)
+         VALUES ($1, $2, $3, 1, 'document', 'none', 10, 'Contrato', '{}', '', $1,
+                 decode(repeat('ab', 32), 'hex'), 10, 32768, $1, $1, now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(fixture.company)
+    .bind(template)
+    .execute(&fixture.pool)
+    .await;
+    assert_eq!(outcome(over), "database error Some(\"22003\")");
 }

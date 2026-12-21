@@ -121,6 +121,8 @@ CREATE TABLE printable_forms.issued_forms (
                            CONSTRAINT issued_forms_file_sha256_check CHECK (octet_length(file_sha256) = 32),
   file_size                INT NOT NULL
                            CONSTRAINT issued_forms_file_size_check CHECK (file_size > 0),
+  page_count               SMALLINT NOT NULL
+                           CONSTRAINT issued_forms_page_count_check CHECK (page_count >= 1),
   logo_sha256              BYTEA NULL
                            CONSTRAINT issued_forms_logo_sha256_check CHECK (octet_length(logo_sha256) = 32),
   request_id               UUID NOT NULL,
@@ -153,6 +155,13 @@ CREATE INDEX issued_forms_number_idx
   ON printable_forms.issued_forms (company_id, number);
 CREATE INDEX issued_forms_duplicated_from_idx
   ON printable_forms.issued_forms (company_id, duplicated_from_id) WHERE duplicated_from_id IS NOT NULL;
+
+CREATE TABLE printable_forms.inbox (
+  event_id      UUID NOT NULL,
+  subscriber    TEXT NOT NULL,
+  processed_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (event_id, subscriber)
+);
 
 CREATE FUNCTION printable_forms.forbid_change() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
