@@ -1,6 +1,6 @@
 pub mod contracts;
+pub mod create;
 pub mod get;
-pub mod issue;
 pub mod list;
 pub mod pdf;
 pub mod preview;
@@ -29,9 +29,7 @@ use crate::enterprise::services::record_permissions::{
 };
 use crate::enterprise::value_objects::document_definition::{DataSource, PartnerRole};
 use crate::enterprise::value_objects::document_values::DocumentValues;
-use crate::enterprise::value_objects::print_sources::{
-    CompanyPrint, ContractKind, RecordPrint,
-};
+use crate::enterprise::value_objects::print_sources::{CompanyPrint, ContractKind, RecordPrint};
 use crate::enterprise::value_objects::template_kind::TemplateKind;
 use crate::enterprise::value_objects::template_limits::TemplateLimits;
 
@@ -53,7 +51,6 @@ pub struct IssueSources {
 }
 
 pub struct Prepared {
-    pub state: TemplateState,
     pub version: TemplateVersion,
     pub company: CompanyPrint,
     pub record: RecordPrint,
@@ -75,11 +72,21 @@ pub fn not_found_template() -> UseCaseError {
 }
 
 pub fn template_archived() -> UseCaseError {
-    Detailed::new(DetailedStatus::UnprocessableEntity, "template_archived", TEMPLATE_ARCHIVED).into()
+    Detailed::new(
+        DetailedStatus::UnprocessableEntity,
+        "template_archived",
+        TEMPLATE_ARCHIVED,
+    )
+    .into()
 }
 
 pub fn version_changed() -> UseCaseError {
-    Detailed::new(DetailedStatus::Conflict, "template_version_changed", VERSION_CHANGED).into()
+    Detailed::new(
+        DetailedStatus::Conflict,
+        "template_version_changed",
+        VERSION_CHANGED,
+    )
+    .into()
 }
 
 pub fn document_too_long(page_count: Option<usize>) -> UseCaseError {
@@ -95,12 +102,19 @@ pub fn document_too_long(page_count: Option<usize>) -> UseCaseError {
 }
 
 fn record_unavailable(message: &str) -> UseCaseError {
-    Detailed::new(DetailedStatus::UnprocessableEntity, "record_unavailable", message).into()
+    Detailed::new(
+        DetailedStatus::UnprocessableEntity,
+        "record_unavailable",
+        message,
+    )
+    .into()
 }
 
 fn choose_record(source: DataSource, role: Option<PartnerRole>) -> String {
     match source {
-        DataSource::PurchaseContract | DataSource::SaleContract => "Escolha o contrato.".to_string(),
+        DataSource::PurchaseContract | DataSource::SaleContract => {
+            "Escolha o contrato.".to_string()
+        }
         _ => format!(
             "Escolha o {}.",
             role.unwrap_or(PartnerRole::Partner).label().to_lowercase()
@@ -108,7 +122,10 @@ fn choose_record(source: DataSource, role: Option<PartnerRole>) -> String {
     }
 }
 
-pub fn check_record_permission(actor: &Actor, version: &TemplateVersion) -> Result<(), UseCaseError> {
+pub fn check_record_permission(
+    actor: &Actor,
+    version: &TemplateVersion,
+) -> Result<(), UseCaseError> {
     let required = required_permissions(&version.definition);
     match missing_record_permission(&required, |permission| actor.has(permission)) {
         Some((permission, message)) => Err(UseCaseError::ForbiddenBecause {
@@ -159,7 +176,11 @@ impl IssueSources {
                 choose_record(source, definition.partner_role),
             )])),
             (DataSource::Partner, Some(id)) => {
-                let partner = self.partners.find(company_id, id).await?.ok_or_else(not_found)?;
+                let partner = self
+                    .partners
+                    .find(company_id, id)
+                    .await?
+                    .ok_or_else(not_found)?;
                 if partner.removed {
                     return Err(record_unavailable(PARTNER_UNAVAILABLE));
                 }
@@ -197,7 +218,9 @@ impl IssueSources {
         record_id: Option<Uuid>,
         free_values: &Value,
     ) -> Result<Prepared, UseCaseError> {
-        let (state, version) = self.usable_version(actor, template_id, template_version).await?;
+        let (_, version) = self
+            .usable_version(actor, template_id, template_version)
+            .await?;
         check_record_permission(actor, &version)?;
         let record = self.read_record(actor, &version, record_id).await?;
         let inputs = free_value_inputs(free_values).map_err(fix_fields)?;
@@ -215,7 +238,6 @@ impl IssueSources {
             .await?
             .ok_or_else(not_found)?;
         Ok(Prepared {
-            state,
             version,
             company,
             record,
@@ -240,7 +262,12 @@ impl Prepared {
         let covers = |text: &str| fonts.covers(text);
         let variables =
             resolve_variables(&self.version.definition, &context, &covers).map_err(fix_fields)?;
-        Ok(freeze(&self.version.definition, &context, variables, &self.free))
+        Ok(freeze(
+            &self.version.definition,
+            &context,
+            variables,
+            &self.free,
+        ))
     }
 
     pub fn subject_ids(&self) -> Vec<Uuid> {

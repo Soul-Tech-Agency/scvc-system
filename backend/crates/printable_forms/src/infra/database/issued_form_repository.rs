@@ -202,7 +202,11 @@ impl IssuedFormRepository for PgIssuedFormRepository {
         row.map(IssuedForm::try_from).transpose()
     }
 
-    async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<IssuedForm>, RepositoryError> {
+    async fn find(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<IssuedForm>, RepositoryError> {
         let row: Option<IssuedRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT {COLUMNS} FROM printable_forms.issued_forms WHERE company_id = $1 AND id = $2"
         )))
@@ -293,11 +297,12 @@ impl IssuedFormRepository for PgIssuedFormRepository {
         .bind(company_id.to_string())
         .execute(&mut *tx)
         .await?;
-        let issued_forms = sqlx::query("DELETE FROM printable_forms.issued_forms WHERE company_id = $1")
-            .bind(company_id)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
+        let issued_forms =
+            sqlx::query("DELETE FROM printable_forms.issued_forms WHERE company_id = $1")
+                .bind(company_id)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected();
         for table in ["form_counters", "template_versions"] {
             sqlx::query(sqlx::AssertSqlSafe(format!(
                 "DELETE FROM printable_forms.{table} WHERE company_id = $1"

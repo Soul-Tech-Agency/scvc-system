@@ -46,7 +46,12 @@ impl FakePrintSources {
         *self.record_reads.lock().unwrap()
     }
 
-    pub fn change_contract(&self, company_id: Uuid, id: Uuid, change: impl FnOnce(&mut ContractPrint)) {
+    pub fn change_contract(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+        change: impl FnOnce(&mut ContractPrint),
+    ) {
         if let Some(contract) = self.contracts.lock().unwrap().get_mut(&(company_id, id)) {
             change(contract);
         }
@@ -64,15 +69,29 @@ impl CompanyPrintSource for FakePrintSources {
 impl PartnerPrintSource for FakePrintSources {
     async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<PartnerPrint>, UseCaseError> {
         *self.record_reads.lock().unwrap() += 1;
-        Ok(self.partners.lock().unwrap().get(&(company_id, id)).cloned())
+        Ok(self
+            .partners
+            .lock()
+            .unwrap()
+            .get(&(company_id, id))
+            .cloned())
     }
 }
 
 #[async_trait]
 impl ContractPrintSource for FakePrintSources {
-    async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<ContractPrint>, UseCaseError> {
+    async fn find(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<ContractPrint>, UseCaseError> {
         *self.record_reads.lock().unwrap() += 1;
-        Ok(self.contracts.lock().unwrap().get(&(company_id, id)).cloned())
+        Ok(self
+            .contracts
+            .lock()
+            .unwrap()
+            .get(&(company_id, id))
+            .cloned())
     }
 }
 
@@ -105,7 +124,7 @@ impl ContractPicker for FakePrintSources {
                 created_at: contract.created_at,
             })
             .collect();
-        items.sort_by(|a, b| (b.created_at, b.id).cmp(&(a.created_at, a.id)));
+        items.sort_by_key(|pick| std::cmp::Reverse((pick.created_at, pick.id)));
         let total = items.len() as i64;
         Ok(Page {
             items: items

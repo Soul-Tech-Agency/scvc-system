@@ -51,10 +51,6 @@ impl FakeIssuedFormRepository {
             .get(&(company_id, template_id))
             .copied()
     }
-
-    pub fn inbox(&self) -> Vec<(Uuid, String)> {
-        self.store.lock().unwrap().inbox.clone()
-    }
 }
 
 struct FakeSession {
@@ -92,7 +88,11 @@ impl IssueSession for FakeSession {
         Ok(current + 1)
     }
 
-    async fn insert(self: Box<Self>, form: &IssuedForm, action: &ActionPerformed) -> Result<(), RepositoryError> {
+    async fn insert(
+        self: Box<Self>,
+        form: &IssuedForm,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
         let mut store = self.store.lock().unwrap();
         if store
             .forms
@@ -102,7 +102,9 @@ impl IssueSession for FakeSession {
             return Err(RepositoryError::Conflict(REQUEST_REPEATED.to_string()));
         }
         if let Some(number) = self.number {
-            store.counters.insert((self.company_id, self.template_id), number);
+            store
+                .counters
+                .insert((self.company_id, self.template_id), number);
         }
         store.forms.push(form.clone());
         store.actions.push(action.clone());
@@ -123,7 +125,11 @@ impl IssuedFormRepository for FakeIssuedFormRepository {
             .find(|form| form.company_id == company_id && form.request_id == request_id))
     }
 
-    async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<IssuedForm>, RepositoryError> {
+    async fn find(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<IssuedForm>, RepositoryError> {
         Ok(self
             .forms()
             .into_iter()
@@ -150,7 +156,7 @@ impl IssuedFormRepository for FakeIssuedFormRepository {
                         .is_none_or(|search| form.search_text.contains(search))
             })
             .collect();
-        forms.sort_by(|a, b| (b.issued_at, b.id).cmp(&(a.issued_at, a.id)));
+        forms.sort_by_key(|form| std::cmp::Reverse((form.issued_at, form.id)));
         let total = forms.len() as i64;
         Ok(Page {
             items: forms
@@ -190,7 +196,9 @@ impl IssuedFormRepository for FakeIssuedFormRepository {
         let before = store.forms.len();
         store.forms.retain(|form| form.company_id != company_id);
         let issued_forms = (before - store.forms.len()) as u64;
-        store.counters.retain(|(company, _), _| *company != company_id);
+        store
+            .counters
+            .retain(|(company, _), _| *company != company_id);
         store.inbox.push(entry);
         store.actions.push(action.clone());
         Ok(Some(PurgedCounts {

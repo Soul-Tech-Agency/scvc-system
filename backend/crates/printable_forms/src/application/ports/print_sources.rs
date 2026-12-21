@@ -19,7 +19,8 @@ pub trait PartnerPrintSource: Send + Sync {
 
 #[async_trait]
 pub trait ContractPrintSource: Send + Sync {
-    async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<ContractPrint>, UseCaseError>;
+    async fn find(&self, company_id: Uuid, id: Uuid)
+    -> Result<Option<ContractPrint>, UseCaseError>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

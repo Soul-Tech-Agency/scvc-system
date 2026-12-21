@@ -44,9 +44,9 @@ impl GetIssuedPdfUseCase {
             .get(&pdf_key(form.company_id, form.file_id))
             .await?
             .ok_or_else(|| {
-                UseCaseError::from(RepositoryError::Unexpected(Box::new(std::io::Error::other(
-                    "stored pdf missing",
-                ))))
+                UseCaseError::from(RepositoryError::Unexpected(Box::new(
+                    std::io::Error::other("stored pdf missing"),
+                )))
             })?;
         Ok(GetIssuedPdfResponse { data: form, pdf })
     }

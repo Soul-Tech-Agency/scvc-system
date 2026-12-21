@@ -580,7 +580,11 @@ fn worst_case_trees() -> Vec<WorstCase> {
             signed.0,
             signed.1,
         ),
-        ("300 bold-italic blanks and text up to the budget", blanks, None),
+        (
+            "300 bold-italic blanks and text up to the budget",
+            blanks,
+            None,
+        ),
     ]
 }
 

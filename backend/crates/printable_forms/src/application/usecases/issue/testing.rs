@@ -77,6 +77,12 @@ impl World {
     }
 
     pub fn template(&self, name: &str, definition: DocumentDefinition, archived: bool) -> Uuid {
-        seed(&self.templates, company(), name, vec![published(1, definition)], archived)
+        seed(
+            &self.templates,
+            company(),
+            name,
+            vec![published(1, definition)],
+            archived,
+        )
     }
 }

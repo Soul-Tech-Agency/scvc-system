@@ -30,7 +30,10 @@ impl FakePdfStore {
 impl PdfStore for FakePdfStore {
     async fn put(&self, key: &str, pdf: Vec<u8>) -> Result<StoredPdf, UseCaseError> {
         if *self.failing.lock().unwrap() {
-            return Err(RepositoryError::Unexpected(Box::new(std::io::Error::other("storage down"))).into());
+            return Err(RepositoryError::Unexpected(Box::new(std::io::Error::other(
+                "storage down",
+            )))
+            .into());
         }
         let stored = StoredPdf {
             sha256: Sha256::digest(&pdf).to_vec(),

@@ -1,3 +1,6 @@
+pub mod issued_form_repository;
+#[cfg(test)]
+mod issued_form_repository_tests;
 #[cfg(test)]
 mod migration_tests;
 pub mod template_repository;

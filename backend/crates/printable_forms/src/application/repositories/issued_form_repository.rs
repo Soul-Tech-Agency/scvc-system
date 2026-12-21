@@ -74,7 +74,8 @@ pub trait IssuedFormRepository: Send + Sync {
         request_id: Uuid,
     ) -> Result<Option<IssuedForm>, RepositoryError>;
 
-    async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<IssuedForm>, RepositoryError>;
+    async fn find(&self, company_id: Uuid, id: Uuid)
+    -> Result<Option<IssuedForm>, RepositoryError>;
 
     async fn list(
         &self,

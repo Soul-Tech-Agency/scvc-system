@@ -43,7 +43,11 @@ pub struct PreviewIssueUseCase {
 }
 
 impl PreviewIssueUseCase {
-    pub fn new(sources: IssueSources, pages: Arc<dyn DocumentPages>, clock: Arc<dyn Clock>) -> Self {
+    pub fn new(
+        sources: IssueSources,
+        pages: Arc<dyn DocumentPages>,
+        clock: Arc<dyn Clock>,
+    ) -> Self {
         Self {
             sources,
             pages,
@@ -74,8 +78,11 @@ impl PreviewIssueUseCase {
             self.sources.fonts.as_ref(),
         )?;
         let limits = TemplateLimits::CURRENT.document;
-        let bounded =
-            build_render_tree(&prepared.version.definition, RenderValues::Resolved(&values), &limits);
+        let bounded = build_render_tree(
+            &prepared.version.definition,
+            RenderValues::Resolved(&values),
+            &limits,
+        );
         let cut = bounded.cut_reason().is_some();
         let pages = self
             .pages
