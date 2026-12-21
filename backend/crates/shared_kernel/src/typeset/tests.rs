@@ -523,3 +523,66 @@ fn a_forbidden_name_inside_a_longer_identifier_is_allowed() {
         );
     }
 }
+
+#[test]
+fn render_png_draws_each_page_at_the_asked_resolution() {
+    let pages = testing::render_png(job(&["um", "dois"]), 1.0).unwrap();
+
+    assert_eq!(pages.len(), 2);
+    for png in &pages {
+        assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
+        let width = u32::from_be_bytes([png[16], png[17], png[18], png[19]]);
+        let height = u32::from_be_bytes([png[20], png[21], png[22], png[23]]);
+        assert_eq!((width, height), (595, 842));
+    }
+}
+
+#[test]
+fn render_png_answers_a_compile_error() {
+    assert!(matches!(
+        testing::render_png(Job::new(TREE_PROGRAM), 1.0),
+        Err(TypesetError::Compile { .. })
+    ));
+}
+
+#[test]
+fn page_texts_returns_each_page_text_in_reading_order_with_its_footer() {
+    let program = Program::new(
+        "test_texts",
+        r#"#let tree = json(bytes(sys.inputs.tree))
+#set page(paper: "a4", margin: 25mm, footer: context [Nº 0001 #h(1fr) Página #counter(page).display() de #counter(page).final().first()])
+#for (index, line) in tree.lines.enumerate() {
+  if index > 0 { pagebreak() }
+  [= Título #index]
+  par(text(line))
+}
+"#,
+    );
+
+    let texts = testing::page_texts(Job::new(program).input(
+        "tree",
+        tree(&["Primeira cláusula do contrato.", "Segunda cláusula."]),
+    ))
+    .unwrap();
+
+    assert_eq!(texts.len(), 2);
+    let first: Vec<&str> = texts[0].lines().collect();
+    assert_eq!(
+        first,
+        [
+            "Título 0",
+            "Primeira cláusula do contrato.",
+            "Nº 0001 Página 1 de 2"
+        ]
+    );
+    assert!(texts[1].starts_with("Título 1\nSegunda cláusula."));
+    assert!(texts[1].ends_with("Nº 0001 Página 2 de 2"));
+}
+
+#[test]
+fn page_texts_answers_a_compile_error() {
+    assert!(matches!(
+        testing::page_texts(Job::new(TREE_PROGRAM)),
+        Err(TypesetError::Compile { .. })
+    ));
+}
