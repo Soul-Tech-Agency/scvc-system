@@ -650,3 +650,238 @@ async fn a_removed_account_still_required_is_closed_under_the_lock(pool: PgPool)
         CloseWrite::ClosedWithMonth
     );
 }
+
+async fn audit_payloads(pool: &PgPool, name: &str) -> Vec<serde_json::Value> {
+    sqlx::query_scalar(
+        "SELECT payload->'payload' FROM outbox.events
+         WHERE event_type = 'ActionPerformed' AND payload->'payload'->>'action' = $1
+         ORDER BY id",
+    )
+    .bind(name)
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_month_audits_carry_their_cause_the_account_and_the_reason_as_personal(pool: PgPool) {
+    let company = Company::new(&pool).await;
+    let only = company.account("Caixa", Some(JULY)).await;
+    assert_eq!(
+        company.close(&only, JULY).await.unwrap(),
+        CloseWrite::ClosedWithMonth
+    );
+    let (month_id, _, _) = company.live_month(JULY).await.unwrap();
+    let reopen = company.reopen(month_id, JULY);
+    let personal = vec!["/reason"];
+    let reopen_action = ActionPerformed::new(
+        &Caller::system(None),
+        "finance.month_period.reopen",
+        "month_close",
+        month_id,
+    )
+    .after(serde_json::json!({
+        "month": "2026-07",
+        "cause": "month_reopen",
+        "reason": reopen.reason.as_str(),
+    }))
+    .personal_fields(personal);
+    company
+        .months
+        .reopen_month(&reopen, &reopen_action, &[])
+        .await
+        .unwrap();
+    let manual = company.new_month_close(JULY);
+    let manual_action = ActionPerformed::new(
+        &Caller::system(None),
+        "finance.month_period.close",
+        "month_close",
+        manual.id,
+    )
+    .after(serde_json::json!({"month": "2026-07", "cause": "manual"}));
+    company
+        .months
+        .close_month(&manual, &manual_action, &[])
+        .await
+        .unwrap();
+
+    let closes = audit_payloads(&pool, "finance.month_period.close").await;
+    let reopens = audit_payloads(&pool, "finance.month_period.reopen").await;
+
+    assert_eq!(closes.len(), 2);
+    assert_eq!(closes[1]["after"]["cause"], "manual");
+    assert_eq!(reopens.len(), 1);
+    assert_eq!(reopens[0]["after"]["cause"], "month_reopen");
+    assert_eq!(
+        reopens[0]["personal_fields"],
+        serde_json::json!(["/reason"])
+    );
+    assert_eq!(reopens[0]["entity_id"], serde_json::json!(month_id));
+    assert!(
+        !closes
+            .iter()
+            .any(|close| close.to_string().contains(REASON))
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_automatic_month_audit_names_its_cause_and_the_account(pool: PgPool) {
+    let company = Company::new(&pool).await;
+    let only = company.account("Caixa", Some(JULY)).await;
+    let expected = company.new_month_close(JULY);
+    let intent_id = expected.id;
+    let mut conn = pool.acquire().await.unwrap();
+    let snapshot = current_snapshot(&mut conn, company.company_id, only.id(), "cash", date(JULY))
+        .await
+        .unwrap();
+    drop(conn);
+    let close = NewAccountClose {
+        id: Uuid::now_v7(),
+        company_id: company.company_id,
+        account_id: only.id(),
+        month: date(JULY),
+        closed_by: Uuid::now_v7(),
+        closed_at: shared_kernel::now(),
+        system_balance: snapshot.system_balance,
+        compared_balance: snapshot.system_balance,
+        compared_source: ComparedSource::Counted,
+        statement_id: None,
+        statement_sha256: None,
+        matched_lines: 0,
+    };
+    let intent = MonthCloseIntent {
+        id: intent_id,
+        action: ActionPerformed::new(
+            &Caller::system(None),
+            "finance.month_period.close",
+            "month_close",
+            intent_id,
+        )
+        .after(serde_json::json!({
+            "month": "2026-07",
+            "cause": "last_account",
+            "account_id": only.id(),
+        })),
+        events: Vec::new(),
+    };
+
+    let written = company
+        .closes
+        .close_period(
+            &close,
+            &snapshot,
+            &intent,
+            &action("finance.account_period.close", close.id),
+            &[],
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(written, CloseWrite::ClosedWithMonth);
+    let audits = audit_payloads(&pool, "finance.month_period.close").await;
+    assert_eq!(audits.len(), 1);
+    assert_eq!(audits[0]["entity_id"], serde_json::json!(intent_id));
+    assert_eq!(audits[0]["after"]["cause"], "last_account");
+    assert_eq!(
+        audits[0]["after"]["account_id"],
+        serde_json::json!(only.id())
+    );
+    let (stored_id, cause, _) = company.live_month(JULY).await.unwrap();
+    assert_eq!((stored_id, cause.as_str()), (intent_id, "last_account"));
+}
+
+async fn insert_account_opened(company: &Company, on: &str) -> Result<bool, RepositoryError> {
+    let account = Account::new(
+        company.company_id,
+        &format!("Conta {on}"),
+        AccountKind::Cash,
+        None,
+        0,
+        date(on),
+    )
+    .unwrap();
+    let mut changes = Changes::audited(action("finance.test", account.id()));
+    changes.periods.push(PeriodTouch::from_month(
+        account.company_id(),
+        account.opening_on(),
+    ));
+    changes.accounts.push(Stored::New(account));
+    PgUnitOfWork::new(company.pool.clone())
+        .commit(changes)
+        .await
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_closed_month_refuses_an_account_opened_in_or_before_it_until_the_month_is_reopened(
+    pool: PgPool,
+) {
+    let company = Company::new(&pool).await;
+    assert_eq!(
+        company.close_month(JULY).await.unwrap(),
+        MonthCloseWrite::Closed
+    );
+
+    let in_the_month = insert_account_opened(&company, "2026-07-20").await;
+    let before = insert_account_opened(&company, "2026-03-05").await;
+    let after = insert_account_opened(&company, "2026-08-02").await;
+    let other = Company::new(&pool).await;
+    let elsewhere = insert_account_opened(&other, "2026-07-20").await;
+
+    for refused in [&in_the_month, &before] {
+        assert!(
+            matches!(refused, Err(RepositoryError::PeriodClosed { month, .. }) if *month == date(JULY)),
+            "{refused:?}"
+        );
+    }
+    assert!(after.unwrap());
+    assert!(elsewhere.unwrap());
+    let (id, _, _) = company.live_month(JULY).await.unwrap();
+    let reopen = company.reopen(id, JULY);
+    company
+        .months
+        .reopen_month(&reopen, &action("finance.month_period.reopen", id), &[])
+        .await
+        .unwrap();
+
+    assert!(insert_account_opened(&company, "2026-07-21").await.unwrap());
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_account_less_write_in_a_closed_month_is_refused_and_a_reopened_month_accepts_it(
+    pool: PgPool,
+) {
+    let company = Company::new(&pool).await;
+    company.close_month(JULY).await.unwrap();
+    let write = |on: &'static str| {
+        let pool = pool.clone();
+        let company_id = company.company_id;
+        async move {
+            let mut changes = Changes::audited(action("finance.test", Uuid::now_v7()));
+            changes
+                .periods
+                .push(PeriodTouch::month(company_id, date(on)));
+            PgUnitOfWork::new(pool).commit(changes).await
+        }
+    };
+
+    let refused = write("2026-07-15").await;
+    let later = write("2026-08-15").await;
+    let (id, _, _) = company.live_month(JULY).await.unwrap();
+    company
+        .months
+        .reopen_month(
+            &company.reopen(id, JULY),
+            &action("finance.month_period.reopen", id),
+            &[],
+        )
+        .await
+        .unwrap();
+    let reopened = write("2026-07-15").await;
+
+    assert!(
+        matches!(refused, Err(RepositoryError::PeriodClosed { month, .. }) if month == date(JULY)),
+        "{refused:?}"
+    );
+    assert!(later.is_ok());
+    assert!(reopened.is_ok(), "{reopened:?}");
+}

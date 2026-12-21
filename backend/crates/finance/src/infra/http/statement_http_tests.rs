@@ -1833,3 +1833,171 @@ fn the_openapi_lists_the_month_writes_with_their_statuses() {
         }
     }
 }
+
+impl Api {
+    async fn other_account(&self, name: &str, opening_on: &str) -> Uuid {
+        let account = Account::new(
+            self.company_id,
+            name,
+            AccountKind::Cash,
+            None,
+            0,
+            date(opening_on),
+        )
+        .unwrap();
+        let mut changes = Changes::audited(action(account.id()));
+        changes.accounts.push(Stored::New(account.clone()));
+        assert!(
+            repositories(&self.pool)
+                .unit_of_work
+                .commit(changes)
+                .await
+                .unwrap()
+        );
+        account.id()
+    }
+
+    async fn remove_on(&self, account_id: Uuid, at: &str) {
+        sqlx::query("UPDATE finance.accounts SET deleted_at = $2::timestamptz WHERE id = $1")
+            .bind(account_id)
+            .bind(at)
+            .execute(&self.pool)
+            .await
+            .unwrap();
+    }
+
+    async fn months_of(&self, actor: &Actor, year: i32) -> Vec<Value> {
+        let (status, body) = self
+            .call(
+                actor,
+                Method::GET,
+                &format!("/period-closes/months?year={year}"),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body["data"].as_array().unwrap().clone()
+    }
+}
+
+fn month_row<'a>(rows: &'a [Value], month: &str) -> &'a Value {
+    rows.iter().find(|row| row["month"] == month).unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn fechar_mes_answers_not_ended_for_the_current_and_a_later_month(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let this_month = crate::enterprise::value_objects::calendar::today()
+        .format("%Y-%m")
+        .to_string();
+
+    let (status, body) = api
+        .call(
+            &api.owner(),
+            Method::POST,
+            &format!("/period-closes/months/{this_month}/close"),
+            None,
+        )
+        .await;
+    let (later_status, later) = api
+        .call(
+            &api.owner(),
+            Method::POST,
+            "/period-closes/months/2099-01/close",
+            None,
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(code(&body), "period_not_ended");
+    assert_eq!(later_status, StatusCode::UNPROCESSABLE_ENTITY, "{later}");
+    assert_eq!(code(&later), "period_not_ended");
+    assert_eq!(api.rows("month_closes").await, 0);
+    assert_eq!(api.audits("finance.month_period.close").await.len(), 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn fechar_mes_of_a_company_without_required_accounts_closes_and_a_stranger_cannot_reopen_it(
+    pool: PgPool,
+) {
+    let api = Api::new(&pool).await;
+    let empty = owner(Uuid::now_v7());
+
+    let (status, body) = api
+        .call(
+            &empty,
+            Method::POST,
+            "/period-closes/months/2026-07/close",
+            None,
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["state"], "closed");
+    assert_eq!(body["data"]["accounts"], json!([]));
+    let (status, _) = api
+        .call(
+            &api.owner(),
+            Method::POST,
+            "/period-closes/months/2026-07/reopen",
+            Some(json!({"reason": REASON})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let rows = api.months_of(&api.owner(), 2026).await;
+    assert_eq!(month_row(&rows, "2026-07")["state"], "open");
+    assert_eq!(api.rows("month_closes").await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_removed_account_still_required_closes_and_reopens_over_http_and_one_that_is_not_is_hidden(
+    pool: PgPool,
+) {
+    let api = Api::new(&pool).await;
+    api.without_statement_from_june().await;
+    let old = api.other_account("Caixa antigo", "2026-01-01").await;
+    sqlx::query(
+        "INSERT INTO finance.account_close_settings
+           (account_id, company_id, statement_mode, first_close_month, version, updated_by,
+            updated_at)
+         VALUES ($1, $2, 'without_statement', '2026-06-01', 1, gen_random_uuid(), now())",
+    )
+    .bind(old)
+    .bind(api.company_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    api.remove_on(old, "2026-07-10T12:00:00Z").await;
+    let path = |tail: &str| format!("/accounts/{old}{tail}");
+
+    let (status, closed) = api
+        .call(
+            &api.owner(),
+            Method::POST,
+            &path("/period-closes"),
+            Some(json!({"month": "2026-06", "counted_balance_cents": 0})),
+        )
+        .await;
+    let (not_required_status, hidden) = api
+        .call(
+            &api.owner(),
+            Method::POST,
+            &path("/period-closes"),
+            Some(json!({"month": "2026-07", "counted_balance_cents": 0})),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::CREATED, "{closed}");
+    assert_eq!(not_required_status, StatusCode::NOT_FOUND, "{hidden}");
+    let (status, reopened) = api
+        .call(
+            &api.owner(),
+            Method::POST,
+            &path("/period-closes/2026-06/reopen"),
+            Some(json!({"reason": REASON})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{reopened}");
+    assert_eq!(api.audits("finance.account_period.close").await.len(), 1);
+    assert_eq!(api.audits("finance.account_period.reopen").await.len(), 1);
+}
