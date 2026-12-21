@@ -154,7 +154,7 @@ async fn the_record_reads_the_accounts_their_settings_and_the_closes_of_the_comp
         .unwrap();
 
     let record = PgMonthCloseRepository::new(pool.clone())
-        .record(company_id, date("2026-07-01"))
+        .record(company_id, date("2026-07-01"), date("2026-07-31"))
         .await
         .unwrap();
 

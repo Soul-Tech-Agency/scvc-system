@@ -601,3 +601,24 @@ fn a_manual_match_wins_over_an_automatic_pair_of_its_items() {
     assert_eq!(result.missing_in_system[0].line_id, id(2));
     assert!(result.missing_in_system[0].suggestions.is_empty());
 }
+
+#[test]
+fn the_count_only_mode_gives_the_same_differences_as_the_full_reconciliation() {
+    for case in cases() {
+        let full = reconcile(
+            &case.lines,
+            &case.transactions,
+            &case.manual,
+            &case.exclusions,
+        )
+        .unwrap();
+        let counted = count_differences(
+            &case.lines,
+            &case.transactions,
+            &case.manual,
+            &case.exclusions,
+        )
+        .unwrap();
+        assert_eq!(counted, full.differences());
+    }
+}
