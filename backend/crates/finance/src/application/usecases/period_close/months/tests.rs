@@ -593,7 +593,6 @@ async fn more_than_twenty_cash_accounts_keep_their_pre_check_without_a_reconcili
     }
 }
 
-
 fn bank_account(bench: &Bench, index: usize) -> Account {
     let account = Account::new(
         bench.company_id,
