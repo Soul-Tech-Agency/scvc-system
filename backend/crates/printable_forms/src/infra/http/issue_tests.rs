@@ -94,6 +94,7 @@ enum As {
     Owner,
     Manager,
     IssuerAll,
+    IssuerColleague,
     IssuerContract,
     IssuerPartner,
     IssuerBare,
@@ -244,6 +245,16 @@ impl World {
             ),
             As::Manager => regular(&[MANAGE]),
             As::IssuerAll => regular(&[ISSUE, CONTRACT_READ, PARTNER_READ]),
+            As::IssuerColleague => (
+                Caller::new(None, CallerKind::User(uuid(0xA1))),
+                Actor::user(
+                    None,
+                    uuid(0xA1),
+                    c0,
+                    false,
+                    granted(&[ISSUE, CONTRACT_READ, PARTNER_READ]),
+                ),
+            ),
             As::IssuerContract => regular(&[ISSUE, CONTRACT_READ]),
             As::IssuerPartner => regular(&[ISSUE, PARTNER_READ]),
             As::IssuerBare => regular(&[ISSUE]),
@@ -974,8 +985,9 @@ async fn ac_71_end_to_end_the_contract_is_issued_listed_read_and_downloaded(pool
     assert_eq!(pdf.headers["content-type"], "application/pdf");
     assert_eq!(
         pdf.headers["content-disposition"],
-        "attachment; filename=\"contrato-compra-0001.pdf\""
+        "attachment; filename=\"contrato-compra-0001.pdf\"; filename*=UTF-8''Contrato%20compra-0001.pdf"
     );
+    assert_eq!(pdf.headers["content-security-policy"], "sandbox");
     assert!(
         pdf.headers["cache-control"]
             .to_str()
@@ -1084,7 +1096,7 @@ async fn ac_72_end_to_end_the_ficha_de_compra_prints_the_free_fields(pool: PgPoo
         .await;
     assert_eq!(
         pdf.headers["content-disposition"],
-        "attachment; filename=\"ficha-de-compra-0001.pdf\""
+        "attachment; filename=\"ficha-de-compra-0001.pdf\"; filename*=UTF-8''Ficha%20de%20Compra-0001.pdf"
     );
 }
 
@@ -1112,14 +1124,26 @@ async fn the_file_name_drops_quotes_slashes_and_accents_and_keeps_the_name_at_is
         .await;
     assert_eq!(renamed.status, StatusCode::OK);
     let pdf = world.call(As::Reader, Method::GET, &uri, None).await;
-    assert_eq!(
-        pdf.headers["content-disposition"],
-        "attachment; filename=\"contrato-safra-acao-0001.pdf\""
+    let disposition = pdf.headers["content-disposition"]
+        .to_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        disposition.starts_with(
+            "attachment; filename=\"contrato-safra-acao-0001.pdf\"; filename*=UTF-8''"
+        ),
+        "{disposition}"
     );
+    assert_eq!(disposition.matches('"').count(), 2, "{disposition}");
+    assert!(!disposition.contains('/'), "{disposition}");
+    assert!(
+        !disposition.contains("Outro"),
+        "the name at issue, not the current one"
+    );
+    assert!(disposition.is_ascii());
 }
 
 #[sqlx::test(migrations = false)]
-#[ignore = "defect: letters outside ASCII (日本) stay in the Content-Disposition filename, D13 keeps [a-z0-9-]"]
 async fn the_file_name_is_ascii_only(pool: PgPool) {
     let world = world(pool).await;
     let template = world
@@ -1497,4 +1521,137 @@ async fn the_issue_audit_carries_the_printed_partner_and_never_the_values(pool: 
         assert!(!text.contains(secret), "{secret} in the audit");
     }
     let _ = agro_boa_safra;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_request_id_replays_only_for_its_issuer_and_template_else_409(pool: PgPool) {
+    let world = world(pool).await;
+    let template = world.template("Contrato", contract_definition()).await;
+    let other_template = world.template("Outro", contract_definition()).await;
+    let request = Uuid::now_v7();
+    let first = world
+        .issue_with(As::IssuerAll, request, template, Some(uuid(4)), json!({}))
+        .await;
+    assert_eq!(first.status, StatusCode::CREATED);
+
+    let colleague = world
+        .issue_with(
+            As::IssuerColleague,
+            request,
+            template,
+            Some(uuid(4)),
+            json!({}),
+        )
+        .await;
+    assert_eq!(
+        colleague.status,
+        StatusCode::CONFLICT,
+        "{:?}",
+        colleague.json()
+    );
+    assert_eq!(colleague.code(), "conflict");
+    assert_eq!(
+        colleague.message(),
+        "Este pedido de emissão já foi usado em outro documento."
+    );
+    assert!(
+        colleague.json()["data"].is_null(),
+        "the document is not leaked"
+    );
+    let elsewhere = world
+        .issue_with(
+            As::IssuerAll,
+            request,
+            other_template,
+            Some(uuid(4)),
+            json!({}),
+        )
+        .await;
+    assert_eq!(elsewhere.status, StatusCode::CONFLICT);
+    let same = world
+        .issue_with(As::IssuerAll, request, template, Some(uuid(4)), json!({}))
+        .await;
+    assert_eq!(same.status, StatusCode::OK);
+    assert_eq!(world.rows().await, 1);
+    assert_eq!(world.counter(other_template).await, None);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_template_row_locked_by_another_transaction_answers_503_render_busy_with_no_number(
+    pool: PgPool,
+) {
+    let world = world(pool.clone()).await;
+    let template = world.template("Contrato", contract_definition()).await;
+    let mut holder = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM printable_forms.templates WHERE id = $1 FOR UPDATE")
+        .bind(template)
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    let started = Instant::now();
+    let blocked = world
+        .issue(As::IssuerAll, template, Some(uuid(4)), json!({}))
+        .await;
+    assert!(
+        started.elapsed() >= Duration::from_secs(14),
+        "waits for the lock timeout"
+    );
+    assert_eq!(
+        blocked.status,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "{:?}",
+        blocked.json()
+    );
+    assert_eq!(blocked.code(), "render_busy");
+    holder.rollback().await.unwrap();
+    assert_eq!(world.counter(template).await, None);
+    let after = world
+        .issue(As::IssuerAll, template, Some(uuid(4)), json!({}))
+        .await;
+    assert_eq!(after.data()["number"], 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_issued_list_refuses_a_search_over_two_hundred_characters(pool: PgPool) {
+    let world = world(pool).await;
+    let fine = "a".repeat(200);
+    let long = "a".repeat(201);
+    let ok = world
+        .call(
+            As::Reader,
+            Method::GET,
+            &format!("/printable-forms/issued?search={fine}"),
+            None,
+        )
+        .await;
+    assert_eq!(ok.status, StatusCode::OK);
+    let refused = world
+        .call(
+            As::Reader,
+            Method::GET,
+            &format!("/printable-forms/issued?search={long}"),
+            None,
+        )
+        .await;
+    assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(refused.code(), "invalid");
+    let templates = world
+        .call(
+            As::Manager,
+            Method::GET,
+            &format!("/printable-forms/templates?search={long}"),
+            None,
+        )
+        .await;
+    assert_eq!(templates.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let picker_template = world.template("Contrato", contract_definition()).await;
+    let picker = world
+        .call(
+            As::IssuerAll,
+            Method::GET,
+            &format!("/printable-forms/templates/{picker_template}/contracts?search={long}"),
+            None,
+        )
+        .await;
+    assert_eq!(picker.status, StatusCode::UNPROCESSABLE_ENTITY);
 }
