@@ -26,7 +26,7 @@ fn outcome(result: Result<PgQueryResult, sqlx::Error>) -> String {
 
 async fn tables(pool: &PgPool) -> Vec<Option<String>> {
     let mut found = Vec::new();
-    for table in TABLES {
+    for table in TABLES.iter().chain(&["inbox"]) {
         let name: Option<String> = sqlx::query_scalar("SELECT to_regclass($1)::text")
             .bind(format!("printable_forms.{table}"))
             .fetch_one(pool)
@@ -852,4 +852,32 @@ async fn every_table_refuses_truncate(pool: PgPool) {
         .await;
         assert_eq!(outcome(result), "restricted", "{table}");
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_inbox_records_each_event_once_per_subscriber(pool: PgPool) {
+    crate::migrate(&pool).await.unwrap();
+    let event = Uuid::now_v7();
+    let record = |subscriber: &'static str| {
+        sqlx::query("INSERT INTO printable_forms.inbox (event_id, subscriber) VALUES ($1, $2)")
+            .bind(event)
+            .bind(subscriber)
+    };
+
+    assert_eq!(
+        outcome(record("company_purged").execute(&pool).await),
+        "accepted"
+    );
+    assert_eq!(outcome(record("other").execute(&pool).await), "accepted");
+    assert_eq!(
+        outcome(record("company_purged").execute(&pool).await),
+        "inbox_pkey"
+    );
+    let stamped: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM printable_forms.inbox WHERE processed_at IS NOT NULL",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(stamped, 2);
 }

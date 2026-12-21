@@ -154,6 +154,13 @@ CREATE INDEX issued_forms_number_idx
 CREATE INDEX issued_forms_duplicated_from_idx
   ON printable_forms.issued_forms (company_id, duplicated_from_id) WHERE duplicated_from_id IS NOT NULL;
 
+CREATE TABLE printable_forms.inbox (
+  event_id      UUID NOT NULL,
+  subscriber    TEXT NOT NULL,
+  processed_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (event_id, subscriber)
+);
+
 CREATE FUNCTION printable_forms.forbid_change() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF TG_OP = 'TRUNCATE' THEN
