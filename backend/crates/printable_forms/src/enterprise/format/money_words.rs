@@ -1,0 +1,182 @@
+const UNITS: [&str; 10] = [
+    "", "um", "dois", "três", "quatro", "cinco", "seis", "sete", "oito", "nove",
+];
+const TEENS: [&str; 10] = [
+    "dez",
+    "onze",
+    "doze",
+    "treze",
+    "quatorze",
+    "quinze",
+    "dezesseis",
+    "dezessete",
+    "dezoito",
+    "dezenove",
+];
+const TENS: [&str; 10] = [
+    "",
+    "",
+    "vinte",
+    "trinta",
+    "quarenta",
+    "cinquenta",
+    "sessenta",
+    "setenta",
+    "oitenta",
+    "noventa",
+];
+const HUNDREDS: [&str; 10] = [
+    "",
+    "cento",
+    "duzentos",
+    "trezentos",
+    "quatrocentos",
+    "quinhentos",
+    "seiscentos",
+    "setecentos",
+    "oitocentos",
+    "novecentos",
+];
+
+fn below_thousand(value: u64) -> String {
+    if value == 100 {
+        return "cem".to_string();
+    }
+    let hundreds = (value / 100) as usize;
+    let rest = value % 100;
+    let mut parts = Vec::new();
+    if hundreds > 0 {
+        parts.push(HUNDREDS[hundreds]);
+    }
+    match rest {
+        0 => {}
+        1..=9 => parts.push(UNITS[rest as usize]),
+        10..=19 => parts.push(TEENS[(rest - 10) as usize]),
+        _ => {
+            parts.push(TENS[(rest / 10) as usize]);
+            if !rest.is_multiple_of(10) {
+                parts.push(UNITS[(rest % 10) as usize]);
+            }
+        }
+    }
+    parts.join(" e ")
+}
+
+fn group_words(value: u64, scale: usize) -> String {
+    match scale {
+        0 => below_thousand(value),
+        1 if value == 1 => "mil".to_string(),
+        1 => format!("{} mil", below_thousand(value)),
+        2 if value == 1 => "um milhão".to_string(),
+        2 => format!("{} milhões", below_thousand(value)),
+        _ if value == 1 => "um bilhão".to_string(),
+        _ => format!("{} bilhões", below_thousand(value)),
+    }
+}
+
+pub fn integer_words(value: u64) -> String {
+    if value == 0 {
+        return "zero".to_string();
+    }
+    let groups: Vec<(u64, usize)> = [
+        (value / 1_000_000_000, 3),
+        (value / 1_000_000 % 1_000, 2),
+        (value / 1_000 % 1_000, 1),
+        (value % 1_000, 0),
+    ]
+    .into_iter()
+    .filter(|(group, _)| *group > 0)
+    .collect();
+    let mut words = String::new();
+    for (index, (group, scale)) in groups.iter().enumerate() {
+        if index > 0 {
+            let last = index == groups.len() - 1;
+            if last && (*group < 100 || group % 100 == 0) {
+                words.push_str(" e ");
+            } else {
+                words.push(' ');
+            }
+        }
+        words.push_str(&group_words(*group, *scale));
+    }
+    words
+}
+
+pub fn money_words(cents: u64) -> String {
+    let reais = cents / 100;
+    let centavos = cents % 100;
+    let reais_text = match reais {
+        0 => None,
+        1 => Some("um real".to_string()),
+        _ if reais.is_multiple_of(1_000_000) => Some(format!("{} de reais", integer_words(reais))),
+        _ => Some(format!("{} reais", integer_words(reais))),
+    };
+    let centavos_text = match centavos {
+        0 => None,
+        1 => Some("um centavo".to_string()),
+        _ => Some(format!("{} centavos", integer_words(centavos))),
+    };
+    match (reais_text, centavos_text) {
+        (Some(reais), Some(centavos)) => format!("{reais} e {centavos}"),
+        (Some(reais), None) => reais,
+        (None, Some(centavos)) => centavos,
+        (None, None) => "zero reais".to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writes_the_ac_60_vectors() {
+        for (cents, words) in [
+            (100, "um real"),
+            (200, "dois reais"),
+            (50, "cinquenta centavos"),
+            (150, "um real e cinquenta centavos"),
+            (
+                123_456,
+                "mil duzentos e trinta e quatro reais e cinquenta e seis centavos",
+            ),
+            (12_000_000, "cento e vinte mil reais"),
+            (100_000_000, "um milhão de reais"),
+            (250_000_000, "dois milhões e quinhentos mil reais"),
+            (0, "zero reais"),
+            (12_000, "cento e vinte reais"),
+        ] {
+            assert_eq!(money_words(cents), words, "{cents}");
+        }
+    }
+
+    #[test]
+    fn writes_the_extra_vectors_of_the_adr() {
+        for (cents, words) in [
+            (1, "um centavo"),
+            (10_000, "cem reais"),
+            (10_100, "cento e um reais"),
+            (150_000, "mil e quinhentos reais"),
+            (1_400, "quatorze reais"),
+            (100_100_000, "um milhão e mil reais"),
+            (100_000_050, "um milhão de reais e cinquenta centavos"),
+            (100_000_000_000, "um bilhão de reais"),
+            (10_000_000_000_000, "cem bilhões de reais"),
+        ] {
+            assert_eq!(money_words(cents), words, "{cents}");
+        }
+    }
+
+    #[test]
+    fn joins_groups_with_a_space_unless_the_last_is_small_or_a_round_hundred() {
+        assert_eq!(
+            integer_words(1_200_300),
+            "um milhão duzentos mil e trezentos"
+        );
+        assert_eq!(integer_words(2_001), "dois mil e um");
+        assert_eq!(integer_words(2_110), "dois mil cento e dez");
+        assert_eq!(
+            integer_words(999_999),
+            "novecentos e noventa e nove mil novecentos e noventa e nove"
+        );
+    }
+}
