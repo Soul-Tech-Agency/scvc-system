@@ -65,7 +65,7 @@ pub fn clean_registered(text: &str) -> Option<String> {
 
 fn company_text(key: VariableKey, company: &CompanyPrint) -> Printed {
     let fiscal = company.fiscal.as_ref();
-    let address = fiscal.map(|fiscal| &fiscal.address);
+    let address = fiscal.and_then(|fiscal| fiscal.address.as_ref());
     match key {
         VariableKey::CompanyName => Printed::Text(company.name.clone()),
         VariableKey::CompanyDocument => Printed::Text(format::document(&company.document)),

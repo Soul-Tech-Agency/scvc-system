@@ -7,7 +7,7 @@ pub struct FiscalPrint {
     pub legal_name: String,
     pub trade_name: Option<String>,
     pub state_registration: String,
-    pub address: Address,
+    pub address: Option<Address>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

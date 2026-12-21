@@ -37,7 +37,7 @@ pub fn company(with_profile: bool) -> CompanyPrint {
             legal_name: "Cerealista Rio Verde Ltda.".to_string(),
             trade_name: None,
             state_registration: "123456789".to_string(),
-            address: palmeiras(),
+            address: Some(palmeiras()),
         }),
     }
 }

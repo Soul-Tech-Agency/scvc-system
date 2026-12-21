@@ -368,6 +368,7 @@ pub async fn discard_draft(
         (status = 409, description = "The draft changed meanwhile (`conflict`)", body = ErrorBody),
         (status = 413, description = "Over 512 KB (`payload_too_large`)", body = ErrorBody),
         (status = 422, description = "Every incomplete item at once, the 10-page one among them (`invalid`, \"O modelo tem itens incompletos.\")", body = ErrorBody),
+        (status = 429, description = "The preview budget, shared with the builder and issue previews (`too_many_requests`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 503, description = "The engine is busy (`render_busy`)", body = ErrorBody),
     )

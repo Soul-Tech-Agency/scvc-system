@@ -88,7 +88,7 @@ mod tests {
         assert_eq!(fiscal.legal_name, "Cerealista Boa Safra Ltda");
         assert_eq!(fiscal.trade_name.as_deref(), Some("Boa Safra"));
         assert_eq!(fiscal.state_registration, "9012345678");
-        assert_eq!(fiscal.address.city(), "Curitiba");
+        assert_eq!(fiscal.address.unwrap().city(), "Curitiba");
     }
 
     #[sqlx::test]
@@ -99,6 +99,30 @@ mod tests {
         let company = source.find(company_id).await.unwrap().unwrap();
 
         assert_eq!(company.fiscal, None);
+    }
+
+    #[sqlx::test]
+    async fn a_corrupt_stored_address_keeps_the_other_fiscal_fields_and_prints_no_address(
+        pool: PgPool,
+    ) {
+        let (company_id, _) = ready(&pool).await;
+        sqlx::query("UPDATE fiscal.profiles SET state = 'XX' WHERE company_id = $1")
+            .bind(company_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let source = PartyCompanyPrintSource::new(pool);
+
+        let fiscal = source
+            .find(company_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .fiscal
+            .unwrap();
+
+        assert_eq!(fiscal.legal_name, "Cerealista Boa Safra Ltda");
+        assert_eq!(fiscal.address, None);
     }
 
     #[sqlx::test]
