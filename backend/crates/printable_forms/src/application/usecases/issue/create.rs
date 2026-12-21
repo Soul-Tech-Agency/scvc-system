@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Actor, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, CONTENTION, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::{
@@ -25,6 +25,14 @@ use crate::enterprise::value_objects::template_kind::TemplateKind;
 use crate::enterprise::value_objects::template_limits::TemplateLimits;
 
 const STORAGE_TIMEOUT: Duration = Duration::from_secs(10);
+pub const REQUEST_USED: &str = "Este pedido de emissão já foi usado em outro documento.";
+
+fn busy_on_contention(error: RepositoryError) -> UseCaseError {
+    match error {
+        RepositoryError::Conflict(what) if what == CONTENTION => render_busy(),
+        other => other.into(),
+    }
+}
 
 pub struct IssueDocumentRequest {
     pub request_id: Uuid,
@@ -68,16 +76,25 @@ impl IssueDocumentUseCase {
     async fn replay(
         &self,
         actor: &Actor,
-        request_id: Uuid,
+        request: &IssueDocumentRequest,
     ) -> Result<Option<IssueDocumentResponse>, UseCaseError> {
-        Ok(self
+        let Some(form) = self
             .issued_forms
-            .find_by_request(actor.company_id(), request_id)
+            .find_by_request(actor.company_id(), request.request_id)
             .await?
-            .map(|form| IssueDocumentResponse {
-                data: form,
-                replayed: true,
-            }))
+        else {
+            return Ok(None);
+        };
+        if Some(form.issued_by) != actor.user_id() || form.template_id != request.template_id {
+            return Err(UseCaseError::Conflict {
+                code: "conflict",
+                message: REQUEST_USED.to_string(),
+            });
+        }
+        Ok(Some(IssueDocumentResponse {
+            data: form,
+            replayed: true,
+        }))
     }
 
     pub async fn handle(
@@ -87,7 +104,7 @@ impl IssueDocumentUseCase {
     ) -> Result<IssueDocumentResponse, UseCaseError> {
         guard(actor)?;
         actor.require(ISSUE)?;
-        if let Some(replayed) = self.replay(actor, request.request_id).await? {
+        if let Some(replayed) = self.replay(actor, &request).await? {
             return Ok(replayed);
         }
         let prepared = self
@@ -126,7 +143,8 @@ impl IssueDocumentUseCase {
             .await?;
         let locked = session
             .lock_template()
-            .await?
+            .await
+            .map_err(busy_on_contention)?
             .ok_or_else(not_found_template)?;
         if locked.archived {
             return Err(template_archived());
@@ -134,7 +152,7 @@ impl IssueDocumentUseCase {
         if locked.newest_published != Some(request.template_version) {
             return Err(version_changed());
         }
-        let number = session.next_number().await?;
+        let number = session.next_number().await.map_err(busy_on_contention)?;
         let issued_at = self.clock.now();
         let values = prepared.values(brasilia_date(issued_at), Some(number), fonts)?;
         let tree = build_render_tree(
@@ -206,10 +224,10 @@ impl IssueDocumentUseCase {
                 replayed: false,
             }),
             Err(RepositoryError::Conflict(what)) if what == REQUEST_REPEATED => self
-                .replay(actor, request.request_id)
+                .replay(actor, &request)
                 .await?
                 .ok_or_else(not_found_template),
-            Err(error) => Err(error.into()),
+            Err(error) => Err(busy_on_contention(error)),
         }
     }
 }
@@ -373,12 +391,48 @@ mod tests {
             request_id: first.request_id,
             ..request(id, maria(), ficha_values())
         };
+        let other_template = harness.world.template("Outra", ac_72(), false);
+        let elsewhere = IssueDocumentRequest {
+            request_id: first.request_id,
+            ..request(other_template, maria(), ficha_values())
+        };
         let actor = issuing(&["partner:read"]);
         let issued = harness.usecase.handle(&actor, first).await.unwrap();
         let replayed = harness.usecase.handle(&actor, again).await.unwrap();
         assert!(replayed.replayed);
         assert_eq!(replayed.data.id, issued.data.id);
         assert_eq!(harness.world.issued.forms().len(), 1);
+        let error = harness.usecase.handle(&actor, elsewhere).await.unwrap_err();
+        assert!(matches!(
+            error,
+            UseCaseError::Conflict {
+                code: "conflict",
+                ..
+            }
+        ));
+        let someone_else = IssueDocumentRequest {
+            request_id: issued.data.request_id,
+            ..request(id, maria(), ficha_values())
+        };
+        let colleague = Actor::user(
+            Some(Uuid::now_v7()),
+            Uuid::from_u128(0xA1),
+            company(),
+            true,
+            Default::default(),
+        );
+        let error = harness
+            .usecase
+            .handle(&colleague, someone_else)
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            error,
+            UseCaseError::Conflict {
+                code: "conflict",
+                ..
+            }
+        ));
     }
 
     #[tokio::test]

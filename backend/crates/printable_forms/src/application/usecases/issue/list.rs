@@ -6,6 +6,7 @@ use uuid::Uuid;
 use crate::application::repositories::issued_form_repository::{
     IssuedFilter, IssuedForm, IssuedFormRepository,
 };
+use crate::application::usecases::template::list::check_search;
 use crate::application::usecases::template::{READ, guard};
 use crate::enterprise::value_objects::template_kind::TemplateKind;
 
@@ -40,6 +41,7 @@ impl ListIssuedFormsUseCase {
     ) -> Result<ListIssuedFormsResponse, UseCaseError> {
         guard(actor)?;
         actor.require(READ)?;
+        check_search(request.search.as_deref())?;
         let page = PageRequest::new(request.page, request.per_page)?;
         let filter = IssuedFilter {
             template_id: request.template_id,
@@ -78,6 +80,21 @@ mod tests {
             page: None,
             per_page: None,
         }
+    }
+
+    #[tokio::test]
+    async fn refuses_a_search_over_two_hundred_characters() {
+        let usecase = ListIssuedFormsUseCase::new(Arc::new(FakeIssuedFormRepository::new(
+            Arc::new(FakeTemplateRepository::default()),
+        )));
+        let request = ListIssuedFormsRequest {
+            search: Some("a".repeat(201)),
+            ..request()
+        };
+        assert!(matches!(
+            usecase.handle(&issuing(&[]), request).await,
+            Err(UseCaseError::Detailed(detailed)) if detailed.code == "invalid"
+        ));
     }
 
     #[tokio::test]
