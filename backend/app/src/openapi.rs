@@ -638,6 +638,7 @@ mod tests {
                 "monitoring",
                 "party",
                 "payroll",
+                "printable_forms",
                 "procurement",
                 "staff",
                 "tasks",

@@ -455,9 +455,9 @@ printable_forms_template_archive           closed     -        -
 printable_forms_template_contract_list     closed     -        -
 printable_forms_template_copy              closed     -        -
 printable_forms_template_create            closed     -        -
-printable_forms_template_delete            closed     physical -
+printable_forms_template_delete            closed     soft     -
 printable_forms_template_document_preview  closed     -        -
-printable_forms_template_draft_discard     closed     physical -
+printable_forms_template_draft_discard     closed     soft     -
 printable_forms_template_draft_save        closed     -        -
 printable_forms_template_draft_start       closed     -        -
 printable_forms_template_get               closed     -        -

@@ -23,6 +23,7 @@ use crate::application::usecases::issue::preview::{DocumentIssuePreview, Preview
 use crate::enterprise::format::document_number;
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(as = DocumentIssuePreviewBody)]
 #[serde(deny_unknown_fields)]
 pub struct IssuePreviewBody {
     pub template_version: i32,
@@ -132,6 +133,7 @@ impl From<PickedContract> for ContractPickData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(as = ContractPickListBody)]
 pub struct ContractListBody {
     data: Vec<ContractPickData>,
     meta: PageMeta,
@@ -273,6 +275,7 @@ pub fn content_disposition(form: &IssuedForm) -> String {
         (status = 413, description = "Over 256 KB (`payload_too_large`)", body = ErrorBody),
         (status = 422, description = "`invalid` (\"Corrija os campos marcados.\"), `record_unavailable` or `template_archived`", body = ErrorBody),
         (status = 429, description = "The preview budget (`too_many_requests`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 503, description = "The engine is busy (`render_busy`)", body = ErrorBody),
     )
 )]
@@ -308,10 +311,12 @@ pub async fn issue_preview(
     params(("id" = Uuid, Path, description = "The template"), ContractQuery),
     responses(
         (status = 200, description = "The company's contracts of the template's kind, not removed, newest first, 20 per page", body = ContractListBody),
+        (status = 400, description = "A malformed path, query, header or body (`bad_request`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing issue or the record permission (`forbidden`)", body = ErrorBody),
         (status = 404, description = "Another company's template, or one without a contract source (`not_found`)", body = ErrorBody),
         (status = 422, description = "An archived template (`template_archived`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn contracts(
@@ -393,9 +398,11 @@ pub async fn issue(
     params(IssuedQuery),
     responses(
         (status = 200, description = "Issued documents, newest first", body = IssuedFormListBody),
+        (status = 400, description = "A malformed path, query, header or body (`bad_request`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing read (`forbidden`)", body = ErrorBody),
         (status = 422, description = "A bad page (`invalid`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn list(
@@ -432,9 +439,11 @@ pub async fn list(
     params(("id" = Uuid, Path, description = "The issued document")),
     responses(
         (status = 200, description = "The issued document with the values as printed", body = IssuedFormBody),
+        (status = 400, description = "A malformed path, query, header or body (`bad_request`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing read (`forbidden`)", body = ErrorBody),
         (status = 404, description = "Another company's document (`not_found`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn get(
@@ -458,6 +467,7 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The issued document")),
     responses(
         (status = 200, description = "The stored PDF, byte-identical to the one issued", content_type = "application/pdf", body = Vec<u8>),
+        (status = 400, description = "A malformed path, query, header or body (`bad_request`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing read (`forbidden`)", body = ErrorBody),
         (status = 404, description = "Another company's document (`not_found`)", body = ErrorBody),

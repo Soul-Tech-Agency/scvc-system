@@ -1253,6 +1253,7 @@ mod tests {
                 + payroll::PERMISSIONS.len()
                 + data_export::PERMISSIONS.len()
                 + monitoring::PERMISSIONS.len()
+                + printable_forms::PERMISSIONS.len()
         );
         assert!(catalog.contains(&"member:create"));
         assert!(catalog.contains(&"integration_key:create"));

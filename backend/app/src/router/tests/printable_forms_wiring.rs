@@ -502,7 +502,8 @@ async fn an_integration_key_is_never_granted_a_printable_forms_permission(pool: 
 
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{permission}");
         assert_eq!(
-            refused["error"]["message"], "Chaves de integração não usam fichas e documentos.",
+            refused["error"]["message"],
+            "Chaves de integração não acessam modelos nem documentos para impressão.",
             "{permission}"
         );
     }

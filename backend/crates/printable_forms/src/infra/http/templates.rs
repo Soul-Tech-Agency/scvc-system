@@ -37,8 +37,10 @@ use crate::application::usecases::template::version::GetTemplateVersionRequest;
     security(("session" = [])),
     responses(
         (status = 200, description = "The current template limits", body = LimitsBody),
+        (status = 400, description = "A malformed path, query, header or body (`bad_request`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "None of manage, issue or read, an assistant or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn limits(
@@ -59,8 +61,10 @@ pub async fn limits(
     security(("session" = [])),
     responses(
         (status = 200, description = "The variable catalog of documents", body = CatalogBody),
+        (status = 400, description = "A malformed path, query, header or body (`bad_request`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "None of manage, issue or read, an assistant or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn catalog(
@@ -89,6 +93,7 @@ pub async fn catalog(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "None of manage, issue or read, an assistant or an integration key (`forbidden`)", body = ErrorBody),
         (status = 422, description = "A bad page (`invalid`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn list(
@@ -131,6 +136,7 @@ pub async fn list(
         (status = 403, description = "Missing manage, an assistant or an integration key (`forbidden`)", body = ErrorBody),
         (status = 409, description = "An active template holds the name (`template_name_in_use`, with `conflicting_template_id`)", body = ErrorBody),
         (status = 422, description = "A bad name, or kind form until slice 3 (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn create(
@@ -165,9 +171,11 @@ pub async fn create(
     params(("id" = Uuid, Path, description = "The template")),
     responses(
         (status = 200, description = "The template; manage also gets the draft; an archived one answers with archived true", body = TemplateBody),
+        (status = 400, description = "A malformed path, query, header or body (`bad_request`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "None of manage, issue or read, an assistant or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "Another company's template, or never published for read or issue (`not_found`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn get(
@@ -200,6 +208,7 @@ pub async fn get(
         (status = 404, description = "Another company's template (`not_found`)", body = ErrorBody),
         (status = 409, description = "An active template holds the name (`template_name_in_use`)", body = ErrorBody),
         (status = 422, description = "A bad name (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn rename(
@@ -232,10 +241,12 @@ pub async fn rename(
     params(("id" = Uuid, Path, description = "The template")),
     responses(
         (status = 204, description = "Deleted"),
+        (status = 400, description = "A malformed path, query, header or body (`bad_request`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing manage, an assistant or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "Another company's template (`not_found`)", body = ErrorBody),
         (status = 422, description = "Published or with issued documents (`invalid`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn delete(
@@ -267,6 +278,7 @@ pub async fn delete(
         (status = 409, description = "The draft changed meanwhile (`conflict`)", body = ErrorBody),
         (status = 413, description = "Over 512 KB (`payload_too_large`)", body = ErrorBody),
         (status = 422, description = "A shape, limit, character or removal-guard refusal (`invalid`, with `details`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn save_draft(
@@ -300,10 +312,12 @@ pub async fn save_draft(
     params(("id" = Uuid, Path, description = "The template")),
     responses(
         (status = 201, description = "A new draft copied from the newest published version", body = TemplateBody),
+        (status = 400, description = "A malformed path, query, header or body (`bad_request`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing manage, an assistant or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "Another company's template (`not_found`)", body = ErrorBody),
         (status = 409, description = "A draft exists (`conflict`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn start_draft(
@@ -332,11 +346,13 @@ pub async fn start_draft(
     params(("id" = Uuid, Path, description = "The template")),
     responses(
         (status = 204, description = "Discarded"),
+        (status = 400, description = "A malformed path, query, header or body (`bad_request`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing manage, an assistant or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "Another company's template or no draft (`not_found`)", body = ErrorBody),
         (status = 409, description = "The draft changed meanwhile (`conflict`)", body = ErrorBody),
         (status = 422, description = "The only draft of a never-published template (`invalid`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn discard_draft(
@@ -403,9 +419,11 @@ pub async fn publish(
     params(("id" = Uuid, Path, description = "The template")),
     responses(
         (status = 200, description = "Archived", body = TemplateBody),
+        (status = 400, description = "A malformed path, query, header or body (`bad_request`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing manage, an assistant or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "Another company's template (`not_found`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn archive(
@@ -431,10 +449,12 @@ pub async fn archive(
     params(("id" = Uuid, Path, description = "The template")),
     responses(
         (status = 200, description = "Reactivated", body = TemplateBody),
+        (status = 400, description = "A malformed path, query, header or body (`bad_request`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing manage, an assistant or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "Another company's template (`not_found`)", body = ErrorBody),
         (status = 409, description = "An active template took the name (`template_name_in_use`, with `conflicting_template_id`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn reactivate(
@@ -467,6 +487,7 @@ pub async fn reactivate(
         (status = 404, description = "Another company's template (`not_found`)", body = ErrorBody),
         (status = 409, description = "An active template holds the name (`template_name_in_use`)", body = ErrorBody),
         (status = 422, description = "A bad name (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn copy(
@@ -500,9 +521,11 @@ pub async fn copy(
     ),
     responses(
         (status = 200, description = "A published version's definition", body = VersionResponseBody),
+        (status = 400, description = "A malformed path, query, header or body (`bad_request`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Neither read nor issue, an assistant or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "Another company's template, or not a published version (`not_found`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn version(
