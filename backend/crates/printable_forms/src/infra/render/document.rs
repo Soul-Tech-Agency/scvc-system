@@ -87,11 +87,22 @@ fn max_pages() -> usize {
 }
 
 pub fn document_job(tree: &RenderTree, number_text: &str, preview: bool) -> Job {
+    job_with_markers(tree, number_text, preview, false)
+}
+
+pub(crate) fn job_with_markers(
+    tree: &RenderTree,
+    number_text: &str,
+    preview: bool,
+    markers: bool,
+) -> Job {
     Job::new(DOCUMENT_PROGRAM)
         .input("tree", tree_json(tree).to_string().into_bytes())
         .input(
             "meta",
-            meta_json(number_text, preview).to_string().into_bytes(),
+            meta_json(number_text, preview, markers)
+                .to_string()
+                .into_bytes(),
         )
 }
 

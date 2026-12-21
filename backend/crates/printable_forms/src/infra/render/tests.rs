@@ -5,6 +5,7 @@ use axum::http::StatusCode;
 use chrono::{TimeZone, Utc};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use shared_kernel::typeset::testing::{page_texts, render_png};
 use shared_kernel::typeset::{
     DEFAULT_CONCURRENCY, Rendered, TypesetError, Typesetter, assert_program_is_safe,
 };
@@ -12,6 +13,7 @@ use uuid::Uuid;
 
 use super::document::{
     DOCUMENT_PROGRAM, DocumentRenderer, IssueRender, RenderFailure, RenderWait, document_job,
+    job_with_markers,
 };
 use crate::application::definition::json::parse_document_definition;
 use crate::enterprise::services::document_snapshot::{PrintContext, freeze, resolve_variables};
@@ -27,8 +29,14 @@ use crate::enterprise::value_objects::template_limits::TemplateLimits;
 
 const UPDATE_GOLDEN: &str = "PRINTABLE_FORMS_UPDATE_GOLDEN";
 
+fn test_typesetter() -> Typesetter {
+    Typesetter::new(DEFAULT_CONCURRENCY)
+        .unwrap()
+        .with_compile_cap(Duration::from_secs(30))
+}
+
 fn renderer() -> DocumentRenderer {
-    DocumentRenderer::new(Typesetter::new(DEFAULT_CONCURRENCY).unwrap())
+    DocumentRenderer::new(test_typesetter())
 }
 
 fn text(value: &str) -> Run {
@@ -59,14 +67,12 @@ fn whole(blocks: Vec<RenderBlock>, signatures: Option<Vec<RenderSignature>>) -> 
 }
 
 async fn rendered(tree: &RenderTree) -> Rendered {
-    let typesetter = Typesetter::new(DEFAULT_CONCURRENCY)
-        .unwrap()
-        .with_compile_cap(Duration::from_secs(120));
+    let typesetter = test_typesetter();
     let permit = typesetter
         .permit(Uuid::now_v7(), Duration::from_secs(30))
         .await
         .unwrap();
-    let mut job = document_job(tree, "Nº ____", true);
+    let mut job = job_with_markers(tree, "Nº ____", true, true);
     job.svg_pages = 10;
     job.metadata_label = Some("block");
     typesetter.render(permit, job).await.unwrap()
@@ -90,6 +96,20 @@ fn fillers(count: usize) -> Vec<RenderBlock> {
 #[test]
 fn the_document_program_is_safe() {
     assert_program_is_safe(&DOCUMENT_PROGRAM);
+}
+
+#[tokio::test]
+async fn production_jobs_place_no_block_markers() {
+    let tree = whole(vec![paragraph(vec![text("a")])], None);
+    let typesetter = test_typesetter();
+    let permit = typesetter
+        .permit(Uuid::now_v7(), Duration::from_secs(30))
+        .await
+        .unwrap();
+    let mut job = document_job(&tree, "Nº ____", true);
+    job.metadata_label = Some("block");
+    let rendered = typesetter.render(permit, job).await.unwrap();
+    assert!(rendered.metadata.is_empty());
 }
 
 #[tokio::test]
@@ -185,17 +205,33 @@ async fn a_bold_italic_run_uses_its_own_face() {
     }
 }
 
-#[tokio::test]
-async fn typst_markup_in_a_value_prints_literally() {
-    let rendered = rendered(&whole(
-        vec![paragraph(vec![
-            text("#pagebreak() #pagebreak()"),
-            text("#eval(\"1 + 1\") ] [ $x$ \\ <b>x</b> #read(\"/etc/passwd\")"),
-        ])],
+fn squeezed(text: &str) -> String {
+    text.chars()
+        .filter(|character| !character.is_whitespace())
+        .collect()
+}
+
+#[test]
+fn typst_markup_in_a_value_prints_literally() {
+    let literals = [
+        "#pagebreak() #pagebreak()",
+        "#eval(\"1 + 1\") ] [ $x$ \\ <b>x</b> #read(\"/etc/passwd\")",
+        "@ref <lbl> *b* _i_ = h #set page(height: 1cm)",
+    ];
+    let tree = whole(
+        vec![paragraph(
+            literals.iter().map(|literal| text(literal)).collect(),
+        )],
         None,
-    ))
-    .await;
-    assert_eq!(rendered.page_count, 1);
+    );
+    let pages = page_texts(document_job(&tree, "Nº ____", true)).unwrap();
+    assert_eq!(pages.len(), 1);
+    let drawn = squeezed(&pages[0]);
+    assert!(
+        drawn.starts_with(&squeezed(&literals.concat())),
+        "{}",
+        pages[0]
+    );
 }
 
 fn long_paragraph(characters: usize) -> RenderBlock {
@@ -429,13 +465,45 @@ async fn the_ac_71_document_is_the_golden_pdf() {
     let preview = renderer.preview(permit, &tree, "Nº 0001").await.unwrap();
     assert_eq!(preview.page_count, *page_count);
 
+    let job = document_job(&tree, "Nº 0001", false);
+    let texts = page_texts(job.clone()).unwrap();
+    assert_eq!(texts.len(), *page_count);
+    for (index, text) in texts.iter().enumerate() {
+        assert!(text.contains("Nº 0001"), "page {}: {text}", index + 1);
+        assert!(
+            text.contains(&format!("Página {} de {page_count}", index + 1)),
+            "page {}: {text}",
+            index + 1
+        );
+    }
+    let all = squeezed(&texts.join(" "));
+    for sentence in [
+        "CONTRATO DE COMPRA E VENDA DE GRÃOS Nº 004/2026",
+        "VENDEDOR: João da Silva, CPF/CNPJ 529.982.247-25, inscrição estadual 987654321",
+        "COMPRADORA: Cerealista Rio Verde Ltda.",
+        "1.000,00 sc (60.000 kg) de Soja, safra 2026/27, ao preço de R$ 120,00 (cento e vinte reais) por saca de 60 kg, no total de R$ 120.000,00 (cento e vinte mil reais)",
+        "Entrega de 01/02/2027 a 31/03/2027. Pagamento: A prazo, 30 dias após cada entrega.",
+        "Rio Verde, 21 de dezembro de 2026.",
+    ] {
+        assert!(all.contains(&squeezed(sentence)), "{sentence}");
+    }
+    let pngs = render_png(job, 2.0).unwrap();
+    assert_eq!(pngs.len(), *page_count);
+    let png_digests: Vec<String> = pngs
+        .iter()
+        .map(|png| hex::encode(Sha256::digest(png)))
+        .collect();
+
     let dir = golden_dir();
-    let pinned = format!("{digest}\n{page_count}\n");
+    let pinned = format!("{digest}\n{page_count}\n{}\n", png_digests.join("\n"));
     if std::env::var(UPDATE_GOLDEN).is_ok() {
         std::fs::write(dir.join("ac_71_0001.pinned"), &pinned).unwrap();
         std::fs::write(dir.join("ac_71_0001.pdf"), pdf).unwrap();
         for (index, page) in preview.pages.iter().enumerate() {
             std::fs::write(dir.join(format!("ac_71_0001.page-{}.svg", index + 1)), page).unwrap();
+        }
+        for (index, png) in pngs.iter().enumerate() {
+            std::fs::write(dir.join(format!("ac_71_0001.page-{}.png", index + 1)), png).unwrap();
         }
         return;
     }
@@ -450,36 +518,105 @@ async fn the_ac_71_document_is_the_golden_pdf() {
     }
 }
 
+type WorstCase = (&'static str, Vec<RenderBlock>, Option<Vec<RenderSignature>>);
+
+fn worst_case_trees() -> Vec<WorstCase> {
+    let empty_paragraphs = (0..749).map(|_| paragraph(Vec::new())).collect();
+    let list_items = vec![RenderBlock::List {
+        style: crate::enterprise::value_objects::document_definition::ListStyle::Numbered,
+        align: Align::Justify,
+        items: (0..748).map(|_| Vec::new()).collect(),
+    }];
+    let words = "palavra ".repeat(6_250);
+    let long_paragraph = vec![paragraph(vec![text(&words)])];
+    let mut breaks = Vec::new();
+    for _ in 0..29 {
+        breaks.extend(std::iter::repeat_n(Run::Break, 50));
+        breaks.push(text("x"));
+    }
+    let line_feeds = vec![paragraph(breaks)];
+    let signature = RenderSignature {
+        label: vec![text(&"A".repeat(40))],
+        caption: vec![text(&"b".repeat(60))],
+    };
+    let signed = (
+        vec![paragraph(vec![text(&"palavra ".repeat(7_330))])],
+        Some(vec![signature; 4]),
+    );
+    vec![
+        ("749 empty paragraphs", empty_paragraphs, None),
+        ("one list of 748 items", list_items, None),
+        (
+            "one justified paragraph of 50,000 characters",
+            long_paragraph,
+            None,
+        ),
+        ("29 runs of 50 line feeds", line_feeds, None),
+        (
+            "4 signature lines after 58,640 characters",
+            signed.0,
+            signed.1,
+        ),
+    ]
+}
+
+#[test]
+fn every_worst_case_tree_is_whole_within_the_budget() {
+    let limits = TemplateLimits::CURRENT.document;
+    for (name, blocks, signatures) in worst_case_trees() {
+        let bounded = RenderTree::bound(blocks, signatures, &limits);
+        assert_eq!(bounded.cut_reason(), None, "{name}");
+        assert!(
+            bounded.tree().weight(&limits.render_budget.weights)
+                <= limits.render_budget.weighted_chars,
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_thousand_blocks_or_thirty_runs_of_fifty_line_feeds_pass_the_budget_and_are_cut() {
+    let limits = TemplateLimits::CURRENT.document;
+    let paragraphs = (0..1_000).map(|_| paragraph(Vec::new())).collect();
+    assert!(
+        RenderTree::bound(paragraphs, None, &limits)
+            .cut_reason()
+            .is_some()
+    );
+    let mut breaks = Vec::new();
+    for _ in 0..30 {
+        breaks.extend(std::iter::repeat_n(Run::Break, 50));
+    }
+    assert!(
+        RenderTree::bound(vec![paragraph(breaks)], None, &limits)
+            .cut_reason()
+            .is_some()
+    );
+}
+
 #[tokio::test]
 #[cfg_attr(debug_assertions, ignore = "the 3 s cap holds in release builds")]
-async fn the_worst_case_tree_renders_under_the_compile_cap() {
+async fn each_worst_case_tree_renders_under_the_compile_cap() {
     let limits = TemplateLimits::CURRENT.document;
-    let mut blocks = Vec::new();
-    for _ in 0..limits.page_breaks {
-        blocks.push(paragraph(vec![text("Página.")]));
-        blocks.push(RenderBlock::PageBreak);
+    let renderer = DocumentRenderer::new(Typesetter::new(DEFAULT_CONCURRENCY).unwrap());
+    for (name, blocks, signatures) in worst_case_trees() {
+        let tree = RenderTree::bound(blocks, signatures, &limits)
+            .into_whole()
+            .unwrap();
+        let permit = renderer
+            .permit(Uuid::now_v7(), RenderWait::Preview)
+            .await
+            .unwrap();
+        let started = std::time::Instant::now();
+        let preview = renderer.preview(permit, &tree, "Nº ____").await;
+        let elapsed = started.elapsed();
+        println!(
+            "{name}: {elapsed:?}, {:?} pages",
+            preview.as_ref().map(|pages| pages.page_count)
+        );
+        assert!(preview.is_ok(), "{name}: {preview:?}");
+        assert!(elapsed < Duration::from_secs(3), "{name}: {elapsed:?}");
     }
-    let mut runs = Vec::new();
-    for _ in 0..300 {
-        runs.push(text(&"x".repeat(150)));
-        runs.push(Run::Blank {
-            bold: true,
-            italic: true,
-            underline: false,
-        });
-        runs.push(Run::Break);
-    }
-    blocks.push(paragraph(runs));
-    let tree = RenderTree::bound(blocks, None, &limits);
-    let renderer = renderer();
-    let permit = renderer
-        .permit(Uuid::now_v7(), RenderWait::Preview)
-        .await
-        .unwrap();
-    let started = std::time::Instant::now();
-    let preview = renderer.preview(permit, tree.tree(), "Nº ____").await;
-    assert!(preview.is_ok(), "{preview:?}");
-    assert!(started.elapsed() < Duration::from_secs(3));
 }
 
 fn glyph_runs(svg: &str) -> Vec<(f64, Vec<String>)> {

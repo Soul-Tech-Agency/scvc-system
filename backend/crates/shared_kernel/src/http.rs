@@ -258,6 +258,7 @@ fn detailed_parts(detailed: Detailed) -> (StatusCode, ErrorBody) {
     let status = match status {
         DetailedStatus::Conflict => StatusCode::CONFLICT,
         DetailedStatus::UnprocessableEntity => StatusCode::UNPROCESSABLE_ENTITY,
+        DetailedStatus::ServiceUnavailable => StatusCode::SERVICE_UNAVAILABLE,
     };
     let body = ErrorBody {
         error: ErrorDetail {
@@ -656,6 +657,21 @@ mod tests {
             form.into(),
             StatusCode::UNPROCESSABLE_ENTITY,
             json!({ "error": { "code": "form_overflow", "message": "O formulário não cabe em uma página.", "fields": ["values.b_tabprodx.1.f_produtox", null] } }),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_detailed_service_unavailable_answers_503_with_its_code() {
+        assert_error(
+            Detailed::new(
+                DetailedStatus::ServiceUnavailable,
+                "render_busy",
+                "O sistema está ocupado. Tente de novo em instantes.",
+            )
+            .into(),
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!({ "error": { "code": "render_busy", "message": "O sistema está ocupado. Tente de novo em instantes." } }),
         )
         .await;
     }
