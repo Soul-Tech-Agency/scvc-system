@@ -53,7 +53,7 @@ impl PreviewDocumentUseCase {
         &self,
         actor: &Actor,
         request: PreviewDocumentRequest,
-    ) -> Result<PreviewDocumentResponse> {
+    ) -> Result<PreviewDocumentResponse, UseCaseError> {
         require_manage(actor)?;
         let company_kind = self
             .company_directory
@@ -90,7 +90,6 @@ impl PreviewDocumentUseCase {
 mod tests {
     use shared_kernel::value_objects::CompanyKind;
 
-
     use super::*;
     use crate::application::definition::json::document_definition_json;
     use crate::application::ports::document_pages::PagesFailure;
@@ -126,7 +125,7 @@ mod tests {
         }
     }
 
-    fn data(result: Result<PreviewDocumentResponse>) -> DocumentBuilderPreview {
+    fn data(result: Result<PreviewDocumentResponse, UseCaseError>) -> DocumentBuilderPreview {
         match result {
             Ok(response) => response.data,
             Err(error) => panic!("{error:?}"),
@@ -208,10 +207,7 @@ mod tests {
         let result = usecase
             .handle(&manager(), request(&ac_71(DataSource::PurchaseContract)))
             .await;
-        assert!(matches!(
-            result,
-            Err(UseCaseError::NotFound(_))
-        ));
+        assert!(matches!(result, Err(UseCaseError::NotFound(_))));
         assert!(pages.rendered().is_empty());
     }
 

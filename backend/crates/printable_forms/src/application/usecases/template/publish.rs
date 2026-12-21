@@ -68,7 +68,7 @@ impl PublishTemplateUseCase {
         &self,
         actor: &Actor,
         request: PublishTemplateRequest,
-    ) -> Result<PublishTemplateResponse> {
+    ) -> Result<PublishTemplateResponse, UseCaseError> {
         require_manage(actor)?;
         let repository = self.template_repository.as_ref();
         let state = load(repository, actor, request.id).await?;
@@ -175,7 +175,7 @@ mod tests {
         )
     }
 
-    fn refusal(result: Result<PublishTemplateResponse>) -> Vec<(String, String)> {
+    fn refusal(result: Result<PublishTemplateResponse, UseCaseError>) -> Vec<(String, String)> {
         match result {
             Err(UseCaseError::Detailed(detailed)) => {
                 assert_eq!(

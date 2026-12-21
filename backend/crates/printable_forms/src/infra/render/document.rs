@@ -36,14 +36,24 @@ impl RenderWait {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RenderFailure {
     Busy,
-    Failed,
+    Failed {
+        errors: Option<usize>,
+        line: Option<usize>,
+    },
 }
 
 impl From<TypesetError> for RenderFailure {
     fn from(error: TypesetError) -> Self {
         match error {
             TypesetError::Busy | TypesetError::Abandoned => RenderFailure::Busy,
-            _ => RenderFailure::Failed,
+            TypesetError::Compile { errors, line } => RenderFailure::Failed {
+                errors: Some(errors),
+                line,
+            },
+            _ => RenderFailure::Failed {
+                errors: None,
+                line: None,
+            },
         }
     }
 }
@@ -56,7 +66,7 @@ impl RenderFailure {
                 "render_busy",
                 RENDER_BUSY_MESSAGE,
             ),
-            RenderFailure::Failed => error_response(
+            RenderFailure::Failed { .. } => error_response(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "internal",
                 "Erro interno. Tente novamente.",

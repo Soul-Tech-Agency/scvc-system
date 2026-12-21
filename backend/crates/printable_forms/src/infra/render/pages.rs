@@ -8,10 +8,7 @@ use crate::enterprise::value_objects::render_tree::RenderTree;
 fn failure(failure: RenderFailure) -> PagesFailure {
     match failure {
         RenderFailure::Busy => PagesFailure::Busy,
-        RenderFailure::Failed => PagesFailure::Failed {
-            errors: None,
-            line: None,
-        },
+        RenderFailure::Failed { errors, line } => PagesFailure::Failed { errors, line },
     }
 }
 

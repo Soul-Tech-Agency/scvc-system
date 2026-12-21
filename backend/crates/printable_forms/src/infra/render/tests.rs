@@ -311,22 +311,36 @@ fn busy_and_abandoned_answer_503_render_busy_and_other_failures_500() {
         RenderFailure::from(TypesetError::Abandoned),
         RenderFailure::Busy
     );
-    for error in [
-        TypesetError::Panicked,
-        TypesetError::TooLarge,
-        TypesetError::Compile {
-            errors: 1,
-            line: Some(3),
-        },
-    ] {
-        assert_eq!(RenderFailure::from(error), RenderFailure::Failed);
+    for error in [TypesetError::Panicked, TypesetError::TooLarge] {
+        assert_eq!(
+            RenderFailure::from(error),
+            RenderFailure::Failed {
+                errors: None,
+                line: None
+            }
+        );
     }
+    assert_eq!(
+        RenderFailure::from(TypesetError::Compile {
+            errors: 1,
+            line: Some(3)
+        }),
+        RenderFailure::Failed {
+            errors: Some(1),
+            line: Some(3)
+        }
+    );
     assert_eq!(
         RenderFailure::Busy.into_response().status(),
         StatusCode::SERVICE_UNAVAILABLE
     );
     assert_eq!(
-        RenderFailure::Failed.into_response().status(),
+        RenderFailure::Failed {
+            errors: None,
+            line: None
+        }
+        .into_response()
+        .status(),
         StatusCode::INTERNAL_SERVER_ERROR
     );
 }

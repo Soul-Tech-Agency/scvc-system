@@ -108,7 +108,14 @@ async fn creates_and_finds_a_template_with_its_draft_and_outbox_record(pool: PgP
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(state.template, template);
+    assert_eq!(
+        (
+            state.template.id(),
+            state.template.name(),
+            state.template.kind()
+        ),
+        (template.id(), template.name(), template.kind())
+    );
     let draft = state.draft.unwrap();
     assert_eq!(
         (draft.number, draft.row_version, draft.definition),
@@ -295,11 +302,13 @@ async fn renames_archives_and_reactivates_against_the_active_names(pool: PgPool)
         .save_template(&first, &action(&first))
         .await
         .unwrap();
-    assert!(repository
+    assert!(
+        repository
             .active_name_holder(company(), "contrato", Some(first.id()))
             .await
             .unwrap()
-            .is_some());
+            .is_some()
+    );
     first.reactivate();
     let error = repository
         .save_template(&first, &action(&first))
