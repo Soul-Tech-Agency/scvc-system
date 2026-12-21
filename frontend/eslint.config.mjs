@@ -22,6 +22,7 @@ const eslintConfig = defineConfig([
     files: [
       "src/components/shared/media-viewer.tsx",
       "src/features/finance/components/signed-copies-section.tsx",
+      "src/components/shared/pages-preview.tsx",
     ],
     rules: {
       "@next/next/no-img-element": "off",

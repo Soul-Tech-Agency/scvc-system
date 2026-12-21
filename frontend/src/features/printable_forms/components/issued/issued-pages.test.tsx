@@ -22,7 +22,7 @@ function serveIssued(rows: IssuedFormRow[]) {
   server.use(
     http.get(url("/printable-forms/issued"), ({ request }) => {
       recorded.queries.push(new URL(request.url).searchParams);
-      return HttpResponse.json({ items: rows, total: rows.length, page: 1, per_page: 20 });
+      return HttpResponse.json({ data: rows, meta: { total: rows.length, page: 1, per_page: 20 } });
     }),
   );
   return recorded;
@@ -83,7 +83,7 @@ describe("IssuedListPage", () => {
 describe("IssuedDocumentPage", () => {
   it("shows the success alert right after issuing, focuses Imprimir and cleans the URL", async () => {
     setLocation(`/formularios/emitidos/${ISSUED_ID}`, `emitida=1&contrato=${CONTRACT_ID}`);
-    server.use(http.get(url("/printable-forms/issued/:id"), () => HttpResponse.json(anIssuedForm())));
+    server.use(http.get(url("/printable-forms/issued/:id"), () => HttpResponse.json({ data: anIssuedForm() })));
     serveTemplate(aPublishedTemplate());
     renderForms(<IssuedDocumentPage id={ISSUED_ID} />, { membership: READER });
     expect(await screen.findByText("Documento Nº 0001 emitido.")).toBeInTheDocument();
@@ -96,7 +96,7 @@ describe("IssuedDocumentPage", () => {
 
   it("shows the printed values, blanks as words and free fields, and Reimprimir on a later visit", async () => {
     setLocation(`/formularios/emitidos/${ISSUED_ID}`);
-    server.use(http.get(url("/printable-forms/issued/:id"), () => HttpResponse.json(anIssuedForm())));
+    server.use(http.get(url("/printable-forms/issued/:id"), () => HttpResponse.json({ data: anIssuedForm() })));
     renderForms(<IssuedDocumentPage id={ISSUED_ID} />, { membership: READER });
     expect(await screen.findByRole("heading", { level: 1, name: "Contrato de compra de grãos · Nº 0001" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Reimprimir" })).toBeInTheDocument();
@@ -116,7 +116,7 @@ describe("IssuedDocumentPage", () => {
     setLocation(`/formularios/emitidos/${ISSUED_ID}`);
     let fetched = 0;
     server.use(
-      http.get(url("/printable-forms/issued/:id"), () => HttpResponse.json(anIssuedForm())),
+      http.get(url("/printable-forms/issued/:id"), () => HttpResponse.json({ data: anIssuedForm() })),
       http.get(url("/printable-forms/issued/:id/pdf"), () => {
         fetched += 1;
         return new Response("%PDF", {

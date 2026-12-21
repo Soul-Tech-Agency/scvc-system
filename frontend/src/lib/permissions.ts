@@ -121,6 +121,8 @@ export const RESOURCE_LABELS: Readonly<Record<string, string>> = {
   dryer: "Secadores e silos",
   drying_shift: "Turnos de secagem",
   camera: "Câmeras",
+  printable_form_template: "Modelos de formulário",
+  printable_form: "Formulários",
 };
 
 const ACTION_LABELS: Record<PermissionAction, string> = {
@@ -142,6 +144,7 @@ export const RESOURCE_HINTS: Readonly<Record<string, string>> = {
   quote: "Preços das lojas e a compra. Editar também escolhe a loja, marca a compra e a desfaz. Dê Ver junto.",
   purchase_approval: "Criar aprova ou não aprova a compra.",
   camera: "Editar também gera uma nova chave para a câmera.",
+  printable_form: "Ver modelos e formulários emitidos, inclusive os dados de parceiros e os valores de contratos impressos neles.",
   finance_report:
     "Inclui o Resumo por categoria e o Relatório de gastos, com os totais das categorias da folha (salários e encargos). O que cada funcionário recebe só aparece com a permissão Folha.",
 };
@@ -161,6 +164,20 @@ export const EXTRA_PERMISSIONS: readonly ExtraPermission[] = [
     label: "Assistir às câmeras ao vivo",
     description: "Abre o vídeo ao vivo das câmeras. Já inclui Ver em Câmeras.",
     lockHelp: "Com Assistir marcado, Ver em Câmeras fica marcado e não pode ser desmarcado.",
+  },
+  {
+    code: "printable_form:issue",
+    resource: "printable_form",
+    label: "Preencher e emitir",
+    description: "",
+    lockHelp: "",
+  },
+  {
+    code: "printable_form_template:manage",
+    resource: "printable_form_template",
+    label: "Montar e publicar",
+    description: "",
+    lockHelp: "",
   },
 ];
 

@@ -44,7 +44,8 @@ export const ISSUED_DOCUMENT_TEXTS = {
   issuedAt: "Emitido em",
   issuedBy: "Emitido por",
   file: "Arquivo",
-  fileText: (pages: number, size: string) => `PDF, ${pages === 1 ? "1 página" : `${pages} páginas`}, ${size}`,
+  fileText: (pages: number | undefined, size: string | null) =>
+    ["PDF", pages === undefined ? null : pages === 1 ? "1 página" : `${pages} páginas`, size].filter(Boolean).join(", "),
   data: "Dados do documento",
   origin: "Origem",
   record: "Registro",
@@ -166,7 +167,7 @@ function DocumentDetail({ form, justIssued, fromContract }: { form: IssuedForm; 
           <LabeledValue label={ISSUED_DOCUMENT_TEXTS.versionLabel} value={String(form.template_version)} />
           <LabeledValue label={ISSUED_DOCUMENT_TEXTS.issuedAt} value={<span className="tabular-nums">{formatDateTime(form.issued_at)}</span>} />
           <LabeledValue label={ISSUED_DOCUMENT_TEXTS.issuedBy} value={form.issued_by_name ?? EMPTY_VALUE} />
-          <LabeledValue label={ISSUED_DOCUMENT_TEXTS.file} value={ISSUED_DOCUMENT_TEXTS.fileText(form.page_count, formatFileSize(form.file_size))} />
+          <LabeledValue label={ISSUED_DOCUMENT_TEXTS.file} value={ISSUED_DOCUMENT_TEXTS.fileText(form.page_count, form.file_size === undefined ? null : formatFileSize(form.file_size))} />
         </LabeledValueList>
       </section>
       <section aria-labelledby={`${id}-data`} className="flex flex-col gap-2">

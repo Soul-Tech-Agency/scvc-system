@@ -157,7 +157,7 @@ describe("DocumentEditorPage", () => {
     server.use(
       http.post(url("/printable-forms/templates/:id/publish"), () => {
         published = true;
-        return HttpResponse.json(aPublishedTemplate());
+        return HttpResponse.json({ data: aPublishedTemplate() });
       }),
     );
     await openEditor();
@@ -247,7 +247,7 @@ describe("DocumentEditorPage", () => {
     server.use(
       http.post(url("/printable-forms/templates/:id/draft"), () => {
         started = true;
-        return HttpResponse.json(aTemplate({ published_version: 1, draft: { number: 2, row_version: 1, updated_at: "", definition: aDefinition() } }), { status: 201 });
+        return HttpResponse.json({ data: aTemplate({ published_version: 1, draft: { number: 2, row_version: 1, updated_at: "", definition: aDefinition() } }) }, { status: 201 });
       }),
     );
     serveBuilderPreview();

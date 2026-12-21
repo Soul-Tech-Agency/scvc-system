@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { formsApi, unwrap, unwrapPage } from "./client";
+import { body, formsApi, page, wire, type WireObject } from "./client";
 import { formsKeys } from "./keys";
 import type {
   DataSource,
@@ -16,31 +16,31 @@ import type {
 const LONG_STALE_TIME = 10 * 60_000;
 
 export async function fetchLimits(signal?: AbortSignal): Promise<TemplateLimits> {
-  return unwrap(await formsApi.GET("/printable-forms/limits", { signal }));
+  return body(await formsApi.GET("/printable-forms/limits", { signal }));
 }
 
 export async function fetchCatalog(signal?: AbortSignal): Promise<DocumentCatalog> {
-  return unwrap(await formsApi.GET("/printable-forms/document-catalog", { signal }));
+  return body(await formsApi.GET("/printable-forms/document-catalog", { signal }));
 }
 
 export async function fetchTemplates(query: TemplateListQuery, signal?: AbortSignal): Promise<Page<TemplateSummary>> {
-  return unwrapPage(await formsApi.GET("/printable-forms/templates", { params: { query }, signal }));
+  return page(await formsApi.GET("/printable-forms/templates", { params: { query }, signal }));
 }
 
 export async function fetchTemplate(id: string, signal?: AbortSignal): Promise<Template> {
-  return unwrap(await formsApi.GET("/printable-forms/templates/{id}", { params: { path: { id } }, signal }));
+  return body(await formsApi.GET("/printable-forms/templates/{id}", { params: { path: { id } }, signal }));
 }
 
 export async function createTemplate(name: string): Promise<Template> {
-  return unwrap(await formsApi.POST("/printable-forms/templates", { body: { name, kind: "document" } }));
+  return body(await formsApi.POST("/printable-forms/templates", { body: { name, kind: "document" } }));
 }
 
 export async function renameTemplate(id: string, name: string): Promise<Template> {
-  return unwrap(await formsApi.PATCH("/printable-forms/templates/{id}", { params: { path: { id } }, body: { name } }));
+  return body(await formsApi.PATCH("/printable-forms/templates/{id}", { params: { path: { id } }, body: { name } }));
 }
 
 export async function copyTemplate(id: string, name: string): Promise<Template> {
-  return unwrap(await formsApi.POST("/printable-forms/templates/{id}/copy", { params: { path: { id } }, body: { name } }));
+  return body(await formsApi.POST("/printable-forms/templates/{id}/copy", { params: { path: { id } }, body: { name } }));
 }
 
 export async function deleteTemplate(id: string): Promise<void> {
@@ -56,7 +56,7 @@ export async function reactivateTemplate(id: string): Promise<void> {
 }
 
 export async function startDraft(id: string): Promise<Template> {
-  return unwrap(await formsApi.POST("/printable-forms/templates/{id}/draft", { params: { path: { id } } }));
+  return body(await formsApi.POST("/printable-forms/templates/{id}/draft", { params: { path: { id } } }));
 }
 
 export async function discardDraft(id: string): Promise<void> {
@@ -64,16 +64,16 @@ export async function discardDraft(id: string): Promise<void> {
 }
 
 export async function saveDraft(id: string, definition: DocumentDefinition, rowVersion: number): Promise<Template> {
-  return unwrap(
+  return body(
     await formsApi.PUT("/printable-forms/templates/{id}/draft", {
       params: { path: { id } },
-      body: { definition, row_version: rowVersion },
+      body: { definition: wire<WireObject>(definition), row_version: rowVersion },
     }),
   );
 }
 
 export async function publishTemplate(id: string, rowVersion: number): Promise<Template> {
-  return unwrap(
+  return body(
     await formsApi.POST("/printable-forms/templates/{id}/publish", {
       params: { path: { id } },
       body: { row_version: rowVersion },

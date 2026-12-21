@@ -66,6 +66,13 @@ describe("security headers in next.config", () => {
     expect(csp.get("script-src")).toEqual(["'self'", "'unsafe-inline'"]);
   });
 
+  it("lets a hidden frame of the page print a stored PDF from a blob URL, and still refuses to be framed", async () => {
+    const csp = await policyFor({ NODE_ENV: "production" });
+
+    expect(csp.get("frame-src")).toEqual(["'self'", "blob:"]);
+    expect(csp.get("frame-ancestors")).toEqual(["'none'"]);
+  });
+
   it("lets the page connect only to itself when no API URL is set", async () => {
     const csp = await policyFor({ NODE_ENV: "production", NEXT_PUBLIC_API_URL: undefined });
 

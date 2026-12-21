@@ -1,6 +1,9 @@
 "use client";
 
-import { RecordCombobox, type RecordPickerProps, type RecordSource } from "@/components/shared/record-combobox";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { useState, type Ref } from "react";
+
+import { AsyncCombobox, type ComboboxOption } from "@/components/shared/async-combobox";
 import { Badge } from "@/components/ui/badge";
 
 import { fetchContractPicks } from "../../api/issued";
@@ -11,9 +14,9 @@ export const CONTRACT_PICKER_TEXTS = {
   placeholder: "Escolha o contrato",
   search: "Buscar contrato",
   empty: "Nenhum contrato encontrado.",
-  noPermission: "Você não tem permissão para ver contratos.",
   noNumber: "sem número",
   closed: "Encerrado",
+  more: "Mostrar mais",
   count: (n: number) => (n === 1 ? "1 contrato" : `${n} contratos`),
 };
 
@@ -24,41 +27,77 @@ export function contractRowText(contract: ContractPick): string {
     .join(" · ");
 }
 
-export function ContractCombobox({
-  templateId,
-  companyId,
-  knownLabel,
-  ...props
-}: Omit<RecordPickerProps<ContractPick>, "companyId"> & { templateId: string; companyId: string; knownLabel: string | null }) {
-  const source: RecordSource<ContractPick> = {
-    readPermission: "contract:read",
-    createPermission: "contract:create",
-    createHref: "/comercial/contratos",
-    createLabel: "",
-    noPermissionText: CONTRACT_PICKER_TEXTS.noPermission,
-    emptyText: CONTRACT_PICKER_TEXTS.empty,
-    searchLabel: CONTRACT_PICKER_TEXTS.search,
-    placeholder: CONTRACT_PICKER_TEXTS.placeholder,
-    countText: CONTRACT_PICKER_TEXTS.count,
-    listKey: (search) => formsKeys.contracts(templateId, search),
-    fetchList: async (search, signal) => {
-      const page = await fetchContractPicks(templateId, search, 1, signal);
-      return { data: page.items, meta: { total: page.total, page: page.page, per_page: page.per_page } };
-    },
-    detailKey: (id) => formsKeys.contract(id),
-    fetchDetail: async (id, signal) => {
-      const page = await fetchContractPicks(templateId, "", 1, signal);
-      const found = page.items.find((item) => item.id === id);
-      if (!found) throw new Error("not listed");
-      return found;
-    },
-    recordId: (contract) => contract.id,
-    toOption: (contract) => ({
-      value: contract.id,
-      label: contractRowText(contract),
-      adornment: contract.status === "closed" ? <Badge variant="secondary">{CONTRACT_PICKER_TEXTS.closed}</Badge> : undefined,
-    }),
+function optionOf(contract: ContractPick): ComboboxOption {
+  return {
+    value: contract.id,
+    label: contractRowText(contract),
+    adornment: contract.status === "closed" ? <Badge variant="secondary">{CONTRACT_PICKER_TEXTS.closed}</Badge> : undefined,
   };
-  const leading = props.value && knownLabel ? [{ value: props.value, label: knownLabel }] : [];
-  return <RecordCombobox source={source} companyId={companyId} leadingOptions={leading} {...props} />;
+}
+
+export function ContractCombobox({
+  id,
+  templateId,
+  knownLabel,
+  value,
+  onChange,
+  ref,
+  "aria-invalid": ariaInvalid,
+  "aria-describedby": ariaDescribedBy,
+}: {
+  id?: string;
+  templateId: string;
+  knownLabel: string | null;
+  value: string | null;
+  onChange: (value: string | null) => void;
+  ref?: Ref<HTMLButtonElement>;
+  "aria-invalid"?: boolean;
+  "aria-describedby"?: string;
+}) {
+  const [search, setSearch] = useState("");
+  const [opened, setOpened] = useState(false);
+  const [picked, setPicked] = useState<ComboboxOption | null>(null);
+  const list = useInfiniteQuery({
+    queryKey: formsKeys.contracts(templateId, search),
+    queryFn: ({ pageParam, signal }) => fetchContractPicks(templateId, search, pageParam, signal),
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.page * last.per_page < last.total ? last.page + 1 : undefined),
+    enabled: opened,
+  });
+  const contracts = list.data?.pages.flatMap((page) => page.items) ?? [];
+  const listed = value ? contracts.find((contract) => contract.id === value) : undefined;
+  const selectedLabel =
+    value === null ? null : ((picked?.value === value ? picked.label : null) ?? (listed ? contractRowText(listed) : null) ?? knownLabel);
+
+  return (
+    <AsyncCombobox
+      id={id}
+      ref={ref}
+      value={value}
+      selectedLabel={selectedLabel}
+      selectedLoading={value !== null && selectedLabel === null}
+      onChange={(option) => {
+        setPicked(option);
+        onChange(option?.value ?? null);
+      }}
+      options={contracts.map(optionOf)}
+      onSearchChange={setSearch}
+      onOpenChange={(open) => {
+        if (open) setOpened(true);
+      }}
+      isLoading={list.isPending && opened}
+      isRefreshing={list.isFetchingNextPage}
+      isError={list.isError}
+      onRetry={() => void list.refetch()}
+      hasMore={list.hasNextPage}
+      onLoadMore={() => void list.fetchNextPage()}
+      loadMoreLabel={CONTRACT_PICKER_TEXTS.more}
+      placeholder={CONTRACT_PICKER_TEXTS.placeholder}
+      searchLabel={CONTRACT_PICKER_TEXTS.search}
+      emptyText={CONTRACT_PICKER_TEXTS.empty}
+      countText={CONTRACT_PICKER_TEXTS.count}
+      aria-invalid={ariaInvalid}
+      aria-describedby={ariaDescribedBy}
+    />
+  );
 }

@@ -213,7 +213,7 @@ describe("issue screen", () => {
     server.use(
       http.post(url("/printable-forms/templates/:id/issue-preview"), () => {
         calls += 1;
-        return HttpResponse.json({ template_version: 1, pages: [SVG_PAGE], page_count: null, too_long: false, record_label: null, missing: [], invalid: [] });
+        return HttpResponse.json({ data: { template_version: 1, pages: [SVG_PAGE], page_count: null, too_long: false, record_label: null, missing: [], invalid: [] } });
       }),
     );
     return () => calls;
@@ -224,7 +224,7 @@ describe("issue screen", () => {
     let contractCalls = 0;
     server.use(http.get(url("/printable-forms/templates/:id/contracts"), () => {
       contractCalls += 1;
-      return HttpResponse.json({ items: [], total: 0, page: 1, per_page: 20 });
+      return HttpResponse.json({ data: [], meta: { total: 0, page: 1, per_page: 20 } });
     }));
     const previews = servePreviewCounting();
     serveTemplate(aPublishedTemplate({ required_permissions: ["contract:read", "partner:read"] }));
@@ -247,7 +247,7 @@ describe("issue screen", () => {
   it("shows the pages when page_count is null, without a total that does not exist", async () => {
     setLocation("/formularios/modelos/x/emitir", `contrato=${CONTRACT_ID}`);
     serveBasics();
-    server.use(http.get(url("/printable-forms/templates/:id/contracts"), () => HttpResponse.json({ items: [], total: 0, page: 1, per_page: 20 })));
+    server.use(http.get(url("/printable-forms/templates/:id/contracts"), () => HttpResponse.json({ data: [], meta: { total: 0, page: 1, per_page: 20 } })));
     servePreviewCounting();
     serveTemplate(aPublishedTemplate());
     renderForms(<DocumentIssuePage id={TEMPLATE_ID} />, { membership: ISSUER });
@@ -259,9 +259,9 @@ describe("issue screen", () => {
     setLocation("/formularios/modelos/x/emitir", `contrato=${CONTRACT_ID}`);
     serveBasics();
     server.use(
-      http.get(url("/printable-forms/templates/:id/contracts"), () => HttpResponse.json({ items: [], total: 0, page: 1, per_page: 20 })),
+      http.get(url("/printable-forms/templates/:id/contracts"), () => HttpResponse.json({ data: [], meta: { total: 0, page: 1, per_page: 20 } })),
       http.post(url("/printable-forms/templates/:id/issue-preview"), () =>
-        HttpResponse.json({ template_version: 1, pages: [SVG_PAGE], page_count: 1, too_long: false, record_label: "Contrato 009/2026 · Ana Lima", missing: [], invalid: [] }),
+        HttpResponse.json({ data: { template_version: 1, pages: [SVG_PAGE], page_count: 1, too_long: false, record_label: "Contrato 009/2026 · Ana Lima", missing: [], invalid: [] } }),
       ),
     );
     serveTemplate(aPublishedTemplate());
@@ -273,9 +273,9 @@ describe("issue screen", () => {
     setLocation("/formularios/modelos/x/emitir", `contrato=${CONTRACT_ID}`);
     serveBasics();
     server.use(
-      http.get(url("/printable-forms/templates/:id/contracts"), () => HttpResponse.json({ items: [], total: 0, page: 1, per_page: 20 })),
+      http.get(url("/printable-forms/templates/:id/contracts"), () => HttpResponse.json({ data: [], meta: { total: 0, page: 1, per_page: 20 } })),
       http.post(url("/printable-forms/templates/:id/issue-preview"), () =>
-        HttpResponse.json({ template_version: 1, pages: [SVG_PAGE], page_count: 1, too_long: false, record_label: "Contrato 004/2026 · João da Silva", missing: [], invalid: [] }),
+        HttpResponse.json({ data: { template_version: 1, pages: [SVG_PAGE], page_count: 1, too_long: false, record_label: "Contrato 004/2026 · João da Silva", missing: [], invalid: [] } }),
       ),
     );
     serveTemplate(aPublishedTemplate());
@@ -287,7 +287,7 @@ describe("issue screen", () => {
 
 describe("issued document", () => {
   it("has no serious or critical axe violation", async () => {
-    server.use(http.get(url("/printable-forms/issued/:id"), () => HttpResponse.json(anIssuedForm())));
+    server.use(http.get(url("/printable-forms/issued/:id"), () => HttpResponse.json({ data: anIssuedForm() })));
     renderForms(<IssuedDocumentPage id={ISSUED_ID} />, { membership: ISSUER });
     await screen.findByRole("heading", { level: 1, name: /Nº 0001/ });
     expect(await seriousAxeViolations(document.body)).toEqual([]);

@@ -49,14 +49,14 @@ export function url(path: string): string {
 
 export function serveBasics() {
   server.use(
-    http.get(url("/printable-forms/limits"), () => HttpResponse.json(LIMITS)),
-    http.get(url("/printable-forms/document-catalog"), () => HttpResponse.json(CATALOG)),
+    http.get(url("/printable-forms/limits"), () => HttpResponse.json({ data: LIMITS })),
+    http.get(url("/printable-forms/document-catalog"), () => HttpResponse.json({ data: CATALOG })),
   );
 }
 
 export function serveTemplate(template: Template | (() => Template)) {
   const read = typeof template === "function" ? template : () => template;
-  server.use(http.get(url("/printable-forms/templates/:id"), () => HttpResponse.json(read())));
+  server.use(http.get(url("/printable-forms/templates/:id"), () => HttpResponse.json({ data: read() })));
 }
 
 export function serveTemplateError(status: number, code: string, message: string) {
@@ -74,7 +74,7 @@ export function serveBuilderPreview(answer: DocumentBuilderPreview | (() => Resp
       recorded.bodies.push(await request.json());
       recorded.count += 1;
       const value = typeof answer === "function" ? answer() : answer;
-      return value instanceof Response ? value : HttpResponse.json(value);
+      return value instanceof Response ? value : HttpResponse.json({ data: value });
     }),
   );
   return recorded;
@@ -88,7 +88,7 @@ export function serveDraftSave(answer: (body: unknown) => Response | Template): 
       recorded.bodies.push(body);
       recorded.count += 1;
       const value = answer(body);
-      return value instanceof Response ? value : HttpResponse.json(value);
+      return value instanceof Response ? value : HttpResponse.json({ data: value });
     }),
   );
   return recorded;
@@ -100,7 +100,7 @@ export function serveTemplates(items: TemplateSummary[] | (() => TemplateSummary
     http.get(url("/printable-forms/templates"), ({ request }) => {
       recorded.queries.push(new URL(request.url).searchParams);
       const list = typeof items === "function" ? items() : items;
-      return HttpResponse.json({ items: list, total: list.length, page: 1, per_page: 20 });
+      return HttpResponse.json({ data: list, meta: { total: list.length, page: 1, per_page: 20 } });
     }),
   );
   return recorded;

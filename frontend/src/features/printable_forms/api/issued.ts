@@ -2,12 +2,14 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 
 import { ApiError, INTERNAL_ERROR_MESSAGE } from "@/lib/api/api-error";
 import { dataOf } from "@/lib/api/client";
+import type { components } from "@/lib/api/schema";
 import { fileNameFromDisposition } from "@/lib/files";
 
-import { formsApi, unwrap, unwrapPage } from "./client";
+import { body, formsApi, page, wire, type WireObject } from "./client";
 import { formsKeys } from "./keys";
 import type {
   ContractPick,
+  DocumentValues,
   DocumentBuilderPreview,
   DocumentDefinition,
   DocumentIssuePreview,
@@ -21,50 +23,70 @@ import type {
 
 export const ISSUED_PAGE_SIZE = 20;
 
-export type PdfFile = { blob: Blob; fileName: string | null };
+import type { PdfFile } from "@/lib/use-pdf-file";
+
+export type { PdfFile };
 
 export async function fetchDocumentPreview(definition: DocumentDefinition, signal?: AbortSignal): Promise<DocumentBuilderPreview> {
-  return unwrap(await formsApi.POST("/printable-forms/templates/document-preview", { body: { definition }, signal }));
+  return body(await formsApi.POST("/printable-forms/templates/document-preview", { body: { definition: wire<WireObject>(definition) }, signal }));
 }
 
 export async function fetchIssuePreview(
   templateId: string,
-  body: IssuePreviewBody,
+  preview: IssuePreviewBody,
   signal?: AbortSignal,
 ): Promise<DocumentIssuePreview> {
-  return unwrap(
+  return body(
     await formsApi.POST("/printable-forms/templates/{id}/issue-preview", {
       params: { path: { id: templateId } },
-      body,
+      body: { ...preview, free_values: wire<WireObject>(preview.free_values) },
       signal,
     }),
   );
+}
+
+type ContractPickWire = components["schemas"]["ContractPickData"];
+type IssuedRowWire = components["schemas"]["IssuedFormRowData"];
+
+function contractPick(pick: ContractPickWire): ContractPick {
+  const { closed, ...rest } = pick;
+  return { ...rest, status: closed ? "closed" : "open" };
+}
+
+function issuedRow(row: IssuedRowWire): IssuedFormRow {
+  return { ...row, issued_by_name: null };
+}
+
+function issuedForm(form: IssuedRowWire & { document_values: unknown }): IssuedForm {
+  return { ...issuedRow(form), document_values: wire<DocumentValues | null>(form.document_values) };
 }
 
 export async function fetchContractPicks(
   templateId: string,
   search: string,
-  page = 1,
+  pageNumber = 1,
   signal?: AbortSignal,
 ): Promise<Page<ContractPick>> {
-  return unwrapPage(
+  const picks = page<ContractPickWire>(
     await formsApi.GET("/printable-forms/templates/{id}/contracts", {
-      params: { path: { id: templateId }, query: { ...(search ? { search } : {}), page } },
+      params: { path: { id: templateId }, query: { ...(search ? { search } : {}), page: pageNumber } },
       signal,
     }),
   );
+  return { ...picks, items: picks.items.map(contractPick) };
 }
 
-export async function issueDocument(body: IssueBody): Promise<IssuedForm> {
-  return unwrap(await formsApi.POST("/printable-forms/issued", { body }));
+export async function issueDocument(issue: IssueBody): Promise<IssuedForm> {
+  return issuedForm(body(await formsApi.POST("/printable-forms/issued", { body: { ...issue, free_values: wire<WireObject>(issue.free_values) } })));
 }
 
 export async function fetchIssuedForms(query: IssuedListQuery, signal?: AbortSignal): Promise<Page<IssuedFormRow>> {
-  return unwrapPage(await formsApi.GET("/printable-forms/issued", { params: { query }, signal }));
+  const rows = page<IssuedRowWire>(await formsApi.GET("/printable-forms/issued", { params: { query }, signal }));
+  return { ...rows, items: rows.items.map(issuedRow) };
 }
 
 export async function fetchIssuedForm(id: string, signal?: AbortSignal): Promise<IssuedForm> {
-  return unwrap(await formsApi.GET("/printable-forms/issued/{id}", { params: { path: { id } }, signal }));
+  return issuedForm(body(await formsApi.GET("/printable-forms/issued/{id}", { params: { path: { id } }, signal })));
 }
 
 export async function fetchIssuedPdf(id: string): Promise<PdfFile> {

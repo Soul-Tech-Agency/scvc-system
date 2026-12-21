@@ -8,7 +8,7 @@ import { isApiError, isNetworkError } from "@/lib/api/api-error";
 import { formsKeys } from "../../api/keys";
 import type { PathMessage } from "../../api/types";
 import { TEXTS } from "../../lib/texts";
-import type { PreviewNotice, PreviewStatus } from "./pages-preview";
+import type { PreviewNotice, PreviewStatus } from "@/components/shared/pages-preview";
 
 export const BUSY_RETRY_MS = 3_000;
 export const TOO_MANY_WAIT_MS = 30_000;

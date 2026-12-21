@@ -59,7 +59,7 @@ describe("TemplatesPage", () => {
     server.use(
       http.post(url("/printable-forms/templates"), async ({ request }) => {
         body = await request.json();
-        return HttpResponse.json(aTemplate(), { status: 201 });
+        return HttpResponse.json({ data: aTemplate() }, { status: 201 });
       }),
     );
     renderForms(<TemplatesPage />, { membership: MANAGER });

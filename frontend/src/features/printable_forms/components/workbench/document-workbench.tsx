@@ -65,7 +65,7 @@ import { DataSourcePanel } from "../panel/data-source-panel";
 import { FreeFieldDialog, type FreeFieldDialogMode } from "../panel/free-field-dialog";
 import { FREE_FIELDS_TEXTS, FreeFieldsPanel } from "../panel/free-fields-panel";
 import { SignaturesPanel } from "../panel/signatures-panel";
-import { PagesPreview } from "../preview/pages-preview";
+import { PagesPreview } from "@/components/shared/pages-preview";
 import { detailsOf, usePreviewQuery } from "../preview/use-preview-query";
 import { newFreeFieldId } from "../../schemas/free-field";
 import { PublishProblems, PROBLEMS_TEXTS, type Problem } from "./publish-problems";

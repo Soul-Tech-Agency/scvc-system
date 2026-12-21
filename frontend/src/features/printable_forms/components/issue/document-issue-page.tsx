@@ -25,7 +25,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 import { fetchPartners } from "@/lib/records/partners";
@@ -38,7 +38,7 @@ import type { DocumentDefinition, DocumentLimits, FreeField, PartnerRole, Templa
 import { CONTRACTS_PATH, PARTNERS_PATH, TEMPLATES_PATH, contractHref, editorHref, fillHref, issuedHref, partnerHref, uuidOrNull } from "../../lib/paths";
 import { TEXTS } from "../../lib/texts";
 import { fieldError, issueDefaults, issueSchema, toFreeValues, type IssueValues } from "../../schemas/issue-form";
-import { PagesPreview } from "../preview/pages-preview";
+import { PagesPreview } from "@/components/shared/pages-preview";
 import { detailsOf, usePreviewQuery } from "../preview/use-preview-query";
 import { ContractCombobox } from "./contract-combobox";
 import { counterText } from "./free-field-input";
@@ -123,7 +123,6 @@ function IssueForm({ template, definition, version, limits }: { template: Templa
   const router = useRouter();
   const search = useSearchParams();
   const id = useId();
-  const company = useActiveCompany()?.company;
   const canContracts = useCan("contract:read");
   const canPartners = useCan("partner:read");
   const desktop = useMediaQuery("(min-width: 1024px)", true);
@@ -350,16 +349,14 @@ function IssueForm({ template, definition, version, limits }: { template: Templa
               id={`${id}-picker`}
               ref={pickerRef}
               templateId={template.id}
-              companyId={company?.id ?? ""}
               knownLabel={recordLabel}
               value={recordId}
               aria-invalid={recordError !== null}
               aria-describedby={recordError ? `${id}-record-error` : undefined}
-              onChange={(value, record) => {
+              onChange={(value) => {
                 setRecordId(value);
                 setRecordLabel(null);
                 setRecordError(null);
-                if (record) setRecordLabel(null);
               }}
             />
           ) : (

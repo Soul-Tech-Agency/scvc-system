@@ -166,6 +166,8 @@ export type IssuedFormRow = {
   number_text: string;
   issued_at: string;
   issued_by_name: string | null;
+  issued_by?: string;
+  page_count?: number;
   duplicated_from_id?: string | null;
   duplicated_from_number_text?: string | null;
   kind: TemplateKind;
@@ -184,16 +186,14 @@ export type DocumentValues = {
 export type IssuedForm = IssuedFormRow & {
   values?: Record<string, unknown> | null;
   document_values?: DocumentValues | null;
-  file_size: number;
-  page_count: number;
+  file_size?: number;
+  page_count?: number;
 };
 
 export type IssuedListQuery = {
   template_id?: string;
   kind?: TemplateKind;
   number?: number;
-  from?: string;
-  to?: string;
   search?: string;
   page?: number;
 };

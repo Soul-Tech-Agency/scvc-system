@@ -1,3 +1,5 @@
+export { pageCaption, pageCountStatus, pagesText } from "@/components/shared/pages-preview";
+
 export const TEXTS = {
   areaGroup: "Fichas e formulários",
   templates: "Modelos",
@@ -21,33 +23,7 @@ export const TEXTS = {
     network: "Sem conexão com o servidor. Confira a internet e tente de novo.",
     tooLarge: "O pedido é grande demais.",
   },
-  preview: {
-    title: "Prévia",
-    loading: "Montando a prévia…",
-    updating: "Atualizando a prévia…",
-    zoomGroup: "Zoom da página",
-    zoomFit: "Ajustar",
-    zoomFitName: "Zoom da página: ajustar à largura",
-    zoom100Name: "Zoom da página: 100%",
-    zoom150Name: "Zoom da página: 150%",
-    enlarge: "Ampliar",
-    enlargeName: "Ampliar a página",
-    tooLongShort: "O documento passa de 10 páginas.",
-    close: "Fechar",
-  },
 };
-
-export function pagesText(count: number): string {
-  return count === 1 ? "1 página" : `${count} páginas`;
-}
-
-export function pageCountStatus(count: number): string {
-  return count === 1 ? "O documento tem 1 página." : `O documento tem ${count} páginas.`;
-}
-
-export function pageCaption(page: number, total: number): string {
-  return `Página ${page} de ${total}`;
-}
 
 export function thousands(value: number): string {
   return new Intl.NumberFormat("pt-BR").format(value);

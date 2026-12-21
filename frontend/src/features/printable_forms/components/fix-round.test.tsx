@@ -21,7 +21,7 @@ const ISSUER = member(["printable_form:issue", "printable_form:read", "contract:
 
 function servePdf() {
   server.use(
-    http.get(url("/printable-forms/issued/:id"), () => HttpResponse.json(anIssuedForm())),
+    http.get(url("/printable-forms/issued/:id"), () => HttpResponse.json({ data: anIssuedForm() })),
     http.get(url("/printable-forms/issued/:id/pdf"), () => new Response("%PDF", { headers: { "Content-Type": "application/pdf" } })),
   );
 }
@@ -57,7 +57,7 @@ describe("printing on a phone", () => {
     setCoarsePointer(true);
     let fetched = 0;
     server.use(
-      http.get(url("/printable-forms/issued/:id"), () => HttpResponse.json(anIssuedForm())),
+      http.get(url("/printable-forms/issued/:id"), () => HttpResponse.json({ data: anIssuedForm() })),
       http.get(url("/printable-forms/issued/:id/pdf"), () => {
         fetched += 1;
         return new Response("%PDF", { headers: { "Content-Type": "application/pdf" } });
@@ -73,7 +73,7 @@ describe("printing on a phone", () => {
     const user = userEvent.setup();
     setCoarsePointer(true);
     server.use(
-      http.get(url("/printable-forms/issued/:id"), () => HttpResponse.json(anIssuedForm())),
+      http.get(url("/printable-forms/issued/:id"), () => HttpResponse.json({ data: anIssuedForm() })),
       http.get(url("/printable-forms/issued/:id/pdf"), () => new Response("<html></html>", { headers: { "Content-Type": "text/html" } })),
     );
     const tab = { opener: {} as unknown, location: { href: "" }, close: vi.fn() };
@@ -113,9 +113,9 @@ describe("leaving with unsaved work", () => {
     serveBasics();
     serveTemplate(aPublishedTemplate({ published: { number: 1, layout_revision: 1, definition: aDefinition({ free_fields: [aFreeField()] }) } }));
     server.use(
-      http.get(url("/printable-forms/templates/:id/contracts"), () => HttpResponse.json({ items: [], total: 0, page: 1, per_page: 20 })),
+      http.get(url("/printable-forms/templates/:id/contracts"), () => HttpResponse.json({ data: [], meta: { total: 0, page: 1, per_page: 20 } })),
       http.post(url("/printable-forms/templates/:id/issue-preview"), () =>
-        HttpResponse.json({ template_version: 1, pages: [], page_count: 1, too_long: false, record_label: null, missing: [], invalid: [] }),
+        HttpResponse.json({ data: { template_version: 1, pages: [], page_count: 1, too_long: false, record_label: null, missing: [], invalid: [] } }),
       ),
     );
     renderForms(<DocumentIssuePage id={TEMPLATE_ID} />, { membership: ISSUER });
@@ -177,5 +177,35 @@ describe("previews and permissions", () => {
     const button = (await screen.findAllByRole("link", { name: "Emitir documento Contrato de compra de grãos" }))[0];
     await waitFor(() => expect(document.activeElement?.getAttribute("data-issue-for")).toBe(TEMPLATE_ID));
     expect(button).toBeInTheDocument();
+  });
+});
+
+describe("contract picker", () => {
+  it("loads the next 20 contracts with Mostrar mais", async () => {
+    const user = userEvent.setup();
+    serveBasics();
+    serveTemplate(aPublishedTemplate({ published: { number: 1, layout_revision: 1, definition: aDefinition({ free_fields: [] }) } }));
+    const pick = (index: number) => ({
+      id: `0193a000-0000-7000-8000-${String(index).padStart(12, "0")}`,
+      number: `${String(index).padStart(3, "0")}/2026`,
+      partner_name: "João da Silva",
+      product_name: "Soja",
+      harvest_name: "2026/27",
+      quantity_grams: 60000000,
+      quantity_text: "1.000,00 sc",
+      closed: false,
+      created_at: "2026-12-05T10:00:00-03:00",
+    });
+    server.use(
+      http.get(url("/printable-forms/templates/:id/contracts"), ({ request }) => {
+        const page = Number(new URL(request.url).searchParams.get("page") ?? "1");
+        const items = Array.from({ length: page === 1 ? 20 : 5 }, (_, index) => pick((page - 1) * 20 + index + 1));
+        return HttpResponse.json({ data: items, meta: { total: 25, page, per_page: 20 } });
+      }),
+    );
+    renderForms(<DocumentIssuePage id={TEMPLATE_ID} />, { membership: ISSUER });
+    await user.click(await screen.findByRole("combobox", { name: /Escolha o contrato/ }));
+    await user.click(await screen.findByRole("button", { name: "Mostrar mais" }));
+    expect(await screen.findByRole("option", { name: /025\/2026/ })).toBeInTheDocument();
   });
 });

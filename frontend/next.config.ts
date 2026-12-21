@@ -51,6 +51,7 @@ const contentSecurityPolicy = [
   "img-src 'self' blob: data:",
   `media-src 'self' blob:${mediaOrigin ? ` ${mediaOrigin}` : ""}`,
   "worker-src 'self' blob:",
+  "frame-src 'self' blob:",
   "font-src 'self'",
   `connect-src 'self'${apiOrigin ? ` ${apiOrigin}` : ""}${mediaOrigin ? ` ${mediaOrigin}` : ""}`,
   "object-src 'none'",

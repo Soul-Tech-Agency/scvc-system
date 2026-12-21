@@ -12,7 +12,32 @@ import { Spinner } from "@/components/ui/spinner";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 
-import { TEXTS, pageCaption, pageCountStatus, pagesText } from "../../lib/texts";
+export const PAGES_PREVIEW_TEXTS = {
+  title: "Prévia",
+  loading: "Montando a prévia…",
+  updating: "Atualizando a prévia…",
+  refresh: "Atualizar a prévia",
+  zoomGroup: "Zoom da página",
+  zoomFit: "Ajustar",
+  zoomFitName: "Zoom da página: ajustar à largura",
+  zoom100Name: "Zoom da página: 100%",
+  zoom150Name: "Zoom da página: 150%",
+  enlarge: "Ampliar",
+  enlargeName: "Ampliar a página",
+  tooLongShort: "O documento passa de 10 páginas.",
+};
+
+export function pagesText(count: number): string {
+  return count === 1 ? "1 página" : `${count} páginas`;
+}
+
+export function pageCountStatus(count: number): string {
+  return count === 1 ? "O documento tem 1 página." : `O documento tem ${count} páginas.`;
+}
+
+export function pageCaption(page: number, total: number): string {
+  return `Página ${page} de ${total}`;
+}
 
 export type PreviewStatus = "loading" | "ready" | "updating" | "stale" | "error";
 export type PreviewNotice = { text: string; role: "status" | "alert" } | null;
@@ -46,7 +71,7 @@ const ZOOM_WIDTH: Record<Zoom, string> = { fit: "w-full", "100": "w-[210mm]", "1
 
 function PaperBox({ zoom, children, className }: { zoom: Zoom; children: ReactNode; className?: string }) {
   return (
-    <div className={cn("relative aspect-[210/297] shrink-0 border bg-background", ZOOM_WIDTH[zoom], className)}>{children}</div>
+    <div className={cn("relative aspect-[210/297] shrink-0 border bg-paper text-paper-foreground", ZOOM_WIDTH[zoom], className)}>{children}</div>
   );
 }
 
@@ -89,14 +114,14 @@ export function PagesPreview({
           type="single"
           value={zoom}
           onValueChange={(value) => value && setZoom(value as Zoom)}
-          aria-label={TEXTS.preview.zoomGroup}
+          aria-label={PAGES_PREVIEW_TEXTS.zoomGroup}
           className="inline-flex rounded-md border"
         >
           {(
             [
-              ["fit", TEXTS.preview.zoomFit, TEXTS.preview.zoomFitName],
-              ["100", "100%", TEXTS.preview.zoom100Name],
-              ["150", "150%", TEXTS.preview.zoom150Name],
+              ["fit", PAGES_PREVIEW_TEXTS.zoomFit, PAGES_PREVIEW_TEXTS.zoomFitName],
+              ["100", "100%", PAGES_PREVIEW_TEXTS.zoom100Name],
+              ["150", "150%", PAGES_PREVIEW_TEXTS.zoom150Name],
             ] as const
           ).map(([value, label, name]) => (
             <ToggleGroup.Item
@@ -112,7 +137,7 @@ export function PagesPreview({
         {showRefresh ? (
           <Button type="button" variant="ghost" size="sm" onClick={onRefresh} className="max-md:h-11">
             <RefreshCw aria-hidden="true" data-icon="inline-start" />
-            {TEXTS.refreshPreview}
+            {PAGES_PREVIEW_TEXTS.refresh}
           </Button>
         ) : null}
       </div>
@@ -129,7 +154,7 @@ export function PagesPreview({
       {status === "updating" ? (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
           <Spinner aria-hidden="true" />
-          {TEXTS.preview.updating}
+          {PAGES_PREVIEW_TEXTS.updating}
         </p>
       ) : null}
       {before}
@@ -146,7 +171,7 @@ export function PagesPreview({
         <div className="flex flex-col gap-2">
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
             <Spinner aria-hidden="true" />
-            {TEXTS.preview.loading}
+            {PAGES_PREVIEW_TEXTS.loading}
           </p>
           <Skeleton className="aspect-[210/297] w-full max-w-[210mm]" />
         </div>
@@ -159,9 +184,9 @@ export function PagesPreview({
                 <figcaption className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
                   {pageCaption(index + 1, total)}
                   {phone ? (
-                    <Button type="button" variant="ghost" size="sm" className="h-11" aria-label={TEXTS.preview.enlargeName} onClick={() => setEnlarged(index)}>
+                    <Button type="button" variant="ghost" size="sm" className="h-11" aria-label={PAGES_PREVIEW_TEXTS.enlargeName} onClick={() => setEnlarged(index)}>
                       <Maximize2 aria-hidden="true" data-icon="inline-start" />
-                      {TEXTS.preview.enlarge}
+                      {PAGES_PREVIEW_TEXTS.enlarge}
                     </Button>
                   ) : null}
                 </figcaption>
@@ -171,8 +196,8 @@ export function PagesPreview({
               </figure>
             ))}
             {tooLong ? (
-              <PaperBox zoom={zoom} className="flex items-center justify-center border-2 border-dashed p-6 text-center">
-                <p className="text-sm">{TEXTS.preview.tooLongShort}</p>
+              <PaperBox zoom={zoom} className="flex items-center justify-center border-2 border-dashed bg-paper p-6 text-center">
+                <p className="text-sm">{PAGES_PREVIEW_TEXTS.tooLongShort}</p>
               </PaperBox>
             ) : null}
           </div>
@@ -182,10 +207,10 @@ export function PagesPreview({
         <DialogContent className="h-dvh max-w-none overflow-auto sm:max-w-none">
           <DialogHeader>
             <DialogTitle>{enlarged !== null ? pageCaption(enlarged + 1, total) : ""}</DialogTitle>
-            <DialogDescription className="sr-only">{TEXTS.preview.title}</DialogDescription>
+            <DialogDescription className="sr-only">{PAGES_PREVIEW_TEXTS.title}</DialogDescription>
           </DialogHeader>
           {enlarged !== null && urls[enlarged] ? (
-            <div className="w-[210mm] border bg-background">
+            <div className="w-[210mm] border bg-paper text-paper-foreground">
               <img src={urls[enlarged]} alt={altFor(enlarged + 1, total)} className="w-full" />
             </div>
           ) : null}

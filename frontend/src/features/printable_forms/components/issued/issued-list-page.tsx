@@ -2,7 +2,7 @@
 
 import { ClipboardList, FileCheck2, FileText } from "lucide-react";
 import Link from "next/link";
-import { parseAsString, useQueryStates } from "nuqs";
+import { parseAsString } from "nuqs";
 import { useId, useState, type ReactNode } from "react";
 
 import { ActionsMenu } from "@/components/shared/actions-menu";
@@ -15,7 +15,6 @@ import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { LoadingState } from "@/components/shared/loading-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { PendingButton } from "@/components/shared/pending-button";
-import { PeriodFilter } from "@/components/shared/period-filter";
 import { SearchInput } from "@/components/shared/search-input";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { TextLink } from "@/components/shared/text-link";
@@ -26,7 +25,6 @@ import { useCan } from "@/lib/account/active-company-context";
 import { isApiError } from "@/lib/api/api-error";
 import { EMPTY_VALUE, formatDateTime } from "@/lib/formatters";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
-import { periodDateParams, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
 
 import { ISSUED_PAGE_SIZE, fetchIssuedPdf, useIssuedForms } from "../../api/issued";
 import { useTemplates } from "../../api/templates";
@@ -62,9 +60,8 @@ export const ISSUED_LIST_TEXTS = {
 };
 
 const filterParsers = { busca: parseAsString, modelo: parseAsString, numero: parseAsString };
-const periodKeys = { periodo: parseAsString, de: parseAsString, ate: parseAsString };
 
-type SheetValues = { period: PeriodValue; modelo: string | null; numero: string | null };
+type SheetValues = { modelo: string | null; numero: string | null };
 
 function KindBadge({ kind }: { kind: IssuedFormRow["kind"] }) {
   return kind === "document" ? (
@@ -75,7 +72,7 @@ function KindBadge({ kind }: { kind: IssuedFormRow["kind"] }) {
 }
 
 function RowActions({ row, phone }: { row: IssuedFormRow; phone?: boolean }) {
-  const pdf = usePdfFile(() => fetchIssuedPdf(row.id));
+  const pdf = usePdfFile(() => fetchIssuedPdf(row.id), { notFoundMessage: TEXTS.documentGone });
   const document = row.kind === "document";
   return (
     <span className="inline-flex items-center gap-1">
@@ -168,14 +165,10 @@ function NumberFilter({ value, onChange }: { value: string | null; onChange: (va
 function IssuedList() {
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters } = useListFilters(filterParsers);
-  const [, setPeriodKeys] = useQueryStates(periodKeys);
-  const period = usePeriodParams({ defaultPreset: "todos", allowAll: true });
-  const [today] = useState(() => todayInBrasilia());
   const templates = useTemplates({});
   const number = filters.numero && /^\d+$/.test(filters.numero) ? Number(filters.numero) : undefined;
   const query: IssuedListQuery = {
     page: pagination.page,
-    ...periodDateParams(period.value, today),
     ...(filters.busca ? { search: filters.busca } : {}),
     ...(filters.modelo ? { template_id: filters.modelo } : {}),
     ...(number ? { number } : {}),
@@ -184,16 +177,20 @@ function IssuedList() {
 
   if (isApiError(issued.error) && issued.error.status === 403) return <ForbiddenState />;
 
-  const isFiltered = Boolean(filters.busca || filters.modelo || filters.numero) || period.value.preset !== "todos";
-  const clearAll = () => {
-    clearFilters();
-    void setPeriodKeys(null);
-  };
+  const isFiltered = Boolean(filters.busca || filters.modelo || filters.numero);
+  const clearAll = () => clearFilters();
   const templateOptions = (templates.data?.items ?? []).map((template) => ({ value: template.id, label: template.name }));
   if (filters.modelo && templates.data && !templateOptions.some((option) => option.value === filters.modelo)) {
     templateOptions.push({ value: filters.modelo, label: ISSUED_LIST_TEXTS.templateUnknown });
   }
   const total = issued.data?.total;
+  const templateName = filters.modelo ? (templateOptions.find((option) => option.value === filters.modelo)?.label ?? ISSUED_LIST_TEXTS.templateUnknown) : null;
+  const chips = [
+    ...(filters.modelo && templates.data
+      ? [{ key: "modelo", label: ISSUED_LIST_TEXTS.template, value: templateName ?? "", onRemove: () => setFilters({ modelo: null }) }]
+      : []),
+    ...(filters.numero ? [{ key: "numero", label: ISSUED_LIST_TEXTS.columns.number, value: filters.numero, onRemove: () => setFilters({ numero: null }) }] : []),
+  ];
 
   const helper = createDataTableColumnHelper<IssuedFormRow>();
   const numberLink = (row: IssuedFormRow, className?: string) => (
@@ -287,7 +284,7 @@ function IssuedList() {
     />
   );
 
-  const sheetValues: SheetValues = { period: period.value, modelo: filters.modelo, numero: filters.numero };
+  const sheetValues: SheetValues = { modelo: filters.modelo, numero: filters.numero };
 
   return (
     <div className="flex min-w-0 flex-col">
@@ -307,10 +304,7 @@ function IssuedList() {
             />
           }
           values={sheetValues}
-          onChange={({ period: nextPeriod, ...rest }) => {
-            setFilters(rest);
-            if (nextPeriod !== period.value) period.setValue(nextPeriod);
-          }}
+          onChange={(values) => setFilters(values)}
           renderFilters={(draft, change) => (
             <>
               <FilterField kind="select">
@@ -325,13 +319,11 @@ function IssuedList() {
               <FilterField kind="select">
                 <NumberFilter value={draft.numero} onChange={(numero) => change({ numero })} />
               </FilterField>
-              <FilterField kind="period">
-                <PeriodFilter value={draft.period} allowAll onChange={(next) => change({ period: next })} />
-              </FilterField>
             </>
           )}
-          filterCount={3}
-          activeCount={[filters.modelo, filters.numero].filter(Boolean).length + (period.value.preset === "todos" ? 0 : 1)}
+          chips={chips}
+          filterCount={2}
+          activeCount={[filters.modelo, filters.numero].filter(Boolean).length}
           isFiltered={isFiltered}
           onClear={clearAll}
         />

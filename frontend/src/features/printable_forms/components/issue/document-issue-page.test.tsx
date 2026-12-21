@@ -27,7 +27,7 @@ function servePreview(answer: () => Response | DocumentIssuePreview = () => issu
       recorded.bodies.push(await request.json());
       recorded.count += 1;
       const value = answer();
-      return value instanceof Response ? value : HttpResponse.json(value);
+      return value instanceof Response ? value : HttpResponse.json({ data: value });
     }),
   );
   return recorded;
@@ -36,8 +36,7 @@ function servePreview(answer: () => Response | DocumentIssuePreview = () => issu
 function serveContracts() {
   server.use(
     http.get(url("/printable-forms/templates/:id/contracts"), () =>
-      HttpResponse.json({
-        items: [
+      HttpResponse.json({ data: [
           {
             id: CONTRACT_ID,
             number: "004/2026",
@@ -46,7 +45,7 @@ function serveContracts() {
             harvest_name: "2026/27",
             quantity_grams: 60000000,
             quantity_text: "1.000,00 sc",
-            status: "open",
+            closed: false,
             created_at: "2026-12-05T10:00:00-03:00",
           },
           {
@@ -57,14 +56,10 @@ function serveContracts() {
             harvest_name: "2026",
             quantity_grams: 30000000,
             quantity_text: "500,00 sc",
-            status: "closed",
+            closed: true,
             created_at: "2026-11-05T10:00:00-03:00",
           },
-        ],
-        total: 2,
-        page: 1,
-        per_page: 20,
-      }),
+        ], meta: { total: 2, page: 1, per_page: 20 } }),
     ),
   );
 }
@@ -122,7 +117,7 @@ describe("DocumentIssuePage", () => {
     server.use(
       http.post(url("/printable-forms/issued"), async ({ request }) => {
         issued.bodies.push(await request.json());
-        return HttpResponse.json(anIssuedForm(), { status: 201 });
+        return HttpResponse.json({ data: anIssuedForm() }, { status: 201 });
       }),
     );
     renderForms(<DocumentIssuePage id={TEMPLATE_ID} />, { membership: ISSUER });
