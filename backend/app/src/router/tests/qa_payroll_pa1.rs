@@ -1958,12 +1958,26 @@ async fn qa_pa1_a_rel2_database_is_upgraded_by_payroll_migrate(pool: PgPool) {
     let company = api.company_of(&token).await;
     let centers = ok(&api, &token, &company, "GET", "/payroll/cost-centers", None).await;
     assert!(!centers["data"].as_array().unwrap().is_empty(), "{centers}");
-    let after_start: Vec<String> = applied(&api.pool)
-        .await
-        .into_iter()
-        .filter(|row| !row.starts_with("printable_forms._sqlx_migrations "))
+    let after_start = applied(&api.pool).await;
+    let started: Vec<&String> = after_start
+        .iter()
+        .filter(|row| !applied_after.contains(row))
         .collect();
-    assert_eq!(after_start, applied_after);
+    assert!(
+        applied_after.iter().all(|row| after_start.contains(row)),
+        "the start keeps every migration: {after_start:?}"
+    );
+    assert_eq!(
+        started.len(),
+        1,
+        "only printable_forms' migration is added at start: {started:?}"
+    );
+    assert!(
+        started.iter().all(|row| {
+            row.starts_with("printable_forms._sqlx_migrations ") && row.ends_with(" true")
+        }),
+        "only printable_forms' migration, applied: {started:?}"
+    );
 }
 
 // ---------------------------------------------------------------- Amendment 12 (head 87398085)

@@ -487,6 +487,27 @@ async fn the_121st_render_request_of_a_user_in_ten_minutes_is_429(pool: PgPool) 
 }
 
 #[sqlx::test]
+async fn a_body_over_its_limit_never_spends_the_render_budget(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let desk = desk(&api).await;
+    let oversized = json!({ "definition": "x".repeat(512 * 1024) });
+
+    for round in 0..121 {
+        let (status, _) = desk
+            .call(
+                "POST",
+                "/printable-forms/templates/document-preview",
+                Some(oversized.clone()),
+            )
+            .await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{round}");
+    }
+    let (status, rendered) = preview(&desk).await;
+
+    assert_eq!(status, StatusCode::OK, "{rendered}");
+}
+
+#[sqlx::test]
 async fn an_integration_key_is_never_granted_a_printable_forms_permission(pool: PgPool) {
     let api = Running::start(pool).await;
     let desk = desk(&api).await;
