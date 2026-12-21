@@ -194,4 +194,58 @@ mod tests {
             "novecentos e noventa e nove mil novecentos e noventa e nove"
         );
     }
+
+    #[test]
+    fn writes_the_boundaries_of_each_group_join() {
+        for (cents, words) in [
+            (101, "um real e um centavo"),
+            (2_100, "vinte e um reais"),
+            (9_999, "noventa e nove reais e noventa e nove centavos"),
+            (100_100, "mil e um reais"),
+            (100_000, "mil reais"),
+            (200_000, "dois mil reais"),
+            (11_000, "cento e dez reais"),
+            (200_000_000, "dois milhões de reais"),
+            (100_000_001, "um milhão de reais e um centavo"),
+            (100_100_000, "um milhão e mil reais"),
+            (100_000_100, "um milhão e um reais"),
+            (110_000_000, "um milhão e cem mil reais"),
+            (100_100_100, "um milhão mil e um reais"),
+            (200_000_000_000, "dois bilhões de reais"),
+            (100_000_000_100, "um bilhão e um reais"),
+            (10_000_000_000_001, "cem bilhões de reais e um centavo"),
+        ] {
+            assert_eq!(money_words(cents), words, "{cents}");
+        }
+    }
+
+    #[test]
+    fn writes_every_teen_and_ten_and_hundred() {
+        for (reais, words) in [
+            (10, "dez reais"),
+            (11, "onze reais"),
+            (12, "doze reais"),
+            (13, "treze reais"),
+            (14, "quatorze reais"),
+            (15, "quinze reais"),
+            (16, "dezesseis reais"),
+            (17, "dezessete reais"),
+            (18, "dezoito reais"),
+            (19, "dezenove reais"),
+            (20, "vinte reais"),
+            (90, "noventa reais"),
+            (101, "cento e um reais"),
+            (111, "cento e onze reais"),
+            (999, "novecentos e noventa e nove reais"),
+        ] {
+            assert_eq!(money_words(reais * 100), words, "{reais}");
+        }
+    }
+
+    #[test]
+    fn the_last_amount_below_one_trillion_is_still_in_words_and_the_first_is_digits() {
+        assert!(money_words(99_999_999_999_999).ends_with("noventa e nove centavos"));
+        assert_eq!(money_words(100_000_000_000_001), "R$ 1.000.000.000.000,01");
+        assert_eq!(money_words(200_000_000_000_000), "R$ 2.000.000.000.000,00");
+    }
 }

@@ -425,4 +425,226 @@ mod tests {
         assert_eq!(items.len(), 333);
         assert!(tree.tree().weight(&WEIGHTS) <= LIMITS.render_budget.weighted_chars);
     }
+
+    fn filler(chars: usize) -> Vec<Run> {
+        vec![text(&"a".repeat(chars))]
+    }
+
+    fn blank() -> Run {
+        Run::Blank {
+            bold: false,
+            italic: false,
+            underline: false,
+        }
+    }
+
+    fn bound(blocks: Vec<RenderBlock>, signatures: Option<Vec<RenderSignature>>) -> Bounded {
+        RenderTree::bound(blocks, signatures, &LIMITS)
+    }
+
+    fn kept_chars(tree: &Bounded, block: usize) -> usize {
+        match &tree.tree().blocks()[block] {
+            RenderBlock::Paragraph { runs, .. } => runs
+                .iter()
+                .map(|run| match run {
+                    Run::Text { text, .. } => text.chars().count(),
+                    _ => 0,
+                })
+                .sum(),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_paragraph_of_exactly_the_budget_is_whole_and_one_more_character_is_cut_back_to_it() {
+        let whole = bound(vec![paragraph(filler(60_000 - 80))], None);
+        assert_eq!(whole.cut_reason(), None);
+        assert_eq!(whole.tree().weight(&WEIGHTS), 60_000);
+
+        let over = bound(vec![paragraph(filler(60_000 - 80 + 1))], None);
+        assert_eq!(over.cut_reason(), Some(CutReason::RenderBudget));
+        assert_eq!(kept_chars(&over, 0), 60_000 - 80);
+        assert_eq!(over.tree().weight(&WEIGHTS), 60_000);
+    }
+
+    #[test]
+    fn characters_are_counted_in_scalars_when_the_tree_is_cut() {
+        let emoji = Run::Text {
+            text: "😀".repeat(60_000 - 80 + 5),
+            bold: true,
+            italic: false,
+            underline: true,
+            highlight: true,
+        };
+        let cut = bound(vec![paragraph(vec![emoji])], None);
+        assert_eq!(kept_chars(&cut, 0), 60_000 - 80);
+        match &cut.tree().blocks()[0] {
+            RenderBlock::Paragraph { runs, .. } => match &runs[0] {
+                Run::Text {
+                    bold,
+                    underline,
+                    highlight,
+                    italic,
+                    ..
+                } => assert_eq!(
+                    (*bold, *italic, *underline, *highlight),
+                    (true, false, true, true)
+                ),
+                other => panic!("{other:?}"),
+            },
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_blank_weighs_twelve_and_is_kept_or_dropped_whole() {
+        let blanks = |count: usize| vec![blank(); count];
+        let whole = bound(vec![paragraph(blanks(4_993))], None);
+        assert_eq!(whole.cut_reason(), None);
+        assert_eq!(whole.tree().weight(&WEIGHTS), 80 + 12 * 4_993);
+
+        let mut runs = blanks(4_993);
+        runs.push(text(&"a".repeat(60_000 - 80 - 12 * 4_993)));
+        assert_eq!(
+            bound(vec![paragraph(runs.clone())], None).cut_reason(),
+            None
+        );
+        runs.push(blank());
+        let cut = bound(vec![paragraph(runs)], None);
+        assert_eq!(cut.cut_reason(), Some(CutReason::RenderBudget));
+        assert_eq!(cut.tree().weight(&WEIGHTS), 60_000);
+    }
+
+    #[test]
+    fn a_break_weighs_forty_and_the_one_that_does_not_fit_is_dropped() {
+        let breaks = |count: usize| vec![Run::Break; count];
+        let whole = bound(vec![paragraph(breaks(1_498))], None);
+        assert_eq!(whole.cut_reason(), None);
+        assert_eq!(whole.tree().weight(&WEIGHTS), 80 + 40 * 1_498);
+        let cut = bound(vec![paragraph(breaks(1_499))], None);
+        assert_eq!(cut.cut_reason(), Some(CutReason::RenderBudget));
+        match &cut.tree().blocks()[0] {
+            RenderBlock::Paragraph { runs, .. } => assert_eq!(runs.len(), 1_498),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn list_items_weigh_eighty_each_plus_their_text_and_the_list_is_cut_by_items() {
+        let list = |items: usize| RenderBlock::List {
+            style: ListStyle::Bulleted,
+            align: Align::Left,
+            items: vec![filler(1); items],
+        };
+        let whole = bound(vec![list(739)], None);
+        assert_eq!(whole.cut_reason(), None);
+        assert_eq!(whole.tree().weight(&WEIGHTS), 80 + 81 * 739);
+        let cut = bound(vec![list(740)], None);
+        assert_eq!(cut.cut_reason(), Some(CutReason::RenderBudget));
+        match &cut.tree().blocks()[0] {
+            RenderBlock::List { items, .. } => assert_eq!(items.len(), 739),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn many_empty_blocks_are_cut_by_the_block_weight() {
+        let whole = bound(vec![paragraph(Vec::new()); 750], None);
+        assert_eq!(whole.cut_reason(), None);
+        let cut = bound(vec![paragraph(Vec::new()); 751], None);
+        assert_eq!(cut.cut_reason(), Some(CutReason::RenderBudget));
+        assert_eq!(cut.tree().blocks().len(), 750);
+    }
+
+    #[test]
+    fn a_signature_line_weighs_two_hundred_plus_its_runs_and_goes_whole_or_not_at_all() {
+        let line = RenderSignature {
+            label: vec![text("AB")],
+            caption: vec![text("C")],
+        };
+        let body_exact = 60_000 - 203;
+        let whole = bound(
+            vec![paragraph(filler(body_exact - 80))],
+            Some(vec![line.clone()]),
+        );
+        assert_eq!(whole.cut_reason(), None);
+        assert_eq!(whole.tree().weight(&WEIGHTS), 60_000);
+        assert!(whole.tree().signatures().is_some());
+
+        let over = bound(
+            vec![paragraph(filler(body_exact - 80 + 1))],
+            Some(vec![line]),
+        );
+        assert_eq!(over.cut_reason(), Some(CutReason::RenderBudget));
+        assert!(over.tree().signatures().is_none());
+        assert_eq!(kept_chars(&over, 0), body_exact - 80 + 1);
+    }
+
+    #[test]
+    fn four_signature_lines_weigh_eight_hundred_and_their_runs() {
+        let lines: Vec<RenderSignature> = (0..4).map(|_| signature()).collect();
+        let tree = bound(vec![paragraph(Vec::new())], Some(lines));
+        assert_eq!(tree.tree().weight(&WEIGHTS), 80 + 4 * (200 + 8 + 12));
+    }
+
+    #[test]
+    fn the_tenth_page_break_cuts_before_itself_and_drops_the_signatures_and_what_follows() {
+        let mut blocks = vec![paragraph(filler(3))];
+        for _ in 0..9 {
+            blocks.push(RenderBlock::PageBreak);
+            blocks.push(paragraph(filler(2)));
+        }
+        let nine = bound(blocks.clone(), Some(vec![signature()]));
+        assert_eq!(nine.cut_reason(), None);
+        assert!(nine.tree().signatures().is_some());
+
+        blocks.push(RenderBlock::PageBreak);
+        blocks.push(paragraph(filler(7)));
+        let ten = bound(blocks, Some(vec![signature()]));
+        assert_eq!(ten.cut_reason(), Some(CutReason::PageBreaks));
+        assert!(ten.tree().signatures().is_none());
+        let breaks = ten
+            .tree()
+            .blocks()
+            .iter()
+            .filter(|block| matches!(block, RenderBlock::PageBreak))
+            .count();
+        assert_eq!(breaks, 9);
+        assert!(matches!(
+            ten.tree().blocks().last(),
+            Some(RenderBlock::Paragraph { .. })
+        ));
+        assert_eq!(kept_chars(&ten, ten.tree().blocks().len() - 1), 2);
+    }
+
+    #[test]
+    fn page_breaks_win_the_reason_when_both_limits_are_crossed() {
+        let mut blocks = vec![paragraph(filler(70_000))];
+        for _ in 0..10 {
+            blocks.push(RenderBlock::PageBreak);
+        }
+        let both = bound(blocks, None);
+        assert_eq!(both.cut_reason(), Some(CutReason::PageBreaks));
+        assert_eq!(both.tree().weight(&WEIGHTS), 60_000);
+        assert_eq!(both.into_whole(), Err(CutReason::PageBreaks));
+    }
+
+    #[test]
+    fn only_a_whole_tree_leaves_the_bounded_wrapper() {
+        let whole = bound(vec![paragraph(filler(10))], Some(vec![signature()]));
+        let tree = whole.into_whole().unwrap();
+        assert_eq!(tree.blocks().len(), 1);
+        assert!(tree.signatures().is_some());
+        assert_eq!(
+            bound(vec![paragraph(filler(60_000))], None).into_whole(),
+            Err(CutReason::RenderBudget)
+        );
+    }
+
+    #[test]
+    fn an_empty_tree_is_whole() {
+        let empty = bound(Vec::new(), None);
+        assert_eq!(empty.cut_reason(), None);
+        assert_eq!(empty.tree().weight(&WEIGHTS), 0);
+    }
 }

@@ -148,4 +148,100 @@ mod tests {
         assert_eq!(missing_record_permission(&required, |_| true), None);
         assert_eq!(missing_record_permission(&[], |_| false), None);
     }
+
+    #[test]
+    fn each_source_lists_its_record_permissions_in_a_fixed_order() {
+        use VariableKey::*;
+        let seller = Some(PartnerRole::Seller);
+        for (source, keys, expected) in [
+            (
+                DataSource::SaleContract,
+                vec![ContractNumber],
+                vec!["contract:read"],
+            ),
+            (
+                DataSource::SaleContract,
+                vec![ContractNumber, PartnerCity],
+                vec!["contract:read", "partner:read"],
+            ),
+            (
+                DataSource::PurchaseContract,
+                vec![PartnerName, ContractPremiumPerSack],
+                vec!["contract:read"],
+            ),
+            (
+                DataSource::PurchaseContract,
+                vec![PartnerPhone],
+                vec!["contract:read", "partner:read"],
+            ),
+            (DataSource::Partner, vec![PartnerName], vec!["partner:read"]),
+            (
+                DataSource::Partner,
+                vec![CompanyName, DateToday],
+                vec!["partner:read"],
+            ),
+            (DataSource::None, vec![CompanyName], vec![]),
+        ] {
+            let role = (source != DataSource::None).then_some(seller).flatten();
+            assert_eq!(
+                required_permissions(&with(source, role, &keys)),
+                expected,
+                "{source:?} {keys:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_partner_key_but_the_name_asks_for_partner_read_with_a_contract() {
+        for key in VariableKey::ALL
+            .iter()
+            .filter(|key| key.group() == VariableGroup::Partner)
+        {
+            let permissions = required_permissions(&with(
+                DataSource::PurchaseContract,
+                Some(PartnerRole::Seller),
+                &[*key],
+            ));
+            if *key == VariableKey::PartnerName {
+                assert_eq!(permissions, ["contract:read"]);
+            } else {
+                assert_eq!(permissions, ["contract:read", "partner:read"], "{key:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_missing_permission_names_the_right_text() {
+        let texts = |required: &[&'static str], granted: &[&str]| {
+            missing_record_permission(required, |code| granted.contains(&code))
+                .map(|(code, text)| (code.to_string(), text.to_string()))
+        };
+        let partner = Some((
+            "partner:read".to_string(),
+            "Você não tem permissão para ver parceiros.".to_string(),
+        ));
+        let contract = Some((
+            "contract:read".to_string(),
+            "Você não tem permissão para ver contratos.".to_string(),
+        ));
+        assert_eq!(texts(&[], &[]), None);
+        assert_eq!(texts(&["partner:read"], &[]), partner);
+        assert_eq!(texts(&["contract:read"], &[]), contract);
+        assert_eq!(texts(&["contract:read", "partner:read"], &[]), partner);
+        assert_eq!(
+            texts(&["contract:read", "partner:read"], &["partner:read"]),
+            contract
+        );
+        assert_eq!(
+            texts(&["contract:read", "partner:read"], &["contract:read"]),
+            partner
+        );
+        assert_eq!(
+            texts(
+                &["contract:read", "partner:read"],
+                &["contract:read", "partner:read"]
+            ),
+            None
+        );
+    }
 }
