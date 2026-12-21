@@ -304,4 +304,125 @@ mod tests {
             [PathMessage::new("body", TOO_MANY_PAGES_ON_PUBLISH)]
         );
     }
+
+    #[test]
+    fn every_route_reports_the_offset_of_the_first_unprintable_scalar_of_each_node() {
+        let value = json!({
+            "format": 1, "kind": "document", "data_source": "none", "partner_role": null,
+            "free_fields": [],
+            "body": [
+                { "type": "heading", "level": 1, "align": "center",
+                  "content": [ { "type": "text", "text": "T\u{9}" } ] },
+                { "type": "list", "style": "numbered", "align": "left", "items": [
+                    { "content": [ { "type": "text", "text": "ok" } ] },
+                    { "content": [ { "type": "text", "text": "😀e\u{301}\u{200B}" } ] } ] }
+            ],
+            "signatures": { "lines": [
+                { "label": [ { "type": "text", "text": "A\u{2028}" } ], "caption": [] } ] }
+        });
+        let expected = vec![
+            PathMessage::new("body.0.content.0", UNPRINTABLE_TEXT).at_offset(1),
+            PathMessage::new("body.1.items.1.content.0", UNPRINTABLE_TEXT).at_offset(3),
+            PathMessage::new("signatures.lines.0.label.0", UNPRINTABLE_TEXT).at_offset(1),
+        ];
+        for route in [
+            DefinitionRoute::DraftSave { stored: None },
+            DefinitionRoute::BuilderPreview,
+            DefinitionRoute::Publish,
+        ] {
+            let refusal = detailed(
+                check_document_level_one(
+                    &value,
+                    CompanyKind::GrainMerchant,
+                    route,
+                    &FakeFontCoverage::default(),
+                )
+                .unwrap_err(),
+            );
+            assert_eq!(refusal.code, "invalid");
+            assert_eq!(refusal.status, DetailedStatus::UnprocessableEntity);
+            assert_eq!(refusal.details, expected, "{route:?}");
+            assert_eq!(refusal.field.as_deref(), Some("body.0.content.0"));
+        }
+    }
+
+    #[test]
+    fn a_form_definition_is_refused_on_kind_by_every_route_with_the_api_only_text() {
+        let mut value = with_field("f_localent");
+        value["kind"] = json!("form");
+        for route in [
+            DefinitionRoute::DraftSave { stored: None },
+            DefinitionRoute::BuilderPreview,
+        ] {
+            let refusal = detailed(
+                check_document_level_one(
+                    &value,
+                    CompanyKind::Farm,
+                    route,
+                    &FakeFontCoverage::default(),
+                )
+                .unwrap_err(),
+            );
+            assert_eq!(refusal.field.as_deref(), Some("kind"));
+            assert_eq!(
+                refusal.message,
+                "Este tipo de modelo ainda não está disponível."
+            );
+        }
+    }
+
+    #[test]
+    fn the_company_kind_is_the_only_input_to_the_purchase_contract_not_found() {
+        let value = definition(
+            "sale_contract",
+            Some("buyer"),
+            json!({ "type": "variable", "key": "contract.number" }),
+        );
+        for kind in [CompanyKind::Farm, CompanyKind::GrainMerchant] {
+            assert!(
+                check_document_level_one(
+                    &value,
+                    kind,
+                    DefinitionRoute::Publish,
+                    &FakeFontCoverage::default(),
+                )
+                .is_ok()
+            );
+        }
+    }
+
+    #[test]
+    fn a_draft_with_every_kind_of_incompleteness_is_saved_and_warned_by_the_preview() {
+        let value = json!({
+            "format": 1, "kind": "document", "data_source": "none", "partner_role": null,
+            "free_fields": [
+                { "id": "f_aaaaaaaa", "label": "", "type": "money", "required": false }
+            ],
+            "body": [ { "type": "paragraph", "align": "left", "content": [
+                { "type": "variable", "key": "partner.name" },
+                { "type": "free_field", "id": "f_bbbbbbbb" } ] } ],
+            "signatures": { "lines": [ { "label": [], "caption": [] } ] }
+        });
+        let parsed = check_document_level_one(
+            &value,
+            CompanyKind::Farm,
+            DefinitionRoute::DraftSave { stored: None },
+            &FakeFontCoverage::default(),
+        )
+        .unwrap();
+        let warnings: Vec<String> = builder_preview_warnings(&parsed)
+            .into_iter()
+            .map(|detail| detail.path)
+            .collect();
+        assert_eq!(
+            warnings,
+            [
+                "body.0.content.0",
+                "body.0.content.1",
+                "free_fields.f_aaaaaaaa.label",
+                "signatures.lines.0.label"
+            ]
+        );
+        assert_eq!(publish_problems(&parsed, &[]).len(), 4);
+    }
 }

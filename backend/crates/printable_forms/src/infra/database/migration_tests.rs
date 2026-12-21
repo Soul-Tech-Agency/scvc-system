@@ -853,3 +853,724 @@ async fn every_table_refuses_truncate(pool: PgPool) {
         assert_eq!(outcome(result), "restricted", "{table}");
     }
 }
+
+fn other_company(fixture: &Fixture) -> Fixture {
+    Fixture {
+        pool: fixture.pool.clone(),
+        company: Uuid::now_v7(),
+    }
+}
+
+async fn published_document(fixture: &Fixture, name: &str, source: &str) -> Uuid {
+    let template = fixture.template("document", name, false).await.unwrap();
+    assert_eq!(
+        fixture
+            .version(template, 1, "document", "published", document(source))
+            .await,
+        "accepted"
+    );
+    template
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_same_template_name_is_free_in_another_company(pool: PgPool) {
+    let fixture = Fixture::new(pool).await;
+    let other = other_company(&fixture);
+    assert!(
+        fixture
+            .template("document", "Contrato", false)
+            .await
+            .is_ok()
+    );
+    assert!(other.template("document", "Contrato", false).await.is_ok());
+    assert_eq!(
+        fixture.template("document", "contrato", false).await,
+        Err("templates_name_key".to_string())
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn no_row_reaches_another_companys_template_version_or_issued_form(pool: PgPool) {
+    let fixture = Fixture::new(pool).await;
+    let other = other_company(&fixture);
+    let template = published_document(&fixture, "Contrato", "none").await;
+
+    assert_eq!(
+        other
+            .version(template, 2, "document", "draft", document("none"))
+            .await,
+        "template_versions_template_fkey"
+    );
+    let issued = other
+        .issue(template, 1, "document", Some("none"), false, 1)
+        .await;
+    assert!(
+        [
+            "issued_forms_template_fkey",
+            "issued_forms_version_fkey",
+            "issued_forms_kind_fkey"
+        ]
+        .contains(&issued.as_str()),
+        "{issued}"
+    );
+    let copy = sqlx::query(
+        "INSERT INTO printable_forms.templates
+           (id, company_id, kind, name, name_key, copied_from_id, created_by, created_at)
+         VALUES ($1, $2, 'document', 'Cópia', 'copia', $3, $4, now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(other.company)
+    .bind(template)
+    .bind(Uuid::now_v7())
+    .execute(&fixture.pool)
+    .await;
+    assert_eq!(outcome(copy), "templates_copied_from_fkey");
+    let counter = sqlx::query(
+        "INSERT INTO printable_forms.form_counters (company_id, template_id, last_number)
+         VALUES ($1, $2, 1)",
+    )
+    .bind(other.company)
+    .bind(template)
+    .execute(&fixture.pool)
+    .await;
+    assert_eq!(outcome(counter), "form_counters_template_fkey");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_duplicated_from_reference_stays_inside_the_company(pool: PgPool) {
+    let fixture = Fixture::new(pool).await;
+    let other = other_company(&fixture);
+    let template = published_document(&fixture, "Contrato", "none").await;
+    let other_template = published_document(&other, "Contrato", "none").await;
+    assert_eq!(
+        fixture
+            .issue(template, 1, "document", Some("none"), false, 1)
+            .await,
+        "accepted"
+    );
+    assert_eq!(
+        other
+            .issue(other_template, 1, "document", Some("none"), false, 1)
+            .await,
+        "accepted"
+    );
+    let from: Uuid =
+        sqlx::query_scalar("SELECT id FROM printable_forms.issued_forms WHERE company_id = $1")
+            .bind(fixture.company)
+            .fetch_one(&fixture.pool)
+            .await
+            .unwrap();
+
+    let insert = |company: Uuid, template: Uuid, number: i64, from: Uuid| {
+        sqlx::query(
+            "INSERT INTO printable_forms.issued_forms
+               (id, company_id, template_id, template_version, kind, data_source, number,
+                template_name, field_values, search_text, file_id, file_sha256, file_size,
+                request_id, duplicated_from_id, issued_by, issued_at)
+             VALUES ($1, $2, $3, 1, 'document', 'none', $4, 'Contrato', '{}', '', $1,
+                     decode(repeat('ab', 32), 'hex'), 10, $1, $5, $1, now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(company)
+        .bind(template)
+        .bind(number)
+        .bind(from)
+    };
+    assert_eq!(
+        outcome(
+            insert(other.company, other_template, 2, from)
+                .execute(&fixture.pool)
+                .await
+        ),
+        "issued_forms_duplicated_from_fkey"
+    );
+    assert_eq!(
+        outcome(
+            insert(fixture.company, template, 2, Uuid::now_v7())
+                .execute(&fixture.pool)
+                .await
+        ),
+        "issued_forms_duplicated_from_fkey"
+    );
+    assert_eq!(
+        outcome(
+            insert(fixture.company, template, 2, from)
+                .execute(&fixture.pool)
+                .await
+        ),
+        "accepted"
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_data_source_column_is_generated_from_the_definition_and_never_written(pool: PgPool) {
+    let fixture = Fixture::new(pool).await;
+    let template = fixture
+        .template("document", "Contrato", false)
+        .await
+        .unwrap();
+    fixture
+        .version(template, 1, "document", "draft", document("partner"))
+        .await;
+    let read = || async {
+        sqlx::query_scalar::<_, Option<String>>(
+            "SELECT data_source FROM printable_forms.template_versions WHERE template_id = $1",
+        )
+        .bind(template)
+        .fetch_one(&fixture.pool)
+        .await
+        .unwrap()
+    };
+    assert_eq!(read().await.as_deref(), Some("partner"));
+
+    assert_eq!(
+        fixture
+            .run(
+                "UPDATE printable_forms.template_versions
+                   SET definition = '{\"format\": 1, \"kind\": \"document\", \"data_source\": \"sale_contract\"}'
+                 WHERE template_id = $1",
+                template
+            )
+            .await,
+        "accepted"
+    );
+    assert_eq!(read().await.as_deref(), Some("sale_contract"));
+    assert_eq!(
+        fixture
+            .run(
+                "UPDATE printable_forms.template_versions
+                   SET definition = '{\"format\": 1, \"kind\": \"document\"}'
+                 WHERE template_id = $1",
+                template
+            )
+            .await,
+        "accepted"
+    );
+    assert_eq!(read().await, None);
+
+    for statement in [
+        "UPDATE printable_forms.template_versions SET data_source = 'none' WHERE template_id = $1",
+        "INSERT INTO printable_forms.template_versions
+           (company_id, template_id, number, kind, status, definition, data_source, row_version,
+            updated_at, updated_by)
+         SELECT company_id, template_id, 9, kind, 'draft', definition, 'none', 1, now(), updated_by
+           FROM printable_forms.template_versions WHERE template_id = $1",
+    ] {
+        let result = fixture.run(statement, template).await;
+        assert!(
+            result.starts_with("database error"),
+            "{statement}: {result}"
+        );
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_draft_changes_its_content_but_never_its_key_or_its_template_kind(pool: PgPool) {
+    let fixture = Fixture::new(pool).await;
+    let template = fixture
+        .template("document", "Contrato", false)
+        .await
+        .unwrap();
+    fixture
+        .version(template, 1, "document", "draft", document("none"))
+        .await;
+    let cases = [
+        (
+            "UPDATE printable_forms.template_versions SET company_id = gen_random_uuid()
+               WHERE template_id = $1",
+            "restricted",
+        ),
+        (
+            "UPDATE printable_forms.template_versions SET template_id = gen_random_uuid()
+               WHERE template_id = $1",
+            "restricted",
+        ),
+        (
+            "UPDATE printable_forms.template_versions SET kind = 'form' WHERE template_id = $1",
+            "template_versions_definition_check",
+        ),
+        (
+            "UPDATE printable_forms.template_versions
+               SET kind = 'form', definition = '{\"format\": 1, \"kind\": \"form\"}'
+             WHERE template_id = $1",
+            "template_versions_kind_fkey",
+        ),
+        (
+            "UPDATE printable_forms.template_versions SET definition = '{\"format\": 1}'
+               WHERE template_id = $1",
+            "template_versions_definition_check",
+        ),
+        (
+            "UPDATE printable_forms.template_versions
+               SET row_version = row_version + 1, updated_at = now() WHERE template_id = $1",
+            "accepted",
+        ),
+    ];
+    for (statement, expected) in cases {
+        assert_eq!(
+            fixture.run(statement, template).await,
+            expected,
+            "{statement}"
+        );
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_published_version_refuses_every_update_and_a_flip_back_to_draft(pool: PgPool) {
+    let fixture = Fixture::new(pool).await;
+    let template = published_document(&fixture, "Contrato", "none").await;
+    for statement in [
+        "UPDATE printable_forms.template_versions SET row_version = row_version + 1
+           WHERE template_id = $1",
+        "UPDATE printable_forms.template_versions
+           SET status = 'draft', layout_revision = NULL, published_at = NULL, published_by = NULL
+         WHERE template_id = $1",
+        "UPDATE printable_forms.template_versions SET updated_at = now() WHERE template_id = $1",
+    ] {
+        assert_eq!(
+            fixture.run(statement, template).await,
+            "restricted",
+            "{statement}"
+        );
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_counter_keeps_its_key_and_never_goes_back_or_stays(pool: PgPool) {
+    let fixture = Fixture::new(pool).await;
+    let template = published_document(&fixture, "Contrato", "none").await;
+    let other_template = published_document(&fixture, "Outro", "none").await;
+    sqlx::query(
+        "INSERT INTO printable_forms.form_counters (company_id, template_id, last_number)
+         VALUES ($1, $2, 5)",
+    )
+    .bind(fixture.company)
+    .bind(template)
+    .execute(&fixture.pool)
+    .await
+    .unwrap();
+    for statement in [
+        "UPDATE printable_forms.form_counters SET last_number = last_number - 1 WHERE template_id = $1",
+        "UPDATE printable_forms.form_counters SET last_number = last_number WHERE template_id = $1",
+        "UPDATE printable_forms.form_counters SET last_number = 1 WHERE template_id = $1",
+        "UPDATE printable_forms.form_counters SET company_id = gen_random_uuid(),
+           last_number = last_number + 1 WHERE template_id = $1",
+    ] {
+        assert_eq!(
+            fixture.run(statement, template).await,
+            "restricted",
+            "{statement}"
+        );
+    }
+    let moved = sqlx::query(
+        "UPDATE printable_forms.form_counters SET template_id = $2, last_number = last_number + 1
+         WHERE template_id = $1",
+    )
+    .bind(template)
+    .bind(other_template)
+    .execute(&fixture.pool)
+    .await;
+    assert_eq!(outcome(moved), "restricted");
+    assert_eq!(
+        fixture
+            .run(
+                "UPDATE printable_forms.form_counters SET last_number = last_number + 1
+                   WHERE template_id = $1",
+                template
+            )
+            .await,
+        "accepted"
+    );
+}
+
+const ISSUE_WITH: &str = "INSERT INTO printable_forms.issued_forms
+       (id, company_id, template_id, template_version, template_version_status, kind, data_source,
+        number, template_name, field_values, search_text, file_id, file_sha256, file_size,
+        logo_sha256, request_id, issued_by, issued_at)
+     VALUES ($1, $2, $3, 1, {status}, 'document', 'none', 1, {name}, {values}, '', $1,
+             {sha}, {size}, {logo}, gen_random_uuid(), $1, now())";
+
+#[sqlx::test(migrations = false)]
+async fn an_issued_form_refuses_a_blank_name_a_bad_hash_a_bad_size_and_non_object_values(
+    pool: PgPool,
+) {
+    let fixture = Fixture::new(pool).await;
+    let template = published_document(&fixture, "Contrato", "none").await;
+    let good = [
+        ("status", "'published'"),
+        ("name", "'Contrato'"),
+        ("values", "'{}'"),
+        ("sha", "decode(repeat('ab', 32), 'hex')"),
+        ("size", "10"),
+        ("logo", "NULL"),
+    ];
+    let cases = [
+        ("name", "'   '", "issued_forms_template_name_check"),
+        ("values", "'[]'", "issued_forms_field_values_check"),
+        ("values", "'\"text\"'", "issued_forms_field_values_check"),
+        (
+            "sha",
+            "decode(repeat('ab', 31), 'hex')",
+            "issued_forms_file_sha256_check",
+        ),
+        (
+            "sha",
+            "decode(repeat('ab', 33), 'hex')",
+            "issued_forms_file_sha256_check",
+        ),
+        ("size", "0", "issued_forms_file_size_check"),
+        (
+            "logo",
+            "decode(repeat('ab', 31), 'hex')",
+            "issued_forms_logo_sha256_check",
+        ),
+        (
+            "status",
+            "'draft'",
+            "issued_forms_template_version_status_check",
+        ),
+        ("logo", "decode(repeat('cd', 32), 'hex')", "accepted"),
+    ];
+    for (piece, value, expected) in cases {
+        let mut statement = ISSUE_WITH.to_string();
+        for (name, default) in good {
+            let chosen = if name == piece { value } else { default };
+            statement = statement.replace(&format!("{{{name}}}"), chosen);
+        }
+        let result = outcome(
+            sqlx::query(sqlx::AssertSqlSafe(statement))
+                .bind(Uuid::now_v7())
+                .bind(fixture.company)
+                .bind(template)
+                .execute(&fixture.pool)
+                .await,
+        );
+        assert_eq!(result, expected, "{piece} = {value}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_issued_form_refuses_a_repeated_request_id_within_the_company_only(pool: PgPool) {
+    let fixture = Fixture::new(pool).await;
+    let other = other_company(&fixture);
+    let template = published_document(&fixture, "Contrato", "none").await;
+    let other_template = published_document(&other, "Contrato", "none").await;
+    let request = Uuid::now_v7();
+    let insert = |company: Uuid, template: Uuid, number: i64| {
+        sqlx::query(
+            "INSERT INTO printable_forms.issued_forms
+               (id, company_id, template_id, template_version, kind, data_source, number,
+                template_name, field_values, search_text, file_id, file_sha256, file_size,
+                request_id, issued_by, issued_at)
+             VALUES ($1, $2, $3, 1, 'document', 'none', $4, 'Contrato', '{}', '', $1,
+                     decode(repeat('ab', 32), 'hex'), 10, $5, $1, now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(company)
+        .bind(template)
+        .bind(number)
+        .bind(request)
+    };
+    assert_eq!(
+        outcome(
+            insert(fixture.company, template, 1)
+                .execute(&fixture.pool)
+                .await
+        ),
+        "accepted"
+    );
+    assert_eq!(
+        outcome(
+            insert(fixture.company, template, 2)
+                .execute(&fixture.pool)
+                .await
+        ),
+        "issued_forms_request_key"
+    );
+    assert_eq!(
+        outcome(
+            insert(other.company, other_template, 1)
+                .execute(&fixture.pool)
+                .await
+        ),
+        "accepted"
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_logo_refuses_an_empty_file_and_a_short_hash(pool: PgPool) {
+    let fixture = Fixture::new(pool).await;
+    let insert = |size: i32, bytes: i32| {
+        sqlx::query(
+            "INSERT INTO printable_forms.logos
+               (id, company_id, file_id, media_type, width_px, height_px, size_bytes, sha256,
+                uploaded_by, uploaded_at)
+             VALUES ($1, $2, $1, 'image/jpeg', 10, 10, $3, decode(repeat('ab', $4), 'hex'), $1, now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(fixture.company)
+        .bind(size)
+        .bind(bytes)
+    };
+    assert_eq!(
+        outcome(insert(0, 32).execute(&fixture.pool).await),
+        "logos_size_bytes_check"
+    );
+    assert_eq!(
+        outcome(insert(10, 16).execute(&fixture.pool).await),
+        "logos_sha256_check"
+    );
+    assert_eq!(
+        outcome(insert(10, 32).execute(&fixture.pool).await),
+        "accepted"
+    );
+}
+
+async fn purge_transaction(
+    fixture: &Fixture,
+    company: Uuid,
+) -> sqlx::Transaction<'static, sqlx::Postgres> {
+    let mut transaction = fixture.pool.begin().await.unwrap();
+    sqlx::query(
+        "SELECT set_config('printable_forms.purging_company', $1 || ':' || txid_current()::text, true)",
+    )
+    .bind(company.to_string())
+    .execute(&mut *transaction)
+    .await
+    .unwrap();
+    transaction
+}
+
+async fn seed_every_table(fixture: &Fixture) -> Uuid {
+    let template = published_document(fixture, "Contrato", "none").await;
+    assert_eq!(
+        fixture
+            .issue(template, 1, "document", Some("none"), false, 1)
+            .await,
+        "accepted"
+    );
+    sqlx::query(
+        "INSERT INTO printable_forms.form_counters (company_id, template_id, last_number)
+         VALUES ($1, $2, 1)",
+    )
+    .bind(fixture.company)
+    .bind(template)
+    .execute(&fixture.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO printable_forms.logos
+           (id, company_id, file_id, media_type, width_px, height_px, size_bytes, sha256,
+            uploaded_by, uploaded_at)
+         VALUES ($1, $2, $1, 'image/png', 10, 10, 100, decode(repeat('ab', 32), 'hex'), $1, now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(fixture.company)
+    .execute(&fixture.pool)
+    .await
+    .unwrap();
+    template
+}
+
+async fn counts(pool: &PgPool, company: Uuid) -> Vec<i64> {
+    let mut found = Vec::new();
+    for table in TABLES {
+        let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT count(*) FROM printable_forms.{table} WHERE company_id = $1"
+        )))
+        .bind(company)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        found.push(count);
+    }
+    found
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_company_purge_deletes_every_table_in_order_and_touches_nothing_else(pool: PgPool) {
+    let fixture = Fixture::new(pool).await;
+    let other = other_company(&fixture);
+    seed_every_table(&fixture).await;
+    seed_every_table(&other).await;
+    assert_eq!(
+        counts(&fixture.pool, fixture.company).await,
+        [1, 1, 1, 1, 1]
+    );
+
+    let mut transaction = purge_transaction(&fixture, fixture.company).await;
+    for table in [
+        "issued_forms",
+        "form_counters",
+        "template_versions",
+        "templates",
+        "logos",
+    ] {
+        let deleted = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DELETE FROM printable_forms.{table} WHERE company_id = $1"
+        )))
+        .bind(fixture.company)
+        .execute(&mut *transaction)
+        .await
+        .unwrap();
+        assert_eq!(deleted.rows_affected(), 1, "{table}");
+    }
+    transaction.commit().await.unwrap();
+
+    assert_eq!(
+        counts(&fixture.pool, fixture.company).await,
+        [0, 0, 0, 0, 0]
+    );
+    assert_eq!(counts(&fixture.pool, other.company).await, [1, 1, 1, 1, 1]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_purge_of_one_company_cannot_delete_the_rows_of_another(pool: PgPool) {
+    let fixture = Fixture::new(pool).await;
+    let other = other_company(&fixture);
+    seed_every_table(&fixture).await;
+
+    for table in [
+        "issued_forms",
+        "form_counters",
+        "template_versions",
+        "logos",
+    ] {
+        let mut transaction = purge_transaction(&fixture, other.company).await;
+        let result = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DELETE FROM printable_forms.{table} WHERE company_id = $1"
+        )))
+        .bind(fixture.company)
+        .execute(&mut *transaction)
+        .await;
+        assert_eq!(outcome(result), "restricted", "{table}");
+    }
+    assert_eq!(
+        counts(&fixture.pool, fixture.company).await,
+        [1, 1, 1, 1, 1]
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_purge_never_opens_an_update_of_issued_forms_logos_or_published_versions(pool: PgPool) {
+    let fixture = Fixture::new(pool).await;
+    let template = seed_every_table(&fixture).await;
+    for statement in [
+        "UPDATE printable_forms.issued_forms SET search_text = 'x' WHERE template_id = $1",
+        "UPDATE printable_forms.logos SET width_px = 20 WHERE company_id = (SELECT company_id FROM printable_forms.templates WHERE id = $1)",
+        "UPDATE printable_forms.template_versions SET row_version = row_version + 1 WHERE template_id = $1",
+        "UPDATE printable_forms.form_counters SET last_number = last_number + 2 WHERE template_id = $1",
+        "UPDATE printable_forms.templates SET kind = 'form' WHERE id = $1",
+    ] {
+        let mut transaction = purge_transaction(&fixture, fixture.company).await;
+        let result = outcome(
+            sqlx::query(sqlx::AssertSqlSafe(statement))
+                .bind(template)
+                .execute(&mut *transaction)
+                .await,
+        );
+        assert_eq!(result, "restricted", "{statement}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_issued_form_blocks_deleting_its_template_and_its_published_version(pool: PgPool) {
+    let fixture = Fixture::new(pool).await;
+    let template = seed_every_table(&fixture).await;
+    let version = fixture
+        .run(
+            "DELETE FROM printable_forms.template_versions WHERE template_id = $1",
+            template,
+        )
+        .await;
+    assert_eq!(version, "restricted");
+    let template_delete = fixture
+        .run(
+            "DELETE FROM printable_forms.templates WHERE id = $1",
+            template,
+        )
+        .await;
+    assert!(
+        template_delete == "template_versions_template_fkey"
+            || template_delete.starts_with("form_counters")
+            || template_delete.starts_with("issued_forms")
+            || template_delete.starts_with("template_versions"),
+        "{template_delete}"
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn only_the_indexes_of_the_adr_exist_and_the_partial_ones_are_partial(pool: PgPool) {
+    let fixture = Fixture::new(pool).await;
+    let names: Vec<String> = sqlx::query_scalar(
+        "SELECT indexname FROM pg_indexes
+          WHERE schemaname = 'printable_forms'
+            AND indexname NOT IN (SELECT conname FROM pg_constraint
+                                   WHERE connamespace = 'printable_forms'::regnamespace)
+          ORDER BY indexname",
+    )
+    .fetch_all(&fixture.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        names,
+        [
+            "issued_forms_duplicated_from_idx",
+            "issued_forms_list_idx",
+            "issued_forms_number_idx",
+            "issued_forms_template_list_idx",
+            "logos_list_idx",
+            "template_versions_draft_key",
+            "templates_copied_from_idx",
+            "templates_list_idx",
+            "templates_name_key",
+        ]
+    );
+    for (index, predicate) in [
+        ("templates_name_key", "archived_at IS NULL"),
+        ("templates_copied_from_idx", "copied_from_id IS NOT NULL"),
+        ("template_versions_draft_key", "status = 'draft'"),
+        (
+            "issued_forms_duplicated_from_idx",
+            "duplicated_from_id IS NOT NULL",
+        ),
+    ] {
+        let definition: String =
+            sqlx::query_scalar("SELECT indexdef FROM pg_indexes WHERE indexname = $1")
+                .bind(index)
+                .fetch_one(&fixture.pool)
+                .await
+                .unwrap();
+        assert!(definition.contains(predicate), "{index}: {definition}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn every_table_carries_the_company_in_a_not_null_column(pool: PgPool) {
+    let fixture = Fixture::new(pool).await;
+    for table in TABLES {
+        let nullable: String = sqlx::query_scalar(
+            "SELECT is_nullable FROM information_schema.columns
+              WHERE table_schema = 'printable_forms' AND table_name = $1 AND column_name = 'company_id'",
+        )
+        .bind(table)
+        .fetch_one(&fixture.pool)
+        .await
+        .unwrap();
+        assert_eq!(nullable, "NO", "{table}");
+    }
+}
+
+#[test]
+fn the_migration_sets_a_lock_timeout_and_ships_a_down_file() {
+    let up = include_str!("../../../migrations/20261221120000_create_printable_forms.up.sql");
+    let down = include_str!("../../../migrations/20261221120000_create_printable_forms.down.sql");
+    assert!(up.starts_with("SET LOCAL lock_timeout = '5s';"));
+    for table in TABLES {
+        assert!(
+            down.contains(&format!("printable_forms.{table}")),
+            "{table}"
+        );
+    }
+    assert!(down.contains("printable_forms.forbid_change()"));
+}
