@@ -111,9 +111,10 @@ pub enum UseCaseError {
         code: &'static str,
         message: String,
         month: Option<chrono::NaiveDate>,
-        differences: Option<i64>,
+        differences: Option<u16>,
         difference_cents: Option<i64>,
-        open_accounts: Option<Vec<ErrorOpenAccount>>,
+        #[allow(clippy::box_collection)]
+        open_accounts: Option<Box<Vec<ErrorOpenAccount>>>,
     },
     #[error("item {index}: {error}")]
     AtIndex {

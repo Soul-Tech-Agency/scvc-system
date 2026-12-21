@@ -145,7 +145,7 @@ pub(crate) fn refusal(block: CloseBlock, month: NaiveDate) -> UseCaseError {
                 many => format!("Ainda há {many} diferenças."),
             },
             month: None,
-            differences: Some(i64::try_from(differences).unwrap_or(i64::MAX)),
+            differences: Some(u16::try_from(differences).unwrap_or(u16::MAX)),
             difference_cents: Some(difference),
             open_accounts: None,
         },

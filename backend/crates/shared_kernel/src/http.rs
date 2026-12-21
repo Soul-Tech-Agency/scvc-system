@@ -235,9 +235,9 @@ impl UseCaseError {
             } => {
                 let mut body = body(code, &message);
                 body.error.month = month.map(|month| month.format("%Y-%m").to_string());
-                body.error.differences = differences;
+                body.error.differences = differences.map(i64::from);
                 body.error.difference_cents = difference_cents;
-                body.error.open_accounts = open_accounts;
+                body.error.open_accounts = open_accounts.map(|accounts| *accounts);
                 (StatusCode::UNPROCESSABLE_ENTITY, body)
             }
             UseCaseError::AtIndex { index, error } => {
@@ -824,10 +824,10 @@ mod tests {
                 month: None,
                 differences: None,
                 difference_cents: None,
-                open_accounts: Some(vec![ErrorOpenAccount {
+                open_accounts: Some(Box::new(vec![ErrorOpenAccount {
                     id: account_id,
                     name: "Caixa".to_string(),
-                }]),
+                }])),
             },
             StatusCode::UNPROCESSABLE_ENTITY,
             json!({ "error": {

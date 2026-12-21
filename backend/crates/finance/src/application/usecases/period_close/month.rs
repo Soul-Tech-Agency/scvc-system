@@ -42,14 +42,14 @@ pub(crate) fn accounts_open(open: &[(Uuid, String)]) -> UseCaseError {
         month: None,
         differences: None,
         difference_cents: None,
-        open_accounts: Some(
+        open_accounts: Some(Box::new(
             open.iter()
                 .map(|(id, name)| ErrorOpenAccount {
                     id: *id,
                     name: name.clone(),
                 })
                 .collect(),
-        ),
+        )),
     }
 }
 
