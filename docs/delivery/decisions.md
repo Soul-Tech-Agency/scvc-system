@@ -1404,3 +1404,10 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
   - The designer's texts N9, N19, N25, N27-N35 and N39-N50 are approved (agent/ux-negco2).
 - **#145 Q-16 (negco) and the cover-entry quantity (Maestro, 2026-12-20, under the user's delegation of 2026-12-19):** Q-16 is taken as option (a), refused whole above the remaining negative, because the user accepted Q-15 (a) only "capped at the remaining negative, with nothing else unlocked" and left the rest "as you recommended"; ADR 0052 A7/A7.1 implements it with the approved `negative_cover_exceeds` text. The cover-entry dialog accepts up to 3 decimals in kg (gram precision of the remaining negative), not 2 as `frontend/docs/design/screens/finance/harvest-closing.md` says; the designer updates the screen and the PO closes Q-16 and AC-23 in the spec.
 - **#129 S1-C2 developer questions (Maestro, 2026-12-20, technical or under the user's delegation of texts on 2026-12-19):** the reopen holds the keys of the account's live closes from M on plus the account row and a re-read (bounded; R2.8 "every month from M" to be amended by the Architect); `counted_balance_differs` and the PATCH field `version` follow the contract fragment; `first_close_month_missing` uses the screens' text ("…o primeiro mês a fechar desta conta."). Provisional texts, Maestro recommendation, listed for the user: `period_already_closed` "Essa conta já estava fechada em {mm/aaaa}."; `invalid` counted balance "O saldo contado só vale para contas sem extrato.".
+
+## 2026-12-21: e2e with 4 workers for the #129 slice 1 verification
+
+- Decision (user): run the full e2e matrix of the #129 slice 1 PR once with `--workers=4` instead of 2, to cut it from about 6.4 h to about 3.5 h. Load-only failures are rerun alone. No other heavy build runs at the same time.
+- Context: the user asked to speed up period close with OFX. 8 workers on 2026-12-18 gave hundreds of load-only failures.
+- Rejected: keep 2 workers (policy of 2026-11-30, which stays the default).
+- Canonical: docs/ops/delivery-and-resources.md (unchanged; this is a one-run exception).
