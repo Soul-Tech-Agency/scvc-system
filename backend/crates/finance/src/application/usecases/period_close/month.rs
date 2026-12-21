@@ -6,7 +6,7 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::months::{MonthDetail, MonthReader};
+use super::months::{MonthDetail, MonthReader, checked_month};
 use super::{month_text, require_owner_user};
 use crate::application::repositories::traits::month_close_repository::{
     MonthCloseRepository, MonthCloseWrite, MonthReopen, MonthReopenWrite, NewMonthClose,
@@ -14,8 +14,9 @@ use crate::application::repositories::traits::month_close_repository::{
 use crate::application::usecases::bank_statement::reconciliation::{
     ReconciliationReader, not_ended,
 };
-use crate::application::usecases::conflict;
+use crate::application::usecases::{conflict, invalid};
 use crate::enterprise::entities::bank_statement::{first_day, last_day};
+use crate::enterprise::statement::month_close::oldest_closable_month;
 use crate::enterprise::value_objects::calendar::{format_month, today};
 use crate::enterprise::value_objects::reopen_reason::ReopenReason;
 
@@ -49,12 +50,37 @@ pub struct CloseMonthRequest {
 
 #[derive(Debug)]
 pub struct CloseMonthResponse {
-    pub data: MonthDetail,
+    pub data: Option<MonthDetail>,
 }
 
 pub struct CloseMonthUseCase {
     reader: Arc<ReconciliationReader>,
     months: Arc<dyn MonthCloseRepository>,
+}
+
+pub(crate) fn before_oldest() -> UseCaseError {
+    invalid(
+        "month",
+        "Este mês é anterior ao primeiro mês de fechamento das contas.",
+    )
+}
+
+async fn read_after_write(
+    reader: &Arc<ReconciliationReader>,
+    months: &Arc<dyn MonthCloseRepository>,
+    actor: &Actor,
+    month: NaiveDate,
+) -> Option<MonthDetail> {
+    match MonthReader::new(reader.clone(), months.clone())
+        .detail(actor, month)
+        .await
+    {
+        Ok(detail) => Some(detail),
+        Err(error) => {
+            tracing::warn!(error = %error, "the month read after a month write failed");
+            None
+        }
+    }
 }
 
 impl CloseMonthUseCase {
@@ -68,9 +94,17 @@ impl CloseMonthUseCase {
         request: CloseMonthRequest,
     ) -> Result<CloseMonthResponse, UseCaseError> {
         let user_id = require_owner_user(actor)?;
-        let month = first_day(request.month);
+        let month = checked_month(request.month)?;
         if month >= first_day(today()) {
             return Err(not_ended(month));
+        }
+        let record = self
+            .months
+            .record(actor.company_id(), month, last_day(month))
+            .await?;
+        let oldest = oldest_closable_month(record.accounts.iter().map(|account| &account.timeline));
+        if oldest.is_some_and(|oldest| month < oldest) {
+            return Err(before_oldest());
         }
         let close = NewMonthClose {
             id: Uuid::now_v7(),
@@ -90,10 +124,9 @@ impl CloseMonthUseCase {
             MonthCloseWrite::AlreadyClosed => return Err(month_already_closed(month)),
             MonthCloseWrite::OpenAccounts(open) => return Err(accounts_open(&open)),
         }
-        let data = MonthReader::new(self.reader.clone(), self.months.clone())
-            .detail(actor, month)
-            .await?;
-        Ok(CloseMonthResponse { data })
+        Ok(CloseMonthResponse {
+            data: read_after_write(&self.reader, &self.months, actor, month).await,
+        })
     }
 }
 
@@ -104,7 +137,7 @@ pub struct ReopenMonthRequest {
 
 #[derive(Debug)]
 pub struct ReopenMonthResponse {
-    pub data: MonthDetail,
+    pub data: Option<MonthDetail>,
 }
 
 pub struct ReopenMonthUseCase {
@@ -124,7 +157,7 @@ impl ReopenMonthUseCase {
     ) -> Result<ReopenMonthResponse, UseCaseError> {
         let user_id = require_owner_user(actor)?;
         let reason = ReopenReason::parse(&request.reason)?;
-        let month = first_day(request.month);
+        let month = checked_month(request.month)?;
         let company_id = actor.company_id();
         let record = self
             .months
@@ -157,10 +190,9 @@ impl ReopenMonthUseCase {
             MonthReopenWrite::Reopened => {}
             MonthReopenWrite::NotClosed => return Err(month_not_closed()),
         }
-        let data = MonthReader::new(self.reader.clone(), self.months.clone())
-            .detail(actor, month)
-            .await?;
-        Ok(ReopenMonthResponse { data })
+        Ok(ReopenMonthResponse {
+            data: read_after_write(&self.reader, &self.months, actor, month).await,
+        })
     }
 }
 

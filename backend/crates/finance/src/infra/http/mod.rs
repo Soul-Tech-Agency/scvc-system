@@ -719,6 +719,7 @@ pub struct DocumentsApiDoc;
         period_month::MonthDetailData,
         period_month::MonthDetailBody,
         period_month::ReopenMonthBody,
+        period_month::MonthWriteBody,
     )),
     modifiers(&ActiveCompanyHeader)
 )]

@@ -7,7 +7,8 @@ use sqlx::{Acquire, PgPool};
 
 use super::*;
 use crate::application::repositories::traits::period_close_repository::{
-    AccountReopen, CloseWrite, MonthCloseIntent, NewAccountClose, PeriodCloseRepository,
+    AccountReopen, CloseSettingsChange, CloseWrite, MonthCloseIntent, NewAccountClose,
+    PeriodCloseRepository, SettingsWrite,
 };
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
 use crate::application::usecases::fixtures::date;
@@ -650,6 +651,54 @@ async fn a_removed_account_still_required_is_closed_under_the_lock(pool: PgPool)
         CloseWrite::ClosedWithMonth
     );
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_settings_change_waits_for_a_closer_holding_the_company_key_without_holding_the_row(
+    pool: PgPool,
+) {
+    let company = Company::new(&pool).await;
+    let account = company.account("Caixa", None).await;
+    let mut closer = pool.acquire().await.unwrap();
+    let mut closing = closer.begin().await.unwrap();
+    hold_month_close_keys(&mut closing, company.company_id, date(JULY))
+        .await
+        .unwrap();
+    let changing = {
+        let pool = pool.clone();
+        let company_id = company.company_id;
+        let account_id = account.id();
+        tokio::spawn(async move {
+            PgPeriodCloseRepository::new(pool)
+                .save_close_settings(
+                    &CloseSettingsChange {
+                        company_id,
+                        account_id,
+                        statement_mode: StatementMode::WithoutStatement,
+                        first_close_month: Some(date(JULY)),
+                        version: 0,
+                        leaves_statement: false,
+                        updated_by: Uuid::now_v7(),
+                        updated_at: shared_kernel::now(),
+                    },
+                    &action("finance.account_close_settings.update", account_id),
+                )
+                .await
+        })
+    };
+    wait_for_a_lock(&pool).await;
+
+    let free: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM finance.accounts WHERE id = $1 FOR UPDATE NOWAIT")
+            .bind(account.id())
+            .fetch_optional(&mut *closing)
+            .await
+            .expect("the settings change must not hold the account row while it waits for the key");
+    assert_eq!(free, Some(account.id()));
+    closing.commit().await.unwrap();
+
+    assert_eq!(bounded(changing).await.unwrap(), SettingsWrite::Saved);
+}
+
 
 async fn audit_payloads(pool: &PgPool, name: &str) -> Vec<serde_json::Value> {
     sqlx::query_scalar(
