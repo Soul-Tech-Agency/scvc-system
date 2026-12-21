@@ -319,7 +319,8 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
   const reconciliation = query.data;
   const accountName = reconciliation.account.name;
   const closed = reconciliation.state === "closed";
-  const withStatement = reconciliation.statement_mode === "with_statement";
+  const mode = statementModeOf(reconciliation.statement_mode);
+  const withStatement = mode === "with_statement";
   const hasStatement = reconciliation.statement !== null;
   const editable = !closed && (isOwner || canReconcile);
   const lines = sortedLines(reconciliation.missing_in_system);
@@ -660,7 +661,7 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
           accountId={accountId}
           accountName={accountName}
           month={month}
-          mode={statementModeOf(reconciliation.statement_mode)}
+          mode={mode}
           balanceCents={reconciliation.balances.system_cents}
           countedCents={countedCents ?? undefined}
           isLastAccount={isLastOpenAccount(detail, accountId)}

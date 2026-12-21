@@ -22,6 +22,10 @@ describe("period close error details", () => {
       month: null,
       accountId: null,
     });
+    for (const month of ["../x", "2026-6"]) {
+      expect(periodLockOf(refusal("period_closed", { scope: "month", month }))?.month).toBeNull();
+      expect(lockMonthLink(periodLockOf(refusal("period_closed", { scope: "month", month }))!)).toBeNull();
+    }
     expect(periodLockOf(refusal("conflict"))).toBeNull();
     expect(periodLockOf(new Error("x"))).toBeNull();
   });
@@ -36,6 +40,8 @@ describe("period close error details", () => {
     expect(errorMonth(refusal("period_close_order", { month: "2026-05" }), "period_close_order")).toBe("2026-05");
     expect(errorMonth(refusal("statement_incomplete_period", { month: "2026-07" }), "statement_incomplete_period")).toBe("2026-07");
     expect(errorMonth(refusal("period_close_order"), "period_close_order")).toBeNull();
+    expect(errorMonth(refusal("period_close_order", { month: "../x" }), "period_close_order")).toBeNull();
+    expect(errorMonth(refusal("period_close_order", { month: "2026-6" }), "period_close_order")).toBeNull();
     expect(errorMonth(refusal("conflict", { month: "2026-05" }), "period_close_order")).toBeNull();
   });
 

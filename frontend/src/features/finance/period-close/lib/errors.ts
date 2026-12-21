@@ -1,4 +1,5 @@
 import { ApiError, isApiError } from "@/lib/api/api-error";
+import { isYearMonth } from "@/lib/month";
 
 import type { PeriodScope } from "../api/types";
 import { RECONCILIATION_TEXTS } from "./texts";
@@ -19,13 +20,17 @@ function textOf(value: unknown): string | null {
   return typeof value === "string" && value !== "" ? value : null;
 }
 
+function monthOf(value: unknown): string | null {
+  return typeof value === "string" && isYearMonth(value) ? value : null;
+}
+
 export function periodLockOf(error: unknown): PeriodLock | null {
   if (!isApiError(error) || error.code !== PERIOD_CLOSED) return null;
   const { scope, month, account_id } = error.details;
   return {
     message: error.message,
     scope: SCOPES.find((value) => value === scope) ?? null,
-    month: textOf(month),
+    month: monthOf(month),
     accountId: textOf(account_id),
   };
 }
@@ -35,7 +40,7 @@ export function lockMonthLink(lock: PeriodLock): string | null {
 }
 
 export function errorMonth(error: unknown, code: string): string | null {
-  return isApiError(error) && error.code === code ? textOf(error.details.month) : null;
+  return isApiError(error) && error.code === code ? monthOf(error.details.month) : null;
 }
 
 export function notReconciledText(error: unknown): string | null {

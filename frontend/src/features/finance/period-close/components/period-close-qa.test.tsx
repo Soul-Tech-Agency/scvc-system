@@ -32,6 +32,7 @@ import { MonthsPage } from "./months-page";
 import { ReconciliationPage } from "./reconciliation-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+vi.mock("../lib/flags", () => ({ MONTH_CLOSE_ENABLED: true }));
 
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });

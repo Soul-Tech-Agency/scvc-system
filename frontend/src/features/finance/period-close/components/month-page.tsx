@@ -33,6 +33,7 @@ import { isForbidden, isNotFound } from "@/features/finance/lib/page-errors";
 import { periodCloseKeys } from "../api/keys";
 import { useCloseMonth } from "../api/period-close";
 import type { MonthAccount, MonthDetail, StatementUploadResult } from "../api/types";
+import { MONTH_CLOSE_ENABLED } from "../lib/flags";
 import { closedCount, isLastOpenAccount, openRequired, requiredAccounts } from "../lib/months";
 import { closeReason } from "../lib/reconciliation";
 import { PERIOD_CLOSE_PATH, closeMonthPath, invoicePath, monthTransactionsPath, reconciliationPath } from "../lib/paths";
@@ -498,7 +499,7 @@ function MonthView({ month }: { month: string }) {
         description={`${MONTH_TEXTS.closedCount(closed, required.length)}${
           detail.state === "open" ? ` ${MONTH_TEXTS.closesAlone}` : ""
         }`}
-        primaryAction={<MonthAction detail={detail} onOpen={openDialog} />}
+        primaryAction={MONTH_CLOSE_ENABLED ? <MonthAction detail={detail} onOpen={openDialog} /> : null}
         className="pb-0"
       />
       <p className="sr-only" role="status" aria-live="polite">
