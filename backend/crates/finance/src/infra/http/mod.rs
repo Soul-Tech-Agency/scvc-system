@@ -20,9 +20,12 @@ mod intercompany;
 mod not_charged;
 mod partner_contract;
 mod partner_contract_attachment;
+mod period_close;
+mod period_month;
 mod purchase;
 mod quality_standard;
 mod receiving_capacity;
+mod reconciliation;
 mod sale;
 mod service_contract;
 mod service_statement;
@@ -31,6 +34,7 @@ mod settlement;
 mod shareholder;
 mod sharing;
 mod shortfall_charge;
+mod statement;
 mod title;
 pub mod title_from_fiscal_note;
 mod transaction;
@@ -64,6 +68,7 @@ use shared_kernel::nfe::TrustAnchors;
 
 pub use attach_targets::attach_targets_router;
 pub use sharing::sharing_router;
+pub use statement::statements_router;
 
 pub use crate::application::usecases::not_charged::token::PreviewKey as NotChargedPreviewKey;
 
@@ -662,6 +667,63 @@ pub struct DocumentsApiDoc;
 #[derive(OpenApi)]
 #[openapi(
     paths(
+        statement::upload,
+        statement::set_balance,
+        reconciliation::get,
+        reconciliation::create_match,
+        reconciliation::remove_match,
+        period_close::update_settings,
+        period_close::close,
+        period_close::reopen,
+        period_month::list,
+        period_month::get,
+    ),
+    components(schemas(
+        statement::StatementUploadForm,
+        statement::DroppedMatchData,
+        statement::StatementUploadBody,
+        statement::StatementBalanceBody,
+        statement::StatementBalanceResultBody,
+        reconciliation::StatementLineData,
+        reconciliation::SystemRowData,
+        reconciliation::StatementMatchData,
+        reconciliation::ListTotalData,
+        reconciliation::BalancesData,
+        reconciliation::CanCloseData,
+        reconciliation::AccountPeriodCloseData,
+        reconciliation::ReopenedMonthsData,
+        reconciliation::ReconciliationAccountData,
+        reconciliation::ReconciliationStatementData,
+        reconciliation::StatementReconciliationData,
+        reconciliation::StatementReconciliationBody,
+        reconciliation::StatementMatchResultBody,
+        reconciliation::CreateStatementMatchBody,
+        period_close::UpdateCloseSettingsBody,
+        period_close::AccountCloseSettingsData,
+        period_close::AccountCloseSettingsBody,
+        period_close::CloseAccountPeriodBody,
+        period_close::AccountPeriodCloseBody,
+        period_close::ReopenAccountPeriodBody,
+        period_close::ReopenedMonthsBody,
+        period_month::MonthSummaryData,
+        period_month::MonthSummariesBody,
+        period_month::MonthAccountRefData,
+        period_month::MonthStatementData,
+        period_month::LiveCloseData,
+        period_month::MonthAccountData,
+        period_month::MonthLocksData,
+        period_month::MonthMarkData,
+        period_month::MonthHistoryData,
+        period_month::MonthDetailData,
+        period_month::MonthDetailBody,
+    )),
+    modifiers(&ActiveCompanyHeader)
+)]
+pub struct StatementsApiDoc;
+
+#[derive(OpenApi)]
+#[openapi(
+    paths(
         account::register,
         account::list,
         account::get,
@@ -1234,6 +1296,8 @@ mod qa_service_tests;
 mod sharing_tests;
 #[cfg(test)]
 mod shortfall_charge_tests;
+#[cfg(test)]
+mod statement_http_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

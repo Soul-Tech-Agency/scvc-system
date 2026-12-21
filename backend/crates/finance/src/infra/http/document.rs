@@ -459,15 +459,7 @@ pub struct ExistingDocumentBody {
 }
 
 fn error_detail(code: &str, message: &str) -> ErrorDetail {
-    ErrorDetail {
-        code: code.to_string(),
-        message: message.to_string(),
-        field: None,
-        reason: None,
-        index: None,
-        balance: None,
-        harvest_id: None,
-    }
+    ErrorBody::new(code, message).error
 }
 
 /// The parts before `file` of `POST /documents` and `POST /documents/{id}/replace`.

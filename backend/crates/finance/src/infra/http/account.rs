@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::common::{FinanceState, present};
 use super::transaction::TransactionData;
-use crate::application::repositories::traits::account_repository::AccountView;
+use crate::application::repositories::traits::account_repository::{AccountCloseView, AccountView};
 use crate::application::usecases::account::BankInput;
 use crate::application::usecases::account::get::{GetAccountRequest, GetAccountUseCase};
 use crate::application::usecases::account::list::{ListAccountsRequest, ListAccountsUseCase};
@@ -105,10 +105,27 @@ pub struct AccountData {
     created_at: DateTime<Utc>,
     #[schema(required = true)]
     deleted_at: Option<DateTime<Utc>>,
+    /// `with_statement` or `without_statement` (ADR 0045 AccountReadAdditions)
+    #[schema(example = "with_statement")]
+    statement_mode: &'static str,
+    /// The first month to close, `yyyy-MM`; null while not chosen
+    #[schema(required = true, example = "2026-10")]
+    first_close_month: Option<String>,
+    /// The account's last live closed month, `yyyy-MM`; null without one ("Fechada até {mm/aaaa}")
+    #[schema(required = true, example = "2026-11")]
+    last_closed_month: Option<String>,
+    /// The version `PATCH /accounts/{id}/close-settings` expects (0 while the account has the default)
+    close_settings_version: i64,
 }
 
 impl AccountData {
-    fn new(account: &Account, balance: i64, has_transactions: bool) -> Self {
+    fn new(
+        account: &Account,
+        balance: i64,
+        has_transactions: bool,
+        close: &AccountCloseView,
+    ) -> Self {
+        let month = |month: NaiveDate| month.format("%Y-%m").to_string();
         Self {
             id: account.id(),
             name: account.name().to_string(),
@@ -124,13 +141,22 @@ impl AccountData {
             has_transactions,
             created_at: account.created_at(),
             deleted_at: account.deleted_at(),
+            statement_mode: close.statement_mode.as_str(),
+            first_close_month: close.first_close_month.map(month),
+            last_closed_month: close.last_closed_month.map(month),
+            close_settings_version: close.version,
         }
     }
 }
 
 impl From<&AccountView> for AccountData {
     fn from(view: &AccountView) -> Self {
-        Self::new(&view.account, view.balance, view.has_transactions)
+        Self::new(
+            &view.account,
+            view.balance,
+            view.has_transactions,
+            &view.close,
+        )
     }
 }
 
@@ -397,7 +423,12 @@ pub async fn purge(
         .handle(&actor, PurgeAccountRequest { id })
         .await?;
     Ok(Json(AccountBody {
-        data: AccountData::new(&response.data, response.data.opening_balance(), false),
+        data: AccountData::new(
+            &response.data,
+            response.data.opening_balance(),
+            false,
+            &AccountCloseView::default_for(response.data.kind()),
+        ),
     }))
 }
 

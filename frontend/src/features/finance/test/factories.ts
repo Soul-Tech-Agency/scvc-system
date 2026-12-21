@@ -114,6 +114,10 @@ export function anAccount(overrides: Partial<AccountData> = {}): AccountData {
     has_transactions: true,
     created_at: "2026-10-01T12:00:00Z",
     deleted_at: null,
+    statement_mode: "with_statement",
+    first_close_month: null,
+    last_closed_month: null,
+    close_settings_version: 0,
     ...overrides,
   };
 }

@@ -14,6 +14,7 @@ pub use application::ports::fiscal_note_reader::{
 };
 pub use application::ports::harvest_catalog::{HarvestCatalog, HarvestInfo};
 pub use application::ports::member_directory::MemberDirectory;
+pub use application::ports::owner_count::OwnerCount;
 pub use application::ports::owner_directory::OwnerDirectory;
 pub use application::ports::partner_directory::{
     PartnerAccountHolder, PartnerBankAccount, PartnerDirectory, PartnerPaymentAccount, PartnerPix,
@@ -42,15 +43,17 @@ pub use application::queries::ticket_link::{
     TicketCommercialLink, TicketCommercialLinkKind, TicketLinkContractKind, TicketLinkFixation,
     TicketLinkTitle, TicketLinkTitleRole,
 };
+pub use application::usecases::bank_statement::retention::StatementsPurgeReport;
 pub use application::usecases::document::purge::PurgeReport as DocumentsPurgeReport;
 pub use enterprise::value_objects::ticket_direction::TicketDirection;
-pub use infra::database::export::{export_company, export_company_page};
+pub use infra::database::export::{export_company, export_company_page, export_statements_page};
 pub use infra::database::fiscal_note_titles::{
     find_matching_operations, find_title_by_fiscal_invoice,
 };
 pub use infra::database::installment_backfill::{
     InstallmentBackfill, backfill_installment_companies, installments_without_company,
 };
+pub use infra::database::month_close_repository::find_closed_months;
 pub use infra::database::payroll_queries::{
     PayrollEmployeePayment, PayrollTitle, find_payroll_employee_payments, find_payroll_titles,
     find_unlinked_payroll_titles,
@@ -68,9 +71,15 @@ pub use infra::database::ticket_links::ticket_commercial_links;
 pub use infra::events::{fiscal_note_subscriber, subscribers, withholding_competence_subscriber};
 pub use infra::http::title_from_fiscal_note::{FiscalNoteTitlesApiDoc, fiscal_note_titles_router};
 pub use infra::http::{
-    ApiDoc, DocumentsApiDoc, NotChargedPreviewKey, attach_targets_router, documents_router,
-    not_charged_router, router, service_contracts_router, shareholder_router, sharing_router,
+    ApiDoc, DocumentsApiDoc, NotChargedPreviewKey, StatementsApiDoc, attach_targets_router,
+    documents_router, not_charged_router, router, service_contracts_router, shareholder_router,
+    sharing_router, statements_router,
 };
+
+#[doc(hidden)]
+pub fn parse_statement_for_fuzzing(bytes: &[u8]) -> bool {
+    enterprise::statement::ofx::parse(bytes).is_ok()
+}
 
 /// The daily "Expired documents" job (ADR 0016 Decision 4, H2), run by `app` as `System`
 /// under its advisory lock at 03:00 Brasília (slice S3). `today` is Brasília's date.
@@ -88,6 +97,29 @@ pub async fn purge_expired_documents(
     )
     .handle(actor, today)
     .await
+}
+
+/// The daily statements' retention job (ADR 0045 D5, R2.4, R2.9 F6), run by `app` as `System`.
+/// It takes no period key and sets no bypass (Q-19). `today` is Brasília's date.
+pub async fn purge_expired_statements(
+    pool: &sqlx::PgPool,
+    actor: &shared_kernel::Actor,
+    today: chrono::NaiveDate,
+) -> Result<StatementsPurgeReport, shared_kernel::UseCaseError> {
+    application::usecases::bank_statement::retention::PurgeExpiredStatementsUseCase::new(
+        std::sync::Arc::new(
+            infra::database::statement_retention_repository::PgStatementRetentionRepository::new(
+                pool.clone(),
+            ),
+        ),
+        application::usecases::bank_statement::retention::PURGE_BUDGET,
+    )
+    .handle(
+        actor,
+        application::usecases::bank_statement::retention::PurgeExpiredStatementsRequest { today },
+    )
+    .await
+    .map(|response| response.data)
 }
 
 pub const PERMISSIONS: &[&str] = &[
@@ -164,6 +196,8 @@ pub const PERMISSIONS: &[&str] = &[
     "service_statement:delete",
     "shareholder_account:read",
     "shareholder_account:post",
+    "bank_statement:create",
+    "bank_statement:reconcile",
 ];
 
 /// ADR 0025 D1.2, ADR 0042 D8.1: only an owner grants these (party's member register and update; integration
@@ -268,6 +302,8 @@ mod tests {
                 "service_statement:delete",
                 "shareholder_account:read",
                 "shareholder_account:post",
+                "bank_statement:create",
+                "bank_statement:reconcile",
             ]
         );
     }

@@ -5,6 +5,7 @@ mod certificate_expiry;
 mod company_exports;
 mod expired_documents;
 mod expired_exports;
+mod expired_statements;
 mod fiscal_note_snapshots;
 mod fiscal_retention;
 mod invoice_files_move;
@@ -176,6 +177,7 @@ pub fn all(
         company_exports::job(gateways.file_storage.clone()),
         expired_exports::job(gateways.file_storage.clone()),
         expired_documents::job(gateways.file_storage.clone()),
+        expired_statements::job(),
         salary_launch::daily(chrono::Utc::now()),
         salary_launch::at_startup(),
     ];
@@ -384,6 +386,7 @@ mod tests {
                 ("company_exports", MINUTE),
                 ("expired_exports", DAY),
                 ("expired_documents", DAY),
+                ("expired_statements", DAY),
                 ("salary_launch", DAY),
                 ("salary_launch_startup", DAY),
                 ("stream_event_cleanup", DAY),
@@ -413,6 +416,7 @@ mod tests {
                 | "scale_auto_reversal_summaries"
                 | "salary_launch"
                 | "expired_documents"
+                | "expired_statements"
                 | "stream_event_cleanup" => {
                     assert!(job.first_run_after <= DAY)
                 }

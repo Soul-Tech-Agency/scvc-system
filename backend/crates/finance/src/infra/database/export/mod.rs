@@ -6,6 +6,7 @@ mod sale_allocations;
 mod service;
 mod service_attachments;
 mod shareholder;
+mod statements;
 mod waiver;
 
 use chrono::{DateTime, NaiveDate, Utc};
@@ -17,6 +18,8 @@ use sqlx::postgres::{PgArguments, PgRow};
 use sqlx::query::QueryAs;
 use sqlx::{FromRow, PgConnection, PgPool, Postgres};
 use uuid::Uuid;
+
+pub use statements::export_statements_page;
 
 use super::corrupt;
 use crate::enterprise::entities::settings::Settings;
@@ -162,6 +165,7 @@ async fn tables(
     files.push(service_attachments::csv(&service_attachments)?);
     let documents = documents::documents(&mut tx, company_id).await?;
     files.extend(documents::csvs(&documents)?);
+    files.extend(statements::csvs(&mut tx, company_id).await?);
     tx.commit().await?;
     Ok((
         files,

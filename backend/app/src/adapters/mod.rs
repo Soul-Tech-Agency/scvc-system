@@ -31,6 +31,7 @@ mod party_company_directory;
 mod party_company_document;
 mod party_member_directory;
 mod party_membership_directory;
+mod party_owner_count;
 mod party_owner_directory;
 mod party_partner_details;
 mod party_partner_directory;
@@ -59,7 +60,7 @@ pub use drying_company_data::DryingCompanyData;
 pub use farming_company_data::FarmingCompanyData;
 pub use farming_field_directory::FarmingFieldDirectory;
 pub use farming_planting_directory::FarmingPlantingDirectory;
-pub use finance_company_data::FinanceCompanyData;
+pub use finance_company_data::{FinanceCompanyData, FinanceStatementsData};
 pub use finance_cost_directory::FinanceCostDirectory;
 pub use finance_document_directory::FinanceDocumentDirectory;
 pub use finance_grain_debt_directory::FinanceGrainDebtDirectory;
@@ -83,6 +84,7 @@ pub use party_company_directory::PartyCompanyDirectory;
 pub use party_company_document::PartyCompanyDocument;
 pub use party_member_directory::PartyMemberDirectory;
 pub use party_membership_directory::PartyMembershipDirectory;
+pub use party_owner_count::PartyOwnerCount;
 pub use party_owner_directory::PartyOwnerDirectory;
 pub use party_partner_details::PartyPartnerDetails;
 pub use party_partner_directory::PartyPartnerDirectory;
@@ -116,6 +118,7 @@ pub fn company_data_sources(pool: &PgPool) -> Vec<Arc<dyn data_export::CompanyDa
         Arc::new(InventoryCompanyData::new(pool.clone())),
         Arc::new(WeighingCompanyData::new(pool.clone())),
         Arc::new(FinanceCompanyData::new(pool.clone())),
+        Arc::new(FinanceStatementsData::new(pool.clone())),
         Arc::new(FiscalCompanyData::new(pool.clone())),
         Arc::new(ProcurementCompanyData::new(pool.clone())),
         Arc::new(TasksCompanyData::new(pool.clone())),
@@ -145,6 +148,7 @@ mod tests {
                 "companhia",
                 "estoque",
                 "balanca",
+                "financeiro",
                 "financeiro",
                 "fiscal",
                 "compras_internas",

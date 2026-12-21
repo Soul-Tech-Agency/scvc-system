@@ -2,6 +2,8 @@ use shared_kernel::DomainError;
 
 const MAX_LENGTH: usize = 200;
 
+pub use shared_kernel::text::is_hidden;
+
 pub struct TextRules {
     pub field: &'static str,
     pub missing: &'static str,

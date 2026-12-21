@@ -19,8 +19,8 @@ use crate::adapters::{
     FinancePlantingExpenses, FinanceSalaryDirectory, FiscalNoteDirectory,
     InventoryFinanceClosedHarvests, InventoryHarvestCatalog, InventoryProductCatalog,
     InventoryStockDirectory, PartyAssistantCompanyDirectory, PartyAuthActorDirectory,
-    PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory, PartyOwnerDirectory,
-    PartyPartnerDirectory, PartyUserDirectory, StaffEmployeeDirectory,
+    PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory, PartyOwnerCount,
+    PartyOwnerDirectory, PartyPartnerDirectory, PartyUserDirectory, StaffEmployeeDirectory,
     StaffPayrollEmployeeDirectory, WeighingTicketDirectory, fiscal_ports,
 };
 use crate::config::{Config, Environment, MediaConfig};
@@ -413,6 +413,15 @@ fn api_routes(
             finance::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
+            finance::statements_router(
+                pool.clone(),
+                partners.clone(),
+                Arc::new(PartyMemberDirectory::new(pool.clone())),
+                Arc::new(PartyOwnerCount::new(pool.clone())),
+            ),
+            finance::COMPANY_KINDS,
+        ))
+        .merge(company_kind::serving(
             finance::attach_targets_router(
                 pool.clone(),
                 partners.clone(),
@@ -641,6 +650,7 @@ mod tests {
     mod qa_documents_app;
     mod qa_fix_invoice_detail;
     mod qa_partner_incomplete;
+    mod qa_s1i_statements;
     mod qa_s2_small_upload;
     mod service_contracts_served;
 

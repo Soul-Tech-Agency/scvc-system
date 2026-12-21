@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::{FakeFinance, State, paginate};
 use crate::application::repositories::traits::account_repository::{
-    AccountRepository, AccountView,
+    AccountCloseView, AccountRepository, AccountView,
 };
 use crate::enterprise::entities::account::Account;
 
@@ -25,6 +25,17 @@ fn view(state: &State, account: &Account) -> AccountView {
                 .map(|transaction| transaction.signed_amount())
                 .sum::<i64>(),
         has_transactions: transactions.count() > 0,
+        close: AccountCloseView {
+            last_closed_month: state
+                .period_closes
+                .iter()
+                .filter(|close| {
+                    close.company_id == account.company_id() && close.account_id == account.id()
+                })
+                .map(|close| close.month)
+                .max(),
+            ..AccountCloseView::default_for(account.kind())
+        },
     }
 }
 
@@ -98,6 +109,42 @@ impl AccountRepository for FakeFinance {
             .filter(|account| account.company_id() == company_id && ids.contains(&account.id()))
             .map(|account| (account.id(), account.name().to_string()))
             .collect())
+    }
+
+    async fn closed_through(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, NaiveDate>, RepositoryError> {
+        let state = self.state();
+        let mut closed: HashMap<Uuid, NaiveDate> = HashMap::new();
+        for close in state
+            .period_closes
+            .iter()
+            .filter(|close| close.company_id == company_id && ids.contains(&close.account_id))
+        {
+            let month = closed.entry(close.account_id).or_insert(close.month);
+            *month = (*month).max(close.month);
+        }
+        Ok(closed)
+    }
+
+    async fn live_month_closes(
+        &self,
+        company_id: Uuid,
+        from: NaiveDate,
+    ) -> Result<Vec<NaiveDate>, RepositoryError> {
+        let from = crate::enterprise::value_objects::calendar::first_of_month(from);
+        let mut months: Vec<NaiveDate> = self
+            .state()
+            .month_closes
+            .iter()
+            .filter(|(company, month)| *company == company_id && *month >= from)
+            .map(|(_, month)| *month)
+            .collect();
+        months.sort();
+        months.dedup();
+        Ok(months)
     }
 
     async fn has_transactions(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError> {

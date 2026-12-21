@@ -66,7 +66,19 @@ pub fn is_upload(method: &Method, path: &str) -> bool {
 
 pub fn is_file_upload(method: &Method, path: &str) -> bool {
     method == Method::POST
-        && (path == "/invoices" || path == "/fiscal-profile/certificate" || is_payroll_upload(path))
+        && (path == "/invoices"
+            || path == "/fiscal-profile/certificate"
+            || is_payroll_upload(path)
+            || is_statement_upload(path))
+}
+
+/// The bank statement's upload holds its OFX file in memory (ADR 0045 D5, up to 2 MB).
+fn is_statement_upload(path: &str) -> bool {
+    path.strip_prefix("/accounts/")
+        .and_then(|rest| rest.split_once("/statements/"))
+        .is_some_and(|(id, month)| {
+            !id.is_empty() && !id.contains('/') && !month.is_empty() && !month.contains('/')
+        })
 }
 
 /// Payroll's two uploads hold their multipart body in memory (ADR 0017 Amendment 12): the
@@ -312,6 +324,11 @@ mod tests {
             (Method::POST, "/payroll/imports".to_string()),
             (Method::POST, format!("/payroll/runs/{id}/documents")),
             (Method::POST, "/payroll/runs/{id}/documents".to_string()),
+            (Method::POST, format!("/accounts/{id}/statements/2026-11")),
+            (
+                Method::POST,
+                "/accounts/{id}/statements/{month}".to_string(),
+            ),
         ] {
             assert_eq!(timeouts.for_request(&method, &path), UPLOAD, "{path}");
         }
@@ -383,6 +400,21 @@ mod tests {
             (Method::GET, "/payroll/imports".to_string()),
             (Method::POST, format!("/payroll/imports/{id}/commit")),
             (Method::GET, format!("/payroll/documents/{id}/file")),
+            (
+                Method::PUT,
+                format!("/accounts/{id}/statements/2026-11/balance"),
+            ),
+            (
+                Method::POST,
+                format!("/accounts/{id}/statements/2026-11/balance"),
+            ),
+            (Method::POST, "/accounts//statements/2026-11".to_string()),
+            (Method::POST, format!("/accounts/{id}/statements/")),
+            (
+                Method::GET,
+                format!("/accounts/{id}/reconciliations/2026-11"),
+            ),
+            (Method::POST, format!("/accounts/{id}/period-closes")),
         ] {
             assert_eq!(
                 timeouts.for_request(&method, &path),
