@@ -760,6 +760,30 @@ async fn the_429_of_the_render_budget_carries_retry_after_600_and_spares_other_r
 }
 
 #[sqlx::test]
+async fn a_render_that_never_started_is_refunded_and_a_malformed_one_is_not(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let (_, desk) = owner_desk(&api).await;
+    let unknown = format!(
+        "/printable-forms/templates/{}/issue-preview",
+        Uuid::now_v7()
+    );
+    let valid = json!({ "template_version": 1, "record_id": Uuid::now_v7(), "free_values": {} });
+
+    for round in 0..121 {
+        let (status, _) = desk.call("POST", &unknown, Some(valid.clone())).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{round}");
+    }
+    let (after_not_found, rendered) = desk.preview().await;
+    for _ in 0..120 {
+        desk.call("POST", &unknown, Some(json!({}))).await;
+    }
+    let (after_malformed, _) = desk.preview().await;
+
+    assert_eq!(after_not_found, StatusCode::OK, "{rendered}");
+    assert_eq!(after_malformed, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[sqlx::test]
 async fn a_second_preview_of_the_same_user_is_render_busy_at_once_through_the_app(pool: PgPool) {
     let gateways = gateways();
     let typesetter = gateways.typesetter.clone();
