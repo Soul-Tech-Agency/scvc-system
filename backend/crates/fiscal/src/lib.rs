@@ -32,8 +32,9 @@ pub use enterprise::value_objects::nfe_environment::NfeEnvironment;
 pub use infra::assistant::{assistant_write_environment, sends_to_sefaz};
 pub use infra::database::export::export_company_page;
 pub use infra::database::public_queries::{
-    ActiveIssuedInvoice, DuplicataRef, FiscalNoteRef, NoteForTitle,
+    ActiveIssuedInvoice, DuplicataRef, FiscalNoteRef, NoteForTitle, ProfilePrint,
     active_issued_invoices_for_sales, find_fiscal_notes_by_access_key, find_note_for_title,
+    find_profile_for_print,
 };
 pub use infra::events::subscribers;
 pub use infra::gateways::icp_brasil_signature::{

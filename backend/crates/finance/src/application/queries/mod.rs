@@ -1,5 +1,6 @@
 pub mod board_price;
 pub mod category;
+pub mod contract_print;
 pub mod fiscal_note;
 pub mod operation;
 pub mod planting;
