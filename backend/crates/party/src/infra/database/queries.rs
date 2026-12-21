@@ -1782,4 +1782,165 @@ mod tests {
         assert_eq!(found[0].address, None);
         assert_eq!(found[0].name, "João");
     }
+
+    async fn address_row(pool: &PgPool, partner: Uuid, zip: &str, state: &str) {
+        sqlx::query(
+            "INSERT INTO party.partner_addresses
+               (partner_id, street, number, complement, district, city, city_code, state, zip)
+             VALUES ($1, 'Rua das Palmeiras', '100', 'Sala 2', 'Centro', 'Rio Verde', '5218805', $2, $3)",
+        )
+        .bind(partner)
+        .bind(state)
+        .bind(zip)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_stored_address_comes_back_whole_and_a_partner_without_one_has_none(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let with = registered(&pool, f.company.id(), "Com endereço", "52998224725").await;
+        let without = registered(&pool, f.company.id(), "Sem endereço", "12345678909").await;
+        address_row(&pool, with, "75901000", "GO").await;
+
+        let found = find_partners_for_print(&pool, f.company.id(), &[with, without])
+            .await
+            .unwrap();
+
+        let address = found
+            .iter()
+            .find(|partner| partner.id == with)
+            .unwrap()
+            .address
+            .clone()
+            .unwrap();
+        assert_eq!(address.street(), "Rua das Palmeiras");
+        assert_eq!(address.complement(), Some("Sala 2"));
+        assert_eq!(address.zip(), "75901000");
+        assert_eq!(
+            found
+                .iter()
+                .find(|partner| partner.id == without)
+                .unwrap()
+                .address,
+            None
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_corrupt_stored_address_is_none_and_never_an_error(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let good = registered(&pool, f.company.id(), "Boa", "52998224725").await;
+        let corrupt = registered(&pool, f.company.id(), "Corrompida", "12345678909").await;
+        address_row(&pool, good, "75901000", "GO").await;
+        address_row(&pool, corrupt, "ABC", "XX").await;
+
+        let found = find_partners_for_print(&pool, f.company.id(), &[good, corrupt])
+            .await
+            .expect("one corrupt address must not fail the print query");
+
+        assert!(
+            found
+                .iter()
+                .find(|p| p.id == good)
+                .unwrap()
+                .address
+                .is_some()
+        );
+        let bad = found.iter().find(|p| p.id == corrupt).unwrap();
+        assert_eq!(bad.address, None);
+        assert_eq!(bad.name, "Corrompida");
+        assert!(bad.document.is_some());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_invalid_stored_phone_is_none_and_a_valid_one_is_the_stored_number(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let id = registered(&pool, f.company.id(), "João", "52998224725").await;
+        let phone_of = |phone: &'static str| {
+            let pool = pool.clone();
+            let company = f.company.id();
+            async move {
+                sqlx::query("UPDATE party.partners SET phone = $2 WHERE id = $1")
+                    .bind(id)
+                    .bind(phone)
+                    .execute(&pool)
+                    .await
+                    .unwrap();
+                find_partners_for_print(&pool, company, &[id])
+                    .await
+                    .unwrap()
+                    .remove(0)
+                    .phone
+            }
+        };
+        assert_eq!(phone_of("").await, None);
+        assert_eq!(phone_of("abc").await, None);
+        assert_eq!(
+            phone_of("64999991234")
+                .await
+                .map(|phone| phone.as_str().to_string()),
+            Some("+5564999991234".to_string()),
+            "a national number is normalised, not dropped"
+        );
+        assert_eq!(phone_of("12").await, None);
+        assert_eq!(
+            phone_of("+5564999991234")
+                .await
+                .map(|phone| phone.as_str().to_string()),
+            Some("+5564999991234".to_string())
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_removed_partner_keeps_every_field_and_a_removed_fiscal_document_does_not_count(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let id = registered(&pool, f.company.id(), "Maria", "12345678909").await;
+        address_row(&pool, id, "75901000", "GO").await;
+        fiscal_document(&pool, f.company.id(), id, "11444777000161").await;
+        sqlx::query("UPDATE party.partner_documents SET removed_at = now() WHERE partner_id = $1 AND document = '11444777000161'")
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE party.partners SET deleted_at = now() WHERE id = $1")
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let found = find_partners_for_print(&pool, f.company.id(), &[id])
+            .await
+            .unwrap();
+
+        assert!(found[0].removed);
+        assert_eq!(found[0].name, "Maria");
+        assert!(
+            found[0].document.is_some(),
+            "a removed document row is not ambiguity"
+        );
+        assert!(found[0].address.is_some());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn duplicated_ids_and_a_foreign_company_answer_each_partner_once(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let id = registered(&pool, f.company.id(), "João", "52998224725").await;
+        let found = find_partners_for_print(&pool, f.company.id(), &[id, id, id])
+            .await
+            .unwrap();
+        assert_eq!(found.len(), 1);
+        let foreign = find_partners_for_print(&pool, Uuid::now_v7(), &[id])
+            .await
+            .unwrap();
+        assert!(foreign.is_empty());
+    }
 }

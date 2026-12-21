@@ -492,4 +492,100 @@ mod tests {
         assert_eq!(found.address, None);
         assert_eq!(found.legal_name, "Cerealista Boa Safra Ltda");
     }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_print_profile_has_exactly_the_four_fields_and_none_of_the_fiscal_secrets(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO fiscal.profiles
+               (company_id, legal_name, trade_name, state_registration, tax_regime, street,
+                number, complement, district, city, city_code, state, zip, environment, series,
+                next_number, updated_at)
+             VALUES ($1, 'Razão Ltda', NULL, '123456789', 'simples', 'Av. Brasil', '1500',
+                     'Bloco B', 'Centro', 'Goiânia', '5208707', 'GO', '74000000', 'production',
+                     7, 4321, now())",
+        )
+        .bind(company_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let found = find_profile_for_print(&pool, company_id)
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(found.legal_name, "Razão Ltda");
+        assert_eq!(found.trade_name, None);
+        assert_eq!(found.state_registration, "123456789");
+        let address = found.address.as_ref().unwrap();
+        assert_eq!(address.complement(), Some("Bloco B"));
+        assert_eq!(address.zip(), "74000000");
+        let debug = format!("{found:?}");
+        for secret in ["production", "simples", "4321"] {
+            assert!(!debug.contains(secret), "{secret} leaked into {debug}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn two_companies_each_see_only_their_own_print_profile(pool: PgPool) {
+        migrate(&pool).await;
+        let (first, second) = (Uuid::now_v7(), Uuid::now_v7());
+        for (company, name) in [(first, "Primeira Ltda"), (second, "Segunda Ltda")] {
+            sqlx::query(
+                "INSERT INTO fiscal.profiles
+                   (company_id, legal_name, trade_name, state_registration, tax_regime, street,
+                    number, complement, district, city, city_code, state, zip, environment,
+                    series, next_number, updated_at)
+                 VALUES ($1, $2, NULL, '123', 'normal', 'Rua', '1', NULL, 'Centro', 'Curitiba',
+                         '4106902', 'PR', '80010000', 'homologation', 1, 2, now())",
+            )
+            .bind(company)
+            .bind(name)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let first_found = find_profile_for_print(&pool, first).await.unwrap().unwrap();
+        let second_found = find_profile_for_print(&pool, second)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(first_found.legal_name, "Primeira Ltda");
+        assert_eq!(second_found.legal_name, "Segunda Ltda");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_corrupt_address_leaves_the_rest_of_the_profile_printing_and_other_companies_alone(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let (broken, healthy) = (Uuid::now_v7(), Uuid::now_v7());
+        for company in [broken, healthy] {
+            profile(&pool, company).await;
+        }
+        sqlx::query("UPDATE fiscal.profiles SET state = 'XX' WHERE company_id = $1")
+            .bind(broken)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let found = find_profile_for_print(&pool, broken)
+            .await
+            .expect("a corrupt address is never an error")
+            .unwrap();
+
+        assert_eq!(found.address, None);
+        assert_eq!(found.legal_name, "Cerealista Boa Safra Ltda");
+        assert_eq!(found.trade_name.as_deref(), Some("Boa Safra"));
+        assert_eq!(found.state_registration, "9012345678");
+        let intact = find_profile_for_print(&pool, healthy)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(intact.address.is_some());
+    }
 }
