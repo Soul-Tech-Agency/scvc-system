@@ -11,6 +11,7 @@ use super::{month_text, require_owner_user};
 use crate::application::repositories::traits::month_close_repository::{
     MonthCloseRepository, MonthCloseWrite, MonthReopen, MonthReopenWrite, NewMonthClose,
 };
+use crate::application::usecases::bank_statement::read_gate::is_busy;
 use crate::application::usecases::bank_statement::reconciliation::{
     ReconciliationReader, not_ended,
 };
@@ -77,7 +78,10 @@ async fn read_after_write(
     {
         Ok(detail) => Some(detail),
         Err(error) => {
-            tracing::warn!(error = %error, "the month read after a month write failed");
+            tracing::warn!(
+                busy = is_busy(&error),
+                "the month read after a month write failed"
+            );
             None
         }
     }
@@ -103,7 +107,7 @@ impl CloseMonthUseCase {
             .record(actor.company_id(), month, last_day(month))
             .await?;
         let oldest = oldest_closable_month(record.accounts.iter().map(|account| &account.timeline));
-        if oldest.is_some_and(|oldest| month < oldest) {
+        if oldest.is_none_or(|oldest| month < oldest) {
             return Err(before_oldest());
         }
         let close = NewMonthClose {

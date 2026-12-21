@@ -8,6 +8,7 @@ use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::months::checked_month;
 use super::{
     already_closed, counted_differs, month_text, refusal, removed_account, require_owner_user,
 };
@@ -98,7 +99,7 @@ impl CloseAccountPeriodUseCase {
         request: CloseAccountPeriodRequest,
     ) -> Result<CloseAccountPeriodResponse, UseCaseError> {
         let user_id = require_owner_user(actor)?;
-        let month = first_day(request.month);
+        let month = checked_month(request.month)?;
         let counted = request
             .counted_balance_cents
             .map(|cents| capped_money("counted_balance_cents", cents))

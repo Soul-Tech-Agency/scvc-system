@@ -362,9 +362,8 @@ pub struct ReopenMonthBody {
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not an owner; an integration key; the assistant (`forbidden`)", body = ErrorBody),
         (status = 409, description = "`period_already_closed`; `conflict` (a lock timeout or a deadlock: nothing written, try again)", body = ErrorBody),
-        (status = 422, description = "`month_accounts_open` (the message names the open required accounts); `period_not_ended`; `invalid` (`month` outside 2000 to 2100, or before the oldest month any account may close)", body = ErrorBody),
+        (status = 422, description = "`month_accounts_open` (the message names the open required accounts); `period_not_ended`; `invalid` (`month` outside 2000 to 2100, before the oldest month any account may close, or a company without accounts)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
-        (status = 503, description = "Two reconciliation reads of this company already running for 5 s (`timeout`), for the month detail after the close", body = ErrorBody),
     )
 )]
 pub async fn close(
@@ -400,7 +399,6 @@ pub async fn close(
         (status = 409, description = "`period_not_closed` (already reopened, or never closed); `conflict` (a lock timeout or a deadlock)", body = ErrorBody),
         (status = 422, description = "`invalid` (`reason`: 10 to 200 characters, no control characters; `month` outside 2000 to 2100)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
-        (status = 503, description = "Two reconciliation reads of this company already running for 5 s (`timeout`), for the month detail after the reopen", body = ErrorBody),
     )
 )]
 pub async fn reopen(

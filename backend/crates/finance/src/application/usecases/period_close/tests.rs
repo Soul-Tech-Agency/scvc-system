@@ -1218,3 +1218,31 @@ async fn the_account_read_shows_the_last_live_close_of_its_own_company_only() {
         (None, 0)
     );
 }
+
+#[tokio::test]
+async fn the_first_close_month_outside_2000_to_2100_is_invalid() {
+    let bench = SettingsBench::new();
+    for first in ["1999-12", "2101-01"] {
+        let error = bench
+            .save(&bench.kit.owner(), &bench.cash, None, Some(first), 0)
+            .await
+            .unwrap_err();
+        assert_eq!(code(&error), "invalid");
+    }
+    assert!(
+        bench
+            .save(&bench.kit.owner(), &bench.cash, None, Some("2026-07"), 0)
+            .await
+            .is_ok()
+    );
+}
+
+#[tokio::test]
+async fn an_account_close_outside_2000_to_2100_is_invalid_before_any_read() {
+    let bench = Bench::new();
+    let error = bench
+        .close_account(&bench.owner(), Uuid::now_v7(), "1999-12-01", Some(0))
+        .await
+        .unwrap_err();
+    assert_eq!(code(&error), "invalid");
+}
