@@ -199,3 +199,327 @@ impl IssueDocumentUseCase {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use chrono::{NaiveDate, TimeZone};
+    use serde_json::json;
+    use shared_kernel::Detailed;
+
+    use super::*;
+    use crate::application::ports::fakes::clock::FakeClock;
+    use crate::application::ports::fakes::document_issuer::FakeDocumentIssuer;
+    use crate::application::ports::fakes::pdf_store::FakePdfStore;
+    use crate::application::usecases::issue::testing::*;
+    use crate::application::usecases::template::testing::company;
+    use crate::enterprise::services::fixtures::{ac_71, ac_72, joao, paragraph, t};
+    use crate::enterprise::value_objects::document_definition::{BodyBlock, DataSource, DocumentDefinition};
+
+    struct Harness {
+        world: World,
+        issuer: Arc<FakeDocumentIssuer>,
+        pdfs: Arc<FakePdfStore>,
+        usecase: IssueDocumentUseCase,
+    }
+
+    fn harness(issuer: FakeDocumentIssuer, pdfs: FakePdfStore, clock: FakeClock) -> Harness {
+        let world = World::new();
+        let issuer = Arc::new(issuer);
+        let pdfs = Arc::new(pdfs);
+        let usecase = IssueDocumentUseCase::new(
+            world.sources(),
+            world.issued.clone(),
+            issuer.clone(),
+            pdfs.clone(),
+            Arc::new(clock),
+        );
+        Harness {
+            world,
+            issuer,
+            pdfs,
+            usecase,
+        }
+    }
+
+    fn default_harness() -> Harness {
+        harness(FakeDocumentIssuer::with_pages(1), FakePdfStore::default(), FakeClock::at(noon()))
+    }
+
+    fn ficha_values() -> Value {
+        json!({
+            "f_produtox": "Soja", "f_qtdsacas": "350.5", "f_precosca": 11850,
+            "f_dataentr": "2026-12-22", "f_formapag": "À vista"
+        })
+    }
+
+    fn request(template_id: Uuid, record_id: Option<Uuid>, free_values: Value) -> IssueDocumentRequest {
+        IssueDocumentRequest {
+            request_id: Uuid::now_v7(),
+            template_id,
+            template_version: 1,
+            record_id,
+            free_values,
+        }
+    }
+
+    fn detailed(error: UseCaseError) -> Detailed {
+        match error {
+            UseCaseError::Detailed(detailed) => *detailed,
+            other => panic!("expected detailed, got {other:?}"),
+        }
+    }
+
+    fn maria() -> Option<Uuid> {
+        Some(Uuid::from_u128(0x3A))
+    }
+
+    fn contract_004() -> Option<Uuid> {
+        Some(Uuid::from_u128(4))
+    }
+
+    #[tokio::test]
+    async fn issues_the_ac_72_ficha_de_compra_with_number_one() {
+        let harness = default_harness();
+        let id = harness.world.template("Ficha de Compra", ac_72(), false);
+        let issued = harness
+            .usecase
+            .handle(&issuing(&["partner:read"]), request(id, maria(), ficha_values()))
+            .await
+            .unwrap();
+        assert!(!issued.replayed);
+        let form = issued.data;
+        assert_eq!((form.number, form.template_name.as_str()), (1, "Ficha de Compra"));
+        assert_eq!(form.data_source, Some(DataSource::Partner));
+        assert_eq!(form.record_id, maria());
+        assert_eq!(form.field_values["variables"]["document.number"]["text"], "Nº 0001");
+        assert_eq!(form.field_values["variables"]["partner.phone"]["text"], Value::Null);
+        assert_eq!(form.field_values["free_fields"]["f_qtdsacas"]["text"], "350,5");
+        assert_eq!(form.file_sha256.len(), 32);
+        assert_eq!(harness.pdfs.keys(), [pdf_key(company(), form.file_id)]);
+        assert_eq!(harness.issuer.rendered()[0].1, "Nº 0001");
+        assert_eq!(harness.world.issued.counter(company(), id), Some(1));
+    }
+
+    #[tokio::test]
+    async fn the_issue_audit_names_the_printed_partner_and_the_broker_and_no_values() {
+        let harness = default_harness();
+        let id = harness.world.template("Contrato", ac_71(DataSource::PurchaseContract), false);
+        harness
+            .usecase
+            .handle(&issuing(&["contract:read", "partner:read"]), request(id, contract_004(), json!({})))
+            .await
+            .unwrap();
+        let actions = harness.world.issued.actions();
+        let envelope = serde_json::to_value(actions[0].envelope()).unwrap().to_string();
+        assert!(envelope.contains("printable_forms.form.issue"));
+        assert!(envelope.contains(&joao().id.to_string()));
+        assert!(envelope.contains(&Uuid::from_u128(0xB0).to_string()));
+        assert!(!envelope.contains("529.982.247-25"));
+        assert!(!envelope.contains("Rua das Palmeiras"));
+    }
+
+    #[tokio::test]
+    async fn a_repeated_request_answers_the_first_document_without_a_new_number() {
+        let harness = default_harness();
+        let id = harness.world.template("Ficha", ac_72(), false);
+        let first = request(id, maria(), ficha_values());
+        let again = IssueDocumentRequest {
+            request_id: first.request_id,
+            ..request(id, maria(), ficha_values())
+        };
+        let actor = issuing(&["partner:read"]);
+        let issued = harness.usecase.handle(&actor, first).await.unwrap();
+        let replayed = harness.usecase.handle(&actor, again).await.unwrap();
+        assert!(replayed.replayed);
+        assert_eq!(replayed.data.id, issued.data.id);
+        assert_eq!(harness.world.issued.forms().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn today_and_the_number_are_taken_after_the_counter_across_midnight() {
+        let before_midnight = Utc.with_ymd_and_hms(2026, 12, 22, 2, 59, 59).unwrap();
+        let after_midnight = Utc.with_ymd_and_hms(2026, 12, 22, 3, 0, 1).unwrap();
+        let harness = harness(
+            FakeDocumentIssuer::with_pages(1),
+            FakePdfStore::default(),
+            FakeClock::sequence(vec![before_midnight, after_midnight]),
+        );
+        let id = harness.world.template("Ficha", ac_72(), false);
+        let form = harness
+            .usecase
+            .handle(&issuing(&["partner:read"]), request(id, maria(), ficha_values()))
+            .await
+            .unwrap()
+            .data;
+        assert_eq!(form.issued_at, after_midnight);
+        assert_eq!(form.field_values["today"], "2026-12-22");
+        assert_eq!(form.field_values["variables"]["date.today"]["text"], "22/12/2026");
+        assert_eq!(
+            brasilia_date(before_midnight),
+            NaiveDate::from_ymd_opt(2026, 12, 21).unwrap()
+        );
+    }
+
+    fn over_budget() -> DocumentDefinition {
+        let mut body: Vec<BodyBlock> = vec![paragraph(vec![t("a")])];
+        body.extend((0..10).map(|_| BodyBlock::PageBreak));
+        DocumentDefinition {
+            body,
+            ..DocumentDefinition::empty()
+        }
+    }
+
+    #[tokio::test]
+    async fn past_the_tenth_page_break_it_is_too_long_without_a_compile_or_a_number() {
+        let harness = default_harness();
+        let id = harness.world.template("Longo", over_budget(), false);
+        let error = detailed(
+            harness
+                .usecase
+                .handle(&issuing(&[]), request(id, None, json!({})))
+                .await
+                .unwrap_err(),
+        );
+        assert_eq!((error.code, error.page_count), ("document_too_long", None));
+        assert_eq!(error.message, crate::application::usecases::issue::DOCUMENT_TOO_LONG);
+        assert!(harness.issuer.rendered().is_empty());
+        assert_eq!(harness.world.issued.counter(company(), id), None);
+    }
+
+    #[tokio::test]
+    async fn eleven_pages_are_too_long_with_the_count_and_no_number() {
+        let harness = harness(FakeDocumentIssuer::with_pages(11), FakePdfStore::default(), FakeClock::at(noon()));
+        let id = harness.world.template("Ficha", ac_72(), false);
+        let error = detailed(
+            harness
+                .usecase
+                .handle(&issuing(&["partner:read"]), request(id, maria(), ficha_values()))
+                .await
+                .unwrap_err(),
+        );
+        assert_eq!((error.code, error.page_count), ("document_too_long", Some(11)));
+        assert_eq!(harness.world.issued.counter(company(), id), None);
+        assert!(harness.pdfs.keys().is_empty());
+    }
+
+    #[tokio::test]
+    async fn without_partner_read_a_contract_printing_the_partner_is_refused_before_any_read() {
+        let harness = default_harness();
+        let id = harness.world.template("Contrato", ac_71(DataSource::PurchaseContract), false);
+        let error = harness
+            .usecase
+            .handle(&issuing(&["contract:read"]), request(id, contract_004(), json!({})))
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            error,
+            UseCaseError::ForbiddenBecause { permission: "partner:read", ref message }
+                if message == "Você não tem permissão para ver parceiros."
+        ));
+        assert_eq!(harness.world.prints.record_reads(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_removed_contract_is_unavailable_and_another_companys_is_not_found() {
+        let harness = default_harness();
+        let id = harness.world.template("Contrato", ac_71(DataSource::PurchaseContract), false);
+        let actor = issuing(&["contract:read", "partner:read"]);
+        let error = harness
+            .usecase
+            .handle(&actor, request(id, Some(Uuid::from_u128(99)), json!({})))
+            .await
+            .unwrap_err();
+        assert!(matches!(error, UseCaseError::NotFound(_)));
+        harness.world.prints.change_contract(company(), Uuid::from_u128(4), |contract| contract.removed = true);
+        let error = detailed(harness.usecase.handle(&actor, request(id, contract_004(), json!({}))).await.unwrap_err());
+        assert_eq!(error.code, "record_unavailable");
+        assert_eq!(harness.world.issued.counter(company(), id), None);
+    }
+
+    #[tokio::test]
+    async fn a_required_free_field_left_empty_is_refused_with_no_number() {
+        let harness = default_harness();
+        let id = harness.world.template("Ficha", ac_72(), false);
+        let mut values = ficha_values();
+        values["f_produtox"] = Value::Null;
+        let error = detailed(
+            harness
+                .usecase
+                .handle(&issuing(&["partner:read"]), request(id, maria(), values))
+                .await
+                .unwrap_err(),
+        );
+        assert_eq!(error.message, "Corrija os campos marcados.");
+        assert_eq!(error.details[0].message, "Preencha Produto.");
+        assert_eq!(harness.world.issued.counter(company(), id), None);
+    }
+
+    #[tokio::test]
+    async fn the_record_is_required_with_its_message() {
+        let harness = default_harness();
+        let id = harness.world.template("Ficha", ac_72(), false);
+        let error = detailed(
+            harness
+                .usecase
+                .handle(&issuing(&["partner:read"]), request(id, None, ficha_values()))
+                .await
+                .unwrap_err(),
+        );
+        assert_eq!(error.details[0].message, "Escolha o produtor.");
+    }
+
+    #[tokio::test]
+    async fn an_archived_template_or_a_stale_version_is_refused() {
+        let harness = default_harness();
+        let archived = harness.world.template("Velho", ac_72(), true);
+        let error = detailed(
+            harness
+                .usecase
+                .handle(&issuing(&["partner:read"]), request(archived, maria(), ficha_values()))
+                .await
+                .unwrap_err(),
+        );
+        assert_eq!(error.code, "template_archived");
+        let id = harness.world.template("Ficha", ac_72(), false);
+        let stale = IssueDocumentRequest {
+            template_version: 2,
+            ..request(id, maria(), ficha_values())
+        };
+        let error = detailed(harness.usecase.handle(&issuing(&["partner:read"]), stale).await.unwrap_err());
+        assert_eq!(error.code, "template_version_changed");
+    }
+
+    #[tokio::test]
+    async fn a_busy_engine_or_a_failed_store_answers_render_busy_with_no_number() {
+        for harness in [
+            harness(FakeDocumentIssuer::busy(), FakePdfStore::default(), FakeClock::at(noon())),
+            harness(FakeDocumentIssuer::with_pages(1), FakePdfStore::failing(), FakeClock::at(noon())),
+        ] {
+            let id = harness.world.template("Ficha", ac_72(), false);
+            let error = detailed(
+                harness
+                    .usecase
+                    .handle(&issuing(&["partner:read"]), request(id, maria(), ficha_values()))
+                    .await
+                    .unwrap_err(),
+            );
+            assert_eq!(error.code, "render_busy");
+            assert_eq!(harness.world.issued.counter(company(), id), None);
+        }
+    }
+
+    #[tokio::test]
+    async fn needs_issue_and_refuses_assistants_and_keys() {
+        use crate::application::usecases::template::testing::{assistant, integration, manager};
+        let harness = default_harness();
+        let id = harness.world.template("Ficha", ac_72(), false);
+        for actor in [manager(), assistant(), integration()] {
+            let error = harness
+                .usecase
+                .handle(&actor, request(id, maria(), ficha_values()))
+                .await
+                .unwrap_err();
+            assert!(matches!(error, UseCaseError::Forbidden(_)), "{error:?}");
+        }
+    }
+}

@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::sync::Mutex;
 
 use chrono::{DateTime, Utc};
@@ -6,23 +7,28 @@ use crate::application::ports::clock::Clock;
 
 #[derive(Debug)]
 pub struct FakeClock {
-    now: Mutex<DateTime<Utc>>,
+    times: Mutex<VecDeque<DateTime<Utc>>>,
 }
 
 impl FakeClock {
     pub fn at(now: DateTime<Utc>) -> Self {
-        FakeClock {
-            now: Mutex::new(now),
-        }
+        Self::sequence(vec![now])
     }
 
-    pub fn set(&self, now: DateTime<Utc>) {
-        *self.now.lock().unwrap() = now;
+    pub fn sequence(times: Vec<DateTime<Utc>>) -> Self {
+        FakeClock {
+            times: Mutex::new(times.into()),
+        }
     }
 }
 
 impl Clock for FakeClock {
     fn now(&self) -> DateTime<Utc> {
-        *self.now.lock().unwrap()
+        let mut times = self.times.lock().unwrap();
+        if times.len() > 1 {
+            times.pop_front().unwrap()
+        } else {
+            *times.front().unwrap()
+        }
     }
 }
