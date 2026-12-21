@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { seriousAxeViolations } from "@/test/axe";
 import { server } from "@/test/msw/server";
@@ -39,6 +39,12 @@ function serveEnvelopeBasics(template: Template, preview: DocumentBuilderPreview
     http.put(url("/printable-forms/templates/:id/draft"), () => envelope(template)),
   );
 }
+
+beforeAll(() => {
+  const empty = () => ({ length: 0, item: () => null, [Symbol.iterator]: function* () {} }) as unknown as DOMRectList;
+  Range.prototype.getClientRects = empty;
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
+});
 
 beforeEach(() => {
   resetNavigation();
