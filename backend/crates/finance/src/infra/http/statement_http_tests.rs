@@ -1738,3 +1738,89 @@ fn the_openapi_lists_the_month_routes_with_their_statuses() {
         }
     }
 }
+
+#[sqlx::test(migrations = false)]
+async fn fechar_mes_and_reabrir_mes_answer_the_month_detail_and_their_refusals(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    sqlx::query(
+        "INSERT INTO finance.account_close_settings
+           (account_id, company_id, statement_mode, first_close_month, version, updated_by,
+            updated_at)
+         VALUES ($1, $2, 'with_statement', '2026-07-01', 1, gen_random_uuid(), now())",
+    )
+    .bind(api.account.id())
+    .bind(api.company_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let close = "/period-closes/months/2026-07/close";
+    let reopen = "/period-closes/months/2026-07/reopen";
+
+    let (status, body) = api.call(&api.owner(), Method::POST, close, None).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["code"], "month_accounts_open");
+    assert_eq!(
+        body["error"]["message"],
+        "Ainda há contas abertas neste mês: Sicredi."
+    );
+
+    api.close(JULY_FIRST).await;
+    let (status, body) = api.call(&api.owner(), Method::POST, close, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["state"], "closed");
+    let (status, body) = api.call(&api.owner(), Method::POST, close, None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["error"]["code"], "period_already_closed");
+
+    let (status, body) = api
+        .call(&api.owner(), Method::POST, reopen, Some(json!({"reason": "curto"})))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"]["code"], "invalid");
+    let reason = json!({"reason": "Nota de julho chegou atrasada."});
+    let (status, body) = api
+        .call(&api.owner(), Method::POST, reopen, Some(reason.clone()))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["state"], "reopened");
+    assert_eq!(body["data"]["accounts"][0]["state"], "closed");
+    let (status, body) = api
+        .call(&api.owner(), Method::POST, reopen, Some(reason.clone()))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["error"]["code"], "period_not_closed");
+
+    for actor in [api.member(&["account:read"]), api.key(&["account:read"])] {
+        let (status, _) = api.call(&actor, Method::POST, close, None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, _) = api
+            .call(&actor, Method::POST, reopen, Some(reason.clone()))
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+    }
+    let (status, _) = api
+        .call(&api.owner(), Method::POST, "/period-closes/months/2026-13/close", None)
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[test]
+fn the_openapi_lists_the_month_writes_with_their_statuses() {
+    let spec = serde_json::to_value(StatementsApiDoc::openapi()).unwrap();
+    for (path, statuses) in [
+        (
+            "/period-closes/months/{month}/close",
+            vec!["200", "400", "401", "403", "409", "422", "500", "503"],
+        ),
+        (
+            "/period-closes/months/{month}/reopen",
+            vec!["200", "400", "401", "403", "409", "422", "500", "503"],
+        ),
+    ] {
+        let responses = &spec["paths"][path]["post"]["responses"];
+        assert!(responses.is_object(), "{path}");
+        for status in statuses {
+            assert!(responses[status].is_object(), "{path} {status}");
+        }
+    }
+}

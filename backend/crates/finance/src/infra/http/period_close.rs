@@ -203,7 +203,11 @@ pub async fn close(
     let Some(month) = month(&body.month) else {
         return bad_request();
     };
-    match CloseAccountPeriodUseCase::new(statements.reader.clone(), statements.closes.clone())
+    match CloseAccountPeriodUseCase::new(
+        statements.reader.clone(),
+        statements.closes.clone(),
+        statements.months.clone(),
+    )
         .handle(
             &actor,
             CloseAccountPeriodRequest {
@@ -257,6 +261,7 @@ pub async fn reopen(
     let usecase = ReopenAccountPeriodUseCase::new(
         statements.reader.statements().clone(),
         statements.closes.clone(),
+        statements.months.clone(),
     );
     match usecase
         .handle(

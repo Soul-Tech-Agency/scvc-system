@@ -4,13 +4,16 @@ use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::Actor;
-use shared_kernel::http::{ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::contract_attachment::bad_request;
 use super::reconciliation::{BalancesData, CanCloseData, ReopenedMonthsData, refused};
 use super::statement::{StatementsState, month};
+use crate::application::usecases::period_close::month::{
+    CloseMonthRequest, CloseMonthUseCase, ReopenMonthRequest, ReopenMonthUseCase,
+};
 use crate::application::usecases::period_close::months::{
     GetMonthRequest, GetMonthUseCase, HistoryEntry, ListMonthsRequest, ListMonthsUseCase,
     MonthAccountView, MonthDetail, MonthSummary,
@@ -305,6 +308,96 @@ pub async fn get(
     };
     match GetMonthUseCase::new(statements.reader.clone(), statements.months.clone())
         .handle(&actor, GetMonthRequest { month })
+        .await
+    {
+        Ok(response) => Json(MonthDetailBody::of(&response.data)).into_response(),
+        Err(error) => refused(error),
+    }
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReopenMonthBody {
+    /// Trimmed, 10 to 200 characters, no line breaks or control characters
+    #[schema(
+        min_length = 10,
+        max_length = 200,
+        example = "Nota de compra de outubro chegou atrasada."
+    )]
+    reason: String,
+}
+
+#[utoipa::path(
+    post,
+    path = "/period-closes/months/{month}/close",
+    operation_id = "finance_month_close",
+    tag = "finance",
+    security(("session" = [])),
+    params(("month" = String, Path, description = "The month, `yyyy-MM`", example = "2026-11")),
+    responses(
+        (status = 200, description = "\"Fechar mês\": the month closed by hand (cause `manual`) when every required account is closed; answers the month detail", body = MonthDetailBody),
+        (status = 400, description = "A malformed month (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Not an owner; an integration key; the assistant (`forbidden`)", body = ErrorBody),
+        (status = 409, description = "`period_already_closed`; `conflict` (a lock timeout or a deadlock: nothing written, try again)", body = ErrorBody),
+        (status = 422, description = "`month_accounts_open` (the message names the open required accounts); `period_not_ended`", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+        (status = 503, description = "Two reconciliation reads of this company already running for 5 s (`timeout`), for the month detail after the close", body = ErrorBody),
+    )
+)]
+pub async fn close(
+    State(statements): StatementsState,
+    actor: Actor,
+    ApiPath(month_text): ApiPath<String>,
+) -> Response {
+    let Some(month) = month(&month_text) else {
+        return bad_request();
+    };
+    match CloseMonthUseCase::new(statements.reader.clone(), statements.months.clone())
+        .handle(&actor, CloseMonthRequest { month })
+        .await
+    {
+        Ok(response) => Json(MonthDetailBody::of(&response.data)).into_response(),
+        Err(error) => refused(error),
+    }
+}
+
+#[utoipa::path(
+    post,
+    path = "/period-closes/months/{month}/reopen",
+    operation_id = "finance_month_reopen",
+    tag = "finance",
+    security(("session" = [])),
+    params(("month" = String, Path, description = "The month, `yyyy-MM`", example = "2026-11")),
+    request_body = ReopenMonthBody,
+    responses(
+        (status = 200, description = "\"Reabrir mês\": only this month's lock lifts; its accounts and every later month stay closed. Answers the month detail", body = MonthDetailBody),
+        (status = 400, description = "A malformed month or body (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Not an owner; an integration key; the assistant (`forbidden`)", body = ErrorBody),
+        (status = 409, description = "`period_not_closed` (already reopened, or never closed); `conflict` (a lock timeout or a deadlock)", body = ErrorBody),
+        (status = 422, description = "`invalid` (`reason`: 10 to 200 characters, no control characters)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+        (status = 503, description = "Two reconciliation reads of this company already running for 5 s (`timeout`), for the month detail after the reopen", body = ErrorBody),
+    )
+)]
+pub async fn reopen(
+    State(statements): StatementsState,
+    actor: Actor,
+    ApiPath(month_text): ApiPath<String>,
+    ApiJson(body): ApiJson<ReopenMonthBody>,
+) -> Response {
+    let Some(month) = month(&month_text) else {
+        return bad_request();
+    };
+    match ReopenMonthUseCase::new(statements.reader.clone(), statements.months.clone())
+        .handle(
+            &actor,
+            ReopenMonthRequest {
+                month,
+                reason: body.reason,
+            },
+        )
         .await
     {
         Ok(response) => Json(MonthDetailBody::of(&response.data)).into_response(),

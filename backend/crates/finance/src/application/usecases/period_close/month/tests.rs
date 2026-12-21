@@ -583,3 +583,16 @@ async fn a_removed_account_no_longer_required_is_not_found() {
         assert_eq!(code(&error), "not_found");
     }
 }
+
+#[tokio::test]
+async fn fechar_mes_with_no_required_account_closes_the_month() {
+    let bench = Bench::new();
+    bench.repository.with(|state| state.accounts.clear());
+    let later = bench.opened_cash("Caixa novo");
+    bench.set_first(later.id(), AUGUST);
+
+    let detail = bench.close_month_as(&bench.owner(), JULY).await.unwrap();
+
+    assert_eq!(detail.state, MonthState::Closed);
+    assert_eq!(bench.month_rows(JULY)[0].cause, MonthCloseCause::Manual);
+}
