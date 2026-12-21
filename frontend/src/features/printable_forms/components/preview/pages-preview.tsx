@@ -45,7 +45,7 @@ const ZOOM_WIDTH: Record<Zoom, string> = { fit: "w-full", "100": "w-[210mm]", "1
 
 function PaperBox({ zoom, children, className }: { zoom: Zoom; children: ReactNode; className?: string }) {
   return (
-    <div className={cn("relative aspect-[210/297] shrink-0 border bg-white text-black", ZOOM_WIDTH[zoom], className)}>{children}</div>
+    <div className={cn("relative aspect-[210/297] shrink-0 border bg-background", ZOOM_WIDTH[zoom], className)}>{children}</div>
   );
 }
 
@@ -170,7 +170,7 @@ export function PagesPreview({
               </figure>
             ))}
             {tooLong ? (
-              <PaperBox zoom={zoom} className="flex items-center justify-center border-2 border-dashed bg-white p-6 text-center">
+              <PaperBox zoom={zoom} className="flex items-center justify-center border-2 border-dashed p-6 text-center">
                 <p className="text-sm">{TEXTS.preview.tooLongShort}</p>
               </PaperBox>
             ) : null}
@@ -184,7 +184,7 @@ export function PagesPreview({
             <DialogDescription className="sr-only">{TEXTS.preview.title}</DialogDescription>
           </DialogHeader>
           {enlarged !== null && urls[enlarged] ? (
-            <div className="w-[210mm] bg-white">
+            <div className="w-[210mm] border bg-background">
               <img src={urls[enlarged]} alt={altFor(enlarged + 1, total)} className="w-full" />
             </div>
           ) : null}
