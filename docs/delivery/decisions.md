@@ -1437,3 +1437,11 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 - **#87 `emitidos.csv` issuer name:** current members only; a former member's name is left empty, the same rule as other exports (no names across companies). Rejected: storing the issuer's name on the issued record.
 - **#87 binary size delta:** measured later, when disk allows; not a merge blocker.
 - Canonical: docs/adr/0035-printable-forms.md (follow-ups on the board).
+
+## 2026-12-21: #129 removed accounts out of period close (user)
+
+- Decision (user, after the deploy-1 redeploy): "eu não quero que apareça as contas que foram removidas". Asked about the month close, chose "Somem e não contam": removed accounts appear in no period-close screen and are never required for "Fechar mês"; their data stays stored and in the export.
+- Replaces the Maestro's S2-A1 Q4 ruling (removed-but-required accounts listed and counted).
+- Rejected: hidden but still required (a refusal by an account the user can't see); hiding only accounts removed before the month.
+- Ships with deploy 2 (finance month reads + close rule, frontend drops "(removida)").
+- Canonical: backend/crates/finance/docs/period-close.md (updated by the finance dev).
