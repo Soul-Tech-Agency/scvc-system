@@ -8,17 +8,22 @@ use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{already_closed, counted_differs, month_text, refusal, require_owner_user};
+use super::{
+    already_closed, counted_differs, month_text, refusal, removed_account, require_owner_user,
+};
 use crate::application::repositories::traits::bank_statement_repository::CloseRecord;
 use crate::application::repositories::traits::period_close_repository::{
-    CloseSnapshot, CloseWrite, NewAccountClose, PeriodCloseRepository, StatementStamp,
+    CloseSnapshot, CloseWrite, MonthCloseIntent, NewAccountClose, PeriodCloseRepository,
+    StatementStamp,
 };
+use crate::application::repositories::traits::month_close_repository::MonthCloseRepository;
 use crate::application::usecases::bank_statement::reconciliation::{
     Loaded, ReconciliationReader, not_ended,
 };
 use crate::application::usecases::invalid;
 use crate::enterprise::entities::bank_statement::{first_day, last_day};
 use crate::enterprise::statement::close_check::{CloseBlock, ComparedSource};
+use crate::enterprise::statement::month_close::MonthCloseCause;
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::statement_mode::StatementMode;
 
@@ -44,6 +49,7 @@ pub struct CloseAccountPeriodResponse {
 pub struct CloseAccountPeriodUseCase {
     reader: Arc<ReconciliationReader>,
     closes: Arc<dyn PeriodCloseRepository>,
+    months: Arc<dyn MonthCloseRepository>,
 }
 
 fn snapshot(
@@ -74,8 +80,16 @@ fn snapshot(
 }
 
 impl CloseAccountPeriodUseCase {
-    pub fn new(reader: Arc<ReconciliationReader>, closes: Arc<dyn PeriodCloseRepository>) -> Self {
-        Self { reader, closes }
+    pub fn new(
+        reader: Arc<ReconciliationReader>,
+        closes: Arc<dyn PeriodCloseRepository>,
+        months: Arc<dyn MonthCloseRepository>,
+    ) -> Self {
+        Self {
+            reader,
+            closes,
+            months,
+        }
     }
 
     pub async fn handle(
@@ -91,11 +105,17 @@ impl CloseAccountPeriodUseCase {
             .transpose()?;
         let company_id = actor.company_id();
         let statements = self.reader.statements();
-        let found = statements
-            .account(company_id, request.account_id)
-            .await?
-            .ok_or(UseCaseError::NotFound("account"))?;
-        if found.mode == StatementMode::WithStatement && counted.is_some() {
+        let mode = match statements.account(company_id, request.account_id).await? {
+            Some(found) => found.mode,
+            None => {
+                removed_account(self.months.as_ref(), company_id, request.account_id, month)
+                    .await?
+                    .filter(|account| account.timeline.required_for(month))
+                    .ok_or(UseCaseError::NotFound("account"))?
+                    .mode
+            }
+        };
+        if mode == StatementMode::WithStatement && counted.is_some() {
             return Err(invalid(
                 "counted_balance_cents",
                 "O saldo contado só vale para contas sem extrato.",
@@ -112,10 +132,10 @@ impl CloseAccountPeriodUseCase {
             .system_balance(company_id, request.account_id, last_day(month))
             .await?;
         loaded
-            .facts(found.mode, month, system)
+            .facts(mode, month, system)
             .check()
             .map_err(|block| refusal(block, month))?;
-        let (compared_balance, compared_source) = match found.mode {
+        let (compared_balance, compared_source) = match mode {
             StatementMode::WithStatement => loaded
                 .statement
                 .as_ref()
@@ -134,7 +154,7 @@ impl CloseAccountPeriodUseCase {
         let statement = loaded
             .statement
             .as_ref()
-            .filter(|_| found.mode == StatementMode::WithStatement);
+            .filter(|_| mode == StatementMode::WithStatement);
         let close = NewAccountClose {
             id: Uuid::now_v7(),
             company_id,
@@ -176,15 +196,32 @@ impl CloseAccountPeriodUseCase {
                 occurred_at: close.closed_at,
             },
         );
-        let expected = snapshot(found.mode, month, &loaded, system);
-        match self
+        let expected = snapshot(mode, month, &loaded, system);
+        let month_close_id = Uuid::now_v7();
+        let intent = MonthCloseIntent {
+            id: month_close_id,
+            action: ActionPerformed::new(
+                actor,
+                "finance.month_period.close",
+                "month_close",
+                month_close_id,
+            )
+            .after(json!({
+                "month": month_text(month),
+                "cause": MonthCloseCause::LastAccount.as_str(),
+                "account_id": close.account_id,
+            })),
+            events: Vec::new(),
+        };
+        let month_closed = match self
             .closes
-            .close_period(&close, &expected, &action, &[event])
+            .close_period(&close, &expected, &intent, &action, &[event])
             .await?
         {
-            CloseWrite::Closed => {}
+            CloseWrite::Closed => false,
+            CloseWrite::ClosedWithMonth => true,
             CloseWrite::AlreadyClosed => return Err(already_closed(month)),
-        }
+        };
         let closed_by_name = match self.reader.members().names(company_id, &[user_id]).await {
             Ok(names) => names.get(&user_id).cloned(),
             Err(error) => {
@@ -206,7 +243,7 @@ impl CloseAccountPeriodUseCase {
                     reopened: false,
                 },
                 closed_by_name,
-                month_closed: false,
+                month_closed,
             },
         })
     }

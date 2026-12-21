@@ -5,11 +5,13 @@ use shared_kernel::events::{ActionPerformed, EventEnvelope};
 use uuid::Uuid;
 
 use super::bank_statement_repository::{
-    FakeBankStatementRepository, FakeReopen, FakeStatementState,
+    FakeBankStatementRepository, FakeMonthClose, FakeReopen, FakeStatementState,
 };
+use crate::enterprise::statement::month_close::MonthCloseCause;
 use crate::application::repositories::traits::bank_statement_repository::CloseRecord;
 use crate::application::repositories::traits::period_close_repository::{
-    AccountReopen, CloseSettings, CloseSettingsChange, CloseSnapshot, CloseWrite, NewAccountClose,
+    AccountReopen, CloseSettings, CloseSettingsChange, CloseSnapshot, CloseWrite, MonthCloseIntent,
+    NewAccountClose,
     PeriodCloseRef, PeriodCloseRepository, ReopenSet, ReopenWrite, SettingsWrite, StatementStamp,
 };
 use crate::enterprise::entities::bank_statement::last_day;
@@ -41,7 +43,6 @@ impl FakeStatementState {
         let found = self.accounts.iter().find(|candidate| {
             candidate.account.company_id() == company_id
                 && candidate.account.id() == account_id
-                && !candidate.account.is_removed()
         })?;
         let previous = month.checked_sub_months(chrono::Months::new(1));
         let statement = self
@@ -247,6 +248,7 @@ impl PeriodCloseRepository for FakeBankStatementRepository {
         &self,
         close: &NewAccountClose,
         expected: &CloseSnapshot,
+        month: &MonthCloseIntent,
         action: &ActionPerformed,
         events: &[EventEnvelope],
     ) -> Result<CloseWrite, RepositoryError> {
@@ -280,7 +282,23 @@ impl PeriodCloseRepository for FakeBankStatementRepository {
             state.actions.push(action.clone());
             state.events.extend_from_slice(events);
             state.writes += 1;
-            Ok(CloseWrite::Closed)
+            if !state.month_open_accounts(close.company_id, close.month).is_empty()
+                || state.live_month_close(close.company_id, close.month).is_some()
+            {
+                return Ok(CloseWrite::Closed);
+            }
+            state.month_closes.push(FakeMonthClose {
+                id: month.id,
+                company_id: close.company_id,
+                month: close.month,
+                reopened: false,
+                closed_by: close.closed_by,
+                closed_at: close.closed_at,
+                cause: MonthCloseCause::LastAccount,
+            });
+            state.actions.push(month.action.clone());
+            state.events.extend_from_slice(&month.events);
+            Ok(CloseWrite::ClosedWithMonth)
         })
     }
 

@@ -2,16 +2,19 @@ use std::collections::{BTreeSet, HashMap};
 
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
-use shared_kernel::RepositoryError;
-use sqlx::{PgConnection, PgPool};
+use shared_kernel::events::{ActionPerformed, EventEnvelope};
+use shared_kernel::period_lock::{hold_periods, period_key};
+use shared_kernel::{RepositoryError, contention, outbox};
+use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-use super::corrupt;
+use super::unit_of_work::company_key;
+use super::{conflict, corrupt};
 use crate::application::repositories::traits::month_close_repository::{
-    AccountCloseEntry, MonthAccount, MonthCloseEntry, MonthCloseRepository, MonthsRecord,
-    ReopenEntry,
+    AccountCloseEntry, MonthAccount, MonthCloseEntry, MonthCloseRepository, MonthCloseWrite,
+    MonthReopen, MonthReopenWrite, MonthsRecord, NewMonthClose, ReopenEntry,
 };
-use crate::enterprise::statement::month_close::{AccountTimeline, MonthCloseCause};
+use crate::enterprise::statement::month_close::{AccountTimeline, MonthCloseCause, open_required};
 use crate::enterprise::value_objects::account_kind::AccountKind;
 use crate::enterprise::value_objects::statement_mode::StatementMode;
 
@@ -65,12 +68,8 @@ fn reopen((by, at, reason): ReopenColumns) -> Option<ReopenEntry> {
     }
 }
 
-pub(crate) async fn month_accounts(
-    conn: &mut PgConnection,
-    company_id: Uuid,
-    from: NaiveDate,
-) -> Result<Vec<MonthAccount>, RepositoryError> {
-    let rows: Vec<AccountRow> = sqlx::query_as(
+macro_rules! accounts_sql {
+    () => {
         "SELECT a.id, a.name, a.kind, a.opening_on,
                 (a.deleted_at AT TIME ZONE 'America/Sao_Paulo')::date,
                 s.statement_mode, s.first_close_month, s.version,
@@ -81,11 +80,33 @@ pub(crate) async fn month_accounts(
          LEFT JOIN finance.account_close_settings s
            ON s.account_id = a.id AND s.company_id = a.company_id
          WHERE a.company_id = $1
-         ORDER BY a.id",
-    )
+         ORDER BY a.id"
+    };
+}
+
+pub(crate) async fn month_accounts(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    from: NaiveDate,
+) -> Result<Vec<MonthAccount>, RepositoryError> {
+    accounts_in(conn, company_id, from, false).await
+}
+
+async fn accounts_in(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    from: NaiveDate,
+    lock: bool,
+) -> Result<Vec<MonthAccount>, RepositoryError> {
+    let rows: Vec<AccountRow> = sqlx::query_as(if lock {
+        concat!(accounts_sql!(), " FOR SHARE OF a")
+    } else {
+        accounts_sql!()
+    })
     .bind(company_id)
     .fetch_all(&mut *conn)
-    .await?;
+    .await
+    .map_err(|error| contention(error.into()))?;
     let moved: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
         "SELECT DISTINCT t.account_id, date_trunc('month', t.occurred_on)::date
          FROM finance.transactions t
@@ -215,6 +236,111 @@ pub(crate) async fn month_closes(
         .collect()
 }
 
+pub(crate) async fn hold_month_close_keys(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    month: NaiveDate,
+) -> Result<(), RepositoryError> {
+    let mut keys = [period_key(company_id, month), company_key(company_id)];
+    keys.sort();
+    let previous: String = sqlx::query_scalar("SELECT current_setting('lock_timeout')")
+        .fetch_one(&mut *conn)
+        .await?;
+    sqlx::query("SELECT set_config('lock_timeout', '5s', true)")
+        .execute(&mut *conn)
+        .await?;
+    for key in &keys {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(key)
+            .execute(&mut *conn)
+            .await
+            .map_err(|error| contention(error.into()))?;
+    }
+    sqlx::query("SELECT set_config('lock_timeout', $1, true)")
+        .bind(previous)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+pub(crate) async fn live_month_close(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    month: NaiveDate,
+) -> Result<Option<Uuid>, RepositoryError> {
+    sqlx::query_scalar(
+        "SELECT id FROM finance.month_closes
+         WHERE company_id = $1 AND month = $2 AND reopened_at IS NULL
+         FOR UPDATE",
+    )
+    .bind(company_id)
+    .bind(month)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(|error| contention(error.into()))
+}
+
+pub(crate) async fn open_required_accounts(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    month: NaiveDate,
+) -> Result<Vec<(Uuid, String)>, RepositoryError> {
+    let accounts = accounts_in(conn, company_id, month, true).await?;
+    let closed: BTreeSet<Uuid> = sqlx::query_scalar::<_, Uuid>(
+        "SELECT account_id FROM finance.account_period_closes
+         WHERE company_id = $1 AND month = $2 AND reopened_at IS NULL",
+    )
+    .bind(company_id)
+    .bind(month)
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .collect();
+    let open: BTreeSet<Uuid> = open_required(
+        accounts.iter().map(|account| (account.id, &account.timeline)),
+        month,
+        &closed,
+    )
+    .into_iter()
+    .collect();
+    let mut named: Vec<(Uuid, String)> = accounts
+        .into_iter()
+        .filter(|account| open.contains(&account.id))
+        .map(|account| (account.id, account.name))
+        .collect();
+    named.sort_by_key(|(id, name)| (name.to_lowercase(), *id));
+    Ok(named)
+}
+
+pub(crate) async fn insert_month_close(
+    conn: &mut PgConnection,
+    close: &NewMonthClose,
+    cause: MonthCloseCause,
+) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "INSERT INTO finance.month_closes
+           (id, company_id, month, closed_by, closed_at, close_cause)
+         VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(close.id)
+    .bind(close.company_id)
+    .bind(close.month)
+    .bind(close.closed_by)
+    .bind(close.closed_at)
+    .bind(cause.as_str())
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+async fn begin(pool: &PgPool) -> Result<Transaction<'static, Postgres>, RepositoryError> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET LOCAL lock_timeout = '10s'")
+        .execute(&mut *tx)
+        .await?;
+    Ok(tx)
+}
+
 #[async_trait]
 impl MonthCloseRepository for PgMonthCloseRepository {
     async fn record(
@@ -229,7 +355,71 @@ impl MonthCloseRepository for PgMonthCloseRepository {
             month_closes: month_closes(&mut conn, company_id, from).await?,
         })
     }
+
+    async fn close_month(
+        &self,
+        close: &NewMonthClose,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+    ) -> Result<MonthCloseWrite, RepositoryError> {
+        let mut tx = begin(&self.pool).await?;
+        hold_month_close_keys(&mut tx, close.company_id, close.month).await?;
+        if live_month_close(&mut tx, close.company_id, close.month)
+            .await?
+            .is_some()
+        {
+            tx.rollback().await?;
+            return Ok(MonthCloseWrite::AlreadyClosed);
+        }
+        let open = open_required_accounts(&mut tx, close.company_id, close.month).await?;
+        if !open.is_empty() {
+            tx.rollback().await?;
+            return Ok(MonthCloseWrite::OpenAccounts(open));
+        }
+        insert_month_close(&mut tx, close, MonthCloseCause::Manual).await?;
+        outbox::enqueue(&mut tx, action, events).await?;
+        tx.commit().await?;
+        Ok(MonthCloseWrite::Closed)
+    }
+
+    async fn reopen_month(
+        &self,
+        reopen: &MonthReopen,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+    ) -> Result<MonthReopenWrite, RepositoryError> {
+        let mut tx = begin(&self.pool).await?;
+        hold_periods(&mut tx, &[(reopen.company_id, reopen.month)]).await?;
+        let Some(live) = live_month_close(&mut tx, reopen.company_id, reopen.month).await? else {
+            tx.rollback().await?;
+            return Ok(MonthReopenWrite::NotClosed);
+        };
+        if live != reopen.id {
+            return Err(conflict("month_closes"));
+        }
+        let updated = sqlx::query(
+            "UPDATE finance.month_closes
+             SET reopened_by = $3, reopened_at = $4, reopen_reason = $5,
+                 reopen_cause = 'month_reopen'
+             WHERE company_id = $1 AND id = $2 AND reopened_at IS NULL",
+        )
+        .bind(reopen.company_id)
+        .bind(reopen.id)
+        .bind(reopen.reopened_by)
+        .bind(reopen.reopened_at)
+        .bind(reopen.reason.as_str())
+        .execute(&mut *tx)
+        .await?;
+        if updated.rows_affected() != 1 {
+            return Err(conflict("month_closes"));
+        }
+        outbox::enqueue(&mut tx, action, events).await?;
+        tx.commit().await?;
+        Ok(MonthReopenWrite::Reopened)
+    }
 }
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod write_tests;

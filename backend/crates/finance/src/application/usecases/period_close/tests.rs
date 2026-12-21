@@ -148,7 +148,11 @@ impl Bench {
         month: &str,
         counted: Option<i64>,
     ) -> Result<CloseAccountPeriodResponse, UseCaseError> {
-        CloseAccountPeriodUseCase::new(self.reader(), self.repository.clone())
+        CloseAccountPeriodUseCase::new(
+            self.reader(),
+            self.repository.clone(),
+            self.repository.clone(),
+        )
             .handle(
                 actor,
                 CloseAccountPeriodRequest {
@@ -175,7 +179,11 @@ impl Bench {
         month: &str,
         reason: &str,
     ) -> Result<ReopenAccountPeriodResponse, UseCaseError> {
-        ReopenAccountPeriodUseCase::new(self.repository.clone(), self.repository.clone())
+        ReopenAccountPeriodUseCase::new(
+            self.repository.clone(),
+            self.repository.clone(),
+            self.repository.clone(),
+        )
             .handle(
                 actor,
                 ReopenAccountPeriodRequest {
@@ -444,7 +452,11 @@ async fn refuses_the_current_month() {
         crate::enterprise::value_objects::calendar::today(),
     );
 
-    let refused = CloseAccountPeriodUseCase::new(bench.reader(), bench.repository.clone())
+    let refused = CloseAccountPeriodUseCase::new(
+        bench.reader(),
+        bench.repository.clone(),
+        bench.repository.clone(),
+    )
         .handle(
             &bench.owner(),
             CloseAccountPeriodRequest {

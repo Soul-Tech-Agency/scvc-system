@@ -3,15 +3,18 @@ use std::collections::BTreeSet;
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::RepositoryError;
+use shared_kernel::events::{ActionPerformed, EventEnvelope};
 use uuid::Uuid;
 
-use super::bank_statement_repository::{FakeBankStatementRepository, FakeStatementState};
+use super::bank_statement_repository::{
+    FakeBankStatementRepository, FakeMonthClose, FakeReopen, FakeStatementState,
+};
 use crate::application::repositories::traits::month_close_repository::{
-    AccountCloseEntry, MonthAccount, MonthCloseEntry, MonthCloseRepository, MonthsRecord,
-    ReopenEntry,
+    AccountCloseEntry, MonthAccount, MonthCloseEntry, MonthCloseRepository, MonthCloseWrite,
+    MonthReopen, MonthReopenWrite, MonthsRecord, NewMonthClose, ReopenEntry,
 };
 use crate::enterprise::entities::bank_statement::first_day;
-use crate::enterprise::statement::month_close::AccountTimeline;
+use crate::enterprise::statement::month_close::{AccountTimeline, MonthCloseCause, open_required};
 use crate::enterprise::value_objects::calendar::date_of;
 
 impl FakeStatementState {
@@ -29,6 +32,41 @@ impl FakeStatementState {
                 at: closed_at,
                 reason: String::new(),
             })
+    }
+
+    pub fn live_month_close(&self, company_id: Uuid, month: NaiveDate) -> Option<Uuid> {
+        self.month_closes
+            .iter()
+            .find(|close| close.company_id == company_id && close.month == month && !close.reopened)
+            .map(|close| close.id)
+    }
+
+    pub fn month_open_accounts(&self, company_id: Uuid, month: NaiveDate) -> Vec<(Uuid, String)> {
+        let record = self.months_record(company_id, month);
+        let closed: BTreeSet<Uuid> = record
+            .account_closes
+            .iter()
+            .filter(|close| close.month == month && close.reopen.is_none())
+            .map(|close| close.account_id)
+            .collect();
+        let open: BTreeSet<Uuid> = open_required(
+            record
+                .accounts
+                .iter()
+                .map(|account| (account.id, &account.timeline)),
+            month,
+            &closed,
+        )
+        .into_iter()
+        .collect();
+        let mut named: Vec<(Uuid, String)> = record
+            .accounts
+            .into_iter()
+            .filter(|account| open.contains(&account.id))
+            .map(|account| (account.id, account.name))
+            .collect();
+        named.sort_by_key(|(id, name)| (name.to_lowercase(), *id));
+        named
     }
 
     pub fn months_record(&self, company_id: Uuid, from: NaiveDate) -> MonthsRecord {
@@ -128,5 +166,65 @@ impl MonthCloseRepository for FakeBankStatementRepository {
         from: NaiveDate,
     ) -> Result<MonthsRecord, RepositoryError> {
         Ok(self.with(|state| state.months_record(company_id, from)))
+    }
+
+    async fn close_month(
+        &self,
+        close: &NewMonthClose,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+    ) -> Result<MonthCloseWrite, RepositoryError> {
+        Ok(self.with(|state| {
+            if state.live_month_close(close.company_id, close.month).is_some() {
+                return MonthCloseWrite::AlreadyClosed;
+            }
+            let open = state.month_open_accounts(close.company_id, close.month);
+            if !open.is_empty() {
+                return MonthCloseWrite::OpenAccounts(open);
+            }
+            state.month_closes.push(FakeMonthClose {
+                id: close.id,
+                company_id: close.company_id,
+                month: close.month,
+                reopened: false,
+                closed_by: close.closed_by,
+                closed_at: close.closed_at,
+                cause: MonthCloseCause::Manual,
+            });
+            state.actions.push(action.clone());
+            state.events.extend_from_slice(events);
+            state.writes += 1;
+            MonthCloseWrite::Closed
+        }))
+    }
+
+    async fn reopen_month(
+        &self,
+        reopen: &MonthReopen,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+    ) -> Result<MonthReopenWrite, RepositoryError> {
+        self.with(|state| {
+            let Some(live) = state.live_month_close(reopen.company_id, reopen.month) else {
+                return Ok(MonthReopenWrite::NotClosed);
+            };
+            if live != reopen.id {
+                return Err(RepositoryError::Conflict("finance.month_closes".to_string()));
+            }
+            if let Some(close) = state.month_closes.iter_mut().find(|close| close.id == live) {
+                close.reopened = true;
+            }
+            state.reopens.push(FakeReopen {
+                close_id: live,
+                cause: "month_reopen",
+                reason: reopen.reason.as_str().to_string(),
+                by: reopen.reopened_by,
+                at: reopen.reopened_at,
+            });
+            state.actions.push(action.clone());
+            state.events.extend_from_slice(events);
+            state.writes += 1;
+            Ok(MonthReopenWrite::Reopened)
+        })
     }
 }
