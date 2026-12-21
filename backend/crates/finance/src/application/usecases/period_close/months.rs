@@ -1,7 +1,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use chrono::{DateTime, Months, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, Months, NaiveDate, Utc};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -10,10 +10,10 @@ use crate::application::repositories::traits::month_close_repository::{
 };
 use crate::application::usecases::bank_statement::ACCOUNT_READ;
 use crate::application::usecases::bank_statement::reconciliation::{
-    Balances, ReconciliationReader, ReopenPreview,
+    Balances, MonthAccountInput, ReconciliationReader, ReopenPreview,
 };
 use crate::application::usecases::invalid;
-use crate::enterprise::entities::bank_statement::first_day;
+use crate::enterprise::entities::bank_statement::{first_day, last_day};
 use crate::enterprise::statement::close_check::{AccountState, CloseBlock};
 use crate::enterprise::statement::month_close::{
     MonthState, STOCK_LOCK_ACTIVE, oldest_closable_month,
@@ -156,7 +156,10 @@ impl ListMonthsUseCase {
                 &format!("Informe um ano entre {FIRST_YEAR} e {LAST_YEAR}."),
             ));
         };
-        let record = self.months.record(actor.company_id(), start).await?;
+        let record = self
+            .months
+            .record(actor.company_id(), start, last_day(end))
+            .await?;
         let Some(oldest) =
             oldest_closable_month(record.accounts.iter().map(|account| &account.timeline))
         else {
@@ -207,20 +210,38 @@ impl MonthReader {
     ) -> Result<MonthDetail, UseCaseError> {
         let month = first_day(month);
         let company_id = actor.company_id();
-        let record = self.months.record(company_id, month).await?;
+        let previous = month.checked_sub_months(Months::new(1)).unwrap_or(month);
+        let record = self
+            .months
+            .record(company_id, previous, last_day(month))
+            .await?;
         let mut listed: Vec<&MonthAccount> = record
             .accounts
             .iter()
             .filter(|account| account.timeline.exists_in(month))
             .collect();
         listed.sort_by_key(|account| (account.name.to_lowercase(), account.id));
-        let modes: Vec<(Uuid, _)> = listed
+        let live_close = |account_id: Uuid, of: NaiveDate| {
+            record.account_closes.iter().any(|close| {
+                close.account_id == account_id && close.month == of && close.reopen.is_none()
+            })
+        };
+        let inputs: Vec<MonthAccountInput> = listed
             .iter()
-            .map(|account| (account.id, account.mode))
+            .map(|account| MonthAccountInput {
+                id: account.id,
+                mode: account.mode,
+                first_close_month: account.timeline.first_close_month,
+                live_close: live_close(account.id, month),
+                previous_closed: previous < month && live_close(account.id, previous),
+                next_to_close: account
+                    .last_closed_month
+                    .and_then(|last| last.checked_add_months(Months::new(1))),
+            })
             .collect();
         let reads = self
             .reader
-            .month_accounts(company_id, month, &modes)
+            .month_accounts(company_id, month, &inputs)
             .await?;
         let this_month: Vec<_> = record
             .account_closes
@@ -423,6 +444,12 @@ impl GetMonthUseCase {
     ) -> Result<GetMonthResponse, UseCaseError> {
         actor.require(ACCOUNT_READ)?;
         let month = first_day(request.month);
+        if !(FIRST_YEAR..=LAST_YEAR).contains(&month.year()) {
+            return Err(invalid(
+                "month",
+                &format!("Informe um mês entre {FIRST_YEAR} e {LAST_YEAR}."),
+            ));
+        }
         if month > first_day(today()) {
             return Err(UseCaseError::NotFound("month"));
         }

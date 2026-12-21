@@ -59,5 +59,6 @@ pub trait MonthCloseRepository: Send + Sync {
         &self,
         company_id: Uuid,
         from: NaiveDate,
+        to: NaiveDate,
     ) -> Result<MonthsRecord, RepositoryError>;
 }
