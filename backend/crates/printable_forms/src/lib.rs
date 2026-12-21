@@ -2,6 +2,7 @@
 mod application;
 #[cfg_attr(not(test), expect(dead_code))]
 mod enterprise;
+#[cfg_attr(not(test), expect(dead_code))]
 mod infra;
 
 use shared_kernel::value_objects::CompanyKind;
