@@ -29,7 +29,10 @@ struct Parser {
 
 impl Parser {
     fn refuse(&mut self, path: impl Into<String>, message: &str) {
-        self.details.push(PathMessage::new(path, message));
+        let path = path.into();
+        if self.details.iter().all(|detail| detail.path != path) {
+            self.details.push(PathMessage::new(path, message));
+        }
     }
 
     fn object<'v>(
@@ -742,6 +745,13 @@ mod tests {
         value["body"][1]["content"][0]["marks"] = json!(["bold", "bold"]);
         refused(&value, "body.1.content.0");
         value["body"][1]["content"][0]["marks"] = json!(["strike"]);
+        refused(&value, "body.1.content.0");
+    }
+
+    #[test]
+    fn reports_a_path_once_when_a_node_has_several_problems() {
+        let mut value = ac_71_example();
+        value["body"][1]["content"][0] = json!({ "type": "text", "text": "", "marks": ["strike"] });
         refused(&value, "body.1.content.0");
     }
 

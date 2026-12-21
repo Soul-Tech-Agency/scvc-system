@@ -284,10 +284,15 @@ pub fn incomplete_items(definition: &DocumentDefinition) -> Vec<PathMessage> {
     let mut labels = HashSet::new();
     for field in &definition.free_fields {
         let path = format!("free_fields.{}.label", field.id.as_str());
-        let key = normalize_for_search(&field.label);
+        let normalized = normalize_for_search(&field.label);
+        let key = if normalized.is_empty() {
+            field.label.trim().to_string()
+        } else {
+            normalized
+        };
         if field.label.trim().is_empty() {
             details.push(PathMessage::new(path, FREE_FIELD_LABEL_EMPTY));
-        } else if !key.is_empty() && !labels.insert(key) {
+        } else if !labels.insert(key) {
             details.push(PathMessage::new(path, FREE_FIELD_LABEL_REPEATED));
         }
     }
@@ -943,6 +948,20 @@ mod tests {
         assert_eq!(
             messages(&incomplete_items(&definition)),
             [("free_fields.f_bbbbbbbb.label", FREE_FIELD_LABEL_REPEATED)]
+        );
+    }
+
+    #[test]
+    fn labels_without_letters_or_digits_repeat_by_their_trimmed_text() {
+        let mut definition = document(vec![paragraph(vec![text("x")])]);
+        definition.free_fields = vec![
+            short("f_aaaaaaaa", "!!!"),
+            short("f_bbbbbbbb", "???"),
+            short("f_cccccccc", " !!! "),
+        ];
+        assert_eq!(
+            messages(&incomplete_items(&definition)),
+            [("free_fields.f_cccccccc.label", FREE_FIELD_LABEL_REPEATED)]
         );
     }
 

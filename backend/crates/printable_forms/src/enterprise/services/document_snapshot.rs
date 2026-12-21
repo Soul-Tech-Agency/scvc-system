@@ -371,12 +371,14 @@ pub fn search_text(record: &RecordPrint, values: &DocumentValues) -> String {
     let partner = record.partner();
     let parts = [
         partner.map(|partner| partner.name.clone()),
-        partner.and_then(|partner| {
-            partner
-                .document
-                .as_ref()
-                .map(|document| document.as_str().to_string())
-        }),
+        partner
+            .filter(|_| values.variables.contains_key(&VariableKey::PartnerDocument))
+            .and_then(|partner| {
+                partner
+                    .document
+                    .as_ref()
+                    .map(|document| document.as_str().to_string())
+            }),
         record
             .contract()
             .and_then(|contract| contract.number.clone()),
@@ -1069,7 +1071,7 @@ mod tests {
     }
 
     #[test]
-    fn search_text_holds_only_the_partner_name_and_document_the_number_and_free_fields() {
+    fn search_text_holds_the_partner_name_the_printed_document_the_number_and_free_fields() {
         let definition = ac_72();
         let record = RecordPrint::Partner(joao());
         let context = PrintContext {
@@ -1103,7 +1105,7 @@ mod tests {
         );
         assert_eq!(
             search_text(&contract_record, &empty),
-            "joao da silva 52998224725 0042026"
+            "joao da silva 0042026"
         );
     }
 
