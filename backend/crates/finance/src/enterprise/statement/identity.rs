@@ -105,6 +105,22 @@ fn variant(file: &Digits, details: &BankDetails) -> bool {
     }
 }
 
+const SICREDI: &str = "748";
+
+fn sicredi_padded(file: &Digits, details: &BankDetails) -> bool {
+    if file.bank != SICREDI || digits(details.bank_code()) != SICREDI || file.branch.is_some() {
+        return false;
+    }
+    let branch = digits(details.branch());
+    let number = digits(details.number());
+    !branch.is_empty()
+        && !number.is_empty()
+        && file
+            .account
+            .strip_prefix(branch.as_str())
+            .is_some_and(|rest| digits(rest) == number)
+}
+
 pub fn same_account(
     file: &OfxAccount,
     account_id: Uuid,
@@ -119,7 +135,9 @@ pub fn same_account(
     }
     let matching: Vec<Uuid> = accounts
         .iter()
-        .filter(|(_, details)| exact(&file, details) || variant(&file, details))
+        .filter(|(_, details)| {
+            exact(&file, details) || variant(&file, details) || sicredi_padded(&file, details)
+        })
         .map(|(id, _)| *id)
         .collect();
     Ok(if matching == [account_id] {
@@ -142,10 +160,81 @@ mod tests {
     }
 
     fn account(branch: &str, number: &str) -> (Uuid, BankDetails) {
+        bank_account("748", branch, number)
+    }
+
+    fn bank_account(bank: &str, branch: &str, number: &str) -> (Uuid, BankDetails) {
         (
             Uuid::now_v7(),
-            BankDetails::new("748", branch, number).unwrap(),
+            BankDetails::new(bank, branch, number).unwrap(),
         )
+    }
+
+    const PADDED: &str = "1230000000045678";
+
+    #[test]
+    fn sicredi_matches_the_stripped_branch_then_the_zero_padded_account() {
+        let accounts = [account("0123", "04567-8"), account("0999", "11111-1")];
+        assert_eq!(
+            same_account(&file("748", None, PADDED), accounts[0].0, &accounts),
+            Ok(Identity::Matches)
+        );
+    }
+
+    #[test]
+    fn sicredi_refuses_another_account_at_the_same_branch() {
+        let accounts = [account("0123", "09876-5")];
+        assert_eq!(
+            same_account(&file("748", None, PADDED), accounts[0].0, &accounts),
+            Ok(Identity::WrongAccount)
+        );
+    }
+
+    #[test]
+    fn sicredi_refuses_the_same_account_at_another_branch() {
+        for branch in ["0456", "0012", "1234", "0001"] {
+            let accounts = [account(branch, "04567-8")];
+            assert_eq!(
+                same_account(&file("748", None, PADDED), accounts[0].0, &accounts),
+                Ok(Identity::WrongAccount),
+                "{branch}"
+            );
+        }
+    }
+
+    #[test]
+    fn sicredi_refuses_when_another_company_account_matches_through_the_padding_too() {
+        let accounts = [account("0123", "04567-8"), account("1230", "4567-8")];
+        assert_eq!(
+            same_account(&file("748", None, PADDED), accounts[0].0, &accounts),
+            Ok(Identity::WrongAccount)
+        );
+    }
+
+    #[test]
+    fn another_bank_with_the_same_digit_layout_is_still_refused() {
+        let accounts = [bank_account("001", "0123", "04567-8")];
+        assert_eq!(
+            same_account(&file("001", None, PADDED), accounts[0].0, &accounts),
+            Ok(Identity::WrongAccount)
+        );
+    }
+
+    #[test]
+    fn sicredi_with_a_branchid_keeps_the_branch_and_number_rule() {
+        let accounts = [account("0123", "04567-8")];
+        assert_eq!(
+            same_account(&file("748", Some("0123"), PADDED), accounts[0].0, &accounts),
+            Ok(Identity::WrongAccount)
+        );
+        assert_eq!(
+            same_account(
+                &file("748", Some("0123"), "0000000045678"),
+                accounts[0].0,
+                &accounts
+            ),
+            Ok(Identity::Matches)
+        );
     }
 
     const SYNTHETIC: &str = "0000000101234567";
