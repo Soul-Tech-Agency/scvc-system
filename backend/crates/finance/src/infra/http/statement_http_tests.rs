@@ -1568,3 +1568,173 @@ async fn a_closed_month_refuses_the_statement_routes_with_the_account_scope_and_
     assert_eq!(body["error"]["account_id"], json!(api.account.id()));
     absent(&body, &["differences", "difference_cents"]);
 }
+
+#[sqlx::test(migrations = false)]
+async fn the_months_list_answers_the_contract_fields_and_checks_the_year(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    api.close(JULY_FIRST).await;
+
+    let (status, body) = api
+        .call(
+            &api.owner(),
+            Method::GET,
+            "/period-closes/months?year=2026",
+            None,
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let july = body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["month"] == "2026-07")
+        .unwrap()
+        .clone();
+    assert_eq!(
+        july,
+        json!({
+            "month": "2026-07",
+            "state": "open",
+            "changed_after_close": false,
+            "required_accounts": 1,
+            "closed_accounts": 1,
+        })
+    );
+    let (status, _) = api
+        .call(
+            &api.owner(),
+            Method::GET,
+            "/period-closes/months?year=dois",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, body) = api
+        .call(
+            &api.owner(),
+            Method::GET,
+            "/period-closes/months?year=1999",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"]["field"], "year");
+    let (status, _) = api
+        .call(
+            &api.key(&["account:read"]),
+            Method::GET,
+            "/period-closes/months?year=2026",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = api
+        .call(
+            &api.member(&[UPLOAD, RECONCILE]),
+            Method::GET,
+            "/period-closes/months?year=2026",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_month_detail_answers_the_contract_fields_and_its_statuses(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    api.close(JULY_FIRST).await;
+
+    let (status, body) = api
+        .call(
+            &api.owner(),
+            Method::GET,
+            "/period-closes/months/2026-07",
+            None,
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let data = &body["data"];
+    assert_eq!(data["month"], "2026-07");
+    assert_eq!(data["state"], "open");
+    assert_eq!(data["changed_after_close"], false);
+    assert!(data["closed_at"].is_null() && data["closed_by_name"].is_null());
+    assert_eq!(data["locks"], json!({"stock": false}));
+    assert_eq!(data["marks"], json!([]));
+    assert_eq!(data["owner_count"], 1);
+    let account = &data["accounts"][0];
+    assert_eq!(
+        account["account"],
+        json!({"id": api.account.id(), "name": "Sicredi", "kind": "bank", "removed": false})
+    );
+    assert_eq!(account["state"], "closed");
+    assert_eq!(account["statement_mode"], "with_statement");
+    assert_eq!(account["required"], true);
+    assert_eq!(account["last_closed_month"], "2026-07");
+    assert_eq!(account["close_settings_version"], 0);
+    assert!(account["first_close_month"].is_null() && account["statement"].is_null());
+    assert_eq!(account["balances"]["as_of"], "2026-07-31");
+    assert!(account["close"]["id"].is_string());
+    assert_eq!(account["can_close"]["reason"], "period_already_closed");
+    assert_eq!(
+        account["reopen_preview"],
+        json!({"account_months": ["2026-07"], "company_months": []})
+    );
+    assert_eq!(data["history"][0]["kind"], "account_closed");
+    assert!(data["history"][0]["invoice_number"].is_null());
+
+    let (status, _) = api
+        .call(
+            &api.owner(),
+            Method::GET,
+            "/period-closes/months/2026-13",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = api
+        .call(
+            &api.owner(),
+            Method::GET,
+            "/period-closes/months/2100-01",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = api
+        .call(
+            &api.member(&["transaction:read"]),
+            Method::GET,
+            "/period-closes/months/2026-07",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+const JULY_FIRST: &str = "2026-07-01";
+
+#[test]
+fn the_openapi_lists_the_month_routes_with_their_statuses() {
+    let spec = serde_json::to_value(StatementsApiDoc::openapi()).unwrap();
+    let expect = [
+        (
+            "/period-closes/months",
+            "get",
+            vec!["200", "400", "401", "403", "422", "500"],
+        ),
+        (
+            "/period-closes/months/{month}",
+            "get",
+            vec!["200", "400", "401", "403", "404", "500", "503"],
+        ),
+    ];
+    for (path, method, statuses) in expect {
+        let responses = &spec["paths"][path][method]["responses"];
+        assert!(responses.is_object(), "{method} {path}");
+        for status in statuses {
+            assert!(responses[status].is_object(), "{method} {path} {status}");
+        }
+    }
+}

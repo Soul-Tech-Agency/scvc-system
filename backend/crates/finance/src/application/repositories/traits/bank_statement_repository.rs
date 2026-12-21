@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use crate::enterprise::entities::account::{Account, BankDetails};
 use crate::enterprise::entities::bank_statement::BankStatement;
+use crate::enterprise::statement::month_close::MonthCloseCause;
 use crate::enterprise::statement::reconcile::{Exclusion, ManualMatch};
 use crate::enterprise::value_objects::statement_mode::StatementMode;
 
@@ -75,11 +76,19 @@ pub struct CloseRecord {
     pub reopened: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LiveMonthClose {
+    pub month: NaiveDate,
+    pub cause: MonthCloseCause,
+    pub closed_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PeriodRecord {
     pub first_close_month: Option<NaiveDate>,
     pub last_live_close: Option<NaiveDate>,
     pub closes: Vec<CloseRecord>,
+    pub month_closes: Vec<LiveMonthClose>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -7,11 +7,12 @@ use shared_kernel::events::ActionPerformed;
 use uuid::Uuid;
 
 use crate::application::repositories::traits::bank_statement_repository::{
-    BankStatementRepository, CloseRecord, DroppedMatch, MatchWrite, NewExclusion, NewMatch,
-    PeriodRecord, Pick, StatementAccount, StatementWrite, SystemEntry,
+    BankStatementRepository, CloseRecord, DroppedMatch, LiveMonthClose, MatchWrite, NewExclusion,
+    NewMatch, PeriodRecord, Pick, StatementAccount, StatementWrite, SystemEntry,
 };
 use crate::enterprise::entities::account::BankDetails;
 use crate::enterprise::entities::bank_statement::{BankStatement, first_day, last_day};
+use crate::enterprise::statement::month_close::MonthCloseCause;
 use crate::enterprise::statement::pairing::paired_lines;
 use crate::enterprise::statement::reconcile::{Exclusion, ManualMatch};
 
@@ -44,6 +45,23 @@ pub struct FakeMonthClose {
     pub company_id: Uuid,
     pub month: NaiveDate,
     pub reopened: bool,
+    pub closed_by: Uuid,
+    pub closed_at: DateTime<Utc>,
+    pub cause: MonthCloseCause,
+}
+
+impl FakeMonthClose {
+    pub fn live(company_id: Uuid, month: NaiveDate) -> Self {
+        Self {
+            id: Uuid::now_v7(),
+            company_id,
+            month,
+            reopened: false,
+            closed_by: Uuid::now_v7(),
+            closed_at: Utc::now(),
+            cause: MonthCloseCause::LastAccount,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -51,6 +69,8 @@ pub struct FakeReopen {
     pub close_id: Uuid,
     pub cause: &'static str,
     pub reason: String,
+    pub by: Uuid,
+    pub at: DateTime<Utc>,
 }
 
 pub type BeforeWrite = Box<dyn FnOnce(&mut FakeStatementState) + Send>;
@@ -410,7 +430,7 @@ impl BankStatementRepository for FakeBankStatementRepository {
 
     async fn period_record(
         &self,
-        _company_id: Uuid,
+        company_id: Uuid,
         account_id: Uuid,
         month: NaiveDate,
     ) -> Result<PeriodRecord, RepositoryError> {
@@ -438,6 +458,18 @@ impl BankStatementRepository for FakeBankStatementRepository {
                     .map(|(_, close)| close.month)
                     .max(),
                 closes,
+                month_closes: state
+                    .month_closes
+                    .iter()
+                    .filter(|close| {
+                        close.company_id == company_id && !close.reopened && close.month >= month
+                    })
+                    .map(|close| LiveMonthClose {
+                        month: close.month,
+                        cause: close.cause,
+                        closed_at: close.closed_at,
+                    })
+                    .collect(),
             }
         }))
     }

@@ -21,6 +21,7 @@ mod not_charged;
 mod partner_contract;
 mod partner_contract_attachment;
 mod period_close;
+mod period_month;
 mod purchase;
 mod quality_standard;
 mod receiving_capacity;
@@ -674,6 +675,8 @@ pub struct DocumentsApiDoc;
         period_close::update_settings,
         period_close::close,
         period_close::reopen,
+        period_month::list,
+        period_month::get,
     ),
     components(schemas(
         statement::StatementUploadForm,
@@ -702,6 +705,17 @@ pub struct DocumentsApiDoc;
         period_close::AccountPeriodCloseBody,
         period_close::ReopenAccountPeriodBody,
         period_close::ReopenedMonthsBody,
+        period_month::MonthSummaryData,
+        period_month::MonthSummariesBody,
+        period_month::MonthAccountRefData,
+        period_month::MonthStatementData,
+        period_month::LiveCloseData,
+        period_month::MonthAccountData,
+        period_month::MonthLocksData,
+        period_month::MonthMarkData,
+        period_month::MonthHistoryData,
+        period_month::MonthDetailData,
+        period_month::MonthDetailBody,
     )),
     modifiers(&ActiveCompanyHeader)
 )]

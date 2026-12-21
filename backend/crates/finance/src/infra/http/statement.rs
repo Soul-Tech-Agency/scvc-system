@@ -17,13 +17,14 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::contract_attachment::{Throughput, Upload, bad_request, ended, next_part, too_slow};
-use super::period_close;
 use super::reconciliation::{self, StatementReconciliationData};
+use super::{period_close, period_month};
 use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::ports::owner_count::OwnerCount;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::account_repository::AccountRepository;
 use crate::application::repositories::traits::bank_statement_repository::DroppedMatch;
+use crate::application::repositories::traits::month_close_repository::MonthCloseRepository;
 use crate::application::repositories::traits::period_close_repository::PeriodCloseRepository;
 use crate::application::usecases::bank_statement::reconciliation::ReconciliationReader;
 use crate::application::usecases::bank_statement::set_balance::{
@@ -36,6 +37,7 @@ use crate::application::usecases::rule;
 use crate::enterprise::statement::ofx::{MAX_FILE_BYTES, Unreadable};
 use crate::infra::database::account_repository::PgAccountRepository;
 use crate::infra::database::bank_statement_repository::PgBankStatementRepository;
+use crate::infra::database::month_close_repository::PgMonthCloseRepository;
 use crate::infra::database::period_close_repository::PgPeriodCloseRepository;
 
 pub const BODY_LIMIT: usize = MAX_FILE_BYTES + 64 * 1024;
@@ -45,6 +47,7 @@ pub struct Statements {
     pub(super) reader: Arc<ReconciliationReader>,
     pub(super) closes: Arc<dyn PeriodCloseRepository>,
     pub(super) accounts: Arc<dyn AccountRepository>,
+    pub(super) months: Arc<dyn MonthCloseRepository>,
 }
 
 pub(super) type StatementsState = State<Arc<Statements>>;
@@ -63,7 +66,8 @@ pub fn statements_router(
             owners,
         )),
         closes: Arc::new(PgPeriodCloseRepository::new(pool.clone())),
-        accounts: Arc::new(PgAccountRepository::new(pool)),
+        accounts: Arc::new(PgAccountRepository::new(pool.clone())),
+        months: Arc::new(PgMonthCloseRepository::new(pool)),
     };
     Router::new()
         .route(
@@ -95,6 +99,8 @@ pub fn statements_router(
             "/accounts/{id}/period-closes/{month}/reopen",
             post(period_close::reopen),
         )
+        .route("/period-closes/months", get(period_month::list))
+        .route("/period-closes/months/{month}", get(period_month::get))
         .with_state(Arc::new(state))
 }
 

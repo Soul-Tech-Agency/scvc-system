@@ -53,6 +53,7 @@ pub use infra::database::fiscal_note_titles::{
 pub use infra::database::installment_backfill::{
     InstallmentBackfill, backfill_installment_companies, installments_without_company,
 };
+pub use infra::database::month_close_repository::find_closed_months;
 pub use infra::database::payroll_queries::{
     PayrollEmployeePayment, PayrollTitle, find_payroll_employee_payments, find_payroll_titles,
     find_unlinked_payroll_titles,

@@ -325,6 +325,8 @@ impl PeriodCloseRepository for FakeBankStatementRepository {
                         "earlier_account"
                     },
                     reason: reopen.reason.as_str().to_string(),
+                    by: reopen.reopened_by,
+                    at: reopen.reopened_at,
                 });
             }
             for close in &mut state.month_closes {
@@ -334,6 +336,8 @@ impl PeriodCloseRepository for FakeBankStatementRepository {
                         close_id: close.id,
                         cause: "account_reopen",
                         reason: reopen.reason.as_str().to_string(),
+                        by: reopen.reopened_by,
+                        at: reopen.reopened_at,
                     });
                 }
             }

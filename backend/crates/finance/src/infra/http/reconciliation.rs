@@ -16,8 +16,8 @@ use crate::application::usecases::bank_statement::matches::{
 };
 use crate::application::usecases::bank_statement::read_gate::is_busy;
 use crate::application::usecases::bank_statement::reconciliation::{
-    GetReconciliationRequest, GetReconciliationUseCase, LineRow, MatchRow, ReconciliationView,
-    SystemRow,
+    Balances, GetReconciliationRequest, GetReconciliationUseCase, LineRow, MatchRow,
+    ReconciliationView, ReopenPreview, SystemRow,
 };
 use crate::enterprise::statement::close_check::CloseBlock;
 use crate::enterprise::statement::ofx::fields::memo_display;
@@ -188,8 +188,19 @@ pub struct CanCloseData {
     month: Option<String>,
 }
 
+impl BalancesData {
+    pub(super) fn of(balances: &Balances) -> Self {
+        Self {
+            as_of: balances.as_of,
+            statement_cents: balances.statement,
+            system_cents: balances.system,
+            difference_cents: balances.difference,
+        }
+    }
+}
+
 impl CanCloseData {
-    fn of(check: &Result<(), CloseBlock>) -> Self {
+    pub(super) fn of(check: &Result<(), CloseBlock>) -> Self {
         let block = check.err();
         let (differences, difference_cents) = match block {
             Some(CloseBlock::PeriodNotReconciled {
@@ -234,6 +245,25 @@ pub struct ReopenedMonthsData {
     pub(super) account_months: Vec<String>,
     /// `yyyy-MM`, ascending
     pub(super) company_months: Vec<String>,
+}
+
+impl ReopenedMonthsData {
+    pub(super) fn of(preview: &ReopenPreview) -> Self {
+        Self {
+            account_months: preview
+                .account_months
+                .iter()
+                .copied()
+                .map(yyyy_mm)
+                .collect(),
+            company_months: preview
+                .company_months
+                .iter()
+                .copied()
+                .map(yyyy_mm)
+                .collect(),
+        }
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
